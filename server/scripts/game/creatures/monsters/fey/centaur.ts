@@ -1,0 +1,40 @@
+import { creature, lootPack } from '@uojs/server/scripting';
+
+/**
+ * A centaur. Fights only when it is attacked.
+ * Its body yields 1 meat, 8 hides.
+ * It carries eighty to ninety arrows.
+ *
+ * Its numbers can be changed from the panel's Scripts page without touching this file.
+ */
+export default creature('centaur', {
+  name: 'a centaur',
+  bodies: [101],
+  hits: [130, 172],
+  damage: [13, 24],
+  str: 251,
+  dex: 182,
+  int: 96,
+  stepSeconds: 0.4,
+  wrestling: 98,
+  tactics: 95,
+  anatomy: 105,
+  skills: { Archery: 97.6, 'Resisting Spells': 65.2 },
+  armor: 50,
+  resists: {
+    physical: [45, 55],
+    fire: [35, 45],
+    cold: [25, 35],
+    poison: [45, 55],
+    energy: [35, 45],
+  },
+  aggroRange: 0,
+  carves: { meat: 1, hides: 8 },
+  sound: 679,
+  loot: [
+    ...lootPack('rich'),
+    ...lootPack('average'),
+    ...lootPack('gems'),
+    { item: 'arrow', amount: [80, 90] },
+  ],
+});

@@ -1,0 +1,11 @@
+{
+  "name": "@uojs/protocol",
+  "version": "0.1.0",
+  "description": "UO wire format shared by the server and the client: packet reading and writing, compression, client versions",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./gump-render": "./src/gump-render.js"
+  }
+}

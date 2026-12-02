@@ -1,0 +1,499 @@
+import {
+  AccountStore,
+  sharedOf,
+  type AccountChanges,
+  type AccountUpstream,
+  type SharedAccount,
+} from './account-store.ts';
+import type { AccountSecurity, FirewallEntry, FirewallUpstream } from './security.ts';
+import type { Logger } from '../log.ts';
+import type { ClientVersion } from '@uojs/protocol';
+import {
+  LoginServiceError,
+  UNREACHABLE,
+  type JoinResponse,
+  type KeyResponse,
+  type LoginResponse,
+  type RedeemResponse,
+  type ServiceEvent,
+  type ShardAddress,
+  type ShardCall,
+  type ShardEvents,
+  type ShardListing,
+  type ShardRole,
+  type Endpoints,
+} from '../login/protocol.ts';
+import type { PanelAnswer, PanelRequest } from '../admin/panel-requests.ts';
+import type { EventBus } from '../events.ts';
+
+/** How long a request to the service may take before it counts as not answered. */
+const REQUEST_MS = 10_000;
+/** How long after losing the service a shard tries again. */
+const RETRY_MS = 5000;
+/** How often a shard tells the service how many players it has. */
+const STATUS_MS = 10_000;
+/** How often a shard passes on the events that have happened since it last did. */
+const EVENTS_MS = 250;
+/** Events kept for the service while it cannot be reached: past this, the oldest go. */
+const EVENTS_KEPT = 1000;
+/**
+ * How long is waited before each further try at giving the service an answer it did not get. A
+ * try that is not answered takes its own ten seconds, so the tries are also ended by the clock.
+ */
+const ANSWER_AGAIN_MS: readonly number[] = [0, 500, 2000, 5000];
+/**
+ * How long the service waits for an answer (login/directory.ts), counted here from when the work
+ * was done: later than the service counts it, so a try may be made that it no longer waits for,
+ * which does no harm; none is begun after this.
+ */
+const ANSWER_WANTED_MS = 30_000;
+
+/** What the client needs of the shard it belongs to. */
+export interface ShardSide {
+  log: Logger;
+  accounts: AccountStore;
+  security: AccountSecurity;
+  /** Where players reach the shard, and what it is called. */
+  address(): ShardAddress;
+  players(): number;
+  /** The service this shard last joined, kept with its world. */
+  serviceId(): string | null;
+  setServiceId(id: string): void;
+  /** An account deleted on the service: the shard deletes it here, with its characters. */
+  deleted(username: string): void;
+  /** The service connected, or lost. */
+  connection(connected: boolean): void;
+  /** The shard's staff roles, which the service's panel goes by. */
+  roles(): ShardRole[];
+  /** What the shard's panel and API can read and do. */
+  endpoints(): Endpoints;
+  /** Runs a panel or API request the service passed on, as the shard's own panel would. */
+  call(request: PanelRequest): Promise<PanelAnswer>;
+  /** The shard's events, which it passes to the service for its API and webhooks. */
+  events: EventBus;
+}
+
+/** A shard's accounts named the same as the service's, with other passwords: the shard does not start. */
+export class AccountClashError extends Error {
+  readonly clashes: string[];
+  constructor(clashes: string[]) {
+    super(
+      `${clashes.length} account ${clashes.length === 1 ? 'name clashes' : 'names clash'} with the login service's, which has ${clashes.length === 1 ? 'it' : 'them'} with another password: ${clashes.join(', ')}. ` +
+        'Rename each, or keep it to the service\'s password, with "npm run accounts" (see docs/multiple-shards.md), then start the shard again.',
+    );
+    this.clashes = clashes;
+  }
+}
+
+/**
+ * A shard's link to its login service. The shard keeps a copy of the
+ * service's accounts and firewall, with its own characters, in its world: it
+ * joins the service as it starts, keeps a stream of the service's changes
+ * open while it runs (which is how the service lists it), and asks the
+ * service whenever an account or the firewall is to change. When the service
+ * cannot be reached, it tries again every few seconds.
+ */
+export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
+  /** Whether the stream of changes is open: the shard is in the service's list. */
+  connected = false;
+  /** The shards on the service, as it last said. */
+  shards: ShardListing[] = [];
+  /** Why the service was last not reached, if it was not. */
+  problem: string | undefined;
+
+  readonly url: string;
+  private readonly secret: string;
+  private readonly side: ShardSide;
+  private stopped = false;
+  private stream: AbortController | undefined;
+  private status: NodeJS.Timeout | undefined;
+  private eventTimer: NodeJS.Timeout | undefined;
+  private unsubscribe: (() => void) | undefined;
+  /** Events not yet passed to the service. */
+  private outbox: ShardEvents['events'] = [];
+  private running: Promise<void> | undefined;
+  private wake: (() => void) | undefined;
+
+  constructor(url: string, secret: string, side: ShardSide) {
+    this.url = url.replace(/\/+$/, '');
+    this.secret = secret;
+    this.side = side;
+  }
+
+  // ---- asking the service ---------------------------------------------------------
+
+  private async request<T>(path: string, body: unknown): Promise<T> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.url}${path}`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${this.secret}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(REQUEST_MS),
+      });
+    } catch (error) {
+      this.problem =
+        error instanceof Error
+          ? ((error.cause as Error | undefined)?.message ?? error.message)
+          : String(error);
+      throw new LoginServiceError(503, UNREACHABLE);
+    }
+    // What is not JSON is no answer: a refusal still says its status, but a "yes" that cannot be read is the service (or what stands before it) at fault.
+    const read = (await response.json().catch((): undefined => undefined)) as unknown;
+    const answer = (read !== null && typeof read === 'object' ? read : {}) as T & {
+      error?: string;
+    };
+    if (response.ok && (read === null || typeof read !== 'object')) {
+      this.problem = 'the login service gave an answer that could not be read';
+      throw new LoginServiceError(503, UNREACHABLE);
+    }
+    if (!response.ok)
+      throw new LoginServiceError(
+        response.status === 401 ? 503 : response.status,
+        response.status === 401
+          ? "The login service does not take this shard's secret (loginServiceSecret)."
+          : (answer.error ?? 'The login service refused.'),
+      );
+    return answer;
+  }
+
+  create(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
+    return this.request('/accounts/create', { username, password });
+  }
+
+  setPassword(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
+    return this.request('/accounts/password', { username, password });
+  }
+
+  update(username: string, changes: AccountChanges): Promise<SharedAccount> {
+    return this.request('/accounts/update', { username, changes });
+  }
+
+  async remove(username: string): Promise<void> {
+    await this.request('/accounts/delete', { username });
+  }
+
+  async block(line: FirewallEntry): Promise<string | undefined> {
+    const answer = await this.request<{ problem?: string }>('/firewall/add', { line });
+    return answer.problem;
+  }
+
+  async unblock(entry: string, by: string): Promise<boolean> {
+    const answer = await this.request<{ removed: boolean }>('/firewall/remove', { entry, by });
+    return answer.removed;
+  }
+
+  /** A player's account login, at this shard's port: checked by the service, which says which shards there are. */
+  login(username: string, password: string, address: string): Promise<LoginResponse> {
+    return this.request('/login', { username, password, address });
+  }
+
+  /** The key for the shard a player picked, carrying the client's version to it. */
+  key(username: string, shard: string, version: ClientVersion | undefined): Promise<KeyResponse> {
+    return this.request('/key', { username, shard, version: version ?? null });
+  }
+
+  /** A player come to this shard with a key from the service. */
+  redeem(
+    key: number,
+    username: string,
+    password: string,
+    address: string,
+  ): Promise<RedeemResponse> {
+    return this.request('/redeem', {
+      key,
+      username,
+      password,
+      address,
+      shard: this.side.address().name,
+    });
+  }
+
+  // ---- keeping the copy -----------------------------------------------------------
+
+  /** Joins: sends this shard's accounts and firewall, and takes the service's. Throws an AccountClashError if names clash. */
+  async join(): Promise<void> {
+    const { accounts, security } = this.side;
+    const answer = await this.request<JoinResponse>('/join', {
+      shard: this.side.address().name,
+      serviceId: this.side.serviceId(),
+      accounts: [...accounts.all()].map(sharedOf),
+      firewall: [...security.firewall],
+      roles: this.side.roles(),
+      endpoints: this.side.endpoints(),
+    });
+    if (!answer.ok) throw new AccountClashError(answer.clashes);
+    for (const name of answer.deleted) this.side.deleted(name);
+    const theirs = new Set(answer.accounts.map((account) => AccountStore.key(account.username)));
+    for (const account of answer.accounts) accounts.share(account);
+    const leftOut = [...accounts.all()].filter(
+      (account) => !theirs.has(AccountStore.key(account.username)),
+    );
+    if (leftOut.length > 0)
+      this.side.log.error(
+        `${leftOut.length} accounts here are not on the login service, so cannot log in: ${leftOut.map((account) => account.username).join(', ')}`,
+      );
+    security.applyFirewall(answer.firewall);
+    this.side.setServiceId(answer.serviceId);
+  }
+
+  /**
+   * Joins as the shard starts. A shard that has joined before starts from its
+   * own copy if the service is not up, and joins when it is; one joining for
+   * the first time waits for it. Names that clash stop the shard starting.
+   */
+  async firstJoin(): Promise<void> {
+    const { log } = this.side;
+    const before = this.side.serviceId() !== null;
+    for (let tries = 0; ; tries++) {
+      try {
+        await this.join();
+        log.info(`joined the login service at ${this.url}`);
+        return;
+      } catch (error) {
+        if (!(error instanceof LoginServiceError) || error.status !== 503) throw error;
+        if (before) {
+          log.warn(
+            `the login service at ${this.url} cannot be reached (${this.problem ?? error.message}): starting from this shard's copy of the accounts, and joining when it is up`,
+          );
+          return;
+        }
+        if (tries % 12 === 0)
+          log.warn(
+            `waiting for the login service at ${this.url} (${this.problem ?? error.message}): a shard joining it for the first time starts once it has`,
+          );
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
+    }
+  }
+
+  /** Keeps the stream of changes open while the shard runs, joining again each time it opens. */
+  start(): void {
+    this.stopped = false;
+    this.running ??= this.run();
+    this.status = setInterval(() => {
+      if (!this.connected) return;
+      this.request('/status', {
+        shard: this.side.address().name,
+        players: this.side.players(),
+      }).catch(() => undefined);
+    }, STATUS_MS);
+    this.status.unref();
+    // What happens on the shard goes to the service too, for its API's stream and its webhooks.
+    this.unsubscribe = this.side.events.subscribe((event) => {
+      this.outbox.push({ type: event.type, time: event.time, data: event.data });
+      if (this.outbox.length > EVENTS_KEPT) this.outbox.shift();
+    });
+    this.eventTimer = setInterval(() => this.passEvents(), EVENTS_MS);
+    this.eventTimer.unref();
+  }
+
+  private passEvents(): void {
+    if (!this.connected || this.outbox.length === 0) return;
+    const events = this.outbox;
+    this.outbox = [];
+    this.request('/events', { shard: this.side.address().name, events }).catch(() => {
+      // Kept for the next try, the newest last.
+      this.outbox = [...events, ...this.outbox].slice(-EVENTS_KEPT);
+    });
+  }
+
+  /** The shard's staff roles changed: the service's panel goes by them. */
+  rolesChanged(): void {
+    if (!this.connected) return;
+    this.request('/roles', { shard: this.side.address().name, roles: this.side.roles() }).catch(
+      () => undefined,
+    );
+  }
+
+  /** Runs a call the service passed on, and sends the answer back. */
+  private async answerCall(call: ShardCall): Promise<void> {
+    const answer = await this.side.call({
+      actor: call.actor,
+      ...(call.key ? { key: call.key } : {}),
+      ...(call.serviceAdmin ? { serviceAdmin: true } : {}),
+      address: call.address,
+      method: call.method,
+      path: call.path,
+      query: new URLSearchParams(call.query),
+      ...(call.body ? { body: call.body } : {}),
+    });
+    const body = {
+      shard: this.side.address().name,
+      id: call.id,
+      status: answer.status,
+      ...('binary' in answer
+        ? { binary: answer.binary.toString('base64'), headers: answer.headers }
+        : { json: answer.json }),
+    };
+    // The thing was done, so the answer must get there, or whoever asked is told the shard never
+    // answered. It is most likely to miss just when it matters: after a long piece of work (raising
+    // a world's spawns) the shard has been silent for seconds, the connection it had to the service
+    // may be gone, and more work waiting its turn can use up a try's time before it is read. An
+    // answer is known by its call's number, so giving it twice does no harm.
+    const until = Date.now() + ANSWER_WANTED_MS;
+    for (let tried = 0; ; tried++) {
+      try {
+        await this.request('/answer', body);
+        return;
+      } catch (error) {
+        const wait = ANSWER_AGAIN_MS[tried];
+        // Refused is refused; unreachable is tried again, while the service still waits for it.
+        const lost = !(error instanceof LoginServiceError) || error.status !== 503;
+        if (lost || wait === undefined || this.stopped || Date.now() + wait >= until) {
+          this.side.log.warn(
+            `the answer to ${call.method} ${call.path} did not reach the login service: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, wait));
+      }
+    }
+  }
+
+  async stop(): Promise<void> {
+    this.stopped = true;
+    clearInterval(this.status);
+    clearInterval(this.eventTimer);
+    this.unsubscribe?.();
+    this.passEvents();
+    this.stream?.abort();
+    this.wake?.();
+    await this.running;
+    this.running = undefined;
+  }
+
+  private async run(): Promise<void> {
+    const { log } = this.side;
+    let told = false;
+    while (!this.stopped) {
+      try {
+        await this.listen();
+        if (!this.stopped) log.warn(`the login service at ${this.url} closed the connection`);
+        told = false;
+      } catch (error) {
+        if (this.stopped) break;
+        const why =
+          error instanceof AccountClashError
+            ? error.message
+            : error instanceof LoginServiceError
+              ? error.status === 503
+                ? `${error.message} (${this.problem ?? 'no answer'})`
+                : error.message
+              : error instanceof Error
+                ? error.message
+                : String(error);
+        if (!told) log.warn(`the login service at ${this.url}: ${why}; trying again`);
+        told = true;
+        this.problem = why;
+      }
+      if (this.connected) {
+        this.connected = false;
+        this.shards = [];
+        this.side.connection(false);
+      }
+      if (this.stopped) break;
+      await new Promise<void>((resolve) => {
+        this.wake = resolve;
+        setTimeout(resolve, RETRY_MS).unref();
+      });
+    }
+  }
+
+  /** Opens the stream, joins, and takes what the service says until the stream ends. */
+  private async listen(): Promise<void> {
+    const where = this.side.address();
+    const query = new URLSearchParams({
+      name: where.name,
+      address: where.address,
+      port: String(where.port),
+      era: where.era,
+      eraName: where.eraName,
+    });
+    this.stream = new AbortController();
+    let response: Response;
+    try {
+      response = await fetch(`${this.url}/events?${query.toString()}`, {
+        headers: { authorization: `Bearer ${this.secret}` },
+        signal: this.stream.signal,
+      });
+    } catch (error) {
+      this.problem =
+        error instanceof Error
+          ? ((error.cause as Error | undefined)?.message ?? error.message)
+          : String(error);
+      throw new LoginServiceError(503, UNREACHABLE);
+    }
+    if (!response.ok || !response.body) {
+      const answer = (await response.json().catch(() => ({}))) as { error?: string };
+      throw new LoginServiceError(response.status, answer.error ?? 'The login service refused.');
+    }
+    // What comes while joining waits: taken after what the join brought, it is the newer.
+    const waiting: ServiceEvent[] = [];
+    let joined = false;
+    const take = (event: ServiceEvent): void => {
+      // A call is answered at once: it is not a change to wait behind the join.
+      if (joined || event.type === 'call') this.apply(event);
+      else waiting.push(event);
+    };
+    const reading = this.read(response.body, take);
+    // The stream may end while the join is still being answered (the shard stopping): that is looked at
+    // below, but is handled from now, so it is never an error nobody was listening for.
+    reading.catch(() => undefined);
+    try {
+      await this.join();
+    } catch (error) {
+      this.stream.abort();
+      await reading.catch(() => undefined);
+      throw error;
+    }
+    joined = true;
+    for (const event of waiting.splice(0)) this.apply(event);
+    this.problem = undefined;
+    this.connected = true;
+    this.side.log.info(`connected to the login service at ${this.url}`);
+    this.side.connection(true);
+    await reading.catch((error: unknown) => {
+      if (!this.stopped) throw error;
+    });
+  }
+
+  private async read(
+    body: ReadableStream<Uint8Array>,
+    take: (event: ServiceEvent) => void,
+  ): Promise<void> {
+    const decoder = new TextDecoder();
+    let buffered = '';
+    for await (const chunk of body) {
+      buffered += decoder.decode(chunk, { stream: true });
+      let end: number;
+      while ((end = buffered.indexOf('\n\n')) >= 0) {
+        const message = buffered.slice(0, end);
+        buffered = buffered.slice(end + 2);
+        for (const line of message.split('\n'))
+          if (line.startsWith('data: ')) take(JSON.parse(line.slice(6)) as ServiceEvent);
+      }
+    }
+  }
+
+  private apply(event: ServiceEvent): void {
+    const { accounts, security } = this.side;
+    switch (event.type) {
+      case 'account':
+        accounts.share(event.account);
+        break;
+      case 'account-deleted':
+        this.side.deleted(event.username);
+        break;
+      case 'firewall':
+        security.applyFirewall(event.entries, event.change);
+        break;
+      case 'shards':
+        this.shards = event.shards;
+        break;
+      case 'call':
+        void this.answerCall(event.call);
+        break;
+    }
+  }
+}

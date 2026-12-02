@@ -1,0 +1,91 @@
+import { resolve } from 'node:path';
+import { loadLoginConfig } from './config.ts';
+import { LoginService } from './login-service.ts';
+import { ShardManager } from './shard-manager.ts';
+import { Forwarder } from './forwarding.ts';
+import { loadHosted } from './hosted.ts';
+import { createLogger } from '../log.ts';
+
+/** Starts the login service, from `login.config.json` or the file given by `--config`. */
+const at = process.argv.indexOf('--config');
+const file = at >= 0 ? (process.argv[at + 1] ?? 'login.config.json') : 'login.config.json';
+/** A host's file of what it allows the service, given with `--hosted` where one runs it for a customer. */
+const hostedAt = process.argv.indexOf('--hosted');
+const hostedFile = hostedAt >= 0 ? process.argv[hostedAt + 1] : undefined;
+if (hostedAt >= 0 && !hostedFile) {
+  console.error('--hosted needs the file of what the host allows.');
+  process.exit(1);
+}
+
+let stopping = false;
+const shutdown = (): void => {
+  if (stopping) return;
+  stopping = true;
+  service.log.info('shutting down');
+  // The shards it runs are asked to save and stop first.
+  (shards?.stopAll() ?? Promise.resolve())
+    .then(() => forwarder?.closeAll())
+    .then(() => service.stop())
+    .then(
+      () => process.exit(0),
+      (err: unknown) => {
+        service.log.error(`shutdown failed: ${String(err)}`);
+        process.exit(1);
+      },
+    );
+};
+
+/**
+ * Restarts the service in this process, as its panel asks after a setting
+ * that is read when it starts: it is stopped, the config file read again, and
+ * it starts anew. The shards connect again by themselves.
+ */
+const restart = (): void => {
+  if (stopping) return;
+  stopping = true;
+  service.log.info('restarting');
+  service
+    .stop()
+    .then(start)
+    .then(
+      (started) => {
+        service = started;
+        stopping = false;
+        service.log.info('restarted');
+      },
+      (err: unknown) => {
+        console.error(`restart failed: ${err instanceof Error ? err.message : String(err)}`);
+        process.exit(1);
+      },
+    );
+};
+
+async function start(): Promise<LoginService> {
+  const { config, madeSecret } = loadLoginConfig(file);
+  // Read again at each restart: that is how a host changes what it allows without putting players out.
+  const hosted = hostedFile ? loadHosted(hostedFile) : null;
+  // The shards it runs are kept across a restart of the service: they run on meanwhile.
+  shards ??= new ShardManager(config.shardsDir, createLogger(config.logLevel), hosted);
+  shards.setHosted(hosted);
+  // So are the game logins it passes to their shards: the players on them play on.
+  forwarder ??= new Forwarder(createLogger(config.logLevel));
+  const made = new LoginService(config, {
+    configPath: resolve(file),
+    onRestart: restart,
+    shards,
+    forwarder,
+    hosted,
+  });
+  if (madeSecret)
+    made.log.info(
+      `no secret was set, so one was made and written to ${resolve(file)}: give it to each shard as its loginServiceSecret`,
+    );
+  await made.listen();
+  return made;
+}
+
+let shards: ShardManager | undefined;
+let forwarder: Forwarder | undefined;
+let service = await start();
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

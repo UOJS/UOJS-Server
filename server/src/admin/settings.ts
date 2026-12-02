@@ -1,0 +1,489 @@
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { loginServiceProblem, parseEraDataDirs, validateConfig, type Config } from '../config.ts';
+
+/**
+ * The server's settings as the admin panel edits them.
+ *
+ * Every setting is described once here: what it is called, what values it
+ * takes, and whether a change takes effect straight away or only after a
+ * restart (ports, folders and the tick length are read once at start-up).
+ * The panel builds its form from this list and the server checks every change
+ * against it, so the two cannot drift apart.
+ *
+ * Changes are written to the config file, which only ever holds what differs
+ * from the defaults. A setting that needs a restart is saved but the running
+ * server keeps its old value, and the panel says so.
+ *
+ * A shard of a login service a host runs for a customer (`hosted` in its
+ * config) has some of them decided by its host: where it listens, the address
+ * players are sent to, its login service, and its folders. Those are neither
+ * offered nor taken, by the panel, the API or the staff tool alike.
+ */
+
+export interface SettingSpec {
+  key: keyof Config;
+  label: string;
+  help: string;
+  section: 'General' | 'Network' | 'Security' | 'Saving' | 'Game data';
+  type: 'text' | 'number' | 'boolean' | 'choice';
+  applies: 'now' | 'restart';
+  /** Changing it asks for the admin's password again: it affects who can reach or control the server. */
+  sensitive?: boolean;
+  /** An empty value is allowed and means "none" (null). */
+  optional?: boolean;
+  choices?: readonly string[];
+  min?: number;
+  max?: number;
+  /** How long a text may be, where the usual 260 characters are too few. */
+  maxLength?: number;
+  /** For a text with a form of its own: throws, saying what is wrong with it. */
+  check?: (text: string) => void;
+  /** A secret: never shown, only replaced. Left empty, it stays as it is. */
+  secret?: boolean;
+  /** On a shard with a login service, the service's setting of the same name is the one that counts. */
+  loginService?: boolean;
+}
+
+export const SETTINGS: readonly SettingSpec[] = [
+  {
+    key: 'serverName',
+    label: 'Shard name',
+    help: 'Shown in the shard list and the welcome message.',
+    section: 'General',
+    type: 'text',
+    applies: 'now',
+  },
+  {
+    key: 'autoCreateAccounts',
+    loginService: true,
+    label: 'Create accounts on first login',
+    help: 'When on, logging in with an unknown name makes a new account. Turn off before opening the shard to strangers.',
+    section: 'General',
+    type: 'boolean',
+    applies: 'now',
+  },
+  {
+    key: 'logLevel',
+    label: 'Log detail',
+    help: 'Which messages are printed and written to the log files.',
+    section: 'General',
+    type: 'choice',
+    choices: ['debug', 'info', 'warn', 'error', 'silent'],
+    applies: 'now',
+  },
+
+  {
+    key: 'host',
+    label: 'Game address to listen on',
+    help: '127.0.0.1 accepts players on this computer only; 0.0.0.0 accepts them from the network.',
+    section: 'Network',
+    type: 'text',
+    applies: 'restart',
+    sensitive: true,
+  },
+  {
+    key: 'port',
+    label: 'Game port',
+    help: 'Login and game traffic share it. 2593 is the usual one.',
+    section: 'Network',
+    type: 'number',
+    min: 1,
+    max: 65535,
+    applies: 'restart',
+    sensitive: true,
+  },
+  {
+    key: 'publicAddress',
+    label: 'Address given to clients',
+    help: 'The IPv4 address players are told to connect to after choosing the shard.',
+    section: 'Network',
+    type: 'text',
+    applies: 'now',
+    // Clients send the account's name and password to wherever this says: whoever sets it decides who is given them.
+    sensitive: true,
+  },
+  {
+    key: 'adminHost',
+    label: 'Admin panel address to listen on',
+    help: 'Keep 127.0.0.1 unless the panel sits behind something that adds encryption.',
+    section: 'Network',
+    type: 'text',
+    applies: 'restart',
+    sensitive: true,
+  },
+  {
+    key: 'adminPort',
+    label: 'Admin panel port',
+    help: 'Leave empty to turn the panel off at the next restart.',
+    section: 'Network',
+    type: 'number',
+    min: 1,
+    max: 65535,
+    optional: true,
+    applies: 'restart',
+    sensitive: true,
+  },
+  {
+    key: 'apiHost',
+    label: 'API address to listen on',
+    help: 'For outside applications. Keep 127.0.0.1 unless the API sits behind something that adds encryption.',
+    section: 'Network',
+    type: 'text',
+    applies: 'restart',
+    sensitive: true,
+  },
+  {
+    key: 'apiPort',
+    label: 'API port',
+    help: 'Leave empty to keep the API off. Keys for it are made in the API section.',
+    section: 'Network',
+    type: 'number',
+    min: 1,
+    max: 65535,
+    optional: true,
+    applies: 'restart',
+    sensitive: true,
+  },
+  {
+    key: 'loginService',
+    label: 'Login service',
+    help: 'The login service this shard shares its accounts and firewall with, as its address for shards (http://127.0.0.1:2600). Players log in to it and pick a shard. Leave empty for a shard that keeps its own accounts. See docs/multiple-shards.md.',
+    section: 'Network',
+    type: 'text',
+    optional: true,
+    applies: 'restart',
+    sensitive: true,
+    check: (text) => {
+      const problem = loginServiceProblem(text);
+      if (problem) throw new Error('give the address, such as http://127.0.0.1:2600');
+    },
+  },
+  {
+    key: 'loginServiceSecret',
+    label: 'Login service secret',
+    help: "The login service's secret (its login.config.json has it), which it lets shards in by.",
+    section: 'Network',
+    type: 'text',
+    optional: true,
+    applies: 'restart',
+    sensitive: true,
+    secret: true,
+  },
+
+  {
+    key: 'accountsPerAddress',
+    loginService: true,
+    label: 'New accounts per address',
+    help: 'How many accounts may be made from one address, counting each account by the address it first logged in from. 0 for no limit. Logins from this computer are under no limit.',
+    section: 'Security',
+    type: 'number',
+    min: 0,
+    max: 1000,
+    applies: 'now',
+  },
+  {
+    key: 'connectionsPerAddress',
+    label: 'Connections per address',
+    help: 'How many connections one address may have open at once; more are turned away as they connect. 0 for no limit.',
+    section: 'Security',
+    type: 'number',
+    min: 0,
+    max: 1000,
+    applies: 'now',
+  },
+  {
+    key: 'throttleFailedLogins',
+    label: 'Slow down failed logins',
+    help: 'After a wrong password from an address, its next login waits: 2 seconds, then 10 after three, 20 after five, a minute after ten, five minutes after fifteen. Forgotten after an hour without one.',
+    section: 'Security',
+    type: 'boolean',
+    applies: 'now',
+  },
+  {
+    key: 'requireClientEncryption',
+    label: 'Require client encryption',
+    help: "Turns away clients without the official client's encryption: ClassicUO, and patched clients. When off, clients with it and without it both log in. Encryption keeps passwords from being read on the way; a client without it sends them as they are. On a shard that shares a login service, this is for the clients sent to it; the service says for itself at the login.",
+    section: 'Security',
+    type: 'boolean',
+    applies: 'now',
+  },
+  {
+    key: 'addressLimitExempt',
+    label: 'Addresses under no limit',
+    help: 'Addresses, blocks (10.0.0.0/8) or patterns (192.168.*) that many players share, such as a proxy, separated by commas. They are under no limit on accounts or connections.',
+    section: 'Security',
+    type: 'text',
+    optional: true,
+    applies: 'now',
+  },
+
+  {
+    key: 'saveIntervalMs',
+    label: 'Write changes every (ms)',
+    help: 'How often changed records are written to the world database. A crash loses at most this much.',
+    section: 'Saving',
+    type: 'number',
+    min: 100,
+    max: 600_000,
+    applies: 'now',
+  },
+  {
+    key: 'backupIntervalMinutes',
+    label: 'Back up every (minutes)',
+    help: '0 turns scheduled backups off.',
+    section: 'Saving',
+    type: 'number',
+    min: 0,
+    max: 10_080,
+    applies: 'now',
+  },
+  {
+    key: 'backupsToKeep',
+    label: 'Backups to keep',
+    help: 'Older ones are deleted when a new one is made.',
+    section: 'Saving',
+    type: 'number',
+    min: 1,
+    max: 1000,
+    applies: 'now',
+  },
+
+  {
+    key: 'uoDataDir',
+    label: 'Client data folder',
+    help: 'The folder holding tiledata.mul and the map files. Without it there is no collision and no map.',
+    section: 'Game data',
+    type: 'text',
+    optional: true,
+    applies: 'restart',
+  },
+  {
+    key: 'eraDataDirs',
+    label: 'Client data folders by era',
+    help: 'For worlds that keep client data of more than one time: an era and its folder as era=folder, joined by semicolons, for example "aos=D:\\UO\\AOS; ml=D:\\UO\\ML". The eras are t2a, uor, td, lbr, aos, se, ml, sa, hs, tol and ej. The world is read from the folder of its era, or of the latest era before it that has one; where none has, from the client data folder above. Players need the same files.',
+    section: 'Game data',
+    type: 'text',
+    optional: true,
+    applies: 'restart',
+    maxLength: 2000,
+    check: (text) => void parseEraDataDirs(text),
+  },
+  {
+    key: 'gameScriptsDir',
+    label: "The game's scripts",
+    help: 'Holds the game\'s own systems as scripts: spells, skills, shops, townsfolk, staff commands. A path that does not start at a drive or a slash is taken from the server\'s folder. Use "Reload scripts" to read it again.',
+    section: 'Game data',
+    type: 'text',
+    optional: true,
+    applies: 'now',
+    // Scripts are code the server runs: where they are read from decides who controls it.
+    sensitive: true,
+  },
+  {
+    key: 'scriptsDir',
+    label: 'Scripts folder',
+    help: 'Holds the scripts for creatures and items. Use "Reload scripts" to read it again without a restart.',
+    section: 'Game data',
+    type: 'text',
+    optional: true,
+    applies: 'now',
+    sensitive: true,
+  },
+  {
+    key: 'contentDir',
+    label: 'Content folder',
+    help: 'Holds the creatures, crafts, towns, spawns and decoration tools/content-extract writes. Use "Reload content" to read it again without a restart.',
+    section: 'Game data',
+    type: 'text',
+    optional: true,
+    applies: 'now',
+  },
+  {
+    key: 'tickMs',
+    label: 'Game tick (ms)',
+    help: 'Length of one tick of the game loop.',
+    section: 'Game data',
+    type: 'number',
+    min: 10,
+    max: 1000,
+    applies: 'restart',
+  },
+];
+
+const BY_KEY = new Map(SETTINGS.map((spec) => [spec.key as string, spec]));
+
+/**
+ * The settings a host decides for a shard it runs for a customer. The game
+ * port is among them: the shard does not know which ports its host lets
+ * players reach, and one saved on a port that is not the host's would not be
+ * started again, with its settings out of reach to put it right.
+ */
+export const HOST_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Config>([
+  'host',
+  'port',
+  'publicAddress',
+  'adminHost',
+  'adminPort',
+  'apiHost',
+  'apiPort',
+  'loginService',
+  'loginServiceSecret',
+  'uoDataDir',
+  'eraDataDirs',
+  'gameScriptsDir',
+  'scriptsDir',
+  'contentDir',
+]);
+
+export class SettingsError extends Error {}
+
+/** Checks one submitted value against its description and returns it in the form the config holds. */
+function parse(spec: SettingSpec, value: unknown): unknown {
+  const empty = value === null || value === undefined || value === '';
+  if (empty) {
+    if (spec.optional) return null;
+    throw new SettingsError(`${spec.label} cannot be empty.`);
+  }
+  if (spec.type === 'boolean') {
+    if (typeof value !== 'boolean') throw new SettingsError(`${spec.label} must be on or off.`);
+    return value;
+  }
+  if (spec.type === 'number') {
+    const number = typeof value === 'number' ? value : Number(value);
+    if (!Number.isInteger(number)) throw new SettingsError(`${spec.label} must be a whole number.`);
+    if (
+      (spec.min !== undefined && number < spec.min) ||
+      (spec.max !== undefined && number > spec.max)
+    ) {
+      throw new SettingsError(`${spec.label} must be between ${spec.min} and ${spec.max}.`);
+    }
+    return number;
+  }
+  if (typeof value !== 'string') throw new SettingsError(`${spec.label} must be text.`);
+  const text = value.trim();
+  if (text.length > (spec.maxLength ?? 260) || /[\u0000-\u001f]/.test(text))
+    throw new SettingsError(`${spec.label} is not valid.`);
+  try {
+    spec.check?.(text);
+  } catch (error) {
+    throw new SettingsError(`${spec.label}: ${(error as Error).message}.`);
+  }
+  if (spec.type === 'choice' && !spec.choices?.includes(text))
+    throw new SettingsError(`${spec.label} must be one of: ${spec.choices?.join(', ')}.`);
+  return text;
+}
+
+export class ConfigStore {
+  /** Values saved for the next restart, by key. */
+  private readonly waiting = new Map<string, unknown>();
+
+  /** The configuration the running server is using. Settings that apply now are changed on it in place. */
+  readonly live: Config;
+  /** The config file, or undefined when the server was started without one (changes then last until restart). */
+  readonly path: string | undefined;
+  /** Called for each setting that was changed on the running server. */
+  private readonly applied: (key: keyof Config) => void;
+
+  constructor(
+    live: Config,
+    path: string | undefined,
+    applied: (key: keyof Config) => void = () => undefined,
+  ) {
+    this.live = live;
+    this.path = path;
+    this.applied = applied;
+  }
+
+  /** Whether a host runs the shard for a customer, and so decides some of its settings. */
+  get hosted(): boolean {
+    return this.live.hosted === true;
+  }
+
+  /** The settings offered: all of them, but for those a hosted shard's host decides. */
+  offered(): readonly SettingSpec[] {
+    return this.hosted ? SETTINGS.filter((spec) => !HOST_SETTINGS.has(spec.key)) : SETTINGS;
+  }
+
+  /** Every setting offered, with its value as it may be shown: a secret only as whether it is set. */
+  shown(): { values: Record<string, unknown>; secretsSet: string[] } {
+    const all = this.values();
+    const values: Record<string, unknown> = {};
+    const secretsSet: string[] = [];
+    for (const spec of this.offered()) {
+      if (spec.secret) {
+        if (all[spec.key]) secretsSet.push(spec.key);
+        values[spec.key] = null;
+      } else values[spec.key] = all[spec.key];
+    }
+    return { values, secretsSet };
+  }
+
+  /** Every setting's value: what the server is running with, or what is saved for the next restart. */
+  values(): Record<string, unknown> {
+    const values: Record<string, unknown> = {};
+    for (const spec of SETTINGS)
+      values[spec.key] = this.waiting.has(spec.key)
+        ? this.waiting.get(spec.key)
+        : this.live[spec.key];
+    return values;
+  }
+
+  get pendingRestart(): string[] {
+    return [...this.waiting.keys()];
+  }
+
+  /** Whether any of these settings needs the admin's password again. */
+  touchesSensitive(changes: Record<string, unknown>): boolean {
+    return Object.keys(changes).some((key) => BY_KEY.get(key)?.sensitive === true);
+  }
+
+  /** Checks and saves a set of changes. Nothing is changed unless all of them are valid. */
+  update(changes: Record<string, unknown>): { now: string[]; afterRestart: string[] } {
+    const parsed = new Map<SettingSpec, unknown>();
+    for (const [key, value] of Object.entries(changes)) {
+      const spec = BY_KEY.get(key);
+      if (!spec) throw new SettingsError(`"${key}" is not a setting.`);
+      if (this.hosted && HOST_SETTINGS.has(spec.key))
+        throw new SettingsError(`${spec.label} is not changed here: your host decides it.`);
+      // A secret is never shown, so one left empty is one left as it is.
+      if (spec.secret && (value === null || value === undefined || value === '')) continue;
+      const next = parse(spec, value);
+      if (next !== this.values()[key]) parsed.set(spec, next);
+    }
+
+    const next = { ...this.live, ...this.values() } as Record<string, unknown>;
+    for (const [spec, value] of parsed) next[spec.key] = value;
+    try {
+      validateConfig(next as unknown as Config);
+    } catch (error) {
+      throw new SettingsError(error instanceof Error ? error.message : String(error));
+    }
+
+    this.writeFile(Object.fromEntries([...parsed].map(([spec, value]) => [spec.key, value])));
+    const result = { now: [] as string[], afterRestart: [] as string[] };
+    for (const [spec, value] of parsed) {
+      if (spec.applies === 'now') {
+        (this.live as unknown as Record<string, unknown>)[spec.key] = value;
+        this.applied(spec.key);
+        result.now.push(spec.label);
+      } else {
+        // Saved, but if it has been set back to what is running there is nothing left to wait for.
+        if (value === this.live[spec.key]) this.waiting.delete(spec.key);
+        else this.waiting.set(spec.key, value);
+        result.afterRestart.push(spec.label);
+      }
+    }
+    return result;
+  }
+
+  /** Merges changes into the config file, leaving everything else in it as it was. */
+  private writeFile(changes: Record<string, unknown>): void {
+    if (!this.path || Object.keys(changes).length === 0) return;
+    const current = existsSync(this.path)
+      ? (JSON.parse(readFileSync(this.path, 'utf8')) as Record<string, unknown>)
+      : {};
+    const temp = `${this.path}.tmp`;
+    writeFileSync(temp, `${JSON.stringify({ ...current, ...changes }, null, 2)}\n`);
+    renameSync(temp, this.path);
+  }
+}

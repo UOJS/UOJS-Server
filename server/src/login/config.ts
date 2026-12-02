@@ -1,0 +1,185 @@
+import { readFileSync, writeFileSync } from 'node:fs';
+import { isIPv4 } from 'node:net';
+import { randomBytes } from 'node:crypto';
+import type { LogLevel } from '../log.ts';
+
+/** The login service's settings, read from `login.config.json` (see docs/multiple-shards.md). */
+export interface LoginConfig {
+  /** Interface players' clients log in on. Keep 127.0.0.1 until the shards are ready to be exposed. */
+  host: string;
+  /** Port players' clients log in on: the one they already use, 2593 as a rule. 0 picks a free port. */
+  port: number;
+  /** Interface the shards reach the service on. It speaks plain HTTP: keep it on this machine or a private network. */
+  serviceHost: string;
+  /** Port the shards reach the service on. 0 picks a free port. */
+  servicePort: number;
+  /** What the shards must show to be let in. Left out, one is made and written to the config file. */
+  secret: string;
+  /** Where its accounts, backups and log are kept. */
+  dataDir: string;
+  /** Create an account the first time an unknown name logs in. Turn off before going public. */
+  autoCreateAccounts: boolean;
+  /** New accounts one address may make; 0 for no limit. This machine's own address is under none. */
+  accountsPerAddress: number;
+  /** Connections one address may have open to the service at once; 0 for no limit. */
+  connectionsPerAddress: number;
+  /** Each failed login from an address makes the next one from there wait, longer the more there are. */
+  throttleFailedLogins: boolean;
+  /** Addresses, blocks or patterns under no limit on accounts or connections, separated by commas. */
+  addressLimitExempt: string;
+  /** Turns away clients without the official client's encryption, at the login. */
+  requireClientEncryption: boolean;
+  /** How often a backup copy of the accounts is made, in minutes. 0 turns backups off. */
+  backupIntervalMinutes: number;
+  /** How many backup copies to keep. */
+  backupsToKeep: number;
+  /** Port of the admin panel that covers every shard, or null to leave it off. */
+  panelPort: number | null;
+  /** Interface the panel listens on. Keep 127.0.0.1 unless it sits behind something that adds TLS. */
+  panelHost: string;
+  /** Port of the API for outside applications that covers every shard, or null to leave it off. */
+  apiPort: number | null;
+  /** Interface the API listens on. */
+  apiHost: string;
+  /** Where the shards the service makes and runs are kept, a folder each, from the server folder. */
+  shardsDir: string;
+  logLevel: LogLevel;
+}
+
+/**
+ * The service's settings its admins may change on the panel: each applies at
+ * once, and is written to the config file. The rest (ports, folders, the
+ * secret) are changed in the file, and read when the service starts.
+ */
+export const LOGIN_SETTINGS: readonly {
+  key: keyof LoginConfig;
+  label: string;
+  help: string;
+  type: 'boolean' | 'number' | 'text';
+  /** Read when the service starts: saved, and taken up when it is restarted. */
+  restart?: true;
+}[] = [
+  {
+    key: 'host',
+    label: 'Where players log in',
+    help: '127.0.0.1 for this computer only; 0.0.0.0 for every network it is on. Takes effect when the service is restarted.',
+    type: 'text',
+    restart: true,
+  },
+  {
+    key: 'autoCreateAccounts',
+    label: 'Create accounts on first login',
+    help: 'When on, logging in with an unknown name makes a new account, for every shard. Turn off before opening the shards to strangers.',
+    type: 'boolean',
+  },
+  {
+    key: 'accountsPerAddress',
+    label: 'New accounts per address',
+    help: 'How many accounts may be made from one address, counting each by the address it first logged in from. 0 for no limit.',
+    type: 'number',
+  },
+  {
+    key: 'connectionsPerAddress',
+    label: 'Connections per address',
+    help: 'How many connections one address may have open to the login service at once. 0 for no limit.',
+    type: 'number',
+  },
+  {
+    key: 'throttleFailedLogins',
+    label: 'Slow down failed logins',
+    help: 'After a wrong password from an address, its next login waits, longer the more there are.',
+    type: 'boolean',
+  },
+  {
+    key: 'addressLimitExempt',
+    label: 'Addresses under no limit',
+    help: 'Addresses, blocks (10.0.0.0/8) or patterns (192.168.*) under no limit on accounts or connections, separated by commas.',
+    type: 'text',
+  },
+  {
+    key: 'requireClientEncryption',
+    label: 'Require client encryption',
+    help: "Turns away clients without the official client's encryption (ClassicUO, patched clients) at the login. When off, both log in. Each shard says for itself whether it requires it of the clients sent to it.",
+    type: 'boolean',
+  },
+  {
+    key: 'backupsToKeep',
+    label: 'Backups to keep',
+    help: 'How many backup copies of the accounts to keep.',
+    type: 'number',
+  },
+];
+
+export const defaultLoginConfig: LoginConfig = {
+  host: '127.0.0.1',
+  port: 2593,
+  serviceHost: '127.0.0.1',
+  servicePort: 2600,
+  secret: '',
+  dataDir: 'login-data',
+  autoCreateAccounts: true,
+  accountsPerAddress: 1,
+  connectionsPerAddress: 10,
+  throttleFailedLogins: true,
+  addressLimitExempt: '',
+  requireClientEncryption: false,
+  backupIntervalMinutes: 60,
+  backupsToKeep: 5,
+  panelPort: null,
+  panelHost: '127.0.0.1',
+  apiPort: null,
+  apiHost: '127.0.0.1',
+  shardsDir: 'shards',
+  logLevel: 'info',
+};
+
+/** The shortest secret taken: one a shard could not be made to guess. */
+const SHORTEST_SECRET = 16;
+
+export function validateLoginConfig(config: LoginConfig): LoginConfig {
+  for (const key of ['port', 'servicePort', 'panelPort', 'apiPort'] as const) {
+    const port = config[key];
+    if (port === null && (key === 'panelPort' || key === 'apiPort')) continue;
+    if (!Number.isInteger(port) || port === null || port < 0 || port > 65535)
+      throw new Error(`${key} must be 0-65535, got ${port}`);
+  }
+  for (const key of ['host', 'serviceHost', 'panelHost', 'apiHost'] as const) {
+    if (!isIPv4(config[key]))
+      throw new Error(`${key} must be an IPv4 address, got "${config[key]}"`);
+  }
+  if (config.secret.length < SHORTEST_SECRET)
+    throw new Error(`secret must be at least ${SHORTEST_SECRET} characters`);
+  for (const key of [
+    'accountsPerAddress',
+    'connectionsPerAddress',
+    'backupIntervalMinutes',
+    'backupsToKeep',
+  ] as const) {
+    if (!Number.isInteger(config[key]) || config[key] < 0)
+      throw new Error(`${key} must be a whole number, 0 or more`);
+  }
+  return config;
+}
+
+/**
+ * Loads `login.config.json` over the defaults. Without a secret, one is made
+ * and written to the file, and `madeSecret` says so: the shards need it too.
+ */
+export function loadLoginConfig(path = 'login.config.json'): {
+  config: LoginConfig;
+  madeSecret: boolean;
+} {
+  let overrides: Partial<LoginConfig> = {};
+  try {
+    overrides = JSON.parse(readFileSync(path, 'utf8')) as Partial<LoginConfig>;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+  }
+  let madeSecret = false;
+  if (!overrides.secret) {
+    overrides = { ...overrides, secret: randomBytes(24).toString('base64url') };
+    writeFileSync(path, `${JSON.stringify(overrides, null, 2)}\n`);
+    madeSecret = true;
+  }
+  return { config: validateLoginConfig({ ...defaultLoginConfig, ...overrides }), madeSecret };
+}

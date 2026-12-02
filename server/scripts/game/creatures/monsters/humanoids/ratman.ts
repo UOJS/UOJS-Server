@@ -1,0 +1,34 @@
+import { creature, lootPack } from '@uojs/server/scripting';
+
+/**
+ * A ratman. Goes for people on sight.
+ * Its body yields 8 hides. It rummages through corpses.
+ *
+ * Its numbers can be changed from the panel's Scripts page without touching this file.
+ */
+export default creature('ratman', {
+  name: 'a ratman',
+  bodies: [42],
+  hits: [58, 72],
+  damage: [4, 5],
+  str: 108,
+  dex: 91,
+  int: 48,
+  stepSeconds: 0.4,
+  wrestling: 63,
+  tactics: 63,
+  skills: { 'Resisting Spells': 47.6 },
+  armor: 28,
+  resists: {
+    physical: [25, 30],
+    fire: [10, 20],
+    cold: [10, 20],
+    poison: [10, 20],
+    energy: [10, 20],
+  },
+  aggroRange: 10,
+  rummages: true,
+  carves: { hides: 8 },
+  sound: 437,
+  loot: [...lootPack('meager')],
+});

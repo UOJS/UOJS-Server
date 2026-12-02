@@ -1,0 +1,163 @@
+=== a sheet > lays out every part as the Canvas it stands for, in the order drawn
+{ resizepic 0 0 5054 300 200 }{ text 10 10 53 0 }{ xmfhtmlgumpcolor 10 30 100 20 1011036 0 0 32767 }{ xmfhtmltok 10 50 100 20 1 0 0 1114513 @#1011036@ }{ htmlgump 10 70 100 40 1 1 1 }{ gumppic 10 110 9781 hue=5 }{ gumppictiled 10 120 50 10 2624 }{ checkertrans 10 120 50 10 }{ resizepic 150 10 9350 100 100 }{ tilepichue 150 120 3922 33 }{ itemproperty #1 }{ button 150 150 4005 4007 1 0 1 }{ tooltip 1011036 }{ button 190 150 4005 4007 1 0 9 }{ textentry 10 150 100 20 0 1 2 }{ checkbox 10 170 210 211 1 1 }{ group 1 }{ radio 120 170 208 209 1 2 }{ page 1 }{ button 250 170 4014 4016 0 2 0 }{ text 0 0 0 3 }
+{"type":20487,"at":[40,50],"lines":["Words","<b>bold</b>","Pat","raw"]}
+{ resizepic 0 0 5054 300 200 }{ text 10 10 53 0 }{ xmfhtmlgumpcolor 10 30 100 20 1011036 0 0 32767 }{ xmfhtmltok 10 50 100 20 1 0 0 1114513 @#1011036@ }{ htmlgump 10 70 100 40 1 1 1 }{ gumppic 10 110 9781 hue=5 }{ gumppictiled 10 120 50 10 2624 }{ checkertrans 10 120 50 10 }{ resizepic 150 10 9350 100 100 }{ tilepichue 150 120 3922 33 }{ itemproperty #1 }{ button 150 150 4005 4007 1 0 1 }{ tooltip 1011036 }{ button 190 150 4005 4007 1 0 9 }{ textentry 10 150 100 20 0 1 2 }{ checkbox 10 170 210 211 1 1 }{ group 1 }{ radio 120 170 208 209 1 2 }{ page 1 }{ button 250 170 4014 4016 0 2 0 }{ text 0 0 0 3 }
+{"type":20487,"at":[40,50],"lines":["Words","<b>bold</b>","Pat","raw"]}
+
+=== a sheet > answers with what the button pressed stands for, and what was typed and ticked; nothing for a close or a button not its own
+{ resizepic 0 0 5054 200 100 }{ textentry 10 10 100 20 0 1 0 }{ checkbox 10 40 210 211 0 1 }{ button 10 70 4005 4007 1 0 1 }{ button 60 70 4005 4007 1 0 2 }{ button 110 70 4005 4007 1 0 3 }
+{"type":8194,"at":[120,120],"lines":[""]}
+{ resizepic 0 0 5054 200 100 }{ textentry 10 10 100 20 0 1 0 }{ checkbox 10 40 210 211 0 1 }{ button 10 70 4005 4007 1 0 1 }{ button 60 70 4005 4007 1 0 2 }{ button 110 70 4005 4007 1 0 3 }
+{"type":8194,"at":[120,120],"lines":[""]}
+{ resizepic 0 0 5054 200 100 }{ textentry 10 10 100 20 0 1 0 }{ checkbox 10 40 210 211 0 1 }{ button 10 70 4005 4007 1 0 1 }{ button 60 70 4005 4007 1 0 2 }{ button 110 70 4005 4007 1 0 3 }
+{"type":8194,"at":[120,120],"lines":[""]}
+{ resizepic 0 0 5054 200 100 }{ textentry 10 10 100 20 0 1 0 }{ checkbox 10 40 210 211 0 1 }{ button 10 70 4005 4007 1 0 1 }{ button 60 70 4005 4007 1 0 2 }{ button 110 70 4005 4007 1 0 3 }
+{"type":8194,"at":[120,120],"lines":[""]}
+
+=== a sheet > showThen gives a way to take it away, told as a close; one with no client is answered with nothing at once
+{ resizepic 0 0 5054 100 60 }{ button 10 10 4005 4007 1 0 1 }
+{"type":20483,"at":[120,120],"lines":[]}
+
+=== a sheet > framed has a title on parchment; darkPanel is the see-through dark panel
+{ resizepic 0 0 5054 300 100 }{ htmlgump 20 15 260 20 0 0 0 }
+{"type":8194,"at":[120,120],"lines":["<CENTER>Hello</CENTER>"]}
+{ resizepic 0 0 5054 300 100 }{ htmlgump 20 15 260 20 0 0 0 }
+{"type":8194,"at":[120,120],"lines":["<CENTER>Hello</CENTER>"]}
+{ resizepic 0 0 5054 300 100 }{ xmfhtmlgumpcolor 20 15 260 20 1011036 0 0 32767 }
+{"type":8194,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 300 100 }{ xmfhtmlgumpcolor 20 15 260 20 1011036 0 0 32767 }
+{"type":8194,"at":[120,120],"lines":[]}
+{ gumppictiled 5 6 70 80 2624 }{ checkertrans 5 6 70 80 }
+{"type":8194,"at":[120,120],"lines":[]}
+{ gumppictiled 5 6 70 80 2624 }{ checkertrans 5 6 70 80 }
+{"type":8194,"at":[120,120],"lines":[]}
+
+=== a live window > is drawn again from the state its answer gives, in place of the one before, until it is left closed
+{ resizepic 0 0 5054 200 100 }{ text 10 10 0 0 }{ button 10 40 4005 4007 1 0 1 }{ button 60 40 4005 4007 1 0 2 }
+{"type":20485,"at":[120,120],"lines":["count 1"]}
+{ resizepic 0 0 5054 200 100 }{ text 10 10 0 0 }{ button 10 40 4005 4007 1 0 1 }{ button 60 40 4005 4007 1 0 2 }
+{"type":20485,"at":[120,120],"lines":["count 2"]}
+{ resizepic 0 0 5054 200 100 }{ text 10 10 0 0 }{ button 10 40 4005 4007 1 0 1 }{ button 60 40 4005 4007 1 0 2 }
+{"type":20485,"at":[120,120],"lines":["count 3"]}
+{ resizepic 0 0 5054 200 100 }{ text 10 10 0 0 }{ button 10 40 4005 4007 1 0 1 }{ button 60 40 4005 4007 1 0 2 }
+{"type":20485,"at":[120,120],"lines":["count 3"]}
+
+=== a live window > show() draws it again from outside as what it shows changes; close() takes it away untold
+{ resizepic 0 0 5054 200 100 }{ text 10 10 0 0 }{ button 10 40 4005 4007 1 0 1 }
+{"type":20486,"at":[120,120],"lines":["gold 10"]}
+{ resizepic 0 0 5054 200 100 }{ text 10 10 0 0 }{ button 10 40 4005 4007 1 0 1 }
+{"type":20486,"at":[120,120],"lines":["gold 25"]}
+
+=== a live window > a drawing of nothing shows none and takes the one open away; one of another kind takes the old away
+{ resizepic 0 0 5054 100 60 }{ button 10 10 4005 4007 1 0 1 }
+{"type":20481,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 100 60 }{ button 10 10 4005 4007 1 0 1 }
+{"type":20482,"at":[120,120],"lines":[]}
+
+=== pages > page buttons stand for the page they turn to, previous first unless next is
+{ resizepic 0 0 5054 200 100 }{ button 10 80 4014 4016 1 0 1 }{ text 45 80 0 0 }{ button 150 80 4005 4007 1 0 2 }
+{"type":8194,"at":[120,120],"lines":["Back"]}
+{ resizepic 0 0 5054 200 100 }{ button 10 80 4014 4016 1 0 1 }{ text 45 80 0 0 }{ button 150 80 4005 4007 1 0 2 }
+{"type":8194,"at":[120,120],"lines":["Back"]}
+{ resizepic 0 0 5054 200 100 }{ button 10 80 4014 4016 1 0 1 }{ text 45 80 0 0 }{ button 150 80 4005 4007 1 0 2 }
+{"type":8194,"at":[120,120],"lines":["Back"]}
+
+=== pages > pages the client turns itself: each after its page mark, with turns to the pages beside it
+{ resizepic 0 0 5054 200 100 }{ text 10 5 0 0 }{ page 1 }{ text 10 20 0 1 }{ text 10 40 0 2 }{ button 150 80 4005 4007 0 2 0 }{ page 2 }{ text 10 20 0 3 }{ button 10 80 5603 5607 0 1 0 }
+{"type":8194,"at":[120,120],"lines":["every page","a","b","c"]}
+{ resizepic 0 0 5054 200 100 }{ text 10 5 0 0 }{ page 1 }{ text 10 20 0 1 }{ text 10 40 0 2 }{ button 150 80 4005 4007 0 2 0 }{ page 2 }{ text 10 20 0 3 }{ button 10 80 5603 5607 0 1 0 }
+{"type":8194,"at":[120,120],"lines":["every page","a","b","c"]}
+
+=== a table > titles at their y, then a row of cells for each, column by column, words as wide as their column
+{ resizepic 0 0 5054 300 200 }{ text 10 10 53 0 }{ xmfhtmlgumpcolor 140 10 80 18 1062218 0 0 32767 }{ tilepic 10 42 3922 }{ text 40 40 0 1 }{ xmfhtmltok 140 40 80 30 0 0 0 1114513 @20@ }{ tilepic 10 72 3922 }{ text 40 70 0 2 }{ xmfhtmltok 140 70 80 30 0 0 0 1114513 @55@ }{ button 230 70 4005 4007 1 0 1 }
+{"type":8194,"at":[120,120],"lines":["Item","a dagger","a sword"]}
+{ resizepic 0 0 5054 300 200 }{ text 10 10 53 0 }{ xmfhtmlgumpcolor 140 10 80 18 1062218 0 0 32767 }{ tilepic 10 42 3922 }{ text 40 40 0 1 }{ xmfhtmltok 140 40 80 30 0 0 0 1114513 @20@ }{ tilepic 10 72 3922 }{ text 40 70 0 2 }{ xmfhtmltok 140 70 80 30 0 0 0 1114513 @55@ }{ button 230 70 4005 4007 1 0 1 }
+{"type":8194,"at":[120,120],"lines":["Item","a dagger","a sword"]}
+{ resizepic 0 0 5054 300 200 }{ text 10 10 53 0 }{ xmfhtmlgumpcolor 140 10 80 18 1062218 0 0 32767 }{ tilepic 10 42 3922 }{ text 40 40 0 1 }{ xmfhtmltok 140 40 80 30 0 0 0 1114513 @20@ }{ tilepic 10 72 3922 }{ text 40 70 0 2 }{ xmfhtmltok 140 70 80 30 0 0 0 1114513 @55@ }{ button 230 70 4005 4007 1 0 1 }
+{"type":8194,"at":[120,120],"lines":["Item","a dagger","a sword"]}
+
+=== a confirmation > plain: parchment, the words, the picture, OKAY and CANCEL; agreed only by OKAY
+{ resizepic 0 0 5054 320 235 }{ htmlgump 20 15 280 20 0 0 0 }{ htmlgump 90 45 210 140 1 0 0 }{ tilepic 25 55 3922 }{ button 20 195 4023 4025 1 0 1 }{ xmfhtmlgump 55 197 100 20 1011036 0 0 }{ button 180 195 4017 4019 1 0 2 }{ xmfhtmlgump 215 197 100 20 1011012 0 0 }
+{"type":8194,"at":[120,120],"lines":["Dye it?","It cannot be undone."]}
+{ resizepic 0 0 5054 320 235 }{ htmlgump 20 15 280 20 0 0 0 }{ htmlgump 90 45 210 140 1 0 0 }{ tilepic 25 55 3922 }{ button 20 195 4023 4025 1 0 1 }{ xmfhtmlgump 55 197 100 20 1011036 0 0 }{ button 180 195 4017 4019 1 0 2 }{ xmfhtmlgump 215 197 100 20 1011012 0 0 }
+{"type":8194,"at":[120,120],"lines":["Dye it?","It cannot be undone."]}
+{ resizepic 0 0 5054 320 235 }{ htmlgump 20 15 280 20 0 0 0 }{ htmlgump 90 45 210 140 1 0 0 }{ tilepic 25 55 3922 }{ button 20 195 4023 4025 1 0 1 }{ xmfhtmlgump 55 197 100 20 1011036 0 0 }{ button 180 195 4017 4019 1 0 2 }{ xmfhtmlgump 215 197 100 20 1011012 0 0 }
+{"type":8194,"at":[120,120],"lines":["Dye it?","It cannot be undone."]}
+{ resizepic 0 0 5054 320 235 }{ htmlgump 20 15 280 20 0 0 0 }{ htmlgump 90 45 210 140 1 0 0 }{ tilepic 25 55 3922 }{ button 20 195 4023 4025 1 0 1 }{ xmfhtmlgump 55 197 100 20 1011036 0 0 }{ button 180 195 4017 4019 1 0 2 }{ xmfhtmlgump 215 197 100 20 1011012 0 0 }
+{"type":8194,"at":[120,120],"lines":["Dye it?","It cannot be undone."]}
+{ resizepic 0 0 5054 320 235 }{ htmlgump 20 15 280 20 0 0 0 }{ htmlgump 90 45 210 140 1 0 0 }{ tilepic 25 55 3922 }{ button 20 195 4023 4025 1 0 1 }{ xmfhtmlgump 55 197 100 20 1011036 0 0 }{ button 180 195 4017 4019 1 0 2 }{ xmfhtmlgump 215 197 100 20 1011012 0 0 }
+{"type":8194,"at":[120,120],"lines":["Dye it?","It cannot be undone."]}
+
+=== a confirmation > accept: High Seas' dark window as the vendor search's map sends it
+{ resizepic 0 0 30546 414 214 }{ xmfhtmltok 27 47 380 80 0 0 20083 1154635 @1000	Katrin	30@ }{ button 7 167 30535 30535 1 0 1 }{ xmfhtmlgumpcolor 47 167 100 40 1150300 0 0 20083 }{ button 377 167 30534 30534 1 0 2 }{ xmfhtmltok 267 167 100 40 0 0 20083 1114514 @#1150299@ }
+{"type":21486,"at":[10,10],"lines":[]}
+{ resizepic 0 0 30546 414 214 }{ xmfhtmltok 27 47 380 80 0 0 20083 1154635 @1000	Katrin	30@ }{ button 7 167 30535 30535 1 0 1 }{ xmfhtmlgumpcolor 47 167 100 40 1150300 0 0 20083 }{ button 377 167 30534 30534 1 0 2 }{ xmfhtmltok 267 167 100 40 0 0 20083 1114514 @#1150299@ }
+{"type":21486,"at":[10,10],"lines":[]}
+{ resizepic 0 0 30546 414 214 }{ htmlgump 27 47 380 80 0 0 0 }{ button 7 167 30535 30535 1 0 1 }{ xmfhtmlgumpcolor 47 167 100 40 1150300 0 0 65535 }{ button 377 167 30534 30534 1 0 2 }{ xmfhtmltok 267 167 100 40 0 0 65535 1114514 @#1150299@ }
+{"type":8194,"at":[10,10],"lines":["<BASEFONT COLOR=#ffffff>Go?</BASEFONT>"]}
+
+=== a confirmation > reward: the collections' Confirm Selection, agreed by OK with Yes chosen
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1074975 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }{ tilepichue 150 100 7956 1152 }
+{"type":48162,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1074975 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }{ tilepichue 150 100 7956 1152 }
+{"type":48162,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ gumppic 0 15 10152 }{ gumppictiled 0 30 17 200 10151 }{ gumppic 0 230 10154 }{ gumppic 15 230 10252 }{ gumppictiled 30 0 300 17 10250 }{ gumppic 315 0 10254 }{ gumppic 15 244 10252 }{ gumppictiled 30 244 300 17 10250 }{ gumppic 315 244 10254 }{ gumppic 330 15 10152 }{ gumppictiled 330 30 17 200 10151 }{ gumppic 330 230 10154 }{ gumppic 333 2 10006 }{ gumppic 315 248 10006 }{ gumppic 2 248 10006 }{ gumppic 2 2 10006 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ gumppic 25 40 3007 }{ xmfhtmlgumpcolor 25 55 300 120 1074975 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }{ tilepichue 150 100 7956 1152 }
+{"type":48162,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ gumppic 0 15 10152 }{ gumppictiled 0 30 17 200 10151 }{ gumppic 0 230 10154 }{ gumppic 15 230 10252 }{ gumppictiled 30 0 300 17 10250 }{ gumppic 315 0 10254 }{ gumppic 15 244 10252 }{ gumppictiled 30 244 300 17 10250 }{ gumppic 315 244 10254 }{ gumppic 330 15 10152 }{ gumppictiled 330 30 17 200 10151 }{ gumppic 330 230 10154 }{ gumppic 333 2 10006 }{ gumppic 315 248 10006 }{ gumppic 2 248 10006 }{ gumppic 2 2 10006 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ gumppic 25 40 3007 }{ xmfhtmlgumpcolor 25 55 300 120 1074975 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }{ tilepichue 150 100 7956 1152 }
+{"type":48162,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1074975 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }{ tilepichue 150 100 7956 1152 }
+{"type":48162,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1074975 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }{ tilepichue 150 100 7956 1152 }
+{"type":48162,"at":[120,50],"lines":[]}
+
+=== choices and the Set Access window > house: as the bulk order book's was written by hand, the level in force lit, answered by the level
+{ resizepic 0 0 5054 220 160 }{ gumppictiled 10 10 200 20 5124 }{ gumppictiled 10 40 200 20 5124 }{ gumppictiled 10 70 200 80 5124 }{ checkertrans 10 10 200 140 }{ xmfhtmlgumpcolor 10 10 200 20 1061276 0 0 32767 }{ xmfhtmlgumpcolor 10 40 100 20 1041474 0 0 32767 }{ text 110 40 1152 0 }{ button 10 70 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 45 70 150 20 1061277 0 0 32767 }{ button 10 90 4005 4007 1 0 2 }{ xmfhtmlgumpcolor 45 90 150 20 1061278 0 0 32767 }{ button 10 110 4006 4007 1 0 3 }{ xmfhtmlgumpcolor 45 110 150 20 1061279 0 0 32536 }{ button 10 130 4005 4007 1 0 4 }{ xmfhtmlgumpcolor 45 130 150 20 1061626 0 0 32767 }
+{"type":29275,"at":[50,50],"lines":["Pat"]}
+{ resizepic 0 0 5054 220 160 }{ gumppictiled 10 10 200 20 5124 }{ gumppictiled 10 40 200 20 5124 }{ gumppictiled 10 70 200 80 5124 }{ checkertrans 10 10 200 140 }{ xmfhtmlgumpcolor 10 10 200 20 1061276 0 0 32767 }{ xmfhtmlgumpcolor 10 40 100 20 1041474 0 0 32767 }{ text 110 40 1152 0 }{ button 10 70 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 45 70 150 20 1061277 0 0 32767 }{ button 10 90 4005 4007 1 0 2 }{ xmfhtmlgumpcolor 45 90 150 20 1061278 0 0 32767 }{ button 10 110 4006 4007 1 0 3 }{ xmfhtmlgumpcolor 45 110 150 20 1061279 0 0 32536 }{ button 10 130 4005 4007 1 0 4 }{ xmfhtmlgumpcolor 45 130 150 20 1061626 0 0 32767 }
+{"type":29275,"at":[50,50],"lines":["Pat"]}
+{ resizepic 0 0 5054 220 160 }{ gumppictiled 10 10 200 20 5124 }{ gumppictiled 10 40 200 20 5124 }{ gumppictiled 10 70 200 80 5124 }{ checkertrans 10 10 200 140 }{ xmfhtmlgumpcolor 10 10 200 20 1061276 0 0 32767 }{ xmfhtmlgumpcolor 10 40 100 20 1041474 0 0 32767 }{ text 110 40 1152 0 }{ button 10 70 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 45 70 150 20 1061277 0 0 32767 }{ button 10 90 4005 4007 1 0 2 }{ xmfhtmlgumpcolor 45 90 150 20 1061278 0 0 32767 }{ button 10 110 4006 4007 1 0 3 }{ xmfhtmlgumpcolor 45 110 150 20 1061279 0 0 32536 }{ button 10 130 4005 4007 1 0 4 }{ xmfhtmlgumpcolor 45 130 150 20 1061626 0 0 32767 }
+{"type":29275,"at":[50,50],"lines":["Pat"]}
+
+=== choices and the Set Access window > simple: as the seed box's was written by hand
+{ resizepic 0 0 5054 220 180 }{ resizepic 0 0 5054 220 180 }{ xmfhtmlgumpcolor 10 10 200 20 1061276 0 0 32767 }{ button 10 40 4006 4007 1 0 1 }{ xmfhtmlgumpcolor 45 40 150 20 1061277 0 0 32536 }{ button 10 65 4005 4007 1 0 2 }{ xmfhtmlgumpcolor 45 65 150 20 1061278 0 0 32767 }{ button 10 90 4005 4007 1 0 3 }{ xmfhtmlgumpcolor 45 90 150 20 1061279 0 0 32767 }{ button 10 115 4005 4007 1 0 4 }{ xmfhtmlgumpcolor 45 115 150 20 1061626 0 0 32767 }
+{"type":43955,"at":[50,50],"lines":[]}
+{ resizepic 0 0 5054 220 180 }{ resizepic 0 0 5054 220 180 }{ xmfhtmlgumpcolor 10 10 200 20 1061276 0 0 32767 }{ button 10 40 4006 4007 1 0 1 }{ xmfhtmlgumpcolor 45 40 150 20 1061277 0 0 32536 }{ button 10 65 4005 4007 1 0 2 }{ xmfhtmlgumpcolor 45 65 150 20 1061278 0 0 32767 }{ button 10 90 4005 4007 1 0 3 }{ xmfhtmlgumpcolor 45 90 150 20 1061279 0 0 32767 }{ button 10 115 4005 4007 1 0 4 }{ xmfhtmlgumpcolor 45 115 150 20 1061626 0 0 32767 }
+{"type":43955,"at":[50,50],"lines":[]}
+
+=== a number picker > steps within its least and most, drawn again each step, and gives the number when done
+{ resizepic 0 0 5054 240 140 }{ htmlgump 20 15 200 20 0 0 0 }{ text 20 45 53 1 }{ text 120 45 0 2 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 3 }{ text 53 73 0 4 }{ text 83 73 0 5 }{ text 113 73 0 6 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["How many?","5","(0 - 12)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ htmlgump 20 15 200 20 0 0 0 }{ text 20 45 53 1 }{ text 120 45 0 2 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 3 }{ text 53 73 0 4 }{ text 83 73 0 5 }{ text 113 73 0 6 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["How many?","10","(0 - 12)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ htmlgump 20 15 200 20 0 0 0 }{ text 20 45 53 1 }{ text 120 45 0 2 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 3 }{ text 53 73 0 4 }{ text 83 73 0 5 }{ text 113 73 0 6 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["How many?","12","(0 - 12)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["5","(2 - 12)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["4","(2 - 12)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["2","(2 - 12)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["5","(0 - 40)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["40","(0 - 40)","<<","<",">",">>"]}
+{ resizepic 0 0 5054 240 140 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ button 160 105 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["5","(0 - 9)","<<","<",">",">>"]}
+
+=== a number picker > a number typed is taken with any button
+{ resizepic 0 0 5054 240 170 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ resizepic 20 105 9350 120 22 }{ textentry 22 106 116 20 0 1 6 }{ button 160 135 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["1","(0 - 100)","<<","<",">",">>","1"]}
+{ resizepic 0 0 5054 240 170 }{ text 20 45 53 0 }{ text 120 45 0 1 }{ button 20 75 5220 5220 1 0 1 }{ button 50 75 5220 5220 1 0 2 }{ button 80 75 5220 5220 1 0 3 }{ button 110 75 5220 5220 1 0 4 }{ text 23 73 0 2 }{ text 53 73 0 3 }{ text 83 73 0 4 }{ text 113 73 0 5 }{ resizepic 20 105 9350 120 22 }{ textentry 22 106 116 20 0 1 6 }{ button 160 135 4023 4025 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["42","(0 - 100)","<<","<",">",">>","42"]}
+
+=== a number picker > a look of its own, drawn by the script; nothing drawn shows none
+{ text 87 274 53 0 }{ button 105 230 5220 5220 1 0 1 }{ button 126 230 5220 5220 1 0 2 }{ button 147 230 5220 5220 1 0 3 }{ button 168 230 5220 5220 1 0 4 }{ text 108 228 0 1 }{ text 129 228 0 2 }{ text 150 228 0 3 }{ text 171 228 0 4 }{ button 217 272 4023 4024 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["100","<<","<",">",">>"]}
+{ text 87 274 53 0 }{ button 105 230 5220 5220 1 0 1 }{ button 126 230 5220 5220 1 0 2 }{ button 147 230 5220 5220 1 0 3 }{ button 168 230 5220 5220 1 0 4 }{ text 108 228 0 1 }{ text 129 228 0 2 }{ text 150 228 0 3 }{ text 171 228 0 4 }{ button 217 272 4023 4024 1 0 5 }
+{"type":8194,"at":[120,120],"lines":["200","<<","<",">",">>"]}
+
+=== tabs > each tab over a page of its own, the open one lit and the others turning to theirs
+{ resizepic 0 0 5054 300 200 }{ button 250 170 4005 4007 1 0 1 }{ page 1 }{ gumppic 10 10 4006 }{ text 45 11 53 0 }{ button 110 10 4005 4007 0 2 0 }{ text 145 11 0 1 }{ text 10 40 0 2 }{ page 2 }{ button 10 10 4005 4007 0 1 0 }{ text 45 11 0 3 }{ gumppic 110 10 4006 }{ text 145 11 53 4 }{ text 10 40 0 5 }
+{"type":8194,"at":[120,120],"lines":["Skills","Stats","the skills","Skills","Stats","the stats"]}
+{ resizepic 0 0 5054 300 200 }{ button 250 170 4005 4007 1 0 1 }{ page 1 }{ gumppic 10 10 4006 }{ text 45 11 53 0 }{ button 110 10 4005 4007 0 2 0 }{ text 145 11 0 1 }{ text 10 40 0 2 }{ page 2 }{ button 10 10 4005 4007 0 1 0 }{ text 45 11 0 3 }{ gumppic 110 10 4006 }{ text 145 11 53 4 }{ text 10 40 0 5 }
+{"type":8194,"at":[120,120],"lines":["Skills","Stats","the skills","Skills","Stats","the stats"]}

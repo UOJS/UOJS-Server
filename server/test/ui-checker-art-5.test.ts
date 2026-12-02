@@ -1,0 +1,4 @@
+import { clientArtChecks } from './support/ui-checks.ts';
+
+// Part 5 of 8 of the layout checker against the client's own art: see support/ui-checks.ts.
+clientArtChecks(4, 8);

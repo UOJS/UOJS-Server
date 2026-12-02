@@ -1,0 +1,442 @@
+import { gzipSync } from 'node:zlib';
+import { CATALOG } from '../api/catalog.ts';
+import { clientDataDir } from '../config.ts';
+import { ArtRequests } from './art-requests.ts';
+import type { ServerContext } from '../network/connection.ts';
+import { HttpError, type Action, type Body, type Read } from './admin-api.ts';
+import { withoutSecrets, type AuditLog } from './history.ts';
+import { MAP_CHUNK, renderChunk, renderMap } from './map-image.ts';
+import { GM_AREAS, pickInGame } from './staff-channel.ts';
+
+/**
+ * Where a request to a shard's panel or API is run, whoever passes it on:
+ * the shard's own panel and API, or the login service's, which speak for
+ * every shard. It decides what the one asking may do here, asks for a
+ * password again where that is wanted, runs the shard's function, and
+ * records what was done. The HTTP sides (sessions, keys, limits) are theirs.
+ */
+
+const STAFF_LEVEL = 1;
+const ADMIN_LEVEL = 2;
+/** Wrong passwords an account may give when asked to confirm, within the time below, before its sessions are ended and it must wait. */
+const WRONG_CONFIRMATIONS = 5;
+const CONFIRMATION_WINDOW_MS = 10 * 60_000;
+
+/** The fields of a request that name someone or something in the world by serial. */
+const NAMED_BY_SERIAL: readonly string[] = [
+  'serial',
+  'serials',
+  'character',
+  'owner',
+  'container',
+  'item',
+  'mobile',
+  'creature',
+  'pet',
+  'member',
+  'citizen',
+  'governor',
+  'vendor',
+  'target',
+  'to',
+];
+
+/**
+ * Whose a serial is, as far as rank goes: a character is its own; a pet or a summoned creature
+ * is its master's; a thing worn, carried or banked is whoever's has it; a house is its owner's.
+ */
+function characterBehind(
+  world: ServerContext['world'],
+  serial: number,
+  depth = 0,
+): number | undefined {
+  if (depth > 4) return undefined;
+  if (world.characters.has(serial)) return serial;
+  const master = world.mobiles.get(serial)?.npc?.master;
+  if (master !== undefined) return characterBehind(world, master, depth + 1);
+  const house = world.houses.get(serial);
+  if (house) return characterBehind(world, house.owner, depth + 1);
+  const item = world.items.get(serial);
+  const root = item ? world.items.rootOf(item) : undefined;
+  return root?.kind === 'mobile' ? characterBehind(world, root.serial, depth + 1) : undefined;
+}
+
+/**
+ * Staff do not act on those above them, as with the game's own staff commands: the name of a
+ * character of higher rank than `level` that a request names, by itself or by what is its own
+ * (a pet, a thing it carries, its house), if it names one.
+ */
+export function outrankedBy(ctx: ServerContext, level: number, body: Body): string | undefined {
+  const { world } = ctx;
+  for (const key of NAMED_BY_SERIAL) {
+    const value = body[key];
+    for (const serial of Array.isArray(value) ? value : [value]) {
+      if (typeof serial !== 'number') continue;
+      const character = characterBehind(world, serial);
+      if (character === undefined) continue;
+      for (const account of ctx.accounts.all())
+        if (account.characters.includes(character)) {
+          if (ctx.roles.levelOf(account.username) > level)
+            return world.characters.get(character)?.name ?? 'someone';
+          break;
+        }
+    }
+  }
+  return undefined;
+}
+/** What a game master may read besides their areas: who they are, and what the pages need to draw at all. */
+const GM_ALWAYS: readonly string[] = ['/api/session', '/api/status'];
+
+/**
+ * What staff may change of what every shard shares, where a shard shares its
+ * accounts through a login service: on such a shard only the service's own
+ * admins may. A shard's own admin still gives roles on it, and forgives the
+ * failed logins at its port.
+ */
+export const SHARED_ACTIONS: ReadonlySet<string> = new Set([
+  '/api/accounts/create',
+  '/api/accounts/password',
+  '/api/accounts/ban',
+  '/api/accounts/comment',
+  '/api/accounts/tag',
+  '/api/accounts/restrict',
+  '/api/accounts/delete',
+  '/api/firewall/add',
+  '/api/firewall/remove',
+]);
+
+export interface PanelRequest {
+  /** An account signed in to a panel, or an API key as "key:<name>". */
+  actor: string;
+  /** For an API key, whether it has the protected scope. Its other scopes are checked by whoever passes it on. */
+  key?: { protected: boolean };
+  /** A panel signed in at the login service, by one of its admins: an admin on every shard. */
+  serviceAdmin?: boolean;
+  address: string;
+  /** The panel session asking, where one is: an action that ends an account's sessions may spare it. */
+  session?: string;
+  method: string;
+  /** The panel's name for it, "/api/...". */
+  path: string;
+  query: URLSearchParams;
+  body?: Body;
+}
+
+export type PanelAnswer =
+  | { status: number; json: unknown }
+  | { status: number; binary: Buffer; headers: Record<string, string> };
+
+export class PanelRequests {
+  private readonly ctx: ServerContext;
+  private readonly reads: Record<string, Read>;
+  private readonly actions: Record<string, Action>;
+  private readonly audit: AuditLog;
+  /** Each map's overview picture, drawn once: the land does not change while the server runs. */
+  private readonly mapImages = new Map<number, Buffer>();
+  /** Squares of the detailed map already drawn, the most recently asked for last. */
+  private readonly mapChunks = new Map<string, Buffer>();
+  /** The client's art, as the panel draws windows with it. */
+  private readonly art: ArtRequests;
+  /** Wrong passwords given when asked to confirm, by account. */
+  private readonly wrongConfirmations = new Map<string, { count: number; resetAt: number }>();
+  /** Ends an account's panel sessions, where this side keeps them. */
+  private readonly endSessionsOf: (account: string) => void;
+
+  constructor(
+    ctx: ServerContext,
+    api: { reads: Record<string, Read>; actions: Record<string, Action> },
+    audit: AuditLog,
+    endSessionsOf: (account: string) => void = () => undefined,
+  ) {
+    this.ctx = ctx;
+    ({ reads: this.reads, actions: this.actions } = api);
+    this.audit = audit;
+    this.endSessionsOf = endSessionsOf;
+    this.art = new ArtRequests(() => clientDataDir(ctx.config, ctx.world.era).dir);
+  }
+
+  /** What there is: the reads, and the actions with whether each asks for a password (or depends on what is sent). */
+  endpoints(): { reads: string[]; actions: Record<string, boolean | 'sometimes'> } {
+    return {
+      reads: Object.keys(this.reads),
+      actions: Object.fromEntries(
+        Object.entries(this.actions).map(([name, action]) => [
+          name,
+          action.sensitive === undefined || action.sensitive === false
+            ? false
+            : action.sensitive === true
+              ? true
+              : 'sometimes',
+        ]),
+      ),
+    };
+  }
+
+  /** The staff level of a panel's account here: 0 a player, 1 a gm, 2 an admin. */
+  levelOf(request: Pick<PanelRequest, 'actor' | 'serviceAdmin' | 'key'>): number {
+    if (request.key || request.serviceAdmin) return ADMIN_LEVEL;
+    return this.ctx.roles.levelOf(request.actor);
+  }
+
+  /** Whether a game master may use a path: it is in one of their areas, and is not the panel's own business. */
+  private gmMay(path: string): boolean {
+    if (GM_ALWAYS.includes(path)) return true;
+    const entry = CATALOG[path];
+    return entry !== undefined && !entry.panelOnly && GM_AREAS.includes(entry.area);
+  }
+
+  /** The character of an account that is in the world now, if one is. */
+  private inGame(account: string) {
+    const name = account.toLowerCase();
+    return [...this.ctx.sessions.values()].find(
+      (conn) => conn.mobile && conn.account?.username.toLowerCase() === name,
+    )?.mobile;
+  }
+
+  /** Runs a request, answering as the HTTP side should: an error is an answer too. */
+  async run(request: PanelRequest): Promise<PanelAnswer> {
+    try {
+      return await this.answer(request);
+    } catch (error) {
+      if (error instanceof HttpError)
+        return { status: error.status, json: { error: error.message } };
+      this.ctx.log.error(
+        `panel: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      );
+      return { status: 500, json: { error: 'Something went wrong on the server.' } };
+    }
+  }
+
+  private async answer(request: PanelRequest): Promise<PanelAnswer> {
+    const { actor, path, query } = request;
+    const level = this.levelOf(request);
+    if (level < STAFF_LEVEL) throw new HttpError(401, 'Sign in first.');
+    const isAdmin = level >= ADMIN_LEVEL;
+    const entry = CATALOG[path];
+    // A key reaches only what the catalogue offers keys; its scopes were checked on the way in.
+    if (request.key && (!entry || entry.panelOnly))
+      throw new HttpError(404, 'There is nothing at that address. GET /v1 lists what there is.');
+    // What only someone with a character in the game can use: where they stand, and a click there.
+    const me = path.startsWith('/api/staff/') && !request.key ? this.inGame(actor) : undefined;
+
+    if (request.method === 'GET') {
+      if (!request.key) {
+        // The client's art for the panel's windows: for whoever may read what the folder has.
+        if (ArtRequests.handles(path)) {
+          if (!isAdmin && !this.gmMay('/api/art'))
+            throw new HttpError(404, 'There is nothing here.');
+          return this.art.answer(path, query);
+        }
+        if (path === '/api/map') return this.sendMap(query);
+        if (path === '/api/map/detail') return this.sendMapChunk(query);
+        if (path === '/api/staff/you')
+          return {
+            status: 200,
+            json: me
+              ? {
+                  online: true,
+                  serial: me.serial,
+                  name: me.name,
+                  map: me.map,
+                  x: me.x,
+                  y: me.y,
+                  z: me.z,
+                }
+              : { online: false },
+          };
+      }
+      const read = this.reads[path];
+      if (!read || (!isAdmin && !this.gmMay(path)))
+        throw new HttpError(404, 'There is nothing here.');
+      if (path === '/api/session') {
+        // Who is signed in, and which areas their role reaches, so the pages show only what will answer.
+        return {
+          status: 200,
+          json: {
+            ...((await read(actor, query)) as object),
+            role: isAdmin ? 'admin' : 'gm',
+            areas: isAdmin ? null : GM_AREAS,
+          },
+        };
+      }
+      return { status: 200, json: await read(actor, query) };
+    }
+    if (request.method !== 'POST') throw new HttpError(405, 'That method is not supported.');
+    const body = request.body ?? {};
+
+    if (path === '/api/staff/target' && !request.key) {
+      if (!me)
+        throw new HttpError(
+          409,
+          'Log a character of this account in to the game first: the click happens there.',
+        );
+      // Held open until they click or press Escape in the game; the tool gives up after five minutes.
+      return { status: 200, json: { ok: true, picked: await pickInGame(this.ctx.world, me) } };
+    }
+
+    const action = this.actions[path];
+    if (!action || (!isAdmin && !this.gmMay(path)))
+      throw new HttpError(404, 'There is nothing here.');
+    const name = path.slice('/api/'.length);
+    const record = (outcome: string, ok: boolean): void => {
+      this.audit.record({
+        admin: actor,
+        address: request.address,
+        action: name,
+        detail: withoutSecrets(body),
+        outcome,
+        ok,
+      });
+      this.ctx.log[ok ? 'info' : 'warn'](
+        `${request.key ? 'api' : 'admin panel'}: ${actor} ${name} ${JSON.stringify(withoutSecrets(body))} -> ${outcome}`,
+      );
+    };
+
+    try {
+      const sensitive =
+        typeof action.sensitive === 'function' ? action.sensitive(body) : action.sensitive === true;
+      // What decides who controls the server is an admin's, whatever area it is filed under.
+      if ((sensitive || action.adminOnly) && !isAdmin)
+        throw new HttpError(403, 'That needs an admin.');
+      // What every shard shares is for the login service's admins, where there is a login service.
+      if (
+        this.ctx.loginService &&
+        SHARED_ACTIONS.has(path) &&
+        !request.serviceAdmin &&
+        !request.key
+      )
+        throw new HttpError(
+          403,
+          "Accounts and the firewall are shared by every shard: that needs one of the login service's admins.",
+        );
+      if (sensitive && request.key) {
+        if (!request.key.protected)
+          throw new HttpError(403, 'This needs a key with the "protected" scope.');
+      } else if (sensitive) {
+        const password = typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
+        // A session is not a way to try passwords without end: after a handful of wrong ones it waits.
+        const who = actor.toLowerCase();
+        const wrong = this.wrongConfirmations.get(who);
+        if (wrong && wrong.resetAt < Date.now()) this.wrongConfirmations.delete(who);
+        else if (password && wrong && wrong.count >= WRONG_CONFIRMATIONS)
+          throw new HttpError(
+            429,
+            'Too many wrong passwords. Wait ten minutes, sign in again and try once more.',
+          );
+        const check = password
+          ? await this.ctx.accounts.authenticate(actor, password, false)
+          : undefined;
+        if (check?.ok) this.wrongConfirmations.delete(who);
+        if (!check?.ok) {
+          // Not recorded as a failure when no password was sent: that is just the panel finding out it has to ask.
+          if (password) {
+            record('wrong password when asked to confirm', false);
+            const counted = this.wrongConfirmations.get(who) ?? {
+              count: 0,
+              resetAt: Date.now() + CONFIRMATION_WINDOW_MS,
+            };
+            this.wrongConfirmations.set(who, counted);
+            // The last of them ends the account's sessions: whoever holds one must sign in again, which is limited too.
+            if (++counted.count >= WRONG_CONFIRMATIONS) {
+              record('too many wrong passwords when asked to confirm: signed out', false);
+              this.endSessionsOf(actor);
+            }
+          }
+          return {
+            status: 403,
+            json: {
+              error: password ? 'That is not your password.' : 'Enter your password to confirm.',
+              needsPassword: true,
+            },
+          };
+        }
+      }
+      // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
+      const above = isAdmin ? undefined : outrankedBy(this.ctx, level, body);
+      if (above !== undefined)
+        throw new HttpError(403, `${above} is of higher rank than you: that needs an admin.`);
+      const result = await action.run(
+        body,
+        actor,
+        request.session === undefined ? undefined : { session: request.session },
+      );
+      const message = typeof result === 'string' ? result : result.message;
+      record(message, true);
+      return {
+        status: 200,
+        json: { ...(typeof result === 'string' ? {} : result.data), ok: true, message },
+      };
+    } catch (error) {
+      if (error instanceof HttpError) record(error.message, false);
+      throw error;
+    }
+  }
+
+  /** The map asked for by `map` (Felucca, 0, if not said), of those the world has open. */
+  private mapAsked(query: URLSearchParams): number {
+    const asked = query.get('map');
+    if (asked === null || asked === '') return 0;
+    const id = Number(asked);
+    const { world } = this.ctx;
+    if (!Number.isInteger(id) || !world.maps.has(id) || !world.mapOpen(id))
+      throw new HttpError(400, `The world has no map ${asked} open.`);
+    return id;
+  }
+
+  private sendMap(query: URLSearchParams): PanelAnswer {
+    const { world } = this.ctx;
+    const id = this.mapAsked(query);
+    const map = world.map(id);
+    if (!map.tiles || !world.radarColors)
+      throw new HttpError(404, 'The client data files are not loaded, so there is no map to draw.');
+    let image = this.mapImages.get(id);
+    if (!image) {
+      image = gzipSync(renderMap(map.tiles, world.radarColors, map.width, map.height));
+      this.mapImages.set(id, image);
+    }
+    return {
+      status: 200,
+      binary: image,
+      headers: {
+        'Cache-Control': 'private, max-age=3600',
+        'Content-Type': 'application/octet-stream',
+        'Content-Encoding': 'gzip',
+      },
+    };
+  }
+
+  /** One square of the map at a pixel a tile, for the panel's map when it is zoomed in. */
+  private sendMapChunk(query: URLSearchParams): PanelAnswer {
+    const { world } = this.ctx;
+    const id = this.mapAsked(query);
+    const map = world.map(id);
+    if (!map.tiles || !world.radarColors)
+      throw new HttpError(404, 'The client data files are not loaded, so there is no map to draw.');
+    const cx = Number(query.get('cx'));
+    const cy = Number(query.get('cy'));
+    const inside =
+      Number.isInteger(cx) &&
+      Number.isInteger(cy) &&
+      cx >= 0 &&
+      cy >= 0 &&
+      cx * MAP_CHUNK < map.width &&
+      cy * MAP_CHUNK < map.height;
+    if (!inside) throw new HttpError(400, 'There is no such square of the map.');
+    const key = `${id}:${cx},${cy}`;
+    let chunk = this.mapChunks.get(key);
+    if (chunk) this.mapChunks.delete(key);
+    else chunk = gzipSync(renderChunk(map.tiles, world.radarColors, cx, cy));
+    // Kept while it is being looked at; the squares nobody has asked for longest make room.
+    this.mapChunks.set(key, chunk);
+    if (this.mapChunks.size > 128) this.mapChunks.delete(this.mapChunks.keys().next().value ?? key);
+    return {
+      status: 200,
+      binary: chunk,
+      headers: {
+        'Cache-Control': 'private, max-age=3600',
+        'Content-Type': 'application/octet-stream',
+        'Content-Encoding': 'gzip',
+      },
+    };
+  }
+}

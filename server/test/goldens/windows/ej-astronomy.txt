@@ -1,0 +1,17 @@
+=== astronomy: the telescope > locked down to be used, calibrating first, and showing the night sky: a constellation, something else, or empty space
+{ gumppic 0 0 1664 }{ gumppic 222 597 1684 }{ gumppic 229 600 1423 }{ button 222 584 1687 1688 1 0 60000 }{ button 222 631 1689 1690 1 0 60001 }{ gumppic 256 597 1684 }{ gumppic 263 600 1423 }{ button 256 584 1687 1688 1 0 60002 }{ button 256 631 1689 1690 1 0 60003 }{ button 291 597 1691 1692 1 0 70000 }{ tooltip 1158499 }{ gumppic 332 597 1684 }{ gumppic 339 600 1423 }{ button 332 584 1687 1688 1 0 60004 }{ button 332 631 1689 1690 1 0 60005 }{ gumppic 366 597 1684 }{ gumppic 373 600 1423 }{ button 366 584 1687 1688 1 0 60006 }{ button 366 631 1689 1690 1 0 60007 }{ gumppic 400 597 1684 }{ gumppic 407 600 1423 }{ button 400 584 1687 1688 1 0 60008 }{ button 400 631 1689 1690 1 0 60009 }{ gumppic 397 623 1686 }{ xmfhtmlgumpcolor 251 651 100 50 1158489 0 0 27477 }{ xmfhtmlgumpcolor 371 651 100 50 1158490 0 0 27477 }
+{"type":52832,"at":[200,200],"lines":[]}
+
+=== astronomy: the star chart, Willebrord and the ledger > charted from a telescope, named, and handed to Willebrord: the discovery, the recipe and the title
+{ resizepic 0 0 9300 720 270 }{ gumppic 0 0 1693 }{ xmfhtmltok 290 14 418 18 0 0 3171 1114513 @#1158517@ }{ xmfhtmlgumpcolor 290 51 418 209 1158519 0 1 3171 }
+{"type":52836,"at":[100,100],"lines":[]}
+{ resizepic 0 0 9300 720 270 }{ gumppic 0 0 1693 }{ xmfhtmltok 290 14 418 18 0 0 3171 1114513 @#1158517@ }{ xmfhtmlgumpcolor 290 51 418 209 1158530 0 1 3171 }
+{"type":52836,"at":[100,100],"lines":[]}
+
+=== astronomy: the star chart, Willebrord and the ledger > the ledger, the primer and Willebrord are read from within three tiles; the orrery turns on and off
+{ resizepic 0 0 9300 720 270 }{ gumppic 0 0 1693 }{ xmfhtmltok 290 14 418 18 0 0 3171 1114513 @#1158517@ }{ xmfhtmlgumpcolor 290 51 418 209 1158518 0 1 3171 }
+{"type":52836,"at":[100,100],"lines":[]}
+{ resizepic 0 0 9300 820 620 }{ xmfhtmltok 10 28 800 18 0 0 0 1114513 @#1158520@ }{ xmfhtmltok 295 55 515 36 0 0 0 1158521 @0	1000@ }{ xmfhtmltok 55 100 100 36 0 0 0 1114513 @#1158522@ }{ xmfhtmltok 245 100 80 36 0 0 0 1114513 @#1158523@ }{ xmfhtmltok 375 100 80 36 0 0 0 1114513 @#1158524@ }{ xmfhtmltok 505 100 80 36 0 0 0 1114513 @#1158525@ }{ xmfhtmltok 635 100 80 36 0 0 0 1114513 @#1158526@ }{ button 340 540 1541 1542 1 0 1 }{ button 370 540 1545 1546 1 0 2 }{ button 460 540 1543 1544 1 0 3 }{ button 484 540 1539 1540 1 0 4 }{ text 415 570 0 0 }
+{"type":52834,"at":[100,100],"lines":["1/1"]}
+{ gumppic 0 0 30236 }{ gumppic 95 40 1694 }{ xmfhtmlgumpcolor 115 200 350 400 1158516 0 1 1 }
+{"type":52835,"at":[100,100],"lines":[]}

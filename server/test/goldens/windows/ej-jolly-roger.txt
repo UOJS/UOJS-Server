@@ -1,0 +1,49 @@
+=== Jolly Roger: the fragments > read, it tells of itself
+{ resizepic 0 0 9380 454 400 }{ tilepichue 75 120 7955 1916 }{ xmfhtmltok 177 50 250 18 0 0 13378 1114513 @#1159025@ }{ xmfhtmltok 177 77 250 36 0 0 13378 1114513 @#1159026@ }{ xmfhtmlgumpcolor 177 122 250 228 1159027 1 1 3171 }
+{"type":39425,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: renouncing virtue > "I renounce virtue" at the Chaos Shrine, agreed, takes the title; a fragment laid gives it back
+{ resizepic 0 0 5054 320 185 }{ xmfhtmlgumpcolor 20 15 280 20 1159452 0 0 32767 }{ xmfhtmlgumpcolor 20 45 280 90 1159453 0 0 0 }{ button 20 145 4023 4025 1 0 1 }{ xmfhtmlgump 55 147 100 20 1011036 0 0 }{ button 180 145 4017 4019 1 0 2 }{ xmfhtmlgump 215 147 100 20 1011012 0 0 }
+{"type":39426,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: the rewards > at the ankh: not virtuous, not truly fought, not for the virtue; eight armies claim the tabard once
+{ resizepic 0 0 1755 370 470 }{ tilepic 145 70 2 }{ tilepic 145 50 14191 }{ tilepic 167 70 3 }{ tilepic 75 160 42263 }{ tilepic 50 110 42265 }{ tilepic 50 60 42267 }{ tilepic 75 20 42269 }{ tilepic 250 20 42272 }{ tilepic 275 60 42274 }{ tilepic 275 110 42276 }{ tilepic 250 160 42278 }{ xmfhtmltok 10 250 350 72 0 0 17407 1114513 @#1159363@ }{ button 10 337 5601 5605 1 0 1 }{ xmfhtmlgumpcolor 35 337 150 34 1159364 0 0 32767 }{ button 185 337 5601 5605 1 0 2 }{ xmfhtmlgumpcolor 210 337 200 34 1159365 0 0 32767 }{ tilepichue 50 375 42002 1920 }{ tilepic 200 375 30742 }{ gumppic 250 370 4502 }{ tilepichue 300 385 42002 1920 }
+{"type":39427,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 320 185 }{ xmfhtmlgumpcolor 20 15 280 20 1159367 0 0 32767 }{ xmfhtmlgumpcolor 20 45 280 90 1159366 0 0 0 }{ button 20 145 4023 4025 1 0 1 }{ xmfhtmlgump 55 147 100 20 1011036 0 0 }{ button 180 145 4017 4019 1 0 2 }{ xmfhtmlgump 215 147 100 20 1011012 0 0 }
+{"type":39428,"at":[120,120],"lines":[]}
+{ resizepic 0 0 1755 370 470 }{ tilepic 145 70 2 }{ tilepic 145 50 14191 }{ tilepic 167 70 3 }{ tilepic 75 160 42263 }{ tilepic 50 110 42265 }{ tilepic 50 60 42267 }{ tilepic 75 20 42269 }{ tilepic 250 20 42272 }{ tilepic 275 60 42274 }{ tilepic 275 110 42276 }{ tilepic 250 160 42278 }{ xmfhtmltok 10 250 350 72 0 0 17407 1114513 @#1159363@ }{ button 10 337 5601 5605 1 0 1 }{ xmfhtmlgumpcolor 35 337 150 34 1159364 0 0 32767 }{ button 185 337 5601 5605 1 0 2 }{ xmfhtmlgumpcolor 210 337 200 34 1159365 0 0 32767 }{ tilepichue 50 375 42002 1920 }{ tilepic 200 375 30742 }{ gumppic 250 370 4502 }{ tilepichue 300 385 42002 1920 }
+{"type":39427,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: the rewards > the tabard takes on a Hawkwind’s Robe’s properties, the robe destroyed
+{ resizepic 0 0 1755 370 470 }{ tilepic 145 70 2 }{ tilepic 145 50 14191 }{ tilepic 167 70 3 }{ tilepic 75 160 42263 }{ tilepic 50 110 42265 }{ tilepic 50 60 42267 }{ tilepic 75 20 42269 }{ tilepic 250 20 42272 }{ tilepic 275 60 42274 }{ tilepic 275 110 42276 }{ tilepic 250 160 42278 }{ xmfhtmltok 10 250 350 72 0 0 17407 1114513 @#1159363@ }{ button 10 337 5601 5605 1 0 1 }{ xmfhtmlgumpcolor 35 337 150 34 1159364 0 0 32767 }{ button 185 337 5601 5605 1 0 2 }{ xmfhtmlgumpcolor 210 337 200 34 1159365 0 0 32767 }{ tilepichue 50 375 42002 1918 }{ tilepic 200 375 30742 }{ gumppic 250 370 4502 }{ tilepichue 300 385 42002 1918 }
+{"type":39427,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 320 185 }{ xmfhtmlgumpcolor 20 15 280 20 1159367 0 0 32767 }{ xmfhtmlgumpcolor 20 45 280 90 1159368 0 0 0 }{ button 20 145 4023 4025 1 0 1 }{ xmfhtmlgump 55 147 100 20 1011036 0 0 }{ button 180 145 4017 4019 1 0 2 }{ xmfhtmlgump 215 147 100 20 1011012 0 0 }
+{"type":39429,"at":[120,120],"lines":[]}
+{ resizepic 0 0 1755 370 470 }{ tilepic 145 70 2 }{ tilepic 145 50 14191 }{ tilepic 167 70 3 }{ tilepic 75 160 42263 }{ tilepic 50 110 42265 }{ tilepic 50 60 42267 }{ tilepic 75 20 42269 }{ tilepic 250 20 42272 }{ tilepic 275 60 42274 }{ tilepic 275 110 42276 }{ tilepic 250 160 42278 }{ xmfhtmltok 10 250 350 72 0 0 17407 1114513 @#1159363@ }{ button 10 337 5601 5605 1 0 1 }{ xmfhtmlgumpcolor 35 337 150 34 1159364 0 0 32767 }{ button 185 337 5601 5605 1 0 2 }{ xmfhtmlgumpcolor 210 337 200 34 1159365 0 0 32767 }{ tilepichue 50 375 42002 1918 }{ tilepic 200 375 30742 }{ gumppic 250 370 4502 }{ tilepichue 300 385 42002 1918 }
+{"type":39427,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 320 185 }{ xmfhtmlgumpcolor 20 15 280 20 1159367 0 0 32767 }{ xmfhtmlgumpcolor 20 45 280 90 1159368 0 0 0 }{ button 20 145 4023 4025 1 0 1 }{ xmfhtmlgump 55 147 100 20 1011036 0 0 }{ button 180 145 4017 4019 1 0 2 }{ xmfhtmlgump 215 147 100 20 1011012 0 0 }
+{"type":39429,"at":[120,120],"lines":[]}
+{ resizepic 0 0 1755 370 470 }{ tilepic 145 70 2 }{ tilepic 145 50 14191 }{ tilepic 167 70 3 }{ tilepic 75 160 42263 }{ tilepic 50 110 42265 }{ tilepic 50 60 42267 }{ tilepic 75 20 42269 }{ tilepic 250 20 42272 }{ tilepic 275 60 42274 }{ tilepic 275 110 42276 }{ tilepic 250 160 42278 }{ xmfhtmltok 10 250 350 72 0 0 17407 1114513 @#1159363@ }{ button 10 337 5601 5605 1 0 1 }{ xmfhtmlgumpcolor 35 337 150 34 1159364 0 0 32767 }{ button 185 337 5601 5605 1 0 2 }{ xmfhtmlgumpcolor 210 337 200 34 1159365 0 0 32767 }{ tilepichue 50 375 42002 1918 }{ tilepic 200 375 30742 }{ gumppic 250 370 4502 }{ tilepichue 300 385 42002 1918 }
+{"type":39427,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 320 185 }{ xmfhtmlgumpcolor 20 15 280 20 1159367 0 0 32767 }{ xmfhtmlgumpcolor 20 45 280 90 1159368 0 0 0 }{ button 20 145 4023 4025 1 0 1 }{ xmfhtmlgump 55 147 100 20 1011036 0 0 }{ button 180 145 4017 4019 1 0 2 }{ xmfhtmlgump 215 147 100 20 1011012 0 0 }
+{"type":39429,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: the adventure > the book, the spirits and Sherry speak only to one wearing a Fellowship medallion; Hawkwind to anyone
+{ resizepic 0 0 9300 570 295 }{ gumppic 0 0 40253 }{ xmfhtmlgumpcolor 335 24 223 261 1159379 0 1 3171 }
+{"type":39433,"at":[120,120],"lines":[]}
+{ gumppic 0 0 30236 }{ xmfhtmlgumpcolor 115 30 350 600 1159311 0 1 1 }
+{"type":39431,"at":[120,120],"lines":[]}
+{ resizepic 0 0 9380 454 640 }{ gumppic 60 40 1746 }{ xmfhtmltok 27 389 398 18 0 0 3171 1114513 @#1159387@ }{ xmfhtmlgumpcolor 27 416 398 174 1159386 0 1 3171 }
+{"type":39434,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: the adventure > the ghosts walk from midnight to four by the game’s clock
+{ resizepic 0 0 9300 570 295 }{ gumppic 0 0 1746 }{ xmfhtmlgumpcolor 335 24 223 261 1159350 0 1 3171 }
+{"type":39433,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: the adventure > the sheet music tunes a lute to Stones; played by the sandalwood box at noon it blesses the medallion and opens the way to the Well
+{ resizepic 0 0 9380 454 400 }{ tilepic 75 120 3775 }{ xmfhtmltok 177 50 250 18 0 0 13378 1114513 @#1159343@ }{ xmfhtmltok 177 77 250 36 0 0 13378 1114513 @#1159344@ }{ xmfhtmlgumpcolor 177 122 250 228 1159345 1 1 3171 }
+{"type":39430,"at":[120,120],"lines":[]}
+
+=== Jolly Roger: the adventure > Admiral Jack’s corpse to Forensic Evaluation
+{ resizepic 0 0 9380 454 400 }{ tilepic 30 120 42283 }{ xmfhtmltok 177 50 250 18 0 0 13378 1114513 @#1126303@ }{ xmfhtmlgumpcolor 177 77 250 273 1159356 1 1 3171 }
+{"type":39432,"at":[120,120],"lines":[]}

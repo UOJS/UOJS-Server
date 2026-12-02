@@ -1,0 +1,226 @@
+import { join } from 'node:path';
+import { AdminServer } from '../admin/admin-server.ts';
+import { AuditLog } from '../admin/history.ts';
+import { ApiAccess } from '../api/access.ts';
+import { buildAccessApi } from '../api/access-api.ts';
+import { ApiServer } from '../api/api-server.ts';
+import { WebhookSender } from '../api/webhooks.ts';
+import { createLogger, type Logger } from '../log.ts';
+import { validateLoginConfig, type LoginConfig } from './config.ts';
+import { LoginDirectory } from './directory.ts';
+import { LoginDatabase } from './login-db.ts';
+import { LoginListener } from './login-listener.ts';
+import { ServicePanel } from './panel-side.ts';
+import { ServiceHttp } from './service-http.ts';
+import type { ShardManager } from './shard-manager.ts';
+import { checkHostedClient } from './client-check.ts';
+import { Forwarder } from './forwarding.ts';
+import type { Hosted, HostedStatus } from './hosted.ts';
+import { LoginServiceError } from './protocol.ts';
+
+/**
+ * The login service: players log in to it and pick a shard from those
+ * running; the shards share its accounts and firewall; and its admin panel
+ * and API cover every shard. See docs/multiple-shards.md.
+ */
+export class LoginService {
+  readonly config: LoginConfig;
+  readonly log: Logger;
+  readonly directory: LoginDirectory;
+  private readonly db: LoginDatabase;
+  private readonly http: ServiceHttp;
+  private readonly listener: LoginListener;
+  private readonly audit: AuditLog;
+  private readonly access: ApiAccess;
+  private readonly webhooks: WebhookSender;
+  private readonly panel: ServicePanel;
+  /** The admin panel for every shard, when one is configured. */
+  admin: AdminServer | undefined;
+  /** The API for every shard, when one is configured. */
+  api: ApiServer | undefined;
+  private timers: NodeJS.Timeout[] = [];
+  /** The ports bound: the players', the shards', and the panel's and API's if they are on. */
+  ports = { login: 0, service: 0, panel: 0, api: 0 };
+
+  /** The shards the service makes and runs, where it was started with them (login/main.ts). */
+  readonly shards: ShardManager | undefined;
+  /** Game logins passed to their shard: kept across a restart of the service, where login/main.ts keeps it. */
+  readonly forwarder: Forwarder;
+  private readonly ownForwarder: boolean;
+  /** What a host allows the service, or null for one that is its owner's. */
+  readonly hosted: Hosted | null;
+
+  constructor(
+    config: LoginConfig,
+    options: {
+      configPath?: string;
+      onRestart?: () => void;
+      shards?: ShardManager;
+      forwarder?: Forwarder;
+      /** What a host allows the service, where one runs it for a customer. */
+      hosted?: Hosted | null;
+    } = {},
+  ) {
+    this.config = validateLoginConfig({ ...config });
+    this.log = createLogger(config.logLevel, { dir: join(config.dataDir, 'logs') });
+    this.db = LoginDatabase.open(join(config.dataDir, 'accounts.db'));
+    this.shards = options.shards;
+    this.ownForwarder = options.forwarder === undefined;
+    this.shards?.useLog(this.log);
+    this.directory = new LoginDirectory(this.db, this.config, this.log);
+    const hosted = options.hosted ?? null;
+    this.hosted = hosted;
+    this.http = new ServiceHttp(
+      this.directory,
+      config.secret,
+      this.log,
+      hosted
+        ? {
+            key: hosted.hostKey,
+            status: () => this.hostedStatus(hosted),
+            shard: (does, folder) => this.hostedShard(does, folder),
+            client: () => checkHostedClient(hosted.clientDir),
+            restart: () => {
+              const restart = options.onRestart;
+              if (!restart)
+                throw new LoginServiceError(409, 'The service was not started so it can restart.');
+              // After the answer is sent: the restart closes the connection it was asked on.
+              setTimeout(restart, 300);
+            },
+          }
+        : undefined,
+    );
+    this.forwarder = options.forwarder ?? new Forwarder(this.log);
+    this.forwarder.useLog(this.log);
+    this.listener = new LoginListener(this.directory, this.log, this.forwarder);
+    this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'));
+    this.access = new ApiAccess(join(config.dataDir, 'api.json'));
+    this.webhooks = new WebhookSender(this.access, this.directory.events, this.log);
+    // A new service has its setup to do, kept from the start; one that had admins before the setup was there has done it.
+    if (this.db.kept('onboarding') === undefined)
+      this.db.keep('onboarding', { done: this.directory.admins.all().length > 0, steps: {} });
+    this.panel = new ServicePanel({
+      directory: this.directory,
+      config: this.config,
+      configPath: options.configPath,
+      log: this.log,
+      audit: this.audit,
+      db: this.db,
+      ...(options.onRestart ? { restart: options.onRestart } : {}),
+      ...(options.shards ? { shards: options.shards } : {}),
+      // Where a shard it makes is to reach it: this machine, when the service listens on every interface.
+      boundPorts: () => Object.values(this.ports),
+      serviceUrl: () =>
+        `http://${this.config.serviceHost === '0.0.0.0' ? '127.0.0.1' : this.config.serviceHost}:${this.ports.service}`,
+      keys: buildAccessApi({
+        access: this.access,
+        webhooks: this.webhooks,
+        api: () => ({
+          enabled: this.config.apiPort !== null,
+          host: this.config.apiHost,
+          port: this.config.apiPort,
+        }),
+      }),
+    });
+  }
+
+  /** How a hosted service stands, for its host. */
+  private hostedStatus(hosted: Hosted): HostedStatus {
+    const joined = new Map(
+      this.directory.shardList().map((shard) => [shard.name.toLowerCase(), shard]),
+    );
+    return {
+      players: [...joined.values()].reduce((sum, shard) => sum + shard.players, 0),
+      needsAdmin: this.directory.admins.waitingForAdmin,
+      adminCode: this.directory.admins.currentCode ?? null,
+      publicAddress: hosted.publicAddress,
+      maxShards: hosted.maxShards,
+      shardPorts: hosted.shardPorts,
+      shards: (this.shards?.list() ?? []).map((shard) => {
+        const listed = joined.get(shard.name.toLowerCase());
+        return {
+          folder: shard.folder,
+          name: shard.name,
+          era: listed?.eraName ?? null,
+          port: shard.port,
+          state: shard.state,
+          enabled: shard.enabled,
+          connected: listed !== undefined,
+          players: listed?.players ?? 0,
+          startedAt: shard.startedAt,
+          crashes: shard.crashes,
+        };
+      }),
+    };
+  }
+
+  private async hostedShard(does: 'start' | 'stop' | 'restart', folder: string): Promise<void> {
+    const shards = this.shards;
+    if (!shards?.get(folder)) throw new LoginServiceError(404, 'There is no such shard.');
+    try {
+      if (does === 'start') shards.start(folder);
+      else if (does === 'stop') await shards.stop(folder);
+      else await shards.restart(folder);
+    } catch (error) {
+      throw new LoginServiceError(409, error instanceof Error ? error.message : String(error));
+    }
+    this.log.info(`the host asked to ${does} shard ${folder}`);
+  }
+
+  async listen(): Promise<{ login: number; service: number; panel: number; api: number }> {
+    const { config, log } = this;
+    this.ports.service = await this.http.listen(config.serviceHost, config.servicePort);
+    this.ports.login = await this.listener.listen(config.host, config.port);
+    if (config.panelPort !== null) {
+      this.admin = new AdminServer(this.panel.panelSide(), this.audit);
+      this.ports.panel = await this.admin.listen(config.panelHost, config.panelPort);
+    }
+    if (config.apiPort !== null) {
+      this.api = new ApiServer(this.panel.apiSide(), this.access);
+      this.ports.api = await this.api.listen(config.apiHost, config.apiPort);
+    }
+    this.webhooks.start();
+    // The shards it runs start once it can take them; those running already (a restart of the service) run on.
+    this.shards?.startAll();
+    log.info(
+      `login service: players log in on ${config.host}:${this.ports.login}, shards connect on ${config.serviceHost}:${this.ports.service}; ${this.directory.accounts.size} accounts`,
+    );
+    // With no admin yet, the panel offers to make the first, with a code only this log shows.
+    const code = this.directory.admins.newCode();
+    if (code)
+      log.warn(
+        config.panelPort === null
+          ? 'the login service has no admin yet: set panelPort in login.config.json and restart, then create the first admin on its panel'
+          : `the login service has no admin yet: open its admin panel on port ${this.ports.panel} and create the first admin with the code ${code}`,
+      );
+    const every = (ms: number, task: () => Promise<unknown>, what: string): void => {
+      const timer = setInterval(() => {
+        task().catch((err: unknown) => log.error(`${what} failed: ${String(err)}`));
+      }, ms);
+      timer.unref();
+      this.timers.push(timer);
+    };
+    every(60_000, () => Promise.resolve(this.access.flush()), 'saving api keys');
+    if (config.backupIntervalMinutes > 0)
+      every(
+        config.backupIntervalMinutes * 60_000,
+        () => this.db.backup(join(config.dataDir, 'backups'), config.backupsToKeep),
+        'backup',
+      );
+    return this.ports;
+  }
+
+  async stop(): Promise<void> {
+    for (const timer of this.timers) clearInterval(timer);
+    this.timers = [];
+    this.webhooks.stop();
+    await this.admin?.stop();
+    await this.api?.stop();
+    this.access.flush();
+    await this.listener.stop();
+    // A forwarder of its own goes with it; one kept across restarts (login/main.ts) is closed when the service stops for good.
+    if (this.ownForwarder) this.forwarder.closeAll();
+    await this.http.stop();
+    this.db.close();
+  }
+}

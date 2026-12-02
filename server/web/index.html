@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Shard admin</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <main id="signin" class="signin" hidden>
+      <form id="signin-form" class="signin-card" autocomplete="on">
+        <h1>Shard admin</h1>
+        <p class="lede">Sign in with a game account that is staff on this shard.</p>
+        <label for="account">Account</label>
+        <input id="account" name="account" autocomplete="username" required autofocus />
+        <label for="password">Password</label>
+        <input
+          id="password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          required
+        />
+        <p id="signin-error" class="error" role="alert" hidden></p>
+        <button type="submit">Sign in</button>
+        <label class="signin-theme"
+          >Light or dark
+          <select class="theme" aria-label="Light or dark">
+            <option value="system">As the system</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+      </form>
+      <form id="setup-form" class="signin-card" autocomplete="off" hidden>
+        <h1>Create the first admin</h1>
+        <p id="setup-lede" class="lede">
+          This shard has no admin yet. The server wrote a code in its log as it started: enter it,
+          with the account that is to be the admin. A name that has no account yet is made one.
+        </p>
+        <p id="setup-shared" class="lede" hidden>
+          This shard shares its accounts through a login service: the account is the one players use
+          on every shard, and an existing one needs its password.
+        </p>
+        <label for="setup-code">Code from the server's log</label>
+        <input id="setup-code" required spellcheck="false" />
+        <label for="setup-account">Account</label>
+        <input id="setup-account" autocomplete="username" required />
+        <label for="setup-password">Password</label>
+        <input id="setup-password" type="password" autocomplete="new-password" required />
+        <label for="setup-again">Password again</label>
+        <input id="setup-again" type="password" autocomplete="new-password" required />
+        <p id="setup-error" class="error" role="alert" hidden></p>
+        <button type="submit">Create the admin and sign in</button>
+      </form>
+    </main>
+
+    <div id="panel" class="panel" hidden>
+      <header class="top">
+        <div class="brand">
+          <span id="shard-mark" class="brand-mark" aria-hidden="true">S</span>
+          <div>
+            <p id="shard-name" class="brand-name">Shard</p>
+            <select id="shard-switch" class="shard-switch" aria-label="Shard" hidden></select>
+            <p id="shard-line" class="brand-line"></p>
+          </div>
+        </div>
+        <nav id="nav" class="nav" aria-label="Sections">
+          <button type="button" data-section="overview">Overview</button>
+          <button type="button" data-section="ingame">In game</button>
+          <button type="button" data-section="players">Players</button>
+          <button type="button" data-section="accounts">Accounts</button>
+          <button type="button" data-section="world">World</button>
+          <button type="button" data-section="spawners">Spawners</button>
+          <button type="button" data-section="props">Properties</button>
+          <button type="button" data-section="decorate" hidden>Decorate</button>
+          <button type="button" data-section="content">Scripts</button>
+          <button type="button" data-section="windows" hidden>Windows</button>
+          <button type="button" data-section="settings">Settings</button>
+          <button type="button" data-section="api">API</button>
+          <button type="button" data-section="logs">Logs</button>
+          <button type="button" data-section="performance">Performance</button>
+          <button type="button" data-section="backups">Backups</button>
+          <button type="button" data-section="service" hidden>Login service</button>
+        </nav>
+        <details id="account-menu" class="top-user">
+          <summary aria-label="Your account">
+            <span id="me-mark" class="me-mark" aria-hidden="true"></span>
+            <span id="me-name" class="me-name"></span>
+          </summary>
+          <div class="account-pop">
+            <p id="me" class="muted"></p>
+            <label class="account-theme"
+              >Light or dark
+              <select class="theme">
+                <option value="system">As the system</option>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+              </select>
+            </label>
+            <button id="signout" type="button" class="quiet small">Sign out</button>
+          </div>
+        </details>
+      </header>
+
+      <main class="main">
+        <header class="masthead">
+          <div>
+            <h1 id="title">Overview</h1>
+            <p id="lede" class="muted"></p>
+          </div>
+          <div class="masthead-actions">
+            <button id="backup" type="button" class="quiet">Back up</button>
+            <button
+              id="save"
+              type="button"
+              title="Writes the game world to disk now. Settings are saved with the button beneath them."
+            >
+              Save world
+            </button>
+          </div>
+        </header>
+
+        <p id="restart-note" class="notice warn" hidden></p>
+        <p id="notice" class="notice" role="status" hidden></p>
+
+        <div id="view-overview" class="stack" hidden>
+          <dl id="vitals" class="stats" aria-label="Server vitals"></dl>
+
+          <div class="split">
+            <!-- Who is on and what has happened on the left, the map and the shard's own on the right,
+                 so neither column stands empty while nobody is on. -->
+            <div class="stack grow3">
+              <section class="card" aria-label="Online now">
+                <div class="card-head">
+                  <h2>Online now</h2>
+                  <div id="ov-filters"></div>
+                  <input
+                    id="ov-search"
+                    type="search"
+                    class="search"
+                    placeholder="Find a character or account"
+                    aria-label="Find a character or account"
+                  />
+                </div>
+                <div id="ov-players"></div>
+              </section>
+              <section class="card" aria-label="Recent events">
+                <div class="card-head"><h2>What has happened lately</h2></div>
+                <div id="ov-events"></div>
+              </section>
+            </div>
+
+            <div class="stack grow2">
+              <div id="map-slot-overview"></div>
+              <form id="broadcast-form" class="card pad broadcast">
+                <label for="broadcast">Message everyone online</label>
+                <div class="row">
+                  <input
+                    id="broadcast"
+                    maxlength="200"
+                    placeholder="Server restart in five minutes"
+                  />
+                  <button type="submit">Send</button>
+                </div>
+              </form>
+              <section id="ov-shards" class="card" aria-label="Shards" hidden>
+                <div class="card-head"><h2>Shards on the login service</h2></div>
+                <div id="ov-shards-list"></div>
+              </section>
+            </div>
+          </div>
+
+          <section aria-label="The last hour">
+            <div id="trends" class="trend-row"></div>
+          </section>
+        </div>
+
+        <div id="view" class="stack" hidden></div>
+      </main>
+    </div>
+
+    <!-- One map, shown on the Overview and in World: the script moves it to whichever is open. -->
+    <section id="map-card" class="card map-card" aria-label="Map of the world" hidden>
+      <div class="card-head">
+        <h2>Live map</h2>
+        <select id="map-facet" class="map-facet" aria-label="Which map" hidden></select>
+        <p id="picked" class="pill" hidden></p>
+        <ul class="legend">
+          <li><span class="mark mark-player"></span>Player</li>
+          <li><span class="mark mark-house"></span>House</li>
+          <li><span class="mark mark-spawner"></span>Spawner</li>
+          <li><span class="mark mark-creature"></span>Creature</li>
+        </ul>
+      </div>
+      <div class="chart-frame">
+        <canvas
+          id="map"
+          width="896"
+          height="512"
+          tabindex="0"
+          aria-label="Live map. Drag to move, click to pick a spot, scroll or use the buttons to zoom."
+        ></canvas>
+        <p id="readout" class="readout"></p>
+        <div class="chart-tools">
+          <button id="zoom-reset" type="button" class="wide" aria-label="Show the whole map">
+            Whole map
+          </button>
+          <button id="zoom-out" type="button" aria-label="Zoom out">&minus;</button>
+          <button id="zoom-in" type="button" aria-label="Zoom in">+</button>
+        </div>
+        <p id="map-empty" class="chart-empty" hidden>
+          The client data files are not loaded, so the land cannot be drawn. Positions are still
+          shown.
+        </p>
+      </div>
+      <p class="map-help muted">
+        Click to pick a spot for the World tools. Scroll or pinch to zoom where you point, drag to
+        move, double-click to go closer.
+      </p>
+    </section>
+
+    <dialog id="ask" class="ask">
+      <form id="ask-form" method="dialog">
+        <h2 id="ask-title"></h2>
+        <p id="ask-text" class="muted"></p>
+        <div id="ask-fields"></div>
+        <p id="ask-error" class="error" role="alert" hidden></p>
+        <div class="ask-actions">
+          <button id="ask-cancel" type="button" class="quiet">Cancel</button>
+          <button id="ask-ok" type="submit">OK</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/windows-data.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

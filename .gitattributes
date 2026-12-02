@@ -1,0 +1,7 @@
+# Text files are stored and checked out with LF line endings, as Prettier writes them, on every system.
+* text=auto eol=lf
+
+*.png binary
+*.mul binary
+*.uop binary
+*.db binary

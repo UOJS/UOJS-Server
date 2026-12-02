@@ -1,0 +1,17 @@
+node_modules/
+dist/
+data/
+uojs.config.json
+*.log
+.cache/
+server/content/generated/
+# Folders the tests make beside themselves while they run (removed after).
+server/test/eras-*/
+server/test/scripts-*/
+
+# A login service and further shards run from server/: their configs and data.
+server/*.config.json
+server/login-data/
+server/data-*/
+server/shards/
+server/uojs.config.json.*

@@ -1,0 +1,243 @@
+=== turning, raising and lowering > a locked-down chair turns round its four ways
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== turning, raising and lowering > the cursor comes again after each, and putting it away closes the window
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== turning, raising and lowering > up to fifteen above the floor and no higher; down to the floor and no lower
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2154 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== turning, raising and lowering > a thing turns that the anniversary gifts turn through: the silver plated tome
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== turning, raising and lowering > what is not locked down, not in the house, in a container, or not theirs; a rental contract
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== add-ons, heritage decorations and the pirate chest > a heritage decoration turns its next way, its pieces the same, its facing kept
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== add-ons, heritage decorations and the pirate chest > a heritage decoration that will not fit its next way stays as it was
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== add-ons, heritage decorations and the pirate chest > a one-piece add-on rises and falls but does not turn; a bigger one does neither
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== add-ons, heritage decorations and the pirate chest > the pirate chest turns only shut, and its treasure rises with it
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2154 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== Get Hue, from Endless Journey > a fourth button in the house; outside it Get Hue alone; a thing or a being told its colour
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2152 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }{ button 40 186 2154 2154 1 0 4 }{ xmfhtmlgump 80 191 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 4 }{ xmfhtmlgump 80 41 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== Get Hue, from Endless Journey > before Endless Journey, no Get Hue in the window: its fourth button does nothing
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2152 2154 1 0 1 }{ xmfhtmlgump 80 41 100 20 1018323 0 0 }{ button 40 86 2152 2154 1 0 2 }{ xmfhtmlgump 80 91 100 20 1018324 0 0 }{ button 40 136 2152 2154 1 0 3 }{ xmfhtmlgump 80 141 100 20 1018325 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}
+
+=== Get Hue, from Endless Journey > in another's house, from Endless Journey: Get Hue alone
+{ resizepic 0 0 2600 170 260 }{ button 40 36 2154 2154 1 0 4 }{ xmfhtmlgump 80 41 100 20 1158863 0 0 }
+{"type":52800,"at":[150,50],"lines":[]}

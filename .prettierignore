@@ -1,0 +1,7 @@
+# Built, installed, downloaded or generated: not written by hand.
+node_modules/
+dist/
+.cache/
+data/
+server/content/generated/
+package-lock.json

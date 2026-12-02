@@ -1,0 +1,29 @@
+=== the battle chickens > an egg's shell: not ready (it crumbles), CANCEL, and broken
+{ resizepic 0 0 5054 320 144 }{ htmlgump 18 18 284 18 0 0 0 }{ htmlgump 18 44 284 54 1 0 0 }{ button 18 106 4023 4025 1 0 1 }{ text 51 110 0 2 }{ button 189 106 4017 4019 1 0 2 }{ xmfhtmlgump 222 107 80 18 1011012 0 0 }
+{"type":53128,"at":[120,120],"lines":["<CENTER>Hatch the egg</CENTER>","This egg is not ready to hatch, and will crumble if you break its shell. Do you wish to break it all the same?","Break the shell"]}
+{ resizepic 0 0 5054 320 144 }{ htmlgump 18 18 284 18 0 0 0 }{ htmlgump 18 44 284 54 1 0 0 }{ button 18 106 4023 4025 1 0 1 }{ text 51 110 0 2 }{ button 189 106 4017 4019 1 0 2 }{ xmfhtmlgump 222 107 80 18 1011012 0 0 }
+{"type":53128,"at":[120,120],"lines":["<CENTER>Hatch the egg</CENTER>","This egg is not ready to hatch, and will crumble if you break its shell. Do you wish to break it all the same?","Break the shell"]}
+
+=== the battle chickens > claim said with more words: the chickens kept, one picked and taken out
+{ resizepic 0 0 5054 300 220 }{ htmlgump 18 18 264 18 0 0 0 }{ htmlgump 18 44 264 18 1 0 0 }{ button 18 70 4005 4007 1 0 1 }{ text 51 74 0 2 }{ button 18 94 4005 4007 1 0 2 }{ text 51 98 0 3 }
+{"type":53129,"at":[120,120],"lines":["<CENTER>Your chickens</CENTER>","Select a pet to retrieve from the stables:","a chicken lizard","a battle chicken lizard"]}
+{ resizepic 0 0 5054 300 220 }{ htmlgump 18 18 264 18 0 0 0 }{ htmlgump 18 44 264 18 1 0 0 }{ button 18 70 4005 4007 1 0 1 }{ text 51 74 0 2 }{ button 18 94 4005 4007 1 0 2 }{ text 51 98 0 3 }
+{"type":53129,"at":[120,120],"lines":["<CENTER>Your chickens</CENTER>","Select a pet to retrieve from the stables:","a chicken lizard","a battle chicken lizard"]}
+
+=== Doom > Chyloth paid: the payer's party in Doom asked to cross, one declining and one coming
+{ resizepic 0 0 5054 360 150 }{ htmlgump 18 18 324 18 0 0 0 }{ htmlgump 18 44 324 36 1 0 0 }{ button 18 88 4023 4025 1 0 1 }{ text 51 91 0 2 }{ button 18 112 4017 4019 1 0 2 }{ text 51 115 0 3 }
+{"type":53130,"at":[120,120],"lines":["<CENTER>The ferry</CENTER>","Rider has paid the ferryman. Will you cross Lake Mortis with them?","Yes, let's go!","No thanks, I would rather stay here."]}
+{ resizepic 0 0 5054 360 150 }{ htmlgump 18 18 324 18 0 0 0 }{ htmlgump 18 44 324 36 1 0 0 }{ button 18 88 4023 4025 1 0 1 }{ text 51 91 0 2 }{ button 18 112 4017 4019 1 0 2 }{ text 51 115 0 3 }
+{"type":53130,"at":[120,120],"lines":["<CENTER>The ferry</CENTER>","Rider has paid the ferryman. Will you cross Lake Mortis with them?","Yes, let's go!","No thanks, I would rather stay here."]}
+
+=== Doom > the exit gate: CANCEL, then OKAY and out
+{ resizepic 0 0 5054 320 126 }{ htmlgump 18 18 284 18 0 0 0 }{ htmlgump 18 44 284 36 1 0 0 }{ button 18 88 4023 4025 1 0 1 }{ xmfhtmlgump 51 89 80 18 1011036 0 0 }{ button 189 88 4017 4019 1 0 2 }{ xmfhtmlgump 222 89 80 18 1011012 0 0 }
+{"type":53131,"at":[120,120],"lines":["<CENTER>Please verify</CENTER>","You are about to exit Dungeon Doom.  Do you wish to continue?"]}
+{ resizepic 0 0 5054 320 126 }{ htmlgump 18 18 284 18 0 0 0 }{ htmlgump 18 44 284 36 1 0 0 }{ button 18 88 4023 4025 1 0 1 }{ xmfhtmlgump 51 89 80 18 1011036 0 0 }{ button 189 88 4017 4019 1 0 2 }{ xmfhtmlgump 222 89 80 18 1011012 0 0 }
+{"type":53131,"at":[120,120],"lines":["<CENTER>Please verify</CENTER>","You are about to exit Dungeon Doom.  Do you wish to continue?"]}
+
+=== Sutek's mechanism > the recipe begun only once OK is pressed
+{ resizepic 0 0 5054 320 126 }{ htmlgump 18 18 284 18 0 0 0 }{ htmlgump 18 44 284 36 1 0 0 }{ button 18 88 4023 4025 1 0 1 }{ xmfhtmlgump 51 89 80 18 1011036 0 0 }{ button 189 88 4017 4019 1 0 2 }{ xmfhtmlgump 222 89 80 18 1011012 0 0 }
+{"type":53132,"at":[120,120],"lines":["<CENTER>Begin Mad Scientist Quest</CENTER>","You have a limited amount of time to complete the recipe. Start now?"]}
+{ resizepic 0 0 5054 320 126 }{ htmlgump 18 18 284 18 0 0 0 }{ htmlgump 18 44 284 36 1 0 0 }{ button 18 88 4023 4025 1 0 1 }{ xmfhtmlgump 51 89 80 18 1011036 0 0 }{ button 189 88 4017 4019 1 0 2 }{ xmfhtmlgump 222 89 80 18 1011012 0 0 }
+{"type":53132,"at":[120,120],"lines":["<CENTER>Begin Mad Scientist Quest</CENTER>","You have a limited amount of time to complete the recipe. Start now?"]}

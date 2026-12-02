@@ -1,0 +1,152 @@
+import { system, type Being, type Spot } from '@uojs/server/scripting';
+
+/**
+ * The jail: a walled room off the edge of Felucca and of Trammel,
+ * at 5271, 1159 (41 by 33 tiles), where staff send whoever has to be kept
+ * out of the game a while.
+ *
+ * In it, a player (not staff) may not cast a spell ("You cannot cast spells
+ * here.", 502629), use a skill (1116000), harm or help anyone (1115999),
+ * nor gain in any skill; it is dimmer than day (a light level of 9; see
+ * game/world/light-cycle.ts). So nobody leaves it by magic.
+ *
+ * Staff send someone with "[jail <name>" (or "[jail" and a pick), and let
+ * them go with "[jail release <name>", which puts them back where they were
+ * taken from; "[jail list" tells who is there. From the panel and the API
+ * it is the jail button of a character's page. Someone jailed who is found
+ * outside it, however they got out, is put back at once; logged out, they
+ * stay jailed until released.
+ *
+ * The jail command keeps who is jailed, by whom and from where. A character
+ * that logged out in jail may still be deleted.
+ */
+
+/** The jail, on Felucca and on Trammel. */
+export const JAIL = {
+  rect: [5271, 1159, 41, 33] as const,
+  maps: [0, 1] as const,
+  go: { x: 5275, y: 1163, z: 0 },
+};
+
+export interface Jail {
+  /** Whether a spot is in the jail. */
+  inJail(at: Spot): boolean;
+  /** Sends someone to jail: an error if they cannot be. */
+  jail(who: Being, by: string): string | undefined;
+  /** Lets someone go, back to where they were taken from: an error if they cannot be. */
+  release(serial: number, by: string): string | undefined;
+  /** Who is jailed, by serial: by whom and when, and from where. */
+  jailed(): Record<string, { name: string; by: string; at: number; from: Required<Spot> }>;
+}
+
+export default system(
+  'jail',
+  ({ engine, shard, store, provide, command, forbid, adjust, onArrive, onLogin, region }) => {
+    type Jailing = { name: string; by: string; at: number; from: Required<Spot> };
+    const jailed = (): Record<string, Jailing> =>
+      store.get<Record<string, Jailing>>('jailed') ?? {};
+    const [x0, y0, w, h] = JAIL.rect;
+    const inJail = (at: Spot): boolean =>
+      (JAIL.maps as readonly number[]).includes(at.map ?? 0) &&
+      at.x >= x0 &&
+      at.x < x0 + w &&
+      at.y >= y0 &&
+      at.y < y0 + h;
+    const held = (who: Being): boolean => !who.isStaff && who.isPlayer && inJail(who);
+    /** The jail's door: Felucca's, or Trammel's for one already on Trammel, if the world has that map. */
+    const cell = (who: Being): Required<Spot> => ({
+      map: who.map === 1 && engine.maps().some((map) => map.id === 1 && map.open) ? 1 : 0,
+      ...JAIL.go,
+    });
+
+    for (const map of JAIL.maps) region('Jail', [JAIL.rect], { map });
+
+    forbid('cast', (caster) => (held(caster) ? 'You cannot cast spells here.' : undefined));
+    forbid('skill', (by) => (held(by) ? 'You may not use that skill in this area.' : undefined));
+    forbid('harm', (by) => (held(by) ? 'You may not do that in this area.' : undefined));
+    forbid('help', (by) => (held(by) ? 'You may not do that in this area.' : undefined));
+    adjust('skillGain', (who) => (held(who) ? 0 : undefined));
+
+    function jail(who: Being, by: string): string | undefined {
+      if (!who.isPlayer) return 'Only players are jailed.';
+      if (who.isStaff) return 'Staff are not jailed.';
+      if (jailed()[who.serial]) return `${who.name} is jailed already.`;
+      const from = { map: who.map, x: who.x, y: who.y, z: who.z };
+      if (!engine.teleport(who, cell(who))) return `${who.name} could not be taken there.`;
+      who.checkLight();
+      store.set('jailed', {
+        ...jailed(),
+        [who.serial]: { name: who.name, by, at: Date.now(), from },
+      });
+      who.tell('You have been jailed.');
+      shard.emit('jailed', { serial: who.serial, name: who.name, by });
+      return undefined;
+    }
+
+    function release(serial: number, by: string): string | undefined {
+      const all = { ...jailed() };
+      const found = all[serial];
+      if (!found) return 'They are not jailed.';
+      delete all[serial];
+      store.set('jailed', all);
+      const who = shard.being(serial);
+      if (who && inJail(who)) {
+        engine.teleport(
+          who,
+          engine.maps().some((map) => map.id === found.from.map && map.open)
+            ? found.from
+            : { ...found.from, map: 0 },
+        );
+        who.checkLight();
+        who.tell('You have been released from jail.');
+      }
+      shard.emit('released', { serial, name: found.name, by });
+      return undefined;
+    }
+
+    /** Someone jailed is put back if found outside it. */
+    const keep = (who: Being): void => {
+      if (!who.isPlayer || who.isStaff || !jailed()[who.serial] || inJail(who)) return;
+      engine.teleport(who, cell(who));
+    };
+    onArrive(keep);
+    onLogin(keep);
+
+    command('jail', {
+      access: 'gm',
+      usage: 'jail [<name> | release <name> | list]',
+      help: 'sends a player to jail, where they cannot cast, fight or use skills; with release, lets them go back where they were',
+      async run(by, args) {
+        const word = args[0]?.toLowerCase();
+        if (word === 'list') {
+          const all = Object.entries(jailed());
+          return by.tell(
+            all.length === 0
+              ? 'Nobody is jailed.'
+              : `Jailed: ${all.map(([, one]) => `${one.name} (by ${one.by})`).join(', ')}.`,
+          );
+        }
+        if (word === 'release') {
+          const name = args.slice(1).join(' ').toLowerCase();
+          const found = Object.entries(jailed()).find(([, one]) => one.name.toLowerCase() === name);
+          if (!found) return by.tell(`Nobody called "${args.slice(1).join(' ')}" is jailed.`);
+          const problem = release(Number(found[0]), by.name);
+          return by.tell(problem ?? `${found[1].name} is released.`);
+        }
+        let who = args.length > 0 ? shard.find(args.join(' ')) : undefined;
+        if (args.length > 0 && !who)
+          return by.tell(`Nobody called "${args.join(' ')}" is in the game.`);
+        if (!who) {
+          const picked = await by.pick('Whom do you wish to jail?');
+          who = picked?.being;
+          if (!who) return;
+        }
+        const problem = jail(who, by.name);
+        by.tell(problem ?? `${who.name} is jailed.`);
+      },
+    });
+
+    provide('jail', { inJail, jail, release, jailed } satisfies Jail);
+  },
+  'The jail: staff send players there, where they cannot cast, fight, use skills or gain in them, and let them go again.',
+);

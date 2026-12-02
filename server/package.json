@@ -1,0 +1,29 @@
+{
+  "name": "@uojs/server",
+  "version": "0.1.0",
+  "description": "Ultima Online server emulator",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "login": "node src/login/main.ts",
+    "accounts": "node src/accounts/cli.ts"
+  },
+  "dependencies": {
+    "@uojs/protocol": "*"
+  },
+  "devDependencies": {
+    "@uojs/client": "*"
+  },
+  "exports": {
+    "./core": "./src/core.ts",
+    "./scripting": "./src/scripting/index.ts",
+    "./ui": "./scripts/game/_ui/index.ts",
+    "./fx": "./scripts/game/_fx/index.ts",
+    "./instances": "./scripts/game/instances/_api.ts",
+    "./schedule": "./scripts/game/schedule/_api.ts",
+    "./encounters": "./scripts/game/encounters/_api.ts",
+    "./definitions": "./scripts/game/definitions/_api.ts",
+    "./currencies": "./scripts/game/currencies/_api.ts"
+  }
+}

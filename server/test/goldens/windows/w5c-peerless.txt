@@ -1,0 +1,51 @@
+=== Mondain's Legacy's peerless windows > a master key: the holder's party asked to go in, each answered OK
+{ resizepic 0 0 9250 245 145 }{ xmfhtmlgump 21 20 203 70 1072526 0 0 }{ button 157 101 247 248 1 0 1 }{ button 81 100 241 248 1 0 2 }
+{"type":49234,"at":[50,50],"lines":[]}
+{ resizepic 0 0 9250 245 145 }{ xmfhtmlgump 21 20 203 70 1072526 0 0 }{ button 157 101 247 248 1 0 1 }{ button 81 100 241 248 1 0 2 }
+{"type":49234,"at":[50,50],"lines":[]}
+
+=== Mondain's Legacy's peerless windows > the pad out: break the crystal (go) or close, and the confirm button
+{ resizepic 0 0 9250 245 145 }{ xmfhtmlgump 21 20 203 70 1072526 0 0 }{ button 157 101 247 248 1 0 1 }{ button 81 100 241 248 1 0 2 }
+{"type":49234,"at":[50,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ gumppic 0 15 10152 }{ gumppictiled 0 30 17 200 10151 }{ gumppic 0 230 10154 }{ gumppic 15 230 10252 }{ gumppictiled 30 0 300 17 10250 }{ gumppic 315 0 10254 }{ gumppic 15 244 10252 }{ gumppictiled 30 244 300 17 10250 }{ gumppic 315 244 10254 }{ gumppic 330 15 10152 }{ gumppictiled 330 30 17 200 10151 }{ gumppic 330 230 10154 }{ gumppic 333 2 10006 }{ gumppic 315 248 10006 }{ gumppic 2 248 10006 }{ gumppic 2 2 10006 }{ xmfhtmlgumpcolor 25 25 200 20 1075083 0 0 32000 }{ gumppic 25 40 3007 }{ xmfhtmlgumpcolor 25 55 300 120 1075026 0 0 16777215 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 16777215 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 16777215 }{ button 265 220 247 248 1 0 2 }
+{"type":49235,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ gumppic 0 15 10152 }{ gumppictiled 0 30 17 200 10151 }{ gumppic 0 230 10154 }{ gumppic 15 230 10252 }{ gumppictiled 30 0 300 17 10250 }{ gumppic 315 0 10254 }{ gumppic 15 244 10252 }{ gumppictiled 30 244 300 17 10250 }{ gumppic 315 244 10254 }{ gumppic 330 15 10152 }{ gumppictiled 330 30 17 200 10151 }{ gumppic 330 230 10154 }{ gumppic 333 2 10006 }{ gumppic 315 248 10006 }{ gumppic 2 248 10006 }{ gumppic 2 2 10006 }{ xmfhtmlgumpcolor 25 25 200 20 1075083 0 0 32000 }{ gumppic 25 40 3007 }{ xmfhtmlgumpcolor 25 55 300 120 1075026 0 0 16777215 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 16777215 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 16777215 }{ button 265 220 247 248 1 0 2 }
+{"type":49235,"at":[120,50],"lines":[]}
+
+=== Mondain's Legacy's peerless windows > a creature's crystal warns before it breaks; Melisande's hair dye shows its colour
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ gumppic 0 15 10152 }{ gumppictiled 0 30 17 200 10151 }{ gumppic 0 230 10154 }{ gumppic 15 230 10252 }{ gumppictiled 30 0 300 17 10250 }{ gumppic 315 0 10254 }{ gumppic 15 244 10252 }{ gumppictiled 30 244 300 17 10250 }{ gumppic 315 244 10254 }{ gumppic 330 15 10152 }{ gumppictiled 330 30 17 200 10151 }{ gumppic 330 230 10154 }{ gumppic 333 2 10006 }{ gumppic 315 248 10006 }{ gumppic 2 248 10006 }{ gumppic 2 2 10006 }{ xmfhtmlgumpcolor 25 25 200 20 1075083 0 0 32000 }{ gumppic 25 40 3007 }{ xmfhtmlgumpcolor 25 55 300 120 1075084 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
+{"type":53120,"at":[120,50],"lines":[]}
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ gumppic 0 15 10152 }{ gumppictiled 0 30 17 200 10151 }{ gumppic 0 230 10154 }{ gumppic 15 230 10252 }{ gumppictiled 30 0 300 17 10250 }{ gumppic 315 0 10254 }{ gumppic 15 244 10252 }{ gumppictiled 30 244 300 17 10250 }{ gumppic 315 244 10254 }{ gumppic 330 15 10152 }{ gumppictiled 330 30 17 200 10151 }{ gumppic 330 230 10154 }{ gumppic 333 2 10006 }{ gumppic 315 248 10006 }{ gumppic 2 248 10006 }{ gumppic 2 2 10006 }{ xmfhtmlgumpcolor 25 25 200 20 1075083 0 0 32000 }{ gumppic 25 40 3007 }{ xmfhtmlgumpcolor 25 55 300 120 1075084 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
+{"type":53120,"at":[120,50],"lines":[]}
+{ resizepic 0 0 3600 340 200 }{ resizepic 0 0 3600 100 100 }{ resizepic 100 140 9270 227 50 }{ gumppic -39 -23 50702 hue=1151 }{ xmfhtmlgumpcolor 110 25 205 80 1074396 0 0 543 }{ xmfhtmlgumpcolor 120 155 160 20 1074395 0 0 1023 }{ button 290 157 30008 30009 1 0 1 }
+{"type":53121,"at":[200,200],"lines":[]}
+
+=== Stygian Abyss's lair windows > the lair joined from its gate: CANCEL, then OK
+{ resizepic 0 0 9250 240 135 }{ xmfhtmlgump 15 15 210 75 1072525 0 0 }{ button 160 95 247 248 1 0 1 }{ button 90 95 242 241 1 0 2 }
+{"type":49249,"at":[50,50],"lines":[]}
+{ resizepic 0 0 9250 240 135 }{ xmfhtmlgump 15 15 210 75 1072525 0 0 }{ button 160 95 247 248 1 0 1 }{ button 90 95 242 241 1 0 2 }
+{"type":49249,"at":[50,50],"lines":[]}
+
+=== Stygian Abyss's lair windows > a queued party offered a freed copy: taken away unanswered after a minute
+{ resizepic 0 0 9270 300 100 }{ xmfhtmlgumpcolor 9 8 280 20 1113737 0 0 32767 }{ xmfhtmlgumpcolor 9 35 272 40 1113738 0 0 32767 }{ button 215 75 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 250 75 65 20 1006044 0 0 32767 }{ button 5 75 4017 4019 1 0 2 }{ xmfhtmlgumpcolor 40 75 100 20 1060051 0 0 32767 }
+{"type":49251,"at":[50,50],"lines":[]}
+
+=== Stygian Abyss's lair windows > the Instance Exit: stay, then go
+{ resizepic 0 0 9250 240 135 }{ xmfhtmlgump 15 15 210 75 1072525 0 0 }{ button 160 95 247 248 1 0 1 }{ button 90 95 242 241 1 0 2 }
+{"type":49249,"at":[50,50],"lines":[]}
+{ resizepic 0 0 2600 395 217 }{ xmfhtmlgumpcolor 30 20 360 20 1113742 0 0 16711232 }{ xmfhtmlgumpcolor 30 50 360 60 1113743 0 0 16777215 }{ xmfhtmlgumpcolor 30 115 345 40 1113747 0 0 121645 }{ radio 30 145 9720 9723 0 1 }{ xmfhtmlgumpcolor 65 145 300 25 1113745 0 0 16777215 }{ radio 30 178 9720 9723 1 2 }{ xmfhtmlgumpcolor 65 178 300 25 1113746 0 0 16777215 }{ button 290 175 247 248 1 0 2 }
+{"type":49250,"at":[100,100],"lines":[]}
+{ resizepic 0 0 2600 395 217 }{ xmfhtmlgumpcolor 30 20 360 20 1113742 0 0 16711232 }{ xmfhtmlgumpcolor 30 50 360 60 1113743 0 0 16777215 }{ xmfhtmlgumpcolor 30 115 345 40 1113747 0 0 121645 }{ radio 30 145 9720 9723 0 1 }{ xmfhtmlgumpcolor 65 145 300 25 1113745 0 0 16777215 }{ radio 30 178 9720 9723 1 2 }{ xmfhtmlgumpcolor 65 178 300 25 1113746 0 0 16777215 }{ button 290 175 247 248 1 0 2 }
+{"type":49250,"at":[100,100],"lines":[]}
+
+=== Stygian Abyss's lair windows > the Gorgon Lens's warning, where the lenses in place are of another sort
+{ resizepic 0 0 5054 340 160 }{ xmfhtmlgump 20 15 300 20 1112597 0 0 }{ xmfhtmlgump 20 40 300 60 1112598 0 0 }{ button 200 115 247 248 1 0 1 }{ button 120 115 242 241 1 0 2 }
+{"type":49252,"at":[120,120],"lines":[]}
+{ resizepic 0 0 5054 340 160 }{ xmfhtmlgump 20 15 300 20 1112597 0 0 }{ xmfhtmlgump 20 40 300 60 1112598 0 0 }{ button 200 115 247 248 1 0 1 }{ button 120 115 242 241 1 0 2 }
+{"type":49252,"at":[120,120],"lines":[]}
+
+=== Mondain's Legacy's peerless windows > a master key with its master gone: the party question, and then the entrance offer
+{ resizepic 0 0 9250 245 145 }{ xmfhtmlgump 21 20 203 70 1072525 0 0 }{ button 157 101 247 248 1 0 1 }{ button 81 100 241 248 1 0 2 }
+{"type":49233,"at":[50,50],"lines":[]}
+{ resizepic 0 0 9250 245 145 }{ xmfhtmlgump 21 20 203 70 1072526 0 0 }{ button 157 101 247 248 1 0 1 }{ button 81 100 241 248 1 0 2 }
+{"type":49234,"at":[50,50],"lines":[]}

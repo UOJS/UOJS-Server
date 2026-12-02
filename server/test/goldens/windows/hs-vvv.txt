@@ -1,0 +1,313 @@
+=== Vice vs Virtue: joining and quitting > from My Guild: the young and those of no guild may not; a member is given 2,000 silver and "[VvV]" on Felucca
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 1 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgump 92 403 170 26 1155556 0 0 }
+{"type":46849,"at":[10,10],"lines":["Silver Serpent","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 1 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgump 92 403 170 26 1155556 0 0 }
+{"type":46849,"at":[10,10],"lines":["Silver Serpent","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 0 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgump 92 403 170 26 1155556 0 0 }
+{"type":46849,"at":[10,10],"lines":["Silver Serpent","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 0 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgump 92 403 170 26 1155556 0 0 }
+{"type":46849,"at":[10,10],"lines":["Silver Serpent","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 83 360 300 }{ xmfhtmlgumpcolor 0 25 360 20 1155565 0 0 32767 }{ xmfhtmlgumpcolor 10 55 340 165 1155566 0 0 32767 }{ button 10 268 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 45 268 100 20 1049011 0 0 32767 }{ button 325 268 4017 4019 1 0 2 }{ text 285 268 1153 0 }
+{"type":51825,"at":[50,50],"lines":["Cancel"]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 0 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgumpcolor 92 403 170 26 1155557 0 0 0 }{ resizepic 255 400 9350 170 26 }{ button 257 405 1209 1210 1 0 8 }{ xmfhtmlgump 282 403 150 26 1114982 0 0 }
+{"type":46849,"at":[10,10],"lines":["Silver Serpent","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 0 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgumpcolor 92 403 170 26 1155557 0 0 0 }{ resizepic 255 400 9350 170 26 }{ button 257 405 1209 1210 1 0 8 }{ xmfhtmlgump 282 403 150 26 1114982 0 0 }
+{"type":46849,"at":[10,10],"lines":["Silver Serpent","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+
+=== Vice vs Virtue: joining and quitting > resigning, asked twice, takes three days, ended at a login after; one who rejoins begins at no silver
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 1 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgumpcolor 92 403 170 26 1155557 0 0 0 }{ resizepic 255 400 9350 170 26 }{ button 257 405 1209 1210 1 0 8 }{ xmfhtmlgump 282 403 150 26 1114982 0 0 }
+{"type":46849,"at":[10,10],"lines":["Ann's Guild","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 1 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgumpcolor 92 403 170 26 1155557 0 0 0 }{ resizepic 255 400 9350 170 26 }{ button 257 405 1209 1210 1 0 8 }{ xmfhtmlgump 282 403 150 26 1114982 0 0 }
+{"type":46849,"at":[10,10],"lines":["Ann's Guild","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+{ resizepic 0 0 9390 600 440 }{ resizepic 66 40 9350 150 26 }{ button 71 45 2117 2118 1 0 1 }{ xmfhtmlgumpcolor 96 43 110 26 1063014 0 0 15 }{ resizepic 236 40 9350 150 26 }{ button 241 45 2117 2118 1 0 2 }{ xmfhtmlgumpcolor 266 43 110 26 1062974 0 0 0 }{ resizepic 401 40 9350 150 26 }{ button 406 45 2117 2118 1 0 3 }{ xmfhtmlgumpcolor 431 43 110 26 1062978 0 0 0 }{ page 1 }{ gumppictiled 65 80 160 26 2624 }{ gumppictiled 67 82 156 22 3004 }{ xmfhtmlgumpcolor 70 83 150 20 1062954 0 0 0 }{ htmlgump 233 84 320 26 0 0 0 }{ gumppictiled 65 114 160 26 2624 }{ gumppictiled 67 116 156 22 3004 }{ xmfhtmlgumpcolor 70 117 150 20 1063025 0 0 0 }{ gumppictiled 65 148 160 26 2624 }{ gumppictiled 67 150 156 22 3004 }{ xmfhtmlgumpcolor 70 151 150 20 1063084 0 0 0 }{ gumppictiled 65 196 480 4 9101 }{ htmlgump 65 216 480 80 1 1 1 }{ button 40 251 1209 1210 1 0 4 }{ htmlgump 65 306 480 30 2 1 0 }{ button 40 313 1209 1210 1 0 5 }{ checkbox 65 370 210 211 0 1 }{ xmfhtmlgumpcolor 95 370 150 26 1063085 0 0 0 }{ resizepic 445 370 9350 100 26 }{ button 447 375 2117 2118 1 0 6 }{ xmfhtmlgumpcolor 472 373 60 26 3006115 0 0 0 }{ resizepic 65 400 9350 170 26 }{ button 67 405 1209 1210 1 0 7 }{ xmfhtmlgumpcolor 92 403 170 26 1155557 0 0 20480 }{ resizepic 255 400 9350 170 26 }{ button 257 405 1209 1210 1 0 8 }{ xmfhtmlgump 282 403 150 26 1114982 0 0 }
+{"type":46849,"at":[10,10],"lines":["Ann's Guild","The guild leader has not yet set the guild charter.","Guild website not yet set."]}
+
+=== Vice vs Virtue: who fights whom > members of guilds at odds are enemies on Felucca only; a non-member who attacks one joins the fight until a player kills them
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: who fights whom > a member killed by an enemy loses a third of every skill, and the stat loss removal potion takes it away
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: the battles > a battle begins with two guilds' members in the game; the city's guards are off; a side alone holds it
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+
+=== Vice vs Virtue: the battles > an altar held sixteen flames alone is claimed for 1,000 and its silver; the sigil is stolen only at 100 Stealing and handed in to a priest for 500
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ gumppic 0 0 30566 }{ text 87 268 1153 0 }{ text 210 21 38 1 }
+{"type":51728,"at":[50,50],"lines":["ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 28 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 28 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 28 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 28 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 28 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 28 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 28 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 28 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 28 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 28 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 28 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 28 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 35 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 35 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 41 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 41 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN claimed the altar!","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 48 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 48 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Ann has stolen the sigil!","Fight for the altar!","ANN claimed the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 58 12 }{ text 98 206 89 1 }{ text 98 222 89 2 }{ text 98 238 89 3 }{ text 87 268 1153 4 }{ resizepic 145 271 30584 58 12 }{ text 210 21 38 5 }
+{"type":51728,"at":[50,50],"lines":["ANN","Ann has returned the sigil!","Ann has stolen the sigil!","Fight for the altar!","ANN","<mm:ss>"]}
+
+=== Vice vs Virtue: the battles > the battle ends at the time, or a full bar; each side's fighters are given its silver and score, and another waits five minutes
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ gumppic 0 0 30566 }{ text 87 268 1153 0 }{ text 210 21 38 1 }
+{"type":51728,"at":[50,50],"lines":["ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 6 12 }{ text 98 206 89 1 }{ text 87 268 1153 2 }{ resizepic 145 271 30584 6 12 }{ text 210 21 38 3 }
+{"type":51728,"at":[50,50],"lines":["ANN","Fight for the altar!","ANN","<mm:ss>"]}
+{ resizepic 0 0 83 500 340 }{ xmfhtmlgumpcolor 0 40 500 20 1154945 0 0 32767 }{ text 40 80 1153 0 }{ xmfhtmltok 40 102 420 20 0 0 32767 1154947 @100@ }{ xmfhtmltok 40 122 420 20 0 0 32767 1154948 @300@ }{ xmfhtmltok 40 142 420 20 0 0 32767 1154949 @0@ }{ xmfhtmltok 40 162 420 20 0 0 32767 1154950 @0@ }{ xmfhtmltok 40 182 420 20 0 0 32767 1154951 @0@ }{ xmfhtmltok 40 202 420 20 0 0 32767 1154952 @0@ }{ xmfhtmltok 40 222 420 20 0 0 32767 1154953 @0@ }{ xmfhtmltok 40 242 420 20 0 0 32767 1154954 @0@ }{ xmfhtmltok 40 262 420 20 0 0 32767 1154955 @0@ }{ xmfhtmltok 40 282 420 20 0 0 32767 1154956 @0@ }
+{"type":51731,"at":[50,50],"lines":["ANN"]}
+
+=== Vice vs Virtue: what silver buys, in a battle > a trap kit is set in the battle's city, unseen by the other side; an enemy coming near sets it off; Remove Trap takes one back as a kit
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 5054 300 132 }{ htmlgump 18 18 264 18 0 0 0 }{ htmlgump 18 44 264 18 1 0 0 }{ button 18 70 4005 4007 1 0 1 }{ text 51 73 0 2 }{ button 18 94 4005 4007 1 0 2 }{ text 51 97 0 3 }
+{"type":51734,"at":[120,120],"lines":["<CENTER>Trap Kit</CENTER>","How will the trap be set?","Proximity","Tripwire"]}
+{ gumppic 0 0 30566 }{ text 87 268 1153 0 }{ text 210 21 38 1 }
+{"type":51728,"at":[50,50],"lines":["ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 268 1153 1 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 2 }
+{"type":51728,"at":[50,50],"lines":["ANN","ANN","<mm:ss>"]}
+{ resizepic 0 0 5054 300 132 }{ htmlgump 18 18 264 18 0 0 0 }{ htmlgump 18 44 264 18 1 0 0 }{ button 18 70 4005 4007 1 0 1 }{ text 51 73 0 2 }{ button 18 94 4005 4007 1 0 2 }{ text 51 97 0 3 }
+{"type":51734,"at":[120,120],"lines":["<CENTER>Trap Kit</CENTER>","How will the trap be set?","Proximity","Tripwire"]}
+
+=== Vice vs Virtue: what silver buys, in a battle > a cannon turret's stone base is struck down by its layer's foes, not its own side, and the turret goes with it
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: what silver buys, in a battle > a war steed comes out of its statuette bonded to its buyer, may not be given away, and the Essence of Courage keeps it ready
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: what silver buys, in a battle > a gargoyle in morph earrings wears what humans wear; taking them off, that goes to the pack
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: the Silver Traders > placed by the eight cities' banks; a member buys for silver, a VvV item only members use; arms are their own, Antique and of 255
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: the API > GET /api/world and a character's read say how it stands; the actions run its battles and set silver
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 83 500 100 }{ xmfhtmlgumpcolor 0 40 500 20 1154945 0 0 32767 }
+{"type":51731,"at":[50,50],"lines":[]}
+
+=== Vice vs Virtue: who fights whom > a participant is one for ten minutes after they last fought, and only on Felucca; one who helps a member in a fight joins that side
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: who fights whom > a non-member in a battle's city is warned, and open to attack a minute later by the clock; one who left in time is not
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+{ gumppic 0 0 30566 }{ text 87 268 1153 0 }{ text 210 21 38 1 }
+{"type":51728,"at":[50,50],"lines":["ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ text 87 268 1153 0 }{ text 210 21 38 1 }
+{"type":51728,"at":[50,50],"lines":["BOB","<mm:ss>"]}
+{ resizepic 0 0 83 500 200 }{ xmfhtmlgumpcolor 0 25 500 20 1155582 0 0 31744 }{ xmfhtmlgumpcolor 10 55 480 100 1155583 0 0 32767 }{ button 463 168 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 250 171 250 20 1155647 0 0 32767 }
+{"type":51824,"at":[50,50],"lines":[]}
+{ resizepic 0 0 83 500 200 }{ xmfhtmlgumpcolor 0 25 500 20 1155582 0 0 31744 }{ xmfhtmlgumpcolor 10 55 480 100 1155583 0 0 32767 }{ button 463 168 4005 4007 1 0 1 }{ xmfhtmlgumpcolor 250 171 250 20 1155647 0 0 32767 }
+{"type":51824,"at":[50,50],"lines":[]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 146 1153 1 }{ resizepic 145 151 30584 1 12 }{ text 98 206 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","BOB","Fight for the altar!","ANN","<mm:ss>"]}
+{ gumppic 0 0 30566 }{ gumppic 200 300 30583 }{ text 87 115 1153 0 }{ resizepic 145 120 30584 1 12 }{ text 87 146 1153 1 }{ resizepic 145 151 30584 1 12 }{ text 98 206 89 2 }{ text 87 268 1153 3 }{ resizepic 145 271 30584 1 12 }{ text 210 21 38 4 }
+{"type":51728,"at":[50,50],"lines":["ANN","BOB","Fight for the altar!","BOB","<mm:ss>"]}

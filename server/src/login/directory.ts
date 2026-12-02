@@ -1,0 +1,510 @@
+import { randomBytes } from 'node:crypto';
+import {
+  AccountStore,
+  LoginRejectReason,
+  sharedOf,
+  type AccountChanges,
+  type AccountComment,
+  type AccountRecord,
+  type AuthResult,
+  type SharedAccount,
+} from '../accounts/account-store.ts';
+import { AccountSecurity, type FirewallEntry } from '../accounts/security.ts';
+import { StaffRoles } from '../accounts/staff-roles.ts';
+import type { PanelAnswer, PanelRequest } from '../admin/panel-requests.ts';
+import { EventBus } from '../events.ts';
+import type { Logger } from '../log.ts';
+import type { ClientVersion } from '@uojs/protocol';
+import type { LoginConfig } from './config.ts';
+import type { LoginDatabase } from './login-db.ts';
+import {
+  KEEP_SERVICE,
+  LoginServiceError,
+  type JoinRequest,
+  type JoinResponse,
+  type KeyResponse,
+  type RedeemResponse,
+  type ServiceEvent,
+  type ShardAddress,
+  type ShardListing,
+  type CallAnswer,
+  type Endpoints,
+  type ShardEvents,
+  type ShardRole,
+} from './protocol.ts';
+
+/** How long a key for a shard is good for: the client goes to the shard straight after it is given. */
+const KEY_LIFETIME_MS = 30_000;
+/** How long a shard has to answer a panel or API request passed to it. */
+const CALL_MS = 30_000;
+
+/** A shard connected to the service: listed while it is, and told of every change. */
+interface ConnectedShard {
+  listing: ShardListing;
+  send(event: ServiceEvent): void;
+}
+
+/**
+ * What the login service knows and does, whoever asks: players' clients
+ * logging in to it, and the shards. It keeps the accounts every shard shares
+ * and the firewall, tells every connected shard of each change to them as it
+ * is made, and knows which shards are running.
+ */
+export class LoginDirectory {
+  readonly accounts: AccountStore;
+  readonly security: AccountSecurity;
+  private readonly db: LoginDatabase;
+  private readonly config: LoginConfig;
+  private readonly log: Logger;
+  private readonly shards = new Map<string, ConnectedShard>();
+  private readonly pending = new Map<
+    number,
+    { username: string; shard: string; expires: number; version: ClientVersion | null }
+  >();
+  private firewallKept: readonly FirewallEntry[];
+  /** The service's own admins: they manage what every shard shares, and are admins on every shard. */
+  readonly admins: StaffRoles;
+  /** What happens on every shard, each event with the shard it happened on: for the service's API and webhooks. */
+  readonly events = new EventBus();
+  /** Each shard's staff roles and what its panel can do, as it last said. */
+  private readonly shardRoles = new Map<string, ShardRole[]>();
+  private readonly shardEndpoints = new Map<string, Endpoints>();
+  /** Panel and API requests passed to shards, waiting for their answers. */
+  private readonly calls = new Map<
+    number,
+    { shard: string; resolve: (answer: PanelAnswer) => void; timer: NodeJS.Timeout }
+  >();
+  private nextCall = 1;
+
+  constructor(db: LoginDatabase, config: LoginConfig, log: Logger) {
+    this.db = db;
+    this.config = config;
+    this.log = log;
+    this.accounts = new AccountStore(
+      db.accounts(),
+      (account) => {
+        db.saveAccount(sharedOf(account));
+        this.broadcast({ type: 'account', account: sharedOf(account) });
+      },
+      (account) => {
+        db.deleteAccount(account.username);
+        this.broadcast({ type: 'account-deleted', username: account.username });
+      },
+    );
+    this.accounts.announce = (type, account) =>
+      log.info(`account ${account.username} ${type === 'account.created' ? 'created' : 'deleted'}`);
+    this.firewallKept = db.firewall();
+    this.security = new AccountSecurity(
+      {
+        entries: () => this.firewallKept,
+        set: (entries) => {
+          this.firewallKept = [...entries];
+          db.saveFirewall(entries);
+        },
+      },
+      () => ({
+        accountsPerAddress: config.accountsPerAddress,
+        connectionsPerAddress: config.connectionsPerAddress,
+        throttleFailedLogins: config.throttleFailedLogins,
+        addressLimitExempt: config.addressLimitExempt
+          .split(',')
+          .map((one) => one.trim())
+          .filter((one) => one !== ''),
+      }),
+    );
+    this.admins = new StaffRoles({
+      load: () => db.admins(),
+      save: (roles) => db.saveAdmins(roles),
+    });
+    this.security.changed = (change) => {
+      log.info(
+        'added' in change
+          ? `firewall: ${change.added.by} added ${change.added.entry}`
+          : `firewall: ${change.by} removed ${change.removed}`,
+      );
+      this.broadcast({ type: 'firewall', entries: [...this.security.firewall], change });
+    };
+  }
+
+  get id(): string {
+    return this.db.id;
+  }
+
+  private broadcast(event: ServiceEvent): void {
+    for (const shard of this.shards.values()) shard.send(event);
+  }
+
+  // ---- shards ---------------------------------------------------------------------
+
+  /** The shards running, by name. */
+  shardList(): ShardListing[] {
+    return [...this.shards.values()]
+      .map((shard) => ({ ...shard.listing }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Whether clients without encryption are turned away at the login. */
+  requiresEncryption(): boolean {
+    return this.config.requireClientEncryption;
+  }
+
+  /** Whether a shard of this name is connected. */
+  isConnected(name: string): boolean {
+    return this.shards.has(name.toLowerCase());
+  }
+
+  /**
+   * A shard's stream of events opened: it is listed until `leave` is called.
+   * Refused while another of the same name is connected.
+   */
+  arrive(address: ShardAddress, send: (event: ServiceEvent) => void): () => void {
+    const key = address.name.toLowerCase();
+    if (this.shards.has(key))
+      throw new LoginServiceError(409, `A shard named ${address.name} is connected already.`);
+    const shard: ConnectedShard = { listing: { ...address, players: 0 }, send };
+    this.shards.set(key, shard);
+    this.log.info(`shard ${address.name} connected, at ${address.address}:${address.port}`);
+    this.broadcast({ type: 'shards', shards: this.shardList() });
+    return () => {
+      if (this.shards.get(key) !== shard) return;
+      this.shards.delete(key);
+      this.log.info(`shard ${address.name} disconnected`);
+      // What was asked of it will not be answered.
+      for (const [id, call] of this.calls)
+        if (call.shard === key) {
+          clearTimeout(call.timer);
+          this.calls.delete(id);
+          call.resolve({
+            status: 503,
+            json: { error: `${address.name} stopped before it answered.` },
+          });
+        }
+      this.broadcast({ type: 'shards', shards: this.shardList() });
+    };
+  }
+
+  /** How many players a shard has now. */
+  status(name: string, players: number): void {
+    const shard = this.shards.get(name.toLowerCase());
+    if (!shard || shard.listing.players === players) return;
+    shard.listing.players = players;
+  }
+
+  /**
+   * A shard joining with its accounts and firewall. The first time it joins
+   * this service, its accounts are brought in: a name the service has not got
+   * is added, one it has with the same password is one account, its notes and
+   * addresses put together; one it has with another password clashes, and
+   * the join is refused, naming them all. On joining again, what the service
+   * has is the account, and an account the shard has that was deleted while it
+   * was away is for it to delete.
+   */
+  join(request: JoinRequest): JoinResponse {
+    const again = request.serviceId === this.db.id;
+    this.shardRoles.set(request.shard.toLowerCase(), request.roles ?? []);
+    if (request.endpoints) this.shardEndpoints.set(request.shard.toLowerCase(), request.endpoints);
+    const deleted = this.db.deleted();
+    if (!again) {
+      const clashes = request.accounts
+        .filter((theirs) => {
+          const ours = this.accounts.get(theirs.username);
+          if (theirs.salt === KEEP_SERVICE) return !ours;
+          return ours !== undefined && (ours.hash !== theirs.hash || ours.salt !== theirs.salt);
+        })
+        .map((theirs) => theirs.username);
+      if (clashes.length > 0) {
+        this.log.warn(
+          `shard ${request.shard} was refused: ${clashes.length} of its account names clash (${clashes.join(', ')})`,
+        );
+        return { ok: false, clashes };
+      }
+    }
+    const gone: string[] = [];
+    let brought = 0;
+    for (const theirs of request.accounts) {
+      const ours = this.accounts.get(theirs.username);
+      if (ours) {
+        if (!again && theirs.salt !== KEEP_SERVICE) this.merge(ours, theirs);
+        continue;
+      }
+      if (again && deleted.has(theirs.username.toLowerCase())) {
+        gone.push(theirs.username);
+        continue;
+      }
+      // One kept to the service's password that the service has not got: it is left out, and the shard says so.
+      if (theirs.salt === KEEP_SERVICE) continue;
+      this.accounts.share(theirs);
+      brought++;
+    }
+    let entries = [...this.security.firewall];
+    for (const line of request.firewall) {
+      if (entries.some((one) => one.entry === line.entry)) continue;
+      entries = [...entries, line];
+      this.security.applyFirewall(entries, { added: line });
+    }
+    this.log.info(
+      `shard ${request.shard} joined${again ? ' again' : ' for the first time'}: ${brought} accounts brought in${gone.length > 0 ? `, ${gone.length} deleted while it was away` : ''}`,
+    );
+    return {
+      ok: true,
+      serviceId: this.db.id,
+      accounts: [...this.accounts.all()].map(sharedOf),
+      deleted: gone,
+      firewall: [...this.security.firewall],
+    };
+  }
+
+  /** One account brought by two shards: its notes, tags and addresses together, banned if either was. */
+  private merge(ours: AccountRecord, theirs: SharedAccount): void {
+    const sameComment = (a: AccountComment, b: AccountComment) =>
+      a.by === b.by && a.text === b.text && a.time === b.time;
+    const comments = [...(ours.comments ?? [])];
+    for (const one of theirs.comments ?? [])
+      if (!comments.some((kept) => sameComment(kept, one))) comments.push(one);
+    const tags = [...(ours.tags ?? [])];
+    for (const one of theirs.tags ?? [])
+      if (!tags.some((kept) => kept.name.toLowerCase() === one.name.toLowerCase())) tags.push(one);
+    const addresses = [...(ours.loginAddresses ?? [])];
+    for (const one of theirs.loginAddresses ?? [])
+      if (!addresses.includes(one)) addresses.push(one);
+    ours.banned ||= theirs.banned;
+    ours.comments = comments.length > 0 ? comments : undefined;
+    ours.tags = tags.length > 0 ? tags : undefined;
+    ours.loginAddresses = addresses.length > 0 ? addresses.slice(-50) : undefined;
+    ours.addressRestrictions ??= theirs.addressRestrictions;
+    ours.created = ours.created < theirs.created ? ours.created : theirs.created;
+    this.accounts.touch(ours);
+  }
+
+  // ---- the panel and API, for every shard ------------------------------------------
+
+  /** A shard's staff roles changed. */
+  setRoles(shard: string, roles: ShardRole[]): void {
+    this.shardRoles.set(shard.toLowerCase(), roles);
+  }
+
+  /** An account's role on a shard: an admin of the service is an admin on every shard. */
+  roleOn(shard: string, account: string): 'gm' | 'admin' | '' {
+    if (this.admins.levelOf(account) >= 2) return 'admin';
+    const wanted = account.toLowerCase();
+    return (
+      this.shardRoles.get(shard.toLowerCase())?.find((one) => one.account.toLowerCase() === wanted)
+        ?.role ?? ''
+    );
+  }
+
+  /** Whether an account may use the service's panel: one of its admins, or staff on a shard running. */
+  mayUsePanel(account: string): boolean {
+    return (
+      this.admins.levelOf(account) >= 2 ||
+      [...this.shards.values()].some((shard) => this.roleOn(shard.listing.name, account) !== '')
+    );
+  }
+
+  /** What the shards' panels and APIs can read and do, all together. */
+  endpoints(): Endpoints {
+    const reads = new Set<string>();
+    const actions: Endpoints['actions'] = {};
+    for (const [name, endpoints] of this.shardEndpoints) {
+      if (!this.shards.has(name)) continue;
+      for (const read of endpoints.reads) reads.add(read);
+      Object.assign(actions, endpoints.actions);
+    }
+    return { reads: [...reads], actions };
+  }
+
+  /**
+   * Passes a panel or API request to a shard, which runs it as its own panel
+   * would, and waits for its answer. A shard that is not running, or does not
+   * answer in time, is said to be so.
+   */
+  call(shard: string, request: PanelRequest, waitMs = CALL_MS): Promise<PanelAnswer> {
+    const key = shard.toLowerCase();
+    const target = this.shards.get(key);
+    if (!target)
+      return Promise.resolve({ status: 503, json: { error: `${shard} is not running.` } });
+    const id = this.nextCall++;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.calls.delete(id);
+        resolve({ status: 504, json: { error: `${target.listing.name} did not answer in time.` } });
+      }, waitMs);
+      timer.unref();
+      this.calls.set(id, { shard: key, resolve, timer });
+      target.send({
+        type: 'call',
+        call: {
+          id,
+          actor: request.actor,
+          ...(request.key ? { key: request.key } : {}),
+          ...(request.serviceAdmin ? { serviceAdmin: true } : {}),
+          address: request.address,
+          method: request.method,
+          path: request.path,
+          query: request.query.toString(),
+          ...(request.body ? { body: request.body } : {}),
+        },
+      });
+    });
+  }
+
+  /** A shard's answer to a call. */
+  answer(answer: CallAnswer): void {
+    const call = this.calls.get(answer.id);
+    if (!call || call.shard !== answer.shard.toLowerCase()) return;
+    clearTimeout(call.timer);
+    this.calls.delete(answer.id);
+    call.resolve(
+      answer.binary !== undefined
+        ? {
+            status: answer.status,
+            binary: Buffer.from(answer.binary, 'base64'),
+            headers: answer.headers ?? {},
+          }
+        : { status: answer.status, json: answer.json },
+    );
+  }
+
+  /** Events from a shard, each told with the shard it happened on. */
+  shardEvents(batch: ShardEvents): void {
+    const shard = this.shards.get(batch.shard.toLowerCase())?.listing.name ?? batch.shard;
+    for (const event of batch.events)
+      this.events.emit(event.type, { ...event.data, shard }, event.time);
+  }
+
+  // ---- logins ---------------------------------------------------------------------
+
+  /**
+   * Checks a login as a shard of its own does: the password, the account's
+   * own restrictions on where it may log in from (refused as a wrong
+   * password), and for a new account the limit of accounts to an address.
+   * Whatever fails counts against the address; whatever passes is noted as an
+   * address the account has logged in from.
+   */
+  async login(
+    username: string,
+    password: string,
+    address: string,
+    autoCreate = this.config.autoCreateAccounts,
+  ): Promise<AuthResult> {
+    let result = await this.accounts.authenticate(username, password, autoCreate, () =>
+      this.security.mayCreateAccount(address, this.accounts.all()),
+    );
+    if (result.ok && !this.security.allowedFrom(result.account, address))
+      result = { ok: false, reason: LoginRejectReason.badPassword };
+    if (!result.ok) {
+      this.security.failed(address);
+      return result;
+    }
+    if (this.security.logAccess(result.account, address)) this.accounts.touch(result.account);
+    return result;
+  }
+
+  /** The secret the shards share with the service: what a forwarded login's header is signed with. */
+  get secret(): string {
+    return this.config.secret;
+  }
+
+  /**
+   * The shard a key was given for, where it is still good and the shard is
+   * running: for a game login come back to the login port, to be passed on.
+   * The key is not used up: the shard redeems it as for any game login.
+   */
+  shardForKey(key: number): ShardListing | undefined {
+    const pending = this.pending.get(key >>> 0);
+    if (!pending || pending.expires < Date.now()) return undefined;
+    return this.shards.get(pending.shard)?.listing;
+  }
+
+  /** The key a player's client takes to the shard they picked. Undefined if that shard is not running. */
+  issueKey(
+    username: string,
+    shard: string,
+    version: ClientVersion | null = null,
+  ): KeyResponse | undefined {
+    const chosen = this.shards.get(shard.toLowerCase());
+    if (!chosen) return undefined;
+    const now = Date.now();
+    for (const [key, login] of this.pending) if (login.expires < now) this.pending.delete(key);
+    let key = 0;
+    // The client sends the key back as a bare seed, so it must not look like packet 0xEF.
+    while (key === 0 || key >>> 24 === 0xef || this.pending.has(key))
+      key = randomBytes(4).readUInt32BE(0);
+    this.pending.set(key, {
+      username: username.toLowerCase(),
+      shard: shard.toLowerCase(),
+      expires: now + KEY_LIFETIME_MS,
+      version,
+    });
+    return { key, address: chosen.listing.address, port: chosen.listing.port };
+  }
+
+  /**
+   * A player's client come to a shard with its key: good once, for that
+   * account and that shard, for a little while. The password is checked
+   * again, as a shard of its own checks it.
+   */
+  async redeem(
+    key: number,
+    username: string,
+    password: string,
+    address: string,
+    shard: string,
+  ): Promise<RedeemResponse> {
+    const pending = this.pending.get(key);
+    this.pending.delete(key);
+    if (
+      !pending ||
+      pending.expires < Date.now() ||
+      pending.username !== username.toLowerCase() ||
+      pending.shard !== shard.toLowerCase()
+    ) {
+      this.security.failed(address);
+      return { ok: false, reason: LoginRejectReason.invalid };
+    }
+    const result = await this.login(username, password, address, false);
+    return result.ok
+      ? { ok: true, account: sharedOf(result.account), version: pending.version }
+      : { ok: false, reason: result.reason };
+  }
+
+  // ---- staff's changes, from any shard ----------------------------------------------
+
+  private named(username: string): AccountRecord {
+    const account = this.accounts.get(username);
+    if (!account) throw new LoginServiceError(404, 'There is no such account.');
+    return account;
+  }
+
+  async create(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
+    const problem = await this.accounts.createAccount(username, password);
+    return problem ? { problem } : sharedOf(this.named(username));
+  }
+
+  async setPassword(
+    username: string,
+    password: string,
+  ): Promise<{ problem: string } | SharedAccount> {
+    const account = this.named(username);
+    const problem = await this.accounts.setPassword(account, password);
+    return problem ? { problem } : sharedOf(account);
+  }
+
+  async update(username: string, changes: AccountChanges): Promise<SharedAccount> {
+    const account = this.named(username);
+    await this.accounts.update(account, changes);
+    return sharedOf(account);
+  }
+
+  async remove(username: string): Promise<void> {
+    await this.accounts.remove(this.named(username));
+  }
+
+  block(line: FirewallEntry): Promise<string | undefined> {
+    return this.security.block(line.entry, line.by, line.note);
+  }
+
+  unblock(entry: string, by: string): Promise<boolean> {
+    return this.security.unblock(entry, by);
+  }
+}
