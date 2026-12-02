@@ -9,12 +9,7 @@ import {
 import { weaponKinds } from '../../combat/combat.ts';
 import type { Pets } from '../../creatures/pets.ts';
 import { Sheet, previews, reader, windowKind } from '../../_ui/index.ts';
-import {
-  declareInstance,
-  instancesOf,
-  type Instance as Opened,
-  type LeftWhy,
-} from '../../instances/_api.ts';
+import { declareInstance, instancesOf, type Instance as Opened } from '../../instances/_api.ts';
 import {
   ANKH,
   ANKH_GRAPHICS,

@@ -213,6 +213,7 @@ export class PanelRequests {
     const level = this.levelOf(request);
     if (level < STAFF_LEVEL) throw new HttpError(401, 'Sign in first.');
     const isAdmin = level >= ADMIN_LEVEL;
+    const staff = { level, account: request.key ? undefined : actor };
     const entry = CATALOG[path];
     // A key reaches only what the catalogue offers keys; its scopes were checked on the way in.
     if (request.key && (!entry || entry.panelOnly))
@@ -260,7 +261,7 @@ export class PanelRequests {
           },
         };
       }
-      return { status: 200, json: await read(actor, query) };
+      return { status: 200, json: await read(actor, query, staff) };
     }
     if (request.method !== 'POST') throw new HttpError(405, 'That method is not supported.');
     const body = request.body ?? {};
@@ -359,11 +360,7 @@ export class PanelRequests {
       const above = isAdmin ? undefined : outrankedBy(this.ctx, level, body);
       if (above !== undefined)
         throw new HttpError(403, `${above} is of higher rank than you: that needs an admin.`);
-      const result = await action.run(
-        body,
-        actor,
-        request.session === undefined ? undefined : { session: request.session },
-      );
+      const result = await action.run(body, actor, { session: request.session, staff });
       const message = typeof result === 'string' ? result : result.message;
       record(message, true);
       return {

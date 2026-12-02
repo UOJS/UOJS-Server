@@ -1,7 +1,8 @@
 import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { DatabaseSync, backup, type StatementSync } from 'node:sqlite';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { copyBackup } from '../storage/backups.ts';
 import { securityOf, type AccountRecord, type SharedAccount } from '../accounts/account-store.ts';
 import type { FirewallEntry } from '../accounts/security.ts';
 
@@ -154,12 +155,13 @@ export class LoginDatabase {
   async backup(directory: string, keep: number): Promise<string> {
     mkdirSync(directory, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const target = join(directory, `accounts-${stamp}.db`);
-    await backup(this.db, target, { rate: 64 });
+    const target = join(directory, `accounts-${stamp}-${randomUUID()}.db`);
+    await copyBackup(this.db, target);
     const old = readdirSync(directory)
       .filter((name) => /^accounts-.*\.db$/.test(name))
       .sort()
-      .slice(0, -keep);
+      .reverse()
+      .slice(keep);
     for (const name of old) rmSync(join(directory, name), { force: true });
     return target;
   }

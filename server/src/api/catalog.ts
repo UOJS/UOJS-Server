@@ -112,7 +112,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/spawners': {
     area: 'world',
     summary:
-      "The spawners a filter takes, by id, a page at a time: `total`, and `spawners`, each its `id`, `kind` (the first of what it makes, summing it up), `count` (the most out at once over all it makes), `map`, `x`, `y`, `z`, `range`, `respawnSeconds`, its `spec` (an empty record for a spawner of one kind: its `uid`, `name`, `notes`, `tags`, `source`, `off`, `entries`, `group`, delays, `mode`, `stages`, areas, hours, season, trigger, `duration`, `sleep` and `onSpawn`, as docs/api.md tells) and its `status` (`state`: off, held, out of hours, out of season, asleep, waiting to be set off, cooling down, full, filling, waiting, unplaceable or nothing to make; `alive`, `creatures`, `items`, `kills`, `left`, a stage's `stage` and `stageKills`, `nextIn`, `coolsIn`, `endsIn` in seconds, and a `problem`). Words are matched without regard to case.",
+      "The spawners a filter takes, by id, a page at a time: `total`, and `spawners`, each its `id`, `kind` (the first of what it makes, summing it up), `count` (the most out at once over all it makes), `map`, `x`, `y`, `z`, `range`, `respawnSeconds`, its `spec` (an empty record for a spawner of one kind: its `uid`, `name`, `notes`, `tags`, `source`, `off`, `entries`, `group`, delays, `mode`, `stages`, areas, hours, season, trigger, `duration`, `sleep` and `onSpawn`) and its `status` (`state`: off, held, out of hours, out of season, asleep, waiting to be set off, cooling down, full, filling, waiting, unplaceable or nothing to make; `alive`, `creatures`, `items`, `kills`, `left`, a stage's `stage` and `stageKills`, `nextIn`, `coolsIn`, `endsIn` in seconds, and a `problem`). Read a single spawner and its spec with `GET /v1/spawner?id=<id>`. Words are matched without regard to case.",
     params: {
       map: 'optional: only those on this map',
       x: 'optional, with y: only those within `range` tiles of here',
@@ -1549,7 +1549,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/spawners/create': {
     area: 'world',
     summary:
-      'Place a spawner. The answer carries its id, which /spawners/delete takes. A `spec` says all else it is (several kinds and items by weight, a spawn group, delays, waves and stages, areas, hours, a trigger, sleeping; see docs/api.md), checked as it comes in: 400 says what will not do. It is given a file name (`spec.uid`) and `spec.source` "staff" where they are not said; 409 if another spawner has that file name.',
+      'Place a spawner. The answer carries its id, which /spawners/delete takes. A `spec` can include several kinds and items by weight, a spawn group, delays, waves and stages, areas, hours, a trigger, and sleeping. Use the panel’s Spawners editor to configure these fields and `GET /v1/spawner?id=<id>` to read the resulting spec. A 400 response explains validation failures. It is given a file name (`spec.uid`) and `spec.source` "staff" where they are not said; 409 if another spawner has that file name.',
     params: {
       kind: 'creature name; may be left out where the spec has entries or a group',
       ...spot,

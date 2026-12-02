@@ -120,6 +120,7 @@ export class ItemIndex {
   private readonly bySerial = new Map<number, ItemRecord>();
   private readonly byParent = new Map<number, Set<ItemRecord>>();
   private readonly bySector = new Map<number, Set<ItemRecord>>();
+  private readonly onCursors = new Set<ItemRecord>();
   nextSerial = ITEM_SERIAL_BASE;
   /** When each item on the ground was put where it lies, by serial. Decay reads this. */
   readonly groundSince = new Map<number, number>();
@@ -160,6 +161,10 @@ export class ItemIndex {
 
   all(): IterableIterator<ItemRecord> {
     return this.bySerial.values();
+  }
+
+  held(): IterableIterator<ItemRecord> {
+    return this.onCursors.values();
   }
 
   get(serial: number): ItemRecord | undefined {
@@ -347,7 +352,9 @@ export class ItemIndex {
     | { kind: 'mobile'; serial: number }
     | undefined {
     let current = item;
-    for (let depth = 0; depth < 64; depth++) {
+    const visited = new Set<ItemRecord>();
+    while (!visited.has(current)) {
+      visited.add(current);
       const place = current.place;
       if (place.kind === 'world') return place;
       if (place.kind === 'equipped') return { kind: 'mobile', serial: place.parent };
@@ -362,8 +369,10 @@ export class ItemIndex {
   /** True if `item` is `container` or is somewhere inside it. */
   isWithin(item: ItemRecord, container: ItemRecord): boolean {
     let current: ItemRecord | undefined = item;
-    for (let depth = 0; current && depth < 64; depth++) {
+    const visited = new Set<ItemRecord>();
+    while (current && !visited.has(current)) {
       if (current === container) return true;
+      visited.add(current);
       current =
         current.place.kind === 'container' ? this.bySerial.get(current.place.parent) : undefined;
     }
@@ -380,6 +389,8 @@ export class ItemIndex {
       if (present) this.groundSince.set(item.serial, this.now());
       else this.groundSince.delete(item.serial);
     } else if (place.kind === 'held') {
+      if (present) this.onCursors.add(item);
+      else this.onCursors.delete(item);
       return;
     } else {
       bucket = this.byParent;

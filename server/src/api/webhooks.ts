@@ -83,7 +83,7 @@ export class WebhookSender {
       type: 'webhook.test',
       data: { message: 'This is a test delivery.' },
     });
-    this.note(hook, result);
+    if (this.access.webhooks.includes(hook)) this.note(hook, result);
     return result.text;
   }
 
@@ -98,22 +98,22 @@ export class WebhookSender {
 
   private async drain(hook: Webhook, queue: { events: GameEvent[]; busy: boolean }): Promise<void> {
     queue.busy = true;
+    const active = (): boolean =>
+      !this.stopped && hook.enabled && this.queues.get(hook.id) === queue;
     try {
-      for (
-        let event = queue.events.shift();
-        event && !this.stopped && hook.enabled;
-        event = queue.events.shift()
-      ) {
+      for (let event = queue.events.shift(); event && active(); event = queue.events.shift()) {
         let result = await this.post(hook, event);
         for (const delay of this.retryDelaysMs) {
-          if (result.ok || this.stopped) break;
+          if (result.ok || !active()) break;
           await new Promise((resolve) => setTimeout(resolve, delay).unref());
+          if (!active()) break;
           result = await this.post(hook, event);
         }
-        this.note(hook, result);
+        if (active()) this.note(hook, result);
       }
     } finally {
       queue.busy = false;
+      if (this.queues.get(hook.id) === queue) this.queues.delete(hook.id);
     }
   }
 

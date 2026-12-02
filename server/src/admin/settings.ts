@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeSettingsFile } from '../settings-file.ts';
 import { loginServiceProblem, parseEraDataDirs, validateConfig, type Config } from '../config.ts';
 
 /**
@@ -482,8 +483,6 @@ export class ConfigStore {
     const current = existsSync(this.path)
       ? (JSON.parse(readFileSync(this.path, 'utf8')) as Record<string, unknown>)
       : {};
-    const temp = `${this.path}.tmp`;
-    writeFileSync(temp, `${JSON.stringify({ ...current, ...changes }, null, 2)}\n`);
-    renameSync(temp, this.path);
+    writeSettingsFile(this.path, { ...current, ...changes });
   }
 }

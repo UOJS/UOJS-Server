@@ -85,18 +85,31 @@ export function contentsOf(
   container: { serial: number },
 ): { weight: number; items: number } {
   let items = 0;
-  // What a container holds weighs less by its own share, where a script has given it one (`weightReduction`, a quiver's).
-  const look = (serial: number, depth: number): number => {
-    let weight = 0;
-    for (const item of world.items.childrenOf(serial)) {
-      weight += pileWeight(world, item);
-      items += countOf(item);
-      if (depth < 16) weight += lighter(item, look(item.serial, depth + 1));
+  // Accumulate each container's contents before applying its weight reduction and passing its weight up.
+  const visited = new Set([container.serial]);
+  const frame = (serial: number) => ({
+    children: world.items.childrenOf(serial).values(),
+    weight: 0,
+  });
+  const stack = [{ ...frame(container.serial), container: world.items.get(container.serial) }];
+  while (stack.length > 0) {
+    const current = stack.at(-1)!;
+    const child = current.children.next().value;
+    if (child) {
+      if (visited.has(child.serial)) continue;
+      visited.add(child.serial);
+      items += countOf(child);
+      current.weight += pileWeight(world, child);
+      stack.push({ ...frame(child.serial), container: child });
+      continue;
     }
-    return weight;
-  };
-  const weight = lighter(world.items.get(container.serial), look(container.serial, 0));
-  return { weight, items };
+    const weight = lighter(current.container, current.weight);
+    stack.pop();
+    const parent = stack.at(-1);
+    if (!parent) return { weight, items };
+    parent.weight += weight;
+  }
+  return { weight: 0, items };
 }
 
 /** What a container's contents weigh after its weight reduction, in whole stones. */
@@ -175,7 +188,9 @@ export function itemLimit(world: World, container: ItemRecord): number {
 /** Whether a container is the bank box or inside it, where weight is not counted. */
 function inBank(world: World, container: ItemRecord): boolean {
   let current: ItemRecord | undefined = container;
-  for (let depth = 0; current && depth < 64; depth++) {
+  const visited = new Set<ItemRecord>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
     const place: ItemRecord['place'] = current.place;
     if (place.kind === 'equipped') return place.layer === Layer.bank;
     current = place.kind === 'container' ? world.items.get(place.parent) : undefined;
@@ -197,7 +212,10 @@ export function holdProblem(
 ): string | undefined {
   const weighed = !inBank(world, container);
   let current: ItemRecord | undefined = container;
-  for (let depth = 0; current && depth < 64; depth++) {
+  const visited = new Set<ItemRecord>();
+  while (current) {
+    if (visited.has(current)) return 'That container cannot hold more items.';
+    visited.add(current);
     const inside = contentsOf(world, current);
     if (!joinsStack && inside.items + adding.items > itemLimit(world, current))
       return 'That container cannot hold more items.';

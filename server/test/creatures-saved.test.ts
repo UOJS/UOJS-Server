@@ -171,6 +171,42 @@ describe('creatures: saved through a restart', () => {
 });
 
 describe('creatures: what changes is saved as it changes', () => {
+  test('one creature with non-JSON script data leaves the last good record and other changes save', async () => {
+    const s = await started();
+    const sound = s.scripts.being(s.npcs.spawn('orc', { ...spot, x: 42 }, 4)!);
+    const orc = s.scripts.being(s.npcs.spawn('orc', spot, 4)!);
+    const note: { value: number | bigint } = { value: 1 };
+    orc.data['note'] = note;
+    const store = SqliteStore.open(':memory:');
+    try {
+      store.flush(s.world);
+      note.value = 2n;
+      sound.data['note'] = 'still saved';
+      s.world.creatureKeeper!.check(true);
+      store.flush(s.world);
+      assert.match(store.problems.join('\n'), new RegExp(`creature ${orc.serial}.*BigInt`));
+      const read = () => {
+        const world = new World(TEST_MAPS);
+        store.load(world);
+        return world.savedCreatures!;
+      };
+      let saved = read();
+      assert.deepEqual(saved.find((one) => one.serial === orc.serial)?.data?.['note'], {
+        value: 1,
+      });
+      assert.equal(saved.find((one) => one.serial === sound.serial)?.data?.['note'], 'still saved');
+      note.value = 3;
+      s.world.creatureKeeper!.check(true);
+      store.flush(s.world);
+      saved = read();
+      assert.deepEqual(saved.find((one) => one.serial === orc.serial)?.data?.['note'], {
+        value: 3,
+      });
+    } finally {
+      store.close();
+    }
+  });
+
   test('a step, a hurt, its notes, its title, its master and a skill each mark it for the save at once', async () => {
     const s = await started();
     const mobile = s.npcs.spawn('orc', spot, 4)!;

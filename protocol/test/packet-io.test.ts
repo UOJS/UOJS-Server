@@ -76,6 +76,7 @@ test('a compressed gump block is not inflated beyond what it says it holds', () 
   assert.equal(readGump(block(layout, layout.length)).layout, '{ page 0 }');
   assert.throws(() => readGump(block(Buffer.alloc(1 << 20), 16)), RangeError);
   assert.throws(() => readGump(block(layout, layout.length + 1)), RangeError);
+  assert.throws(() => readGump(block(layout, (1 << 20) + 1)), /decoded size limit/);
 });
 
 test('values round-trip in big-endian order', () => {

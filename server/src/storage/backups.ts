@@ -22,6 +22,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { join } from 'node:path';
 import type { Logger } from '../log.ts';
@@ -30,6 +31,17 @@ const BACKUP_FILE = /^(world|kept)-[A-Za-z0-9-]+\.db$/;
 const RESTORE_FILE = 'restore.json';
 
 export const backupsDir = (dataDir: string): string => join(dataDir, 'backups');
+
+/** A snapshot becomes visible to operators and rotation only once SQLite finishes copying it. */
+export async function copyBackup(db: DatabaseSync, target: string): Promise<void> {
+  const partial = `${target}.${randomUUID()}.partial`;
+  try {
+    await backup(db, partial, { rate: 64 });
+    renameSync(partial, target);
+  } finally {
+    rmSync(partial, { force: true });
+  }
+}
 
 export interface BackupFile {
   name: string;

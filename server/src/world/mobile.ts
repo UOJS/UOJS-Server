@@ -216,6 +216,7 @@ export class Mobile {
   set map(value: number) {
     if (this.held_map === value) return;
     this.held_map = value;
+    this.bankOpenAt = undefined;
     this.changed?.(this);
   }
   get x(): number {
@@ -224,6 +225,7 @@ export class Mobile {
   set x(value: number) {
     if (this.held_x === value) return;
     this.held_x = value;
+    this.bankOpenAt = undefined;
     this.changed?.(this);
   }
   get y(): number {
@@ -232,6 +234,7 @@ export class Mobile {
   set y(value: number) {
     if (this.held_y === value) return;
     this.held_y = value;
+    this.bankOpenAt = undefined;
     this.changed?.(this);
   }
   get z(): number {
@@ -240,6 +243,7 @@ export class Mobile {
   set z(value: number) {
     if (this.held_z === value) return;
     this.held_z = value;
+    this.bankOpenAt = undefined;
     this.changed?.(this);
   }
   /** Facing 0-7, with RUNNING set while running. */
@@ -372,7 +376,7 @@ export class Mobile {
   /** The item on the player's cursor, and where it came from in case it has to go back. */
   holding: { item: ItemRecord; origin: ItemPlace } | undefined;
   /** Where the player stood when their bank box was opened. It is open only while they still stand there. */
-  bankOpenAt: { x: number; y: number } | undefined;
+  bankOpenAt: { map: number; x: number; y: number; z: number } | undefined;
   /** Called before each step a player takes; returns why they cannot take it, if they cannot. */
   onStep: ((running: boolean) => string | undefined) | undefined;
   /** What the character carries, with their own body, in stones. Brought up to date whenever their status bar is sent. */

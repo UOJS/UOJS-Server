@@ -1,12 +1,14 @@
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { DatabaseSync, backup, type StatementSync } from 'node:sqlite';
-import { keptName } from './backups.ts';
+import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { copyBackup, keptName, pendingRestore } from './backups.ts';
 import { securityOf, type AccountRecord } from '../accounts/account-store.ts';
 import type { CorpseRecord } from '../../scripts/game/engines/corpses.ts';
 import type { HouseRecord } from '../world/houses.ts';
-import type { ItemData, ItemPlace, ItemRecord } from '../world/item.ts';
+import { heldReturnPlace } from '../world/inventory.ts';
+import { Layer, type ItemData, type ItemPlace, type ItemRecord } from '../world/item.ts';
 import type { CharacterRecord } from '../world/mobile.ts';
 import type { SavedCreature } from '../world/creature-save.ts';
 import type { SpawnerRecord } from '../../scripts/game/engines/npcs.ts';
@@ -569,6 +571,9 @@ export class SqliteStore {
     const changes = world.changes;
     // Creatures that changed since they were last written are found a few at a time.
     world.creatureKeeper?.check(false);
+    // A cursor's saved destination can change when its origin is deleted or filled between saves.
+    if (changes.size > 0)
+      for (const item of world.items.held()) if (!item.transient) changes.item(item);
     const rows = changes.size;
     this.problems = [];
     // The game's clock is written with what changed, and at least every little while by itself.
@@ -609,14 +614,20 @@ export class SqliteStore {
       }
       for (const serial of changes.deletedCharacters) this.dropCharacter.run(serial);
       for (const serial of changes.creatures) {
+        let text: string | undefined;
+        try {
+          const creature = world.creatureKeeper?.record(serial);
+          if (creature) text = JSON.stringify(creature);
+        } catch (error) {
+          this.passedOver(`creature ${serial}`, error);
+          continue;
+        }
         // One no longer in the world, or no longer one to keep, goes from the save.
-        const creature = world.creatureKeeper?.record(serial);
-        if (!creature) {
+        if (text === undefined) {
           this.dropCreature.run(serial);
           continue;
         }
         try {
-          const text = JSON.stringify(creature);
           this.putCreature.run(serial, text);
           world.creatureKeeper?.written(serial, text);
         } catch (error) {
@@ -740,7 +751,7 @@ export class SqliteStore {
    * tried again.
    */
   private passedOver(what: string, error: unknown): void {
-    const code = (error as { errcode?: unknown }).errcode;
+    const code = (error as { errcode?: unknown } | null | undefined)?.errcode;
     // SQLite's constraint errors (19, and its extended kinds) are about the row; an error with no code is JavaScript's own.
     if (typeof code === 'number' && (code & 0xff) !== 19) throw error;
     this.problems.push(
@@ -752,15 +763,21 @@ export class SqliteStore {
     if (item.transient) return;
     let place = item.place;
     if (place.kind === 'held') {
-      // An item on a cursor is saved where it was taken from, so a crash puts it back.
-      const origin = world.mobiles.get(place.by)?.holding?.origin;
-      if (!origin || origin.kind === 'held') return;
-      place = origin;
+      // Save the same return location putBack would use, substituting for containers that have no saved row.
+      const mobile = world.mobiles.get(place.by);
+      const holding = mobile?.holding;
+      if (!mobile || holding?.item !== item) return;
+      place = heldReturnPlace(world, mobile, holding, (parent) => {
+        if (!parent.transient) return true;
+        const tradePack =
+          parent.trade && world.items.equippedOn(parent.trade.owner, Layer.backpack);
+        return tradePack !== undefined && !tradePack.transient;
+      });
     }
     if (place.kind === 'container') {
       // In a secure trade's box, which is not saved: saved as in its owner's pack, so that a crash gives it back.
       const trade = world.items.get(place.parent)?.trade;
-      const pack = trade && world.items.equippedOn(trade.owner, 21);
+      const pack = trade && world.items.equippedOn(trade.owner, Layer.backpack);
       if (trade && !pack) return;
       if (pack)
         place = {
@@ -833,14 +850,17 @@ export class SqliteStore {
   async backup(directory: string, keep: number): Promise<string> {
     mkdirSync(directory, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const target = join(directory, `world-${stamp}.db`);
-    await this.copyTo(target);
-    // The one just made is always kept, whatever the count asked for.
+    const made = `world-${stamp}-${randomUUID()}.db`;
+    const target = join(directory, made);
+    await copyBackup(this.db, target);
+    // Read the marker after the asynchronous copy. A restore may have been requested meanwhile.
+    const pinned = pendingRestore(dirname(this.path))?.backup;
     const old = readdirSync(directory)
-      .filter((name) => /^world-.*\.db$/.test(name))
+      .filter((name) => /^world-.*\.db$/.test(name) && name !== made)
       .sort()
-      .slice(0, -Math.max(1, Math.floor(keep) || 1));
-    for (const name of old) rmSync(join(directory, name), { force: true });
+      .reverse()
+      .slice(Math.max(0, (Math.floor(keep) || 1) - 1));
+    for (const name of old) if (name !== pinned) rmSync(join(directory, name), { force: true });
     return target;
   }
 
@@ -851,20 +871,8 @@ export class SqliteStore {
   async keep(directory: string, reason: string): Promise<string> {
     mkdirSync(directory, { recursive: true });
     const target = join(directory, keptName(reason));
-    await this.copyTo(target);
+    await copyBackup(this.db, target);
     return target;
-  }
-
-  /**
-   * Copies the database to a file, under another name until the copy is
-   * whole: a server stopped in the middle of one leaves no half a backup
-   * that is listed, counted among those kept, or offered to restore from.
-   */
-  private async copyTo(target: string): Promise<void> {
-    const partial = `${target}.partial`;
-    rmSync(partial, { force: true });
-    await backup(this.db, partial, { rate: 64 });
-    renameSync(partial, target);
   }
 
   close(): void {

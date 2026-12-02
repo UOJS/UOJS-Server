@@ -76,13 +76,14 @@ export interface ShardSide {
   events: EventBus;
 }
 
-/** A shard's accounts named the same as the service's, with other passwords: the shard does not start. */
+/** Local accounts whose identities the service could not reconcile automatically. */
 export class AccountClashError extends Error {
   readonly clashes: string[];
   constructor(clashes: string[]) {
     super(
-      `${clashes.length} account ${clashes.length === 1 ? 'name clashes' : 'names clash'} with the login service's, which has ${clashes.length === 1 ? 'it' : 'them'} with another password: ${clashes.join(', ')}. ` +
-        'Rename each, or keep it to the service\'s password, with "npm run accounts" (see docs/multiple-shards.md), then start the shard again.',
+      `The login service could not verify the shared identity of these accounts: ${clashes.join(', ')}. ` +
+        'Separately created accounts can have different stored credentials even with the same password. ' +
+        'With the shard stopped, run "npm run accounts -- --config <shard-config> rename <old> <new>" or, after verifying ownership, "npm run accounts -- --config <shard-config> keep-service <name>", then restart the shard.',
     );
     this.clashes = clashes;
   }

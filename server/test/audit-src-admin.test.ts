@@ -171,6 +171,62 @@ describe('the staff channel keeps to the rules of the panel', () => {
     }
   });
 
+  test('property reads and edits use the authenticated staff identity and rank', async () => {
+    const serial = pat.player!.serial;
+    const bossSerial = boss.player!.serial;
+    const own = helper.player!.serial;
+    const property = (target: number) =>
+      helper.staff({ op: 'read', path: '/api/props', query: { serial: target } });
+    const setting = (target: number) =>
+      helper.staff({
+        op: 'act',
+        path: '/api/props/set',
+        body: { serial: target, name: 'str', value: '65' },
+      });
+    assert.equal(data(await property(serial))['mayChange'], true);
+    assert.equal(data(await property(own))['mayChange'], true);
+    assert.equal(data(await property(bossSerial))['mayChange'], false);
+    assert.equal(refusal(await setting(bossSerial)), 403);
+    assert.ok((await setting(own)).ok);
+    assert.ok((await setting(serial)).ok);
+    assert.equal(server.ctx.world.mobiles.get(serial)?.str, 65);
+
+    const pack = server.ctx.world.items.equippedOn(serial, 21)!;
+    const item = server.ctx.world.items.create(0x13ff, {
+      kind: 'container',
+      parent: pack.serial,
+      x: 5,
+      y: 5,
+    });
+    const address = '127.0.0.1';
+    const query = new URLSearchParams({ serial: String(item.serial) });
+    for (const principal of [
+      { actor: 'key:property maintenance', key: { protected: false } },
+      { actor: 'service-only admin', serviceAdmin: true },
+    ]) {
+      const read = await server.requests.run({
+        ...principal,
+        address,
+        query,
+        method: 'GET',
+        path: '/api/props',
+      });
+      assert.equal(read.status, 200);
+      assert.ok('json' in read);
+      assert.equal((read.json as { mayChange: boolean }).mayChange, true);
+      const write = await server.requests.run({
+        ...principal,
+        address,
+        query,
+        method: 'POST',
+        path: '/api/props/set',
+        body: { serial: item.serial, name: 'questItem', value: 'yes' },
+      });
+      assert.equal(write.status, 200);
+      assert.equal(item.data?.questItem, true);
+    }
+  });
+
   test('a creature is spawned by the name of one there is, and nothing else', async () => {
     for (const kind of ['constructor', '__proto__', 'tostring']) {
       const refused = await helper.staff({

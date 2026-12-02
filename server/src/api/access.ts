@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { writeSettingsFile } from '../settings-file.ts';
 import { isIPv4, isIPv6 } from 'node:net';
 import { dirname } from 'node:path';
 
@@ -259,7 +260,7 @@ export class ApiAccess {
     const wanted = [...new Set(types.map((t) => t.trim()).filter(Boolean))];
     if (wanted.length === 0)
       throw new AccessError('Say which events to send, or "*" for all of them.');
-    if (wanted.some((t) => !/^(\*|[a-z]+(\.[a-z]+)*(\.\*)?)$/.test(t)))
+    if (wanted.some((t) => !/^(\*|[a-z]+(?:-[a-z]+)*(?:\.[a-z]+(?:-[a-z]+)*)*(?:\.\*)?)$/.test(t)))
       throw new AccessError('Event types look like "player.enter", "player.*" or "*".');
     if (this.hookList.length >= MAX_WEBHOOKS)
       throw new AccessError(`There are already ${MAX_WEBHOOKS} webhooks.`);
@@ -284,8 +285,15 @@ export class ApiAccess {
   deleteWebhook(id: string): Webhook | undefined {
     const hook = this.hookList.find((h) => h.id === id);
     if (!hook) return undefined;
-    this.hookList = this.hookList.filter((h) => h !== hook);
-    this.save();
+    const previous = this.hookList;
+    this.hookList = previous.filter((h) => h !== hook);
+    try {
+      this.save();
+    } catch (error) {
+      this.hookList = previous;
+      throw error;
+    }
+    hook.enabled = false;
     return hook;
   }
 
@@ -300,14 +308,10 @@ export class ApiAccess {
   }
 
   private save(): void {
+    if (this.path) {
+      mkdirSync(dirname(this.path), { recursive: true });
+      writeSettingsFile(this.path, { keys: this.keyList, webhooks: this.hookList });
+    }
     this.dirty = false;
-    if (!this.path) return;
-    mkdirSync(dirname(this.path), { recursive: true });
-    const temp = `${this.path}.tmp`;
-    writeFileSync(
-      temp,
-      `${JSON.stringify({ keys: this.keyList, webhooks: this.hookList }, null, 2)}\n`,
-    );
-    renameSync(temp, this.path);
   }
 }

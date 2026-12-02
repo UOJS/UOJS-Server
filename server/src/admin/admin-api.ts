@@ -77,7 +77,13 @@ export class HttpError extends Error {
 }
 
 export type Body = Record<string, unknown>;
-export type Read = (admin: string, query: URLSearchParams) => unknown;
+export type Read = (admin: string, query: URLSearchParams, staff?: StaffPrincipal) => unknown;
+
+/** Authorization supplied by the authenticated request, independently of its audit label. */
+export interface StaffPrincipal {
+  level: number;
+  account?: string;
+}
 
 /** What an action says happened, and anything it hands back besides. Only the message is ever logged. */
 export type ActionResult = string | { message: string; data: Record<string, unknown> };
@@ -94,6 +100,7 @@ export interface Action {
 export interface Asked {
   /** The panel session it was asked from, where it was: what ends an account's sessions may spare this one. */
   session?: string;
+  staff?: StaffPrincipal;
 }
 
 /**
@@ -359,19 +366,23 @@ export function buildApi(deps: AdminDeps): {
    * Whether staff may change someone or something: not one of their own rank
    * or higher (but themselves), nor what such a one carries, as in the game.
    */
-  const mayChange = (admin: string, serial: number): boolean => {
-    const level = ctx.roles.levelOf(admin);
-    const holderOf = (one: number): { accessLevel: number; serial: number } | undefined => {
-      const mobile = world.mobiles.get(one);
-      if (mobile) return mobile;
-      const item = world.items.get(one);
-      const root = item ? world.items.rootOf(item) : undefined;
-      return root?.kind === 'mobile' ? world.mobiles.get(root.serial) : undefined;
-    };
-    const holder = holderOf(serial);
-    if (!holder) return true;
-    const own = accounts.get(admin)?.characters.includes(holder.serial) === true;
-    return own || level > holder.accessLevel;
+  const mayChange = (admin: string, serial: number, staff?: StaffPrincipal): boolean => {
+    const item = world.items.get(serial);
+    if (item) {
+      const root = world.items.rootOf(item);
+      if (root?.kind !== 'mobile') return true;
+      serial = root.serial;
+    }
+    const account = staff ? staff.account : admin;
+    const level = staff?.level ?? ctx.roles.levelOf(admin);
+    if (account && accounts.get(account)?.characters.includes(serial)) return true;
+    const holder = world.mobiles.get(serial);
+    if (holder) return level > holder.accessLevel;
+    if (world.characters.has(serial)) {
+      for (const owner of accounts.all())
+        if (owner.characters.includes(serial)) return level > ctx.roles.levelOf(owner.username);
+    }
+    return true;
   };
   interface PetsService {
     adopt(pet: unknown, master: number): void;
@@ -2437,7 +2448,7 @@ export function buildApi(deps: AdminDeps): {
       groups: service<SpawnGroupsService>('spawn-groups').list(),
     }),
 
-    '/api/props': (admin, query) => {
+    '/api/props': (admin, query, staff) => {
       const serial = Number(query.get('serial'));
       if (!Number.isInteger(serial) || serial <= 0) throw new HttpError(400, 'Say the serial.');
       const inside = query.get('inside') ?? undefined;
@@ -2445,7 +2456,7 @@ export function buildApi(deps: AdminDeps): {
       if (!view) throw new HttpError(404, 'Nobody and nothing has that serial now.');
       if (inside && !view['inside'])
         throw new HttpError(404, `"${inside}" is no list or record a script keeps.`);
-      return { ...view, mayChange: mayChange(admin, serial) };
+      return { ...view, mayChange: mayChange(admin, serial, staff) };
     },
 
     '/api/item': (_admin, query) => {
@@ -3146,7 +3157,7 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/props/set': {
-      run: (body, admin) => {
+      run: (body, admin, asked) => {
         const serial = body['serial'];
         const name = text(body, 'name');
         const value =
@@ -3154,7 +3165,7 @@ export function buildApi(deps: AdminDeps): {
         if (typeof serial !== 'number' || !Number.isInteger(serial) || serial <= 0)
           throw new HttpError(400, 'Say the serial.');
         if (!name) throw new HttpError(400, 'Say which property.');
-        if (!mayChange(admin, serial))
+        if (!mayChange(admin, serial, asked?.staff))
           throw new HttpError(403, 'That is one of your own rank or higher, or theirs to carry.');
         const problem = service<PropsService>('props').set(serial, name, value);
         if (problem) throw new HttpError(400, problem);
@@ -3163,7 +3174,7 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/props/add': {
-      run: (body, admin) => {
+      run: (body, admin, asked) => {
         const serial = body['serial'];
         const name = text(body, 'name');
         const value =
@@ -3172,7 +3183,7 @@ export function buildApi(deps: AdminDeps): {
         if (typeof serial !== 'number' || !Number.isInteger(serial) || serial <= 0)
           throw new HttpError(400, 'Say the serial.');
         if (!name) throw new HttpError(400, 'Say which list or record.');
-        if (!mayChange(admin, serial))
+        if (!mayChange(admin, serial, asked?.staff))
           throw new HttpError(403, 'That is one of your own rank or higher, or theirs to carry.');
         const problem = service<PropsService>('props').add(serial, name, value, key);
         if (problem) throw new HttpError(400, problem);
@@ -3181,13 +3192,13 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/props/remove': {
-      run: (body, admin) => {
+      run: (body, admin, asked) => {
         const serial = body['serial'];
         const name = text(body, 'name');
         if (typeof serial !== 'number' || !Number.isInteger(serial) || serial <= 0)
           throw new HttpError(400, 'Say the serial.');
         if (!name) throw new HttpError(400, 'Say which entry.');
-        if (!mayChange(admin, serial))
+        if (!mayChange(admin, serial, asked?.staff))
           throw new HttpError(403, 'That is one of your own rank or higher, or theirs to carry.');
         const problem = service<PropsService>('props').remove(serial, name);
         if (problem) throw new HttpError(400, problem);

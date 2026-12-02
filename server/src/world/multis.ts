@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { inflateSync } from 'node:zlib';
 import type { StaticTile } from './tile-matrix.ts';
-import { uopHash } from './uop.ts';
+import { eachUopBuffer, eachUopFile } from './uop.ts';
 
 /** One piece of a multi, placed relative to the multi's centre. */
 export interface MultiPart {
@@ -33,10 +32,13 @@ export interface MultiDefinition {
 const INDEX_ENTRY = 12;
 /** Marks the centre of a multi; never drawn or created. */
 const CENTRE_MARKER = 1;
-const UOP_MAGIC = 0x0050594d; // "MYP\0"
-const UOP_ENTRY = 34;
 /** How many multis are looked for in a MultiCollection.uop: as many as a multi.idx of the same clients holds. */
 const UOP_MULTIS = 0x2200;
+const MULTI_NAMES = Array.from(
+  { length: UOP_MULTIS },
+  (_, id) => `build/multicollection/${String(id).padStart(6, '0')}.bin`,
+);
+const MAX_MULTI_BYTES = 128 * 1024 * 1024;
 
 /**
  * Multis (houses, boats, and other structures made of many pieces) from the
@@ -72,51 +74,29 @@ export class MultiData {
    * same layout as multi.mul's, so that everything after reads one thing.
    */
   static loadUop(path: string): MultiData {
-    return MultiData.parseUop(readFileSync(path));
+    return MultiData.fromUop((each) => eachUopFile(path, MULTI_NAMES, each));
   }
 
   static parseUop(file: Buffer): MultiData {
-    if (file.readUInt32LE(0) !== UOP_MAGIC)
-      throw new Error('MultiCollection.uop is not a UOP file');
-    const entries = new Map<
-      bigint,
-      { offset: number; header: number; size: number; packed: boolean }
-    >();
-    let next = Number(file.readBigInt64LE(12));
-    while (next !== 0) {
-      const count = file.readUInt32LE(next);
-      const after = Number(file.readBigInt64LE(next + 4));
-      for (let i = 0; i < count; i++) {
-        const at = next + 12 + i * UOP_ENTRY;
-        const offset = Number(file.readBigInt64LE(at));
-        if (offset === 0) continue;
-        entries.set(file.readBigUInt64LE(at + 20), {
-          offset,
-          header: file.readUInt32LE(at + 8),
-          size: file.readUInt32LE(at + 12),
-          packed: file.readUInt16LE(at + 32) === 1,
-        });
-      }
-      next = after;
-    }
+    return MultiData.fromUop((each) => eachUopBuffer(file, MULTI_NAMES, each));
+  }
+
+  private static fromUop(visit: (each: (id: number, body: Buffer) => void) => void): MultiData {
     const pieces: Buffer[] = [];
     const index = Buffer.alloc(UOP_MULTIS * INDEX_ENTRY);
     let length = 0;
-    for (let id = 0; id < UOP_MULTIS; id++) {
-      index.writeInt32LE(-1, id * INDEX_ENTRY);
-      const entry = entries.get(
-        uopHash(`build/multicollection/${String(id).padStart(6, '0')}.bin`),
-      );
-      if (!entry) continue;
-      const raw = file.subarray(
-        entry.offset + entry.header,
-        entry.offset + entry.header + entry.size,
-      );
-      const body = entry.packed ? inflateSync(raw) : raw;
+    for (let id = 0; id < UOP_MULTIS; id++) index.writeInt32LE(-1, id * INDEX_ENTRY);
+    visit((id, body) => {
+      if (body.length < 8) throw new Error('truncated UOP multi header');
       const count = body.readInt32LE(4);
+      if (count < 0 || count > Math.floor((body.length - 8) / 14))
+        throw new Error('invalid UOP multi piece count');
+      if (length + count * 16 > MAX_MULTI_BYTES)
+        throw new Error('UOP multis exceed the size limit');
       const out = Buffer.alloc(count * 16);
       let p = 8;
-      for (let i = 0; i < count && p + 14 <= body.length; i++) {
+      for (let i = 0; i < count; i++) {
+        if (p + 14 > body.length) throw new Error('truncated UOP multi piece');
         const flags = body.readUInt16LE(p + 8);
         out.writeUInt16LE(body.readUInt16LE(p), i * 16);
         out.writeInt16LE(body.readInt16LE(p + 2), i * 16 + 2);
@@ -125,12 +105,13 @@ export class MultiData {
         // multi.mul's word: not zero for the structure, zero for a fitting.
         out.writeUInt32LE((flags & 1) === 0 ? 1 : 0, i * 16 + 8);
         p += 14 + body.readUInt32LE(p + 10) * 4;
+        if (p > body.length) throw new Error('truncated UOP multi piece data');
       }
       index.writeInt32LE(length, id * INDEX_ENTRY);
       index.writeInt32LE(out.length, id * INDEX_ENTRY + 4);
       pieces.push(out);
       length += out.length;
-    }
+    });
     return new MultiData(index, Buffer.concat(pieces), 16);
   }
 

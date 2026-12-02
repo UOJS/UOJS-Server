@@ -154,7 +154,9 @@ export class StaffChannel {
     role: Role,
     request: Request,
   ): Promise<unknown> {
-    const actor = `game:${conn.account?.username ?? ''}`;
+    const account = conn.account?.username;
+    const actor = `game:${account ?? ''}`;
+    const staff = { level: ROLES.indexOf(role), account };
     const path = typeof request.path === 'string' ? request.path : '';
     const fields = (value: unknown): Body =>
       value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Body) : {};
@@ -203,7 +205,7 @@ export class StaffChannel {
         const query = new URLSearchParams();
         for (const [key, value] of Object.entries(fields(request.query)))
           query.set(key, String(value));
-        return read(actor, query);
+        return read(actor, query, staff);
       }
 
       case 'act': {
@@ -245,11 +247,10 @@ export class StaffChannel {
               "Accounts and the firewall are shared by every shard: that is done on the login service's panel, by one of its admins.",
             );
           // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
-          const above =
-            role === 'admin' ? undefined : outrankedBy(this.ctx, ROLES.indexOf(role), body);
+          const above = role === 'admin' ? undefined : outrankedBy(this.ctx, staff.level, body);
           if (above !== undefined)
             throw new HttpError(403, `${above} is of higher rank than you: that needs an admin.`);
-          const result = await action.run(body, actor);
+          const result = await action.run(body, actor, { staff });
           const text = typeof result === 'string' ? result : result.message;
           record(text, true);
           return { ...(typeof result === 'string' ? {} : result.data), message: text };

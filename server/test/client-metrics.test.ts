@@ -16,7 +16,7 @@ import {
   readUnicodeFont,
   useClientMetrics,
 } from '../src/world/client-metrics.ts';
-import { bwtDecompress, eachUopFile, uopHash } from '../src/world/uop.ts';
+import { bwtDecompress, eachUopBuffer, eachUopFile, uopHash } from '../src/world/uop.ts';
 import { art, fonts } from '../src/scripting/index.ts';
 import { testMetrics, testTable } from './support/test-metrics.ts';
 
@@ -256,6 +256,20 @@ describe('reading the client files', () => {
       gumpData(30, 22).subarray(0, 8),
     );
     assert.equal(bwtDecompress(Buffer.alloc(3)).length, 0);
+  });
+
+  test('UOP indexes reject invalid block links and incomplete payloads', () => {
+    const incomplete = uop([{ name: 'a', flag: 0, data: Buffer.from('content') }]).subarray(0, -1);
+    assert.throws(
+      () => eachUopBuffer(incomplete, ['a'], () => assert.fail('unexpected entry')),
+      /entry is outside the file/,
+    );
+    const index = uop([]);
+    index.writeBigUInt64LE(28n, 32);
+    assert.throws(
+      () => eachUopBuffer(index, [], () => assert.fail('unexpected entry')),
+      /index contains a cycle/,
+    );
   });
 
   test('a UOP container is read file by file, however each is packed', () => {

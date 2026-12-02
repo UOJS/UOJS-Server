@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { isIPv4 } from 'node:net';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { LogLevel } from './log.ts';
+import { suggestedContentDir } from './world/content.ts';
 import { ERAS, atLeast, isEraKey, type EraKey } from './world/eras.ts';
 import {
   DEFAULT_MAPS,
@@ -37,7 +40,7 @@ export interface Config {
   eraDataDirs: string | null;
   /**
    * Folder holding what tools/content-extract writes: creatures, crafts, the world's places, spawns and decoration. The weapons' and armour's numbers are their item scripts' (scripts/game/items/catalogue).
-   * Null uses only the small built-in set.
+   * If omitted from the standalone config, use bundled content where available. Null uses only the small built-in set.
    */
   contentDir: string | null;
   /** A folder of scripts for creatures and items (see scripts/README.md), or null for the server's own only. */
@@ -57,6 +60,8 @@ export interface Config {
   adminPort: number | null;
   /** Interface the admin panel listens on. Keep 127.0.0.1 unless it sits behind something that adds TLS. */
   adminHost: string;
+  /** Require an HTTPS browser origin and Secure session cookies behind a TLS proxy. */
+  adminSecureCookies: boolean;
   /**
    * Port for the API that outside applications use, or null to leave it off.
    * Requests are authorised by API keys made in the admin panel.
@@ -125,6 +130,7 @@ export const defaultConfig: Config = {
   startCities: DEFAULT_START_CITIES,
   adminPort: null,
   adminHost: '127.0.0.1',
+  adminSecureCookies: false,
   apiPort: null,
   apiHost: '127.0.0.1',
   tickMs: 50,
@@ -198,7 +204,17 @@ export function validateConfig(config: Config): Config {
   if (config.serverName.length === 0 || config.serverName.length > 31) {
     throw new Error('serverName must be 1-31 characters');
   }
-  if (!(config.saveIntervalMs >= 100)) throw new Error('saveIntervalMs must be at least 100');
+  if (!(config.saveIntervalMs >= 100 && config.saveIntervalMs <= Number.MAX_SAFE_INTEGER))
+    throw new Error('saveIntervalMs must be between 100 and Number.MAX_SAFE_INTEGER');
+  if (
+    !Number.isSafeInteger(config.backupIntervalMinutes * 60_000) ||
+    config.backupIntervalMinutes < 0
+  )
+    throw new Error(
+      'backupIntervalMinutes must be nonnegative and fit in a whole number of milliseconds',
+    );
+  if (typeof config.adminSecureCookies !== 'boolean')
+    throw new Error('adminSecureCookies must be true or false');
   if (!(config.tickMs >= 10 && config.tickMs <= 1000))
     throw new Error('tickMs must be between 10 and 1000');
   if (config.startCities.length === 0) throw new Error('at least one start city must be defined');
@@ -234,5 +250,11 @@ export function loadConfig(path = 'uojs.config.json'): Config {
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
   }
-  return validateConfig({ ...defaultConfig, ...overrides });
+  const config = { ...defaultConfig, ...overrides };
+  if (overrides?.contentDir === undefined) {
+    const serverDir = fileURLToPath(new URL('../', import.meta.url));
+    const content = suggestedContentDir(serverDir);
+    if (content !== null) config.contentDir = resolve(serverDir, content);
+  }
+  return validateConfig(config);
 }

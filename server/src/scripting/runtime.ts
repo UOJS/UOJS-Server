@@ -1239,7 +1239,7 @@ export class ScriptSystem {
         if (!mobile || !client) return;
         const box = bankBoxOf(mobile.serial);
         // Open until they take a step.
-        mobile.bankOpenAt = { x: mobile.x, y: mobile.y };
+        mobile.bankOpenAt = { map: mobile.map, x: mobile.x, y: mobile.y, z: mobile.z };
         // The window before its contents: the client empties a container's window as it opens it.
         client.send(containerOpen(box.serial, 0x4a, client.version));
         client.send(containerContents(world.items.childrenOf(box.serial), client.version));

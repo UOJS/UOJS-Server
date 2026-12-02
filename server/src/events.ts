@@ -1043,7 +1043,8 @@ const KEEP_EVENTS = 1000;
 
 export class EventBus {
   private readonly kept: GameEvent[] = [];
-  private readonly listeners = new Set<(event: GameEvent) => void>();
+  private readonly listeners = new Map<(event: GameEvent) => void, number>();
+  private readonly queued: GameEvent[] = [];
   private nextId = 1;
   /** Measures what each event's listeners take, under "event <type>" (the server's profiler). */
   measure: (<T>(label: string, run: () => T) => T) | undefined;
@@ -1053,20 +1054,30 @@ export class EventBus {
     const event: GameEvent = { id: this.nextId++, time, type, data };
     this.kept.push(event);
     if (this.kept.length > KEEP_EVENTS) this.kept.shift();
-    const measure = this.measure;
-    for (const listener of this.listeners) {
-      try {
-        if (measure) measure(`event ${type}`, () => listener(event));
-        else listener(event);
-      } catch {
-        // A listener's trouble is its own.
+    this.queued.push(event);
+    if (this.queued.length > 1) return;
+    try {
+      for (let index = 0; index < this.queued.length; index++) {
+        const next = this.queued[index]!;
+        const measure = this.measure;
+        for (const [listener, after] of this.listeners) {
+          if (next.id <= after) continue;
+          try {
+            if (measure) measure(`event ${next.type}`, () => listener(next));
+            else listener(next);
+          } catch {
+            // A listener's trouble is its own.
+          }
+        }
       }
+    } finally {
+      this.queued.length = 0;
     }
   }
 
   /** Calls `listener` for every event from now on. Returns the way to stop. */
   subscribe(listener: (event: GameEvent) => void): () => void {
-    this.listeners.add(listener);
+    if (!this.listeners.has(listener)) this.listeners.set(listener, this.lastId);
     return () => this.listeners.delete(listener);
   }
 

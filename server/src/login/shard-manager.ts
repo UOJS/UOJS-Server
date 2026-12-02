@@ -13,6 +13,8 @@ import { fileURLToPath } from 'node:url';
 import type { Logger } from '../log.ts';
 import { suggestedContentDir } from '../world/content.ts';
 import type { Hosted } from './hosted.ts';
+import { writeSettingsFile } from '../settings-file.ts';
+import { reportStorageError } from '../storage/maintenance.ts';
 
 /**
  * The shards a login service made, and runs: each in a folder of its own
@@ -36,6 +38,8 @@ const CRASH_WINDOW_MS = 5 * 60_000;
 const CRASHES_KEPT = 5;
 /** How long a shard is given to save and stop before it is ended. */
 const STOP_MS = 30_000;
+const KILL_WAIT_MS = 5_000;
+const ARCHIVE_FOLDER = 'deleted';
 
 export type ShardState = 'running' | 'starting' | 'stopping' | 'stopped' | 'crashed';
 
@@ -149,7 +153,7 @@ export class ShardManager {
     };
     if (Object.entries(held).every(([key, value]) => config[key] === value)) return;
     Object.assign(config, held);
-    writeFileSync(this.configPath(folder), `${JSON.stringify(config, null, 2)}\n`);
+    writeSettingsFile(this.configPath(folder), config);
   }
 
   /** The service restarted in its process has a log of its own. */
@@ -169,8 +173,13 @@ export class ShardManager {
   private scan(): void {
     if (!existsSync(this.root)) return;
     for (const entry of readdirSync(this.root, { withFileTypes: true })) {
-      if (!entry.isDirectory() || entry.name === 'deleted') continue;
-      if (!existsSync(this.configPath(entry.name))) continue;
+      if (!entry.isDirectory() || !existsSync(this.configPath(entry.name))) continue;
+      if (entry.name.toLowerCase() === ARCHIVE_FOLDER) {
+        this.log.warn(
+          `shard folder ${entry.name} is reserved for archives; move this shard and update its configured paths before starting it`,
+        );
+        continue;
+      }
       this.load(entry.name);
     }
   }
@@ -234,6 +243,7 @@ export class ShardManager {
     const folder = folderOf(name);
     if (!folder || name.length > 31)
       throw new Error('A shard is named in 1 to 31 letters, digits and spaces.');
+    if (folder === ARCHIVE_FOLDER) throw new Error('Deleted is reserved for archived shards.');
     if (existsSync(join(this.root, folder)))
       throw new Error(`There is a shard in shards/${folder} already.`);
     const hosted = this.hosted;
@@ -275,7 +285,7 @@ export class ShardManager {
       // The content extracted into the server folder, where there is some: without it a world has nothing to place.
       ...(contentDir === null ? {} : { contentDir }),
     };
-    writeFileSync(this.configPath(folder), `${JSON.stringify(config, null, 2)}\n`);
+    writeSettingsFile(this.configPath(folder), config);
     writeFileSync(this.managerPath(folder), `${JSON.stringify({ enabled: true }, null, 2)}\n`);
     this.log.info(`shard ${name} made in shards/${folder}, on port ${options.port}`);
     return this.load(folder);
@@ -387,12 +397,35 @@ export class ShardManager {
     }
     entry.asked = true;
     shard.state = 'stopping';
-    const gone = new Promise<void>((resolve) => entry.child.once('exit', () => resolve()));
-    if (entry.child.connected) entry.child.send({ type: 'stop' });
-    else entry.child.kill();
-    const timer = setTimeout(() => entry.child.kill(), STOP_MS);
-    await gone;
-    clearTimeout(timer);
+    const { child } = entry;
+    const onError = (error: Error): void =>
+      reportStorageError(this.log, `could not stop ${shard.name}: ${error.message}`);
+    child.on('error', onError);
+    let timer: NodeJS.Timeout | undefined;
+    let onExit: () => void = () => undefined;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        onExit = resolve;
+        child.once('exit', onExit);
+        timer = setTimeout(() => {
+          timer = setTimeout(
+            () => reject(new Error(`${shard.name} did not exit after SIGKILL.`)),
+            KILL_WAIT_MS,
+          );
+          reportStorageError(this.log, `${shard.name} did not stop in time; sending SIGKILL`);
+          child.kill('SIGKILL');
+        }, STOP_MS);
+        if (child.connected)
+          child.send({ type: 'stop' }, (error) => {
+            if (error) onError(error);
+          });
+        else child.kill('SIGTERM');
+      });
+    } finally {
+      clearTimeout(timer);
+      child.off('exit', onExit);
+      child.off('error', onError);
+    }
     return shard;
   }
 
@@ -420,8 +453,8 @@ export class ShardManager {
     if (!shard) throw new Error('There is no such shard.');
     await this.stop(folder);
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-    const to = join(this.root, 'deleted', `${folder}-${stamp}`);
-    mkdirSync(join(this.root, 'deleted'), { recursive: true });
+    const to = join(this.root, ARCHIVE_FOLDER, `${folder}-${stamp}`);
+    mkdirSync(join(this.root, ARCHIVE_FOLDER), { recursive: true });
     renameSync(join(this.root, folder), to);
     this.shards.delete(folder);
     this.log.info(`shard ${shard.name} taken away; its folder is kept as ${to}`);

@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { isIPv4 } from 'node:net';
 import { randomBytes } from 'node:crypto';
 import type { LogLevel } from '../log.ts';
+import { writeSettingsFile } from '../settings-file.ts';
 
 /** The login service's settings, read from `login.config.json` (see docs/multiple-shards.md). */
 export interface LoginConfig {
@@ -37,6 +38,8 @@ export interface LoginConfig {
   panelPort: number | null;
   /** Interface the panel listens on. Keep 127.0.0.1 unless it sits behind something that adds TLS. */
   panelHost: string;
+  /** Require an HTTPS browser origin and Secure session cookies behind a TLS proxy. */
+  panelSecureCookies: boolean;
   /** Port of the API for outside applications that covers every shard, or null to leave it off. */
   apiPort: number | null;
   /** Interface the API listens on. */
@@ -127,6 +130,7 @@ export const defaultLoginConfig: LoginConfig = {
   backupsToKeep: 5,
   panelPort: null,
   panelHost: '127.0.0.1',
+  panelSecureCookies: false,
   apiPort: null,
   apiHost: '127.0.0.1',
   shardsDir: 'shards',
@@ -147,6 +151,8 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
     if (!isIPv4(config[key]))
       throw new Error(`${key} must be an IPv4 address, got "${config[key]}"`);
   }
+  if (typeof config.panelSecureCookies !== 'boolean')
+    throw new Error('panelSecureCookies must be true or false');
   if (config.secret.length < SHORTEST_SECRET)
     throw new Error(`secret must be at least ${SHORTEST_SECRET} characters`);
   for (const key of [
@@ -158,6 +164,8 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
     if (!Number.isInteger(config[key]) || config[key] < 0)
       throw new Error(`${key} must be a whole number, 0 or more`);
   }
+  if (!Number.isSafeInteger(config.backupIntervalMinutes * 60_000))
+    throw new Error('backupIntervalMinutes is too large');
   return config;
 }
 
@@ -178,7 +186,7 @@ export function loadLoginConfig(path = 'login.config.json'): {
   let madeSecret = false;
   if (!overrides.secret) {
     overrides = { ...overrides, secret: randomBytes(24).toString('base64url') };
-    writeFileSync(path, `${JSON.stringify(overrides, null, 2)}\n`);
+    writeSettingsFile(path, overrides);
     madeSecret = true;
   }
   return { config: validateLoginConfig({ ...defaultLoginConfig, ...overrides }), madeSecret };

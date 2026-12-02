@@ -4,7 +4,7 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { PacketWriter, clientVersion, compress } from '@uojs/protocol';
 import { packetLength } from '../src/packet-stream.ts';
-import { UoClient } from '../src/uo-client.ts';
+import { LoginRejectedError, UoClient } from '../src/uo-client.ts';
 
 /** Lengths of what this client sends, for the stand-in server to split its stream: 0 where the packet carries its own. */
 const FROM_CLIENT: Readonly<Record<number, number>> = {
@@ -43,6 +43,8 @@ class StandIn {
   port = 0;
   /** The shards the login server lists, by name. */
   shardNames: string[] = ['Stand-in'];
+  characterName = 'Pat';
+  refuseLogin = false;
   /** The shard each login chose, by its index in the list. */
   readonly picked: number[] = [];
   private game: Socket | undefined;
@@ -83,6 +85,10 @@ class StandIn {
 
   /** The login server: its shards, and the way to whichever is chosen (they are all this one). */
   private login(socket: Socket, first: Buffer): void {
+    if (this.refuseLogin) {
+      socket.write(Buffer.from([0x82, 0]));
+      return;
+    }
     const shards = new PacketWriter(0xa8).u8(0x5d).u16(this.shardNames.length);
     this.shardNames.forEach((name, index) =>
       shards.u16(index).ascii(name, 32).u8(0).i8(0).u32(0x0100007f),
@@ -105,7 +111,13 @@ class StandIn {
   /** The game server: a character list, the player placed, and the world entered. */
   private play(socket: Socket, first: Buffer): void {
     this.game = socket;
-    const list = new PacketWriter(0xa9).u8(1).ascii('Pat', 30).fill(30).u8(0).u32(0).i16(-1);
+    const list = new PacketWriter(0xa9)
+      .u8(1)
+      .ascii(this.characterName, 30)
+      .fill(30)
+      .u8(0)
+      .u32(0)
+      .i16(-1);
     this.say(list.finish());
     const placed = new PacketWriter(0x1b, 37).u32(1).u32(0).u16(400).u16(100).u16(100).i16(0);
     this.say(placed.u8(0).u8(0).i32(-1).u16(0).u16(0).u16(6144).u16(4096).finish());
@@ -920,5 +932,22 @@ describe('logging in where the login server lists several shards', () => {
     );
     await assert.rejects(login(3), /lists no shard 3/);
     assert.equal(server.picked.length, 3);
+  });
+
+  test('a reused client waits for the new shard and character lists and recovers from a rejection', async () => {
+    const client = await login('Third');
+    server.refuseLogin = true;
+    await assert.rejects(client.login('pat', 'wrong'), LoginRejectedError);
+    assert.deepEqual(client.characters, []);
+    server.refuseLogin = false;
+    server.shardNames = ['New First', 'New Second'];
+    server.characterName = 'New Pat';
+    await client.login('pat', 'secret', 'New Second');
+    assert.deepEqual(
+      client.shards.map((shard) => shard.name),
+      ['New First', 'New Second'],
+    );
+    assert.deepEqual(client.characters, ['New Pat']);
+    assert.equal(server.picked.at(-1), 1);
   });
 });

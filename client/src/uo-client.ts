@@ -383,6 +383,7 @@ export class UoClient {
   private readonly timeoutMs: number;
   private readonly clock: Clock;
   private stream: PacketStream | undefined;
+  private loggingIn = false;
   private closedError: Error | undefined;
   private closed = false;
   private rejection: number | undefined;
@@ -423,6 +424,41 @@ export class UoClient {
    * index in it, or by its name. Left out, it is the first shard.
    */
   async login(account: string, password: string, shard?: number | string): Promise<void> {
+    if (this.loggingIn) throw new Error('a login is already in progress');
+    this.loggingIn = true;
+    try {
+      const hadStream = this.stream !== undefined;
+      this.disconnect();
+      this.stream = undefined;
+      this.inWorld = false;
+      if (hadStream) {
+        this.closed = true;
+        this.notify();
+      }
+      this.shards = [];
+      this.characters = [];
+      this.cities = [];
+      this.featureFlags = 0;
+      this.characterListFlags = 0;
+      this.relay = undefined;
+      this.rejection = undefined;
+      this.deleteRefusal = undefined;
+      this.hasCharacterList = false;
+      this.player = undefined;
+      await this.loginThroughRelay(account, password, shard);
+    } catch (error) {
+      this.disconnect();
+      throw error;
+    } finally {
+      this.loggingIn = false;
+    }
+  }
+
+  private async loginThroughRelay(
+    account: string,
+    password: string,
+    shard?: number | string,
+  ): Promise<void> {
     await this.open(this.host, this.port, false);
     this.send(out.loginSeed(0x7f000001, this.version));
     this.send(out.accountLogin(account, password));
@@ -435,7 +471,6 @@ export class UoClient {
       );
       if (!chosen) {
         const listed = this.shards.map((one) => `${one.index} "${one.name}"`).join(', ');
-        this.disconnect();
         throw new Error(`the login server lists no shard ${JSON.stringify(shard)}: ${listed}`);
       }
       index = chosen.index;

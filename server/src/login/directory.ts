@@ -36,6 +36,8 @@ import {
 
 /** How long a key for a shard is good for: the client goes to the shard straight after it is given. */
 const KEY_LIFETIME_MS = 30_000;
+const MAX_PENDING_KEYS = 10_000;
+const KEY_CLEANUP_LIMIT = 64;
 /** How long a shard has to answer a panel or API request passed to it. */
 const CALL_MS = 30_000;
 
@@ -229,8 +231,8 @@ export class LoginDirectory {
   /**
    * A shard joining with its accounts and firewall. The first time it joins
    * this service, its accounts are brought in: a name the service has not got
-   * is added, one it has with the same password is one account, its notes and
-   * addresses put together; one it has with another password clashes, and
+   * is added, one with identical stored credentials is one account, its notes
+   * and addresses put together; an unverified duplicate name clashes, and
    * the join is refused, naming them all. On joining again, what the service
    * has is the account, and an account the shard has that was deleted while it
    * was away is for it to delete.
@@ -555,7 +557,7 @@ export class LoginDirectory {
    */
   shardForKey(key: number): ShardListing | undefined {
     const pending = this.pending.get(key >>> 0);
-    if (!pending || pending.expires < Date.now()) return undefined;
+    if (!pending || pending.expires <= performance.now()) return undefined;
     return this.shards.get(pending.shard)?.listing;
   }
 
@@ -567,8 +569,15 @@ export class LoginDirectory {
   ): KeyResponse | undefined {
     const chosen = this.shards.get(shard.toLowerCase());
     if (!chosen) return undefined;
-    const now = Date.now();
-    for (const [key, login] of this.pending) if (login.expires < now) this.pending.delete(key);
+    const now = performance.now();
+    // Tickets expire in insertion order. Keep both storage and the work per request bounded.
+    let removed = 0;
+    for (const [key, login] of this.pending) {
+      if (login.expires > now || removed === KEY_CLEANUP_LIMIT) break;
+      this.pending.delete(key);
+      removed++;
+    }
+    if (this.pending.size >= MAX_PENDING_KEYS) return undefined;
     let key = 0;
     // The client sends the key back as a bare seed, so it must not look like packet 0xEF.
     while (key === 0 || key >>> 24 === 0xef || this.pending.has(key))
@@ -598,7 +607,7 @@ export class LoginDirectory {
     this.pending.delete(key);
     if (
       !pending ||
-      pending.expires < Date.now() ||
+      pending.expires <= performance.now() ||
       pending.username !== username.toLowerCase() ||
       pending.shard !== shard.toLowerCase()
     ) {

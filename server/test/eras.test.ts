@@ -2,17 +2,36 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, describe, test } from 'node:test';
 import { UoClient } from '@uojs/client';
 import { creature, system } from '../src/scripting/index.ts';
-import { defaultConfig, type Config } from '../src/config.ts';
+import { defaultConfig, loadConfig, type Config } from '../src/config.ts';
 import { UoServer } from '../src/server.ts';
 import { ERAS, eraChangeProblem, eraOf, inEra } from '../src/world/eras.ts';
 import { scene } from './support/scene.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
 
 describe('the eras', () => {
+  test('standalone config discovers bundled content and honors an explicit opt-out', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'uojs-content-config-'));
+    try {
+      const path = join(dir, 'config.json');
+      const bundled = new URL('../content/creatures.json', import.meta.url);
+      const legacy = new URL('../content/generated/creatures.json', import.meta.url);
+      const expected = [bundled, legacy].find((file) => existsSync(file));
+      const discovered = loadConfig(path).contentDir;
+      assert.equal(discovered, expected ? dirname(fileURLToPath(expected)) : null);
+      await writeFile(path, JSON.stringify({ contentDir: null }));
+      assert.equal(loadConfig(path).contentDir, null);
+      await writeFile(path, JSON.stringify({ contentDir: 'my-content' }));
+      assert.equal(loadConfig(path).contentDir, 'my-content');
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test('each tells the client what to show, as ServUO has it; every era is built, none in development or planned', () => {
     assert.deepEqual(
       ['t2a', 'uor', 'td', 'lbr', 'aos', 'se', 'ml', 'ej'].map(
@@ -401,6 +420,23 @@ describe('moving a world to another era, and going back', () => {
         existsSync(join(dataDir, 'backups', server.ctx.restoredFrom.kept)),
     );
     assert.equal((await play()).featureFlags, 0x0f);
+  });
+
+  test('concurrent era requests are validated in order against the era left by the prior request', async () => {
+    const [advance, earlier] = await Promise.allSettled([
+      server.ctx.changeEra('se', 'boss'),
+      server.ctx.changeEra('aos', 'boss'),
+    ]);
+    assert.equal(advance.status, 'fulfilled');
+    assert.equal(earlier.status, 'rejected');
+    assert.match(String(earlier.reason), /forward only/);
+    assert.equal(server.ctx.world.era, 'se');
+    assert.deepEqual(
+      server.ctx.world.eraHistory.map(({ from, to }) => [from, to]),
+      [['lbr', 'se']],
+    );
+    const next = await server.ctx.changeEra('ml', 'boss');
+    assert.deepEqual([next.from, next.to], ['se', 'ml']);
   });
 });
 

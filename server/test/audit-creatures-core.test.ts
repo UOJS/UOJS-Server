@@ -214,10 +214,11 @@ describe('the creature systems, the second time through', () => {
     await s.scripts.load(null);
     const good = s.person(1, 'Good', 30, 30);
     const pixie = s.npcs.spawn('testpixie', { map: 0, x: 33, y: 30, z: 0 }, 0)!;
-    s.clock.advance(4_000);
+    // Its idle think interval ranges from 1.5 to 5 seconds. Keep it within each observation window.
+    withLuck(0, () => s.clock.advance(4_000));
     assert.equal(s.scripts.being(pixie).fighting, undefined, 'one of no ill karma is let be');
     s.scripts.being(good).save('karma', -500);
-    s.clock.advance(4_000);
+    withLuck(0, () => s.clock.advance(4_000));
     assert.equal(s.scripts.being(pixie).fighting?.serial, good.serial, 'the evil are gone for');
   });
 

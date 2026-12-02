@@ -57,7 +57,7 @@ function openPanel() {
 
 test('shard switch clears both undo controls and invalidates retained callbacks', async () => {
   const { run, switchShard } = openPanel();
-  await run('placeAt(1, 2)');
+  await run('placeAt({ x: 1, y: 2, map: 1 })');
   await run('spawnAt(1, 2, 0)');
   await run('deco.undo.run()');
   assert.equal(run('calls.at(-1)[1]'), '/api/items/delete');
@@ -73,7 +73,7 @@ test('late creation replies from a previous login cannot restore undo', async ()
   run(`
     const replies = [];
     api = path => path === '/api/setup' ? Promise.resolve({}) : new Promise(resolve => replies.push(resolve));
-    const pending = Promise.all([placeAt(1, 2), spawnAt(1, 2, 0)]);
+    const pending = Promise.all([placeAt({ x: 1, y: 2, map: 1 }), spawnAt(1, 2, 0)]);
   `);
   await run('showSignIn()');
   await run('replies.forEach(reply => reply({serials: [11], id: 2})); pending');
@@ -82,7 +82,7 @@ test('late creation replies from a previous login cannot restore undo', async ()
 
 test('a login change in another tab invalidates undo while password confirmation is open', async () => {
   const { run } = openPanel();
-  await run('placeAt(1, 2)');
+  await run('placeAt({ x: 1, y: 2, map: 1 })');
   run(`
     let confirm;
     ask = () => new Promise(resolve => { confirm = resolve; });

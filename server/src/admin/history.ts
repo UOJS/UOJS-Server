@@ -1,5 +1,7 @@
 import { appendFile, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { reportStorageError } from '../storage/maintenance.ts';
+import type { Logger } from '../log.ts';
 import type { ServerContext } from '../network/connection.ts';
 
 /** One reading of the shard's vital numbers. */
@@ -112,11 +114,17 @@ export class AuditLog {
   private dirReady = false;
 
   private readonly path: string | undefined;
+  private readonly log: Logger;
   /** Told about every entry as it is made. */
   private readonly onRecord: (entry: AuditEntry) => void;
 
-  constructor(path: string | undefined, onRecord: (entry: AuditEntry) => void = () => undefined) {
+  constructor(
+    path: string | undefined,
+    log: Logger,
+    onRecord: (entry: AuditEntry) => void = () => undefined,
+  ) {
     this.path = path;
+    this.log = log;
     this.onRecord = onRecord;
   }
 
@@ -126,10 +134,23 @@ export class AuditLog {
     if (this.entries.length > KEEP_AUDIT) this.entries.shift();
     this.onRecord(full);
     if (!this.path) return;
-    if (!this.dirReady) {
-      mkdirSync(dirname(this.path), { recursive: true });
-      this.dirReady = true;
+    const failed = (error: unknown): void => {
+      this.dirReady = false;
+      reportStorageError(
+        this.log,
+        `could not write admin audit log ${this.path}: ${String(error)}`,
+      );
+    };
+    try {
+      if (!this.dirReady) {
+        mkdirSync(dirname(this.path), { recursive: true });
+        this.dirReady = true;
+      }
+      appendFile(this.path, `${JSON.stringify(full)}\n`, (error) => {
+        if (error) failed(error);
+      });
+    } catch (error) {
+      failed(error);
     }
-    appendFile(this.path, `${JSON.stringify(full)}\n`, () => undefined);
   }
 }

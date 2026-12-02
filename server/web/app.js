@@ -255,22 +255,31 @@ Element.prototype.replaceChildren = function (...children) {
 
 class SignedOut extends Error {}
 
+const otherwise =
+  (fallback, ...statuses) =>
+  (problem) => {
+    if (!statuses.includes(problem.status)) throw problem;
+    return fallback;
+  };
+
 /** On the login service's panel, which shard a request is for. */
 const shardHeaders = () => (state.shard ? { 'X-Shard': encodeURIComponent(state.shard) } : {});
 
-async function api(path, body) {
+async function api(path, body, { headers = shardHeaders(), signal } = {}) {
   const response = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
-      ...shardHeaders(),
+      ...headers,
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: 'same-origin',
+    signal,
   });
   if (response.status === 401 && path !== '/api/login' && path !== '/api/setup')
     throw new SignedOut();
   const data = await response.json().catch(() => ({}));
+  if (signal?.aborted) throw signal.reason;
   if (!response.ok) {
     const problem = new Error(data.error ?? `The server answered ${response.status}.`);
     problem.needsPassword = data.needsPassword === true;
@@ -367,6 +376,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener(
 // ---- sign-in ---------------------------------------------------------------
 
 let worldGeneration = 0;
+let panelGeneration = 0;
 const LOGIN_CHANGE = 'uojs.adminLoginChange';
 
 // Other tabs share the session cookie. Check the marker even before a storage event arrives.
@@ -383,6 +393,7 @@ function resetWorldSession() {
   deco.thing = 0;
   deco.undo = null;
   game.undo = null;
+  spawnerStates.asking = false;
 }
 
 function worldUndo(session, text, path, body) {
@@ -390,13 +401,18 @@ function worldUndo(session, text, path, body) {
 }
 
 async function showSignIn() {
+  const generation = ++panelGeneration;
   resetWorldSession();
   clearInterval(state.timer);
+  clearInterval(state.shardTimer);
+  activeRefresh?.controller.abort();
   if ($('ask').open) $('ask').close('cancel');
+  $('signout-error').hidden = true;
   $('panel').hidden = true;
   $('signin').hidden = false;
   // A shard with no admin yet offers to make the first, in place of signing in.
   const setup = await api('/api/setup').catch(() => ({ needed: false }));
+  if (generation !== panelGeneration) return;
   $('signin-form').hidden = setup.needed;
   $('setup-form').hidden = !setup.needed;
   // On the login service, the first admin is the service's, and so an admin on every shard.
@@ -451,11 +467,22 @@ $('signin-form').addEventListener('submit', async (event) => {
 });
 
 $('signout').addEventListener('click', async () => {
+  const control = $('signout');
+  const warning = $('signout-error');
+  const generation = panelGeneration;
+  control.disabled = true;
   $('account-menu').open = false;
-  resetWorldSession();
-  announceLoginChange();
-  await api('/api/logout', {}).catch(() => undefined);
-  void showSignIn();
+  try {
+    const result = await api('/api/logout', {});
+    if (result.ok !== true) throw new Error('Sign-out was not confirmed.');
+    warning.hidden = true;
+    announceLoginChange();
+    if (generation === panelGeneration) void showSignIn();
+  } catch {
+    if (generation === panelGeneration) warning.hidden = false;
+  } finally {
+    control.disabled = false;
+  }
 });
 
 // The account menu shuts on a click anywhere else, or Escape, as a menu does.
@@ -1871,6 +1898,7 @@ function fitCanvas() {
 async function loadMap() {
   fillFacets();
   const id = state.mapId;
+  const session = worldSession();
   const { w: width, h: height } = mapSize();
   state.view = { zoom: 1, cx: width / 2, cy: height / 2 };
   if (!shownMap()?.drawable) {
@@ -1885,9 +1913,10 @@ async function loadMap() {
     headers: shardHeaders(),
   });
   // Another map may have been picked while this one came.
-  if (!response.ok || id !== state.mapId) return;
+  if (!response.ok || id !== state.mapId || session !== worldSession()) return;
   const { w, h } = mapSize();
   const pixels = new Uint8ClampedArray(await response.arrayBuffer());
+  if (id !== state.mapId || session !== worldSession()) return;
   const image = document.createElement('canvas');
   image.width = w;
   image.height = h;
@@ -1900,6 +1929,7 @@ async function loadMap() {
 
 /** Fetches one square of the detailed picture, once, and redraws when it arrives. */
 async function loadChunk(cx, cy) {
+  const session = worldSession();
   const key = `${state.mapId}:${cx},${cy}`;
   if (mapChunks.has(key)) return;
   mapChunks.set(key, 'loading');
@@ -1919,11 +1949,13 @@ async function loadChunk(cx, cy) {
         0,
         0,
       );
+    if (session !== worldSession() || mapChunks.get(key) !== 'loading') return;
     mapChunks.set(key, image);
     // Only so much is kept: the squares fetched longest ago go first.
     if (mapChunks.size > 400) mapChunks.delete(mapChunks.keys().next().value);
     drawMap();
   } catch {
+    if (session !== worldSession() || mapChunks.get(key) !== 'loading') return;
     // Left as failed for a while, so a square that cannot be had is not asked for on every frame.
     mapChunks.set(key, 'failed');
     setTimeout(() => mapChunks.get(key) === 'failed' && mapChunks.delete(key), 10_000);
@@ -3183,7 +3215,8 @@ async function pickInGame(prompt) {
 const haveGraphic = () => deco.graphic > 0 || (notice('Choose a graphic first.', true), false);
 const levelled = (z) => Math.max(-128, Math.min(127, z + deco.raise));
 
-async function placeAt(x, y, z) {
+async function placeAt({ x, y, z, map }) {
+  if (!Number.isInteger(map)) return notice('Could not tell which facet to place on.', true);
   const session = worldSession();
   const graphic = deco.graphic;
   const made = await act('/api/items/create', {
@@ -3191,6 +3224,7 @@ async function placeAt(x, y, z) {
     hue: deco.hue,
     x,
     y,
+    map,
     fixed: deco.fixed,
     ...(z === undefined ? {} : { z: levelled(z) }),
   });
@@ -3219,7 +3253,7 @@ async function placeByClick() {
         'That is not somewhere in the world. Click the ground, or something on it.',
         true,
       );
-    if (!(await placeAt(picked.x, picked.y, picked.z))) return;
+    if (!(await placeAt(picked))) return;
     // Kept placing, the game is asked for the next spot as soon as this one is done; Escape ends it.
   } while (session === worldSession() && deco.keep && state.section === 'decorate');
 }
@@ -3234,7 +3268,7 @@ async function placeAtFeet() {
       'Log a character of this account in to the game first: it goes where they stand.',
       true,
     );
-  await placeAt(you.x, you.y, you.z);
+  await placeAt(you);
 }
 
 async function fillByClicks() {
@@ -3247,6 +3281,8 @@ async function fillByClicks() {
   if (!second || session !== worldSession()) return;
   if (second.x === undefined)
     return notice('That is not somewhere in the world. Click the ground.', true);
+  if (!Number.isInteger(first.map) || first.map !== second.map)
+    return notice('Choose both corners on the same facet.', true);
   const graphic = deco.graphic;
   // Laid level, at the height of the first corner: a floor does not follow the hills.
   const made = await act('/api/items/fill', {
@@ -3256,6 +3292,7 @@ async function fillByClicks() {
     y: first.y,
     x2: second.x,
     y2: second.y,
+    map: first.map,
     fixed: deco.fixed,
     ...(first.z === undefined ? {} : { z: levelled(first.z) }),
   });
@@ -9314,6 +9351,7 @@ function openProps(serial) {
   propsPage.search = '';
   propsPage.inside = null;
   if (parts.propsSearch) parts.propsSearch.value = '';
+  clearPropsView();
   return refresh(true);
 }
 
@@ -9327,6 +9365,7 @@ function propsBack() {
     propsPage.search = '';
     propsPage.inside = null;
     if (parts.propsSearch) parts.propsSearch.value = '';
+    clearPropsView();
     return refresh(true);
   }
   const from = propsPage.from;
@@ -9371,7 +9410,18 @@ function propsInto(name) {
   propsPage.search = '';
   if (parts.propsSearch) parts.propsSearch.value = '';
   if (!name) propsPage.group = 'data';
+  clearPropsView();
   return refresh(true);
+}
+
+function clearPropsView() {
+  state.lastData = null;
+  lastRefresh = null;
+  parts.propsCrumbs.replaceChildren();
+  parts.hero.replaceChildren();
+  parts.groups.replaceChildren();
+  parts.list.replaceChildren();
+  parts.foot.textContent = '';
 }
 
 /** Up a level out of what is opened: to the list or record it is in, or out to the Data group. */
@@ -9434,7 +9484,7 @@ const sections = {
       $('ov-search').value = state.playerSearch;
       placeMap($('map-slot-overview'));
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       players: await api('/api/players'),
       // The map and its lists only, shared with others asking within five seconds.
       world: await api(`/api/world?map=${state.mapId}&systems=0&kept=1`),
@@ -10866,11 +10916,13 @@ const sections = {
         ),
       );
     },
-    fetch: async () => {
+    fetch: async (api) => {
       const you = await api('/api/staff/you');
       return {
         you,
-        me: you.online ? await api(`/api/character?serial=${you.serial}`).catch(() => null) : null,
+        me: you.online
+          ? await api(`/api/character?serial=${you.serial}`).catch(otherwise(null, 403, 404))
+          : null,
       };
     },
     draw({ you, me }) {
@@ -10955,7 +11007,7 @@ const sections = {
         ),
       );
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       players: await api('/api/players'),
       // Every character there is, asked for only once something is typed.
       anyone:
@@ -10963,8 +11015,8 @@ const sections = {
           ? await api(`/api/characters?q=${encodeURIComponent(state.anyoneSearch)}`)
           : null,
       // Null where no script offers them.
-      pages: await api('/api/pages').catch(() => null),
-      chat: await api('/api/chat').catch(() => null),
+      pages: await api('/api/pages').catch(otherwise(null, 403, 404)),
+      chat: await api('/api/chat').catch(otherwise(null, 403, 404)),
     }),
     draw({ players, anyone, pages, chat }) {
       state.predefined = pages?.predefined ?? [];
@@ -11071,9 +11123,9 @@ const sections = {
         ),
       );
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       accounts: await api('/api/accounts'),
-      security: await api('/api/security').catch(() => null),
+      security: await api('/api/security').catch(otherwise(null, 403, 404)),
     }),
     draw({ accounts, security }) {
       drawSecurity(security);
@@ -11385,31 +11437,41 @@ const sections = {
         (parts.standing = card({ class: 'standing' })),
       );
     },
-    fetch: async () => {
-      const scriptApis = (await api('/api/scripts/apis').catch(() => null))?.systems ?? [];
+    fetch: async (api) => {
+      const { character: serial, characterSystem } = state;
+      const [character, belongings] = await Promise.all([
+        api(`/api/character?serial=${serial}`),
+        api(`/api/character/items?serial=${serial}`),
+      ]).catch(otherwise([null, null], 404));
+      if (!character) return null;
+      const scriptApis =
+        (await api('/api/scripts/apis').catch(otherwise(null, 403, 404)))?.systems ?? [];
       // On a script's system's page of them, how that system lays it out.
       const viewing = scriptApis.find(
-        (one) => one.character?.view && systemKey(one.system) === state.characterSystem,
+        (one) => one.character?.view && systemKey(one.system) === characterSystem,
       );
-      const query = (more) => new URLSearchParams({ serial: String(state.character), ...more });
+      const query = (more) => new URLSearchParams({ serial: String(serial), ...more });
       return {
-        ...(await api(`/api/character?serial=${state.character}`)),
-        belongings: await api(`/api/character/items?serial=${state.character}`),
+        ...character,
+        belongings,
         scriptApis,
         scriptStanding:
-          (await api(`/api/scripts/standing?${query()}`).catch(() => null))?.systems ?? [],
+          (await api(`/api/scripts/standing?${query()}`).catch(otherwise(null, 403, 404)))
+            ?.systems ?? [],
         scriptView: viewing
           ? {
               system: viewing.system,
               view:
                 (
                   await api(`/api/scripts/view?${query({ system: viewing.system })}`).catch(
-                    () => null,
+                    otherwise(null, 403, 404),
                   )
                 )?.view ?? null,
             }
           : null,
-        currencies: await api(`/api/currencies/of?serial=${state.character}`).catch(() => null),
+        currencies: await api(`/api/currencies/of?serial=${serial}`).catch(
+          otherwise(null, 403, 404),
+        ),
       };
     },
     draw(c) {
@@ -16327,23 +16389,27 @@ const sections = {
         )
         .catch(() => undefined);
     },
-    fetch: async () => {
+    fetch: async (api) => {
       const [world, guilds, instances, encounters, schedule, currencies] = await Promise.all([
         // The systems' reports only on the part that lists them; an answer up to five seconds old will do.
         api(
           `/api/world?map=${state.mapId}${state.worldPage === 'systems' ? '' : '&systems=0'}&kept=1`,
         ),
-        api('/api/guilds').catch(() => ({ system: null, guilds: [], alliances: [] })),
-        api('/api/instances').catch(() => ({ available: false, kinds: [], open: [] })),
-        api('/api/encounters').catch(() => ({ available: false, encounters: [], fights: [] })),
-        api('/api/schedule').catch(() => ({ available: false, jobs: [], seasons: [] })),
-        api('/api/currencies').catch(() => ({
-          available: false,
-          currencies: [],
-          unlocks: [],
-          shops: [],
-        })),
+        api('/api/guilds').catch(otherwise({ system: null, guilds: [], alliances: [] }, 403, 404)),
+        api('/api/instances').catch(otherwise({ available: false, kinds: [], open: [] }, 403, 404)),
+        api('/api/encounters').catch(
+          otherwise({ available: false, encounters: [], fights: [] }, 403, 404),
+        ),
+        api('/api/schedule').catch(
+          otherwise({ available: false, jobs: [], seasons: [] }, 403, 404),
+        ),
+        api('/api/currencies').catch(
+          otherwise({ available: false, currencies: [], unlocks: [], shops: [] }, 403, 404),
+        ),
       ]);
+      return { world, guilds, instances, encounters, schedule, currencies };
+    },
+    draw({ world, guilds, instances, encounters, schedule, currencies }) {
       state.world = world;
       // How far the world's spawns have been raised, said under their tool.
       const said = parts.toolForms?.worldSpawns?.querySelector('p.muted');
@@ -17176,7 +17242,7 @@ const sections = {
                 '; ',
               )}. The Citadel: ${d.walls} secret walls and ${d.switches} switches. ${d.placed === 0 ? 'Not placed yet.' : `${d.placed} things placed.`}`;
       }
-      return {
+      const data = {
         spawners: [...world.spawners, ...(world.itemSpawners ?? [])],
         houses: world.houses,
         ships: world.ships ?? [],
@@ -17190,8 +17256,6 @@ const sections = {
         schedule,
         currencies,
       };
-    },
-    draw(data) {
       drawMap();
       const page = state.worldPage;
       // The parts of World, each with how many it holds.
@@ -17946,24 +18010,25 @@ const sections = {
         ),
       );
     },
-    fetch: async () => {
+    fetch: async (api) => {
       const serial = propsPage.serial;
       if (!serial) return { serial: 0 };
+      const inside = propsPage.inside;
       let view;
+      let stepOut = false;
       const asked = (inside) =>
         api(`/api/props?serial=${serial}${inside ? `&inside=${encodeURIComponent(inside)}` : ''}`);
       try {
         try {
-          view = await asked(propsPage.inside);
+          view = await asked(inside);
         } catch (problem) {
           // What was opened may be gone, or no longer a list or record: back to the Data group.
-          if (!propsPage.inside || problem instanceof SignedOut) throw problem;
-          propsPage.inside = null;
-          propsPage.group = 'data';
+          if (!inside || problem.status !== 404) throw problem;
+          stepOut = true;
           view = await asked(null);
         }
       } catch (problem) {
-        if (problem instanceof SignedOut) throw problem;
+        if (problem.status !== 404) throw problem;
         return { serial, missing: problem.message };
       }
       // What has changed since the last look is lit for a few seconds.
@@ -17973,22 +18038,26 @@ const sections = {
         ...(view.inside?.lines ?? []),
       ])
         values[one.name] = one.value;
-      if (propsPage.lastOf !== serial) propsPage.changedAt = new Map();
-      else if (propsPage.last)
+      const changedAt = new Map(propsPage.lastOf === serial ? propsPage.changedAt : []);
+      if (propsPage.lastOf === serial && propsPage.last)
         for (const [name, value] of Object.entries(values))
           if (propsPage.last[name] !== undefined && propsPage.last[name] !== value)
-            propsPage.changedAt.set(name, Date.now());
-      propsPage.last = values;
-      propsPage.lastOf = serial;
+            changedAt.set(name, Date.now());
       const lately = Date.now() - 6000;
-      const changed = [...propsPage.changedAt]
-        .filter(([, at]) => at > lately)
-        .map(([name]) => name);
-      return { ...view, changed };
+      const changed = [...changedAt].filter(([, at]) => at > lately).map(([name]) => name);
+      return { ...view, changed, changedAt, values, stepOut };
     },
     draw(data) {
-      // An answer about the one shown before another was asked for.
       if (data.serial !== propsPage.serial) return;
+      if (data.values) {
+        propsPage.changedAt = data.changedAt;
+        propsPage.last = data.values;
+        propsPage.lastOf = data.serial;
+      }
+      if (data.stepOut) {
+        propsPage.inside = null;
+        propsPage.group = 'data';
+      }
       const before = propsPage.back[0];
       const from = propsPage.from;
       const backLabel = before
@@ -18280,7 +18349,7 @@ const sections = {
         ),
       );
     },
-    fetch: async () => {
+    fetch: async (api) => {
       const q = encodeURIComponent(state.search);
       const [creatures, weapons, armour, crafts, scripts] = await Promise.all([
         api(`/api/creatures?q=${q}`),
@@ -18294,7 +18363,7 @@ const sections = {
       const pickedSettings = creature
         ? await api(
             `/api/scripts/settings?script=${encodeURIComponent(`creature:${creature[1].toLowerCase()}`)}`,
-          ).catch(() => null)
+          ).catch(otherwise(null, 403, 404))
         : null;
       return { ...creatures, weapons, armour, crafts, scripts: { ...scripts, pickedSettings } };
     },
@@ -19335,7 +19404,7 @@ const sections = {
     title: 'Windows',
     lede: 'Every window the scripts declare previews of, drawn as the client draws it from its own art; that art and its hues, to choose from; and the effects the scripts name, played as the client plays them.',
     enter: enterWindowsSection,
-    fetch: () => api('/api/windows'),
+    fetch: (api) => api('/api/windows'),
     draw: drawWindowsSection,
   },
 
@@ -19347,7 +19416,7 @@ const sections = {
         (parts.page = el('div', { class: 'stack' })),
       );
     },
-    fetch: () => api('/api/onboarding'),
+    fetch: (api) => api('/api/onboarding'),
     draw(data) {
       state.onboarding = data;
       const names = [...data.steps.map((key) => ONBOARDING_PAGES[key][0]), 'Finish'];
@@ -19385,7 +19454,7 @@ const sections = {
         (parts.page = el('div', { class: 'stack' })),
       );
     },
-    fetch: () => api('/api/service/onboarding'),
+    fetch: (api) => api('/api/service/onboarding'),
     draw(data) {
       const names = ['Who logs in', 'Add shards', 'Admins', 'Finish'];
       const step = Math.min(Math.max(state.onboardStep ?? 0, 0), names.length - 1);
@@ -19512,7 +19581,7 @@ const sections = {
         ),
       );
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       overview: await api('/api/service'),
       log: await api('/api/service/log'),
       managed: await api('/api/service/shards'),
@@ -19666,7 +19735,7 @@ const sections = {
     enter(root) {
       root.append((parts.form = el('div', { class: 'split' })));
     },
-    fetch: async () => {
+    fetch: async (api) => {
       const [settings, era] = await Promise.all([api('/api/settings'), api('/api/era')]);
       return { ...settings, era };
     },
@@ -19878,7 +19947,7 @@ const sections = {
         ),
       );
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       view: state.logView,
       ...(await api(state.logView === 'server' ? '/api/log' : '/api/audit')),
     }),
@@ -20043,7 +20112,7 @@ const sections = {
         ),
       );
     },
-    fetch: () => api('/api/performance'),
+    fetch: (api) => api('/api/performance'),
     draw(data) {
       state.perfData = data;
       const span = state.perfSpan ?? 'minute';
@@ -20471,7 +20540,7 @@ const sections = {
         ),
       );
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       keys: await api('/api/keys'),
       hooks: await api('/api/webhooks'),
       events: await api('/api/events/recent'),
@@ -20948,10 +21017,12 @@ const sections = {
       );
       rebuildArt();
     },
-    fetch: async () => ({
+    fetch: async (api) => ({
       you: await api('/api/staff/you'),
       // An item that is gone is simply no longer picked.
-      item: deco.thing ? await api(`/api/item?serial=${deco.thing}`).catch(() => null) : null,
+      item: deco.thing
+        ? await api(`/api/item?serial=${deco.thing}`).catch(otherwise(null, 404))
+        : null,
     }),
     draw({ you, item }) {
       parts.you.textContent = you.online
@@ -21001,7 +21072,7 @@ const sections = {
         ),
       );
     },
-    fetch: () => api('/api/backups'),
+    fetch: (api) => api('/api/backups'),
     draw({ folder, everyMinutes, keep, backups, restoreAtStart, restoredFrom }) {
       $('lede').textContent =
         `Copies of the world, kept in ${folder}. The schedule and how many are kept are set under Saving in Settings.`;
@@ -21181,22 +21252,24 @@ function spawnerQuery(filter, extra = {}) {
  * How many spawners the filter matches in each state. The server's answer carries them where it
  * counts them itself (`byState`); otherwise each state is asked for, at most twice a minute.
  */
-async function spawnerStateCounts(listed) {
+async function spawnerStateCounts(api, listed, filter) {
   const given = listed.byState ?? listed.counts;
-  if (given && typeof given === 'object' && !Array.isArray(given)) return given;
-  const filter = { ...spawnersPage.filter, state: '' };
-  const key = JSON.stringify(spawnerFilterBody(filter));
+  if (given && typeof given === 'object' && !Array.isArray(given)) return { byState: given };
+  const key = spawnerQuery(filter);
   const kept = spawnersPage.counts;
-  if (kept && kept.key === key && Date.now() - kept.at < 30_000) return kept.byState;
-  const byState = {};
-  await Promise.all(
-    SPAWNER_STATES.map(async ([value]) => {
-      const one = await api(`/api/spawners?${spawnerQuery(filter, { state: value, limit: 1 })}`);
-      byState[value] = one.total;
-    }),
-  ).catch(() => undefined);
-  spawnersPage.counts = { key, at: Date.now(), byState };
-  return byState;
+  if (kept && kept.key === key && Date.now() - kept.at < 30_000) return kept;
+  const byState = Object.fromEntries(
+    await Promise.all(
+      SPAWNER_STATES.map(async ([value]) => {
+        const query = new URLSearchParams(key);
+        query.set('state', value);
+        query.set('limit', '1');
+        const one = await api(`/api/spawners?${query}`);
+        return [value, one.total];
+      }),
+    ),
+  );
+  return { key, at: Date.now(), byState };
 }
 
 /** What a spawner makes, in a few words: its group, its entries, or its one kind. */
@@ -21232,6 +21305,7 @@ function wantSpawnerStates() {
   if (spawnerStates.asking) return;
   if (area === spawnerStates.area && Date.now() - spawnerStates.at < 10_000) return;
   spawnerStates.asking = true;
+  const session = worldSession();
   const query = new URLSearchParams({
     map: String(state.mapId),
     x: String(Math.round((left + right) / 2)),
@@ -21241,14 +21315,18 @@ function wantSpawnerStates() {
   });
   api(`/api/spawners?${query}`)
     .then(({ spawners }) => {
+      if (session !== worldSession()) return;
       if (spawnerStates.byId.size > 5000) spawnerStates.byId.clear();
       for (const one of spawners ?? [])
         if (one.status) spawnerStates.byId.set(one.id, one.status.state);
       spawnerStates.area = area;
       drawMap();
     })
-    .catch(() => (spawnerStates.area = area))
+    .catch(() => {
+      if (session === worldSession()) spawnerStates.area = area;
+    })
     .finally(() => {
+      if (session !== worldSession()) return;
       spawnerStates.at = Date.now();
       spawnerStates.asking = false;
     });
@@ -23384,36 +23462,34 @@ sections.spawners = {
         )
         .catch(() => undefined);
   },
-  fetch: async () => {
-    const page = spawnersPage;
-    if (page.tab === 'groups') {
+  fetch: async (api) => {
+    const { tab, filter, limit: pageSize } = spawnersPage;
+    if (tab === 'groups') {
       const { groups } = await api('/api/spawn-groups');
-      return { tab: 'groups', groups: groups ?? [] };
+      return { tab, groups: groups ?? [] };
     }
-    const limit = page.tab === 'list' ? page.limit : 1;
-    let listed = await api(
-      `/api/spawners?${spawnerQuery(page.filter, { offset: page.offset, limit })}`,
-    );
+    const limit = tab === 'list' ? pageSize : 1;
+    const query = new URLSearchParams(spawnerQuery(filter, { limit }));
+    const worldRead =
+      filter.where === 'view' ? `/api/world?map=${state.mapId}&systems=0&kept=1` : null;
+    let offset = spawnersPage.offset;
+    const list = (offset) => {
+      query.set('offset', String(offset));
+      return api(`/api/spawners?${query}`);
+    };
+    let listed = await list(offset);
     // Past the end (fewer match than before): the last page instead.
-    if (listed.spawners.length === 0 && page.offset > 0 && listed.total > 0) {
-      page.offset = Math.floor((listed.total - 1) / page.limit) * page.limit;
-      listed = await api(
-        `/api/spawners?${spawnerQuery(page.filter, { offset: page.offset, limit })}`,
-      );
+    if (listed.spawners.length === 0 && offset > 0 && listed.total > 0) {
+      offset = Math.floor((listed.total - 1) / pageSize) * pageSize;
+      listed = await list(offset);
     }
-    for (const one of listed.spawners)
-      if (one.status) spawnerStates.byId.set(one.id, one.status.state);
-    // With the live map shown, what stands on it, as the Overview asks for it.
-    const world =
-      page.filter.where === 'view'
-        ? await api(`/api/world?map=${state.mapId}&systems=0&kept=1`)
-        : null;
     return {
-      world,
-      tab: page.tab,
+      world: worldRead ? await api(worldRead) : null,
+      tab,
+      offset,
       total: listed.total,
       spawners: listed.spawners,
-      byState: await spawnerStateCounts(listed),
+      counts: await spawnerStateCounts(api, listed, { ...filter, state: '' }),
     };
   },
   draw(data) {
@@ -23433,11 +23509,15 @@ sections.spawners = {
       );
     if (data.tab !== page.tab) return;
     if (data.tab === 'groups') return drawSpawnGroups(data.groups);
+    page.offset = data.offset;
+    if (data.counts.key !== undefined) page.counts = data.counts;
+    for (const one of data.spawners)
+      if (one.status) spawnerStates.byId.set(one.id, one.status.state);
     if (data.world) {
       state.world = data.world;
       drawMap();
     }
-    drawSpawnerCounts(data.byState);
+    drawSpawnerCounts(data.counts.byState);
     const matched = plural(data.total, 'spawner', 'spawners');
     if (page.tab === 'bulk') {
       parts.spBulkSays.textContent = `Over the ${matched} the filter above matches. Preview first: nothing changes until you apply it.`;
@@ -23715,6 +23795,7 @@ function openCharacter(serial) {
 
 /** Shows a section. */
 async function go(name) {
+  activeRefresh?.controller.abort();
   state.section = name;
   const section = sections[name];
   $('title').textContent = section.title;
@@ -23727,7 +23808,7 @@ async function go(name) {
   // The map is taken out of the page before the page is rebuilt, and put back by the sections that show it.
   $('map-card').hidden = true;
   document.body.append($('map-card'));
-  $('view-overview').hidden = name !== 'overview';
+  $('view-overview').hidden = true;
   // Saving the world and backing it up are a shard's, not the login service's own page's.
   const shardHere =
     !state.service ||
@@ -23737,6 +23818,8 @@ async function go(name) {
   $('view').hidden = name === 'overview';
   parts = {};
   state.lastData = null;
+  lastRefresh = null;
+  drawRefreshNote('');
   // A setup's page is drawn afresh in the section built afresh.
   state.onboardDrawn = null;
   $('view').replaceChildren();
@@ -23933,8 +24016,51 @@ function drawChrome() {
   $('restart-note').textContent = waiting.join(' ');
 }
 
-async function refresh(redraw = false) {
+let activeRefresh;
+let lastRefresh = null;
+let refreshMessage = '';
+let shardListStale = false;
+
+function drawRefreshNote(message = refreshMessage) {
+  refreshMessage = message;
+  const text = [message, shardListStale ? 'Could not refresh the shard list.' : '']
+    .filter(Boolean)
+    .join(' ');
+  const note = $('refresh-note');
+  if (note.textContent !== text) note.textContent = text;
+  note.hidden = !text;
+}
+
+function refreshContext() {
   const name = state.section;
+  const selection = {
+    overview: [state.mapId],
+    players: [state.anyoneSearch],
+    character: [state.character, state.characterSystem],
+    props: [propsPage.serial, propsPage.inside],
+    world: [state.mapId, state.worldPage],
+    content: [state.search, state.scriptPick],
+    logs: [state.logView],
+    decorate: [deco.thing],
+    spawners: [state.mapId, spawnersPage.tab, spawnersPage.offset, spawnersPage.filter],
+  }[name];
+  return JSON.stringify([worldSession(), state.shard, name, selection]);
+}
+
+async function refresh(redraw = false) {
+  if ($('panel').hidden) return;
+  const name = state.section;
+  const context = refreshContext();
+  // Keep a slow poll alive through the next tick, but let a navigation or explicit refresh supersede it.
+  if (!redraw && activeRefresh?.context === context) return;
+  activeRefresh?.controller.abort();
+  const controller = new AbortController();
+  const request = { context, controller };
+  activeRefresh = request;
+  const current = () => activeRefresh === request && context === refreshContext();
+  const headers = shardHeaders();
+  const read = (path) => api(path, undefined, { headers, signal: controller.signal });
+  const timeout = setTimeout(() => controller.abort(), 15_000);
   try {
     // On the login service's panel with no shard chosen there is no shard's status: the service's stands in.
     const status =
@@ -23948,29 +24074,41 @@ async function refresh(redraw = false) {
             restoreAtStart: null,
             map: { drawable: false },
           }
-        : api('/api/status');
-    const [shown, data] = await Promise.all([status, sections[name].fetch()]);
-    // The answer to a question about a section that has since been left.
-    if (name !== state.section) return;
+        : read('/api/status');
+    const [shown, data] = await Promise.all([status, sections[name].fetch(read)]);
+    if (!current()) return;
+    if (name === 'character' && !data) return go(state.cameFrom);
     state.status = shown;
     // The maps open may change with the era: the picker follows, and a map gone is left for Felucca.
     const shownBefore = state.mapId;
     fillFacets();
     if (state.mapId !== shownBefore) {
       mapChunks.clear();
-      loadMap();
+      void loadMap().catch(() => undefined);
+      if (!current()) return refresh(true);
     }
     drawChrome();
     const text = JSON.stringify(data);
-    if (redraw || text !== state.shownText) {
-      state.shownText = text;
+    if (redraw || state.lastData === null || text !== state.shownText) {
       state.lastData = data;
+      $('view-overview').hidden = name !== 'overview';
       sections[name].draw(data);
+      state.shownText = text;
     }
+    lastRefresh = new Date();
+    drawRefreshNote('');
   } catch (problem) {
+    if (!current()) return;
     if (problem instanceof SignedOut) return showSignIn();
-    // A character that has been deleted has nothing left to show.
-    if (name === 'character' && name === state.section) go(state.cameFrom);
+    drawRefreshNote(
+      lastRefresh
+        ? `Could not refresh. Showing data last updated at ${lastRefresh.toLocaleTimeString()}.`
+        : 'Could not refresh. Waiting for current data.',
+    );
+  } finally {
+    clearTimeout(timeout);
+    controller.abort();
+    if (activeRefresh === request) activeRefresh = undefined;
   }
 }
 
@@ -24014,8 +24152,27 @@ $('shard-switch').addEventListener('change', () => {
   void start();
 });
 
+let openedShard;
+
 async function start() {
+  const generation = ++panelGeneration;
+  const current = () => generation === panelGeneration;
+  clearInterval(state.timer);
+  clearInterval(state.shardTimer);
+  activeRefresh?.controller.abort();
   resetWorldSession();
+  $('panel').inert = true;
+  $('view').hidden = true;
+  $('view-overview').hidden = true;
+  $('map-card').hidden = true;
+  $('shard-line').textContent = '';
+  $('restart-note').hidden = true;
+  if ($('ask').open) $('ask').close('cancel');
+  state.lastData = null;
+  state.status = null;
+  lastRefresh = null;
+  shardListStale = false;
+  drawRefreshNote('');
   // Opened at a page's address (a bookmark, a link, a reload): that shard and that page.
   if (!addressRead) {
     addressRead = true;
@@ -24025,23 +24182,47 @@ async function start() {
   }
   try {
     let session = await api('/api/session');
+    if (!current()) return;
     if (session.service) {
       const before = state.shard;
       chooseShard(session.service);
       // Asked again for the shard chosen, where that is another than was asked about.
       if (state.shard !== before) session = await api('/api/session');
     }
+    if (!current()) return;
     Object.assign(state, {
       me: session.account,
       role: session.role ?? 'admin',
       areas: session.areas ?? null,
     });
   } catch {
-    return showSignIn();
+    if (current()) return showSignIn();
+    return;
   }
+  if (openedShard !== undefined && openedShard !== state.shard) {
+    state.players = [];
+    state.world = { spawners: [], houses: [], ships: [], creatures: [] };
+    state.pick = null;
+    $('picked').hidden = true;
+    state.mapImage = null;
+    mapChunks.clear();
+    propsPage.serial = 0;
+    propsPage.inside = null;
+    propsPage.back = [];
+    propsPage.lastOf = 0;
+    spawnerStates.byId.clear();
+    spawnerStates.area = '';
+    spawnersPage.counts = null;
+    spawnersPage.bulk.preview = null;
+    spawnersPage.bulk.asked = null;
+  }
+  openedShard = state.shard;
   if (state.tool) {
-    state.toolInfo = await state.tool.info().catch(() => null);
+    const info = await state.tool.info().catch(() => null);
+    if (!current()) return;
+    state.toolInfo = info;
     await loadArt();
+    if (!current()) return;
   }
   $('me').textContent = `Signed in as ${state.me}${
     state.service?.admin ? ', login service admin' : state.role === 'gm' ? ', game master' : ''
@@ -24049,7 +24230,6 @@ async function start() {
   $('me-name').textContent = state.me;
   $('me-mark').textContent = String(state.me ?? '').slice(0, 1);
   $('signin').hidden = true;
-  $('panel').hidden = false;
   // Only what this role can use is on offer; the server refuses the rest whatever the page shows.
   for (const item of document.querySelectorAll('#nav button'))
     item.hidden = !offered(item.dataset.section);
@@ -24061,6 +24241,7 @@ async function start() {
   // An admin of a login service not set up yet is walked through its setup first, before any shard's.
   if (offered('serviceSetup') && state.section !== 'serviceSetup') {
     const setup = await api('/api/service/onboarding').catch(() => null);
+    if (!current()) return;
     if (setup && !setup.state.done) {
       const next = setup.steps.findIndex((key) => !setup.state.steps[key]);
       state.onboardStep = next < 0 ? setup.steps.length : next;
@@ -24071,6 +24252,7 @@ async function start() {
   // An admin of a shard not set up yet is walked through its setup first.
   if (offered('onboarding') && state.section !== 'onboarding' && state.section !== 'serviceSetup') {
     const setup = await api('/api/onboarding').catch(() => null);
+    if (!current()) return;
     if (setup && !setup.state.done) {
       // At the first page not done yet, or the last.
       const next = setup.steps.findIndex((key) => !setup.state.steps[key]);
@@ -24079,28 +24261,47 @@ async function start() {
       state.section = 'onboarding';
     }
   }
+  $('panel').hidden = false;
   await go(
     state.section && offered(state.section) && (state.section !== 'character' || state.character)
       ? state.section
       : (first.find(offered) ?? (offered('service') ? 'service' : 'players')),
   );
-  await loadMap();
-  clearInterval(state.timer);
+  if (!current()) return;
+  $('panel').inert = false;
+  void loadMap().catch(() => undefined);
   state.timer = setInterval(() => refresh(false), REFRESH_MS);
   // On the login service's panel, the shards come and go: the switcher follows them.
-  clearInterval(state.shardTimer);
-  if (state.service)
+  if (state.service) {
+    let checkingShards = false;
     state.shardTimer = setInterval(async () => {
-      const session = await api('/api/session').catch(() => null);
-      if (!session?.service) return;
-      const had = JSON.stringify(state.service.shards.map((s) => [s.name, s.role]));
-      const now = JSON.stringify(session.service.shards.map((s) => [s.name, s.role]));
-      if (had !== now) {
-        const was = state.shard;
-        chooseShard(session.service);
-        if (state.shard !== was) void start();
+      if (checkingShards) return;
+      checkingShards = true;
+      try {
+        const session = await api('/api/session', undefined, {
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (!current()) return;
+        shardListStale = false;
+        drawRefreshNote();
+        if (!session.service) return;
+        const had = JSON.stringify(state.service.shards.map((s) => [s.name, s.role]));
+        const now = JSON.stringify(session.service.shards.map((s) => [s.name, s.role]));
+        if (had !== now) {
+          const was = state.shard;
+          chooseShard(session.service);
+          if (state.shard !== was) void start();
+        }
+      } catch (problem) {
+        if (!current()) return;
+        if (problem instanceof SignedOut) return void showSignIn();
+        shardListStale = true;
+        drawRefreshNote();
+      } finally {
+        checkingShards = false;
       }
     }, 15_000);
+  }
 }
 
 start();

@@ -1,15 +1,20 @@
-import { closeSync, openSync, readSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 
 const MAGIC = 0x0050594d; // "MYP\0"
 const ENTRY_SIZE = 34;
+const MAX_ENTRIES = 1_000_000;
+const MAX_BLOCKS = 65_536;
+const MAX_ENTRY_BYTES = 64 * 1024 * 1024;
+const MAX_LEGACY_MUL_BYTES = 512 * 1024 * 1024;
+
+type ReadAt = (length: number, position: number) => Buffer;
 
 interface UopEntry {
   offset: number;
   headerLength: number;
   compressedLength: number;
   decompressedLength: number;
-  compressed: boolean;
   /** How it is packed: 0 not at all, 1 zlib, more for the later clients' other ways. */
   flag: number;
 }
@@ -79,32 +84,101 @@ function readExact(fd: number, length: number, position: number): Buffer {
   return buf;
 }
 
-function readIndex(fd: number): Map<bigint, UopEntry> {
-  const header = readExact(fd, 28, 0);
+function readIndex(size: number, read: ReadAt): Map<bigint, UopEntry> {
+  if (!Number.isSafeInteger(size) || size < 28) throw new Error('invalid UOP file size');
+  const header = read(28, 0);
   if (header.readUInt32LE(0) !== MAGIC) throw new Error('not a UOP file');
   const entries = new Map<bigint, UopEntry>();
-  let next = Number(header.readBigInt64LE(12));
+  const visited = new Set<number>();
+  let indexed = 0;
+  let next = Number(header.readBigUInt64LE(12));
 
   while (next !== 0) {
-    const blockHeader = readExact(fd, 12, next);
+    if (next < 28 || next > size - 12) throw new Error('UOP block is outside the file');
+    if (visited.has(next)) throw new Error('UOP index contains a cycle');
+    if (visited.size >= MAX_BLOCKS) throw new Error('UOP index has too many blocks');
+    visited.add(next);
+    const blockHeader = read(12, next);
     const count = blockHeader.readUInt32LE(0);
-    const table = readExact(fd, count * ENTRY_SIZE, next + 12);
-    next = Number(blockHeader.readBigInt64LE(4));
+    const tableLength = count * ENTRY_SIZE;
+    indexed += count;
+    if (indexed > MAX_ENTRIES) throw new Error('UOP index has too many entries');
+    if (tableLength > size - next - 12) throw new Error('UOP entry table is outside the file');
+    const table = read(tableLength, next + 12);
+    next = Number(blockHeader.readBigUInt64LE(4));
     for (let i = 0; i < count; i++) {
       const at = i * ENTRY_SIZE;
-      const offset = Number(table.readBigInt64LE(at));
+      const offset = Number(table.readBigUInt64LE(at));
       if (offset === 0) continue;
+      const headerLength = table.readUInt32LE(at + 8);
+      const compressedLength = table.readUInt32LE(at + 12);
+      const decompressedLength = table.readUInt32LE(at + 16);
+      if (offset < 28 || offset > size - headerLength - compressedLength)
+        throw new Error('UOP entry is outside the file');
+      if (compressedLength > MAX_ENTRY_BYTES || decompressedLength > MAX_ENTRY_BYTES)
+        throw new Error('UOP entry exceeds the size limit');
       entries.set(table.readBigUInt64LE(at + 20), {
         offset,
-        headerLength: table.readUInt32LE(at + 8),
-        compressedLength: table.readUInt32LE(at + 12),
-        decompressedLength: table.readUInt32LE(at + 16),
-        compressed: table.readUInt16LE(at + 32) === 1,
+        headerLength,
+        compressedLength,
+        decompressedLength,
         flag: table.readUInt16LE(at + 32),
       });
     }
   }
   return entries;
+}
+
+function fileReader(fd: number): ReadAt {
+  return (length, position) => readExact(fd, length, position);
+}
+
+function readEntry(read: ReadAt, entry: UopEntry, head?: number): Buffer | undefined {
+  const { offset, headerLength, compressedLength, decompressedLength, flag } = entry;
+  if (flag !== 0 && flag !== 1 && flag !== 3) return undefined;
+  const length =
+    flag === 0 && head !== undefined ? Math.min(head, compressedLength) : compressedLength;
+  const raw = read(length, offset + headerLength);
+  if (flag === 0) return raw;
+  if (flag === 3)
+    return bwtDecompress(inflateSync(raw, { maxOutputLength: MAX_ENTRY_BYTES }), head);
+  const data = inflateSync(raw, { maxOutputLength: Math.max(1, decompressedLength) });
+  if (data.length !== decompressedLength)
+    throw new Error('UOP entry has an incorrect decoded length');
+  return head === undefined ? data : data.subarray(0, head);
+}
+
+function visitEntries(
+  size: number,
+  read: ReadAt,
+  names: readonly string[],
+  each: (index: number, data: Buffer) => void,
+  head?: number,
+): { unread: number } {
+  const index = readIndex(size, read);
+  let unread = 0;
+  names.forEach((name, i) => {
+    const entry = index.get(uopHash(name));
+    if (!entry) return;
+    const data = readEntry(read, entry, head);
+    if (data === undefined) unread++;
+    else each(i, data);
+  });
+  return { unread };
+}
+
+/** Visits the named entries in a UOP archive already held in memory. */
+export function eachUopBuffer(
+  buffer: Buffer,
+  names: readonly string[],
+  each: (index: number, data: Buffer) => void,
+): void {
+  visitEntries(
+    buffer.length,
+    (length, offset) => buffer.subarray(offset, offset + length),
+    names,
+    each,
+  );
 }
 
 /**
@@ -122,24 +196,8 @@ export function eachUopFile(
   options: { head?: number } = {},
 ): { unread: number } {
   const fd = openSync(path, 'r');
-  let unread = 0;
   try {
-    const index = readIndex(fd);
-    names.forEach((name, i) => {
-      const entry = index.get(uopHash(name));
-      if (!entry) return;
-      const { flag } = entry;
-      if (flag !== 0 && flag !== 1 && flag !== 3) return void unread++;
-      const length =
-        flag === 0 && options.head !== undefined
-          ? Math.min(options.head, entry.compressedLength)
-          : entry.compressedLength;
-      const raw = readExact(fd, length, entry.offset + entry.headerLength);
-      if (flag === 0) return each(i, raw);
-      const inflated = inflateSync(raw);
-      each(i, flag === 3 ? bwtDecompress(inflated, options.head) : inflated);
-    });
-    return { unread };
+    return visitEntries(fstatSync(fd).size, fileReader(fd), names, each, options.head);
   } finally {
     closeSync(fd);
   }
@@ -163,7 +221,7 @@ export class UopFile {
   static open(path: string): UopFile {
     const fd = openSync(path, 'r');
     try {
-      return new UopFile(path, readIndex(fd));
+      return new UopFile(path, readIndex(fstatSync(fd).size, fileReader(fd)));
     } finally {
       closeSync(fd);
     }
@@ -175,37 +233,19 @@ export class UopFile {
 
   /** The file of a name, unpacked; nothing where there is none, or it is packed in a way not known. */
   read(name: string): Buffer | undefined {
-    const entry = this.index.get(uopHash(name));
-    if (!entry) return undefined;
-    const { flag } = entry;
-    if (flag !== 0 && flag !== 1 && flag !== 3) return undefined;
-    const fd = openSync(this.path, 'r');
-    let raw: Buffer;
-    try {
-      raw = readExact(fd, entry.compressedLength, entry.offset + entry.headerLength);
-    } finally {
-      closeSync(fd);
-    }
-    if (flag === 0) return raw;
-    const inflated = inflateSync(raw);
-    return flag === 3 ? bwtDecompress(inflated) : inflated;
+    return this.readStart(name);
   }
 
   /**
    * The first bytes of the file of a name: read alone where it is not packed,
    * the whole unpacked where it is. For headers (a picture's size).
    */
-  readStart(name: string, length: number): Buffer | undefined {
+  readStart(name: string, length?: number): Buffer | undefined {
     const entry = this.index.get(uopHash(name));
     if (!entry) return undefined;
-    if (entry.flag !== 0) return this.read(name)?.subarray(0, length);
     const fd = openSync(this.path, 'r');
     try {
-      return readExact(
-        fd,
-        Math.min(length, entry.compressedLength),
-        entry.offset + entry.headerLength,
-      );
+      return readEntry(fileReader(fd), entry, length);
     } finally {
       closeSync(fd);
     }
@@ -222,6 +262,7 @@ export class UopFile {
  */
 export function bwtDecompress(buffer: Buffer, limit = Number.POSITIVE_INFINITY): Buffer {
   if (buffer.length < 5) return Buffer.alloc(0);
+  if (buffer.length > MAX_ENTRY_BYTES) throw new Error('UOP BWT input exceeds the size limit');
   // Move to front: each byte names a place in the list, whose byte comes out and goes to the front.
   const order = Uint8Array.from({ length: 256 }, (_, i) => i);
   const list = Buffer.alloc(buffer.length - 4);
@@ -239,10 +280,13 @@ export function bwtDecompress(buffer: Buffer, limit = Number.POSITIVE_INFINITY):
   let total = 0;
   let nonZero = 0;
   for (let i = 0; i < 256; i++) {
-    total += counts[i] as number;
-    if (counts[i] !== 0) nonZero++;
+    const count = counts[i]!;
+    if (count < 0) throw new Error('UOP BWT symbol count is negative');
+    total += count;
+    if (count > 0) nonZero++;
   }
   if (total <= 0) return Buffer.alloc(0);
+  if (total > list.length - 1025) throw new Error('UOP BWT symbol counts exceed the input');
   // The symbols by how often they come, the most first (the lowest first among equals).
   const byCount: number[] = [];
   const left = Array.from(counts.subarray(0, 256));
@@ -307,7 +351,7 @@ export function legacyMulPieces(
 ): { offset: number; length: number }[] | undefined {
   const fd = openSync(path, 'r');
   try {
-    const index = readIndex(fd);
+    const index = readIndex(fstatSync(fd).size, fileReader(fd));
     const pieces: { offset: number; length: number }[] = [];
     for (let i = 0; ; i++) {
       const entry = index.get(uopHash(chunkName(i)));
@@ -325,13 +369,18 @@ export function legacyMulPieces(
 export function loadLegacyMulUop(path: string, chunkName: (index: number) => string): Buffer {
   const fd = openSync(path, 'r');
   try {
-    const index = readIndex(fd);
+    const read = fileReader(fd);
+    const index = readIndex(fstatSync(fd).size, read);
     const chunks: Buffer[] = [];
+    let bytes = 0;
     for (let i = 0; ; i++) {
       const entry = index.get(uopHash(chunkName(i)));
       if (!entry) break;
-      const raw = readExact(fd, entry.compressedLength, entry.offset + entry.headerLength);
-      chunks.push(entry.compressed ? inflateSync(raw) : raw);
+      const chunk = readEntry(read, entry);
+      if (!chunk) throw new Error(`unsupported UOP compression flag ${entry.flag}`);
+      bytes += chunk.length;
+      if (bytes > MAX_LEGACY_MUL_BYTES) throw new Error('UOP legacy MUL exceeds the size limit');
+      chunks.push(chunk);
     }
     if (chunks.length === 0) throw new Error(`no chunks named like "${chunkName(0)}" in ${path}`);
     return Buffer.concat(chunks);

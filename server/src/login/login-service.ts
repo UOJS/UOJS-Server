@@ -6,6 +6,7 @@ import { buildAccessApi } from '../api/access-api.ts';
 import { ApiServer } from '../api/api-server.ts';
 import { WebhookSender } from '../api/webhooks.ts';
 import { createLogger, type Logger } from '../log.ts';
+import { reportStorageError, scheduleMaintenance } from '../storage/maintenance.ts';
 import { validateLoginConfig, type LoginConfig } from './config.ts';
 import { LoginDirectory } from './directory.ts';
 import { LoginDatabase } from './login-db.ts';
@@ -38,7 +39,7 @@ export class LoginService {
   admin: AdminServer | undefined;
   /** The API for every shard, when one is configured. */
   api: ApiServer | undefined;
-  private timers: NodeJS.Timeout[] = [];
+  private timers: (() => void)[] = [];
   /** The ports bound: the players', the shards', and the panel's and API's if they are on. */
   ports = { login: 0, service: 0, panel: 0, api: 0 };
 
@@ -94,7 +95,7 @@ export class LoginService {
     this.forwarder = options.forwarder ?? new Forwarder(this.log);
     this.forwarder.useLog(this.log);
     this.listener = new LoginListener(this.directory, this.log, this.forwarder);
-    this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'));
+    this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'), this.log);
     this.access = new ApiAccess(join(config.dataDir, 'api.json'));
     this.webhooks = new WebhookSender(this.access, this.directory.events, this.log);
     // A new service has its setup to do, kept from the start; one that had admins before the setup was there has done it.
@@ -173,7 +174,11 @@ export class LoginService {
     this.ports.service = await this.http.listen(config.serviceHost, config.servicePort);
     this.ports.login = await this.listener.listen(config.host, config.port);
     if (config.panelPort !== null) {
-      this.admin = new AdminServer(this.panel.panelSide(), this.audit);
+      this.admin = new AdminServer(
+        this.panel.panelSide(),
+        this.audit,
+        config.panelSecureCookies || this.hosted !== null,
+      );
       this.ports.panel = await this.admin.listen(config.panelHost, config.panelPort);
     }
     if (config.apiPort !== null) {
@@ -194,14 +199,10 @@ export class LoginService {
           ? 'the login service has no admin yet: set panelPort in login.config.json and restart, then create the first admin on its panel'
           : `the login service has no admin yet: open its admin panel on port ${this.ports.panel} and create the first admin with the code ${code}`,
       );
-    const every = (ms: number, task: () => Promise<unknown>, what: string): void => {
-      const timer = setInterval(() => {
-        task().catch((err: unknown) => log.error(`${what} failed: ${String(err)}`));
-      }, ms);
-      timer.unref();
-      this.timers.push(timer);
+    const every = (ms: number, task: () => unknown, what: string): void => {
+      this.timers.push(scheduleMaintenance(ms, task, what, log));
     };
-    every(60_000, () => Promise.resolve(this.access.flush()), 'saving api keys');
+    every(60_000, () => this.access.flush(), 'saving api keys');
     if (config.backupIntervalMinutes > 0)
       every(
         config.backupIntervalMinutes * 60_000,
@@ -212,12 +213,16 @@ export class LoginService {
   }
 
   async stop(): Promise<void> {
-    for (const timer of this.timers) clearInterval(timer);
+    for (const cancel of this.timers) cancel();
     this.timers = [];
     this.webhooks.stop();
     await this.admin?.stop();
     await this.api?.stop();
-    this.access.flush();
+    try {
+      this.access.flush();
+    } catch (error) {
+      reportStorageError(this.log, `saving api keys failed: ${String(error)}`);
+    }
     await this.listener.stop();
     // A forwarder of its own goes with it; one kept across restarts (login/main.ts) is closed when the service stops for good.
     if (this.ownForwarder) this.forwarder.closeAll();

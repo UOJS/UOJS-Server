@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import type { Being, Creature, Recipe, Thing } from '../src/scripting/index.ts';
+import type { Being, Recipe, Thing } from '../src/scripting/index.ts';
 import type { CraftTrade } from '../src/world/content.ts';
 import type { EraKey } from '../src/world/eras.ts';
 import { answerGump } from '../src/world/interaction.ts';

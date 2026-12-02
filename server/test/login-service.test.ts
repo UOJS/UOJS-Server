@@ -327,7 +327,7 @@ describe('several shards, one login service', () => {
     await until('Beta is back', () => beta.ctx.loginService?.connected === true);
   });
 
-  test("a shard whose account names clash with the service's does not start, and says which", async () => {
+  test('independently salted accounts with the same password require manual reconciliation', async () => {
     const data = await folder();
     const alone = await UoServer.create({
       ...defaultConfig,
@@ -335,12 +335,17 @@ describe('several shards, one login service', () => {
       dataDir: data,
       logLevel: 'silent',
     });
-    await alone.ctx.accounts.authenticate('wren', 'another', true);
+    await alone.ctx.accounts.authenticate('wren', 'secret', true);
+    assert.notEqual(
+      alone.ctx.accounts.get('wren')?.salt,
+      service.directory.accounts.get('wren')?.salt,
+    );
     await alone.ctx.accounts.authenticate('newcomer', 'secret', true);
     await alone.stop();
     await assert.rejects(shard('Gamma', data), (error: unknown) => {
       assert.ok(error instanceof AccountClashError);
       assert.deepEqual(error.clashes, ['wren']);
+      assert.match(error.message, /different stored credentials even with the same password/);
       return true;
     });
     assert.equal(service.directory.accounts.get('newcomer'), undefined, 'nothing is brought in');

@@ -79,7 +79,7 @@ class LoginConnection {
   private readonly socket: Socket;
   private readonly listener: LoginListener;
   private readonly onClosed: () => void;
-  private state: 'seed' | 'preauth' | 'login' = 'seed';
+  private state: 'seed' | 'preauth' | 'login' | 'selected' = 'seed';
   private version: ClientVersion | undefined;
   private seed = 0;
   /** The client's encryption, once its first packet has told it. */
@@ -252,10 +252,12 @@ class LoginConnection {
       const chosen = this.shards[reader.u16()];
       const key = chosen && directory.issueKey(this.username, chosen.name, this.version ?? null);
       if (!key) return this.refuse(LoginRejectReason.invalid);
+      this.state = 'selected';
       log.info(`${this} goes to ${chosen.name}`);
       this.send(connectToGameServer(key.address, key.port, key.key));
       return;
     }
+    if (this.state === 'selected') return;
     // Anything else a client says before it goes (its hardware, say) is not the service's to answer.
     log.debug(`${this} ignored packet 0x${id.toString(16)}`);
   }

@@ -16,13 +16,15 @@ import { WebhookSender } from './api/webhooks.ts';
 import { ConfigStore } from './admin/settings.ts';
 import { clientDataDir, validateConfig, type Config } from './config.ts';
 import { StaffRoles, worldRoles } from './accounts/staff-roles.ts';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeSettingsFile } from './settings-file.ts';
 import { createLogger } from './log.ts';
 import { Connection, type ServerContext } from './network/connection.ts';
 import { buildHandlers } from './network/handlers/index.ts';
 import { importJsonSave } from './storage/json-import.ts';
 import { SCHEMA_VERSION, SqliteStore } from './storage/sqlite-store.ts';
 import { backupsDir, restoreIfAsked } from './storage/backups.ts';
+import { reportStorageError, scheduleMaintenance } from './storage/maintenance.ts';
 import { EraChangeError, eraChangeProblem, eraOf, type EraKey } from './world/eras.ts';
 import { loadClientData } from './world/map-loader.ts';
 import { loadMetrics, useClientMetrics } from './world/client-metrics.ts';
@@ -48,8 +50,7 @@ function forgetStaffInFile(path: string): void {
   const saved = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
   if (!('staffAccounts' in saved)) return;
   delete saved['staffAccounts'];
-  writeFileSync(`${path}.tmp`, `${JSON.stringify(saved, null, 2)}\n`);
-  renameSync(`${path}.tmp`, path);
+  writeSettingsFile(path, saved);
 }
 
 /** Where the world keeps which login service the shard last joined. */
@@ -70,7 +71,7 @@ export interface ServerOptions {
 export class UoServer {
   private readonly server: Server;
   private readonly connections = new Set<Connection>();
-  private timers: NodeJS.Timeout[] = [];
+  private timers: (() => void)[] = [];
   /** The web admin panel, when one is configured. */
   admin: AdminServer | undefined;
   /** The API for outside applications, when one is configured. */
@@ -101,7 +102,7 @@ export class UoServer {
       this.settingChanged(key),
     );
     const { config, world, log } = ctx;
-    this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'), (entry) =>
+    this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'), log, (entry) =>
       world.events.emit('admin.action', { ...entry }),
     );
     this.metrics = new Metrics(ctx);
@@ -357,7 +358,7 @@ export class UoServer {
     };
     // Before anything is spawned, so that every creature is of its scripted kind from the start.
     await scripts.load(scriptsPath(config.scriptsDir));
-    const changeEra = async (
+    const advanceEra = async (
       to: EraKey,
       by: string,
     ): Promise<{ from: EraKey; to: EraKey; backup: string }> => {
@@ -367,6 +368,9 @@ export class UoServer {
       // The world as it was, kept where pruning never reaches: this is the way back.
       await save();
       const backup = await store.keep(backupsDir(config.dataDir), `before ${eraOf(to).name}`);
+      // A character may have been created while the backup was running.
+      const afterBackup = eraChangeProblem(world.era, to, world.characters.size > 0);
+      if (afterBackup !== undefined) throw new EraChangeError(afterBackup);
       world.setEra(to, {
         by,
         backup: backup.slice(backupsDir(config.dataDir).length + 1),
@@ -389,6 +393,15 @@ export class UoServer {
       if (maginciaWarning) log.warn(maginciaWarning);
       world.events.emit('era.changed', { from, to, by, backup });
       return { from, to, backup };
+    };
+    let eraQueue = Promise.resolve();
+    const changeEra = (to: EraKey, by: string): ReturnType<typeof advanceEra> => {
+      const result = eraQueue.then(() => advanceEra(to, by));
+      eraQueue = result.then(
+        () => undefined,
+        () => undefined,
+      );
+      return result;
     };
     // Who may reach the shard: the firewall, the limits to an address, and failed logins slowed down. Read from the config each time, as the panel may change it.
     const security = new AccountSecurity(worldFirewall(world), () => ({
@@ -580,19 +593,15 @@ export class UoServer {
   /** Starts the timers for saving and backups, replacing any that are running. */
   private armTimers(): void {
     const { config, log } = this.ctx;
-    for (const timer of this.timers) clearInterval(timer);
+    for (const cancel of this.timers) cancel();
     this.timers = [];
-    const every = (ms: number, task: () => Promise<unknown>, what: string): void => {
-      const timer = setInterval(() => {
-        task().catch((err: unknown) => log.error(`${what} failed: ${String(err)}`));
-      }, ms);
-      timer.unref();
-      this.timers.push(timer);
+    const every = (ms: number, task: () => unknown, what: string): void => {
+      this.timers.push(scheduleMaintenance(ms, task, what, log));
     };
     every(config.saveIntervalMs, () => this.ctx.save(), 'saving');
-    every(60_000, () => Promise.resolve(this.access.flush()), 'saving api keys');
+    every(60_000, () => this.access.flush(), 'saving api keys');
     if (config.backupIntervalMinutes > 0) {
-      const backups = join(config.dataDir, 'backups');
+      const backups = backupsDir(config.dataDir);
       every(
         config.backupIntervalMinutes * 60_000,
         () =>
@@ -633,6 +642,7 @@ export class UoServer {
           run: (request) => this.requests.run(request),
         },
         this.audit,
+        config.adminSecureCookies,
       );
       await this.admin.listen(config.adminHost, config.adminPort);
     };
@@ -691,7 +701,7 @@ export class UoServer {
 
   /** Disconnects everyone, stops listening, writes what is left and closes the database. */
   async stop(): Promise<void> {
-    for (const timer of this.timers) clearInterval(timer);
+    for (const cancel of this.timers) cancel();
     this.timers = [];
     this.ctx.world.events.emit('server.stopping');
     await this.ctx.loginService?.stop();
@@ -701,7 +711,11 @@ export class UoServer {
     this.webhooks.stop();
     await this.admin?.stop();
     await this.api?.stop();
-    this.access.flush();
+    try {
+      this.access.flush();
+    } catch (error) {
+      reportStorageError(this.ctx.log, `saving api keys failed: ${String(error)}`);
+    }
     for (const conn of [...this.connections]) conn.close();
     // Nobody lingers past the server's going down: they leave the world now, saved where they stand.
     for (const mobile of lingerers(this.ctx.world))

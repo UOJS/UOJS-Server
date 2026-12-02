@@ -383,9 +383,12 @@ export class NpcSystem {
     for (let i = 0; i < share && this.checking.length > 0; i++) {
       const mobile = this.checking.pop()!;
       if (!this.npcs.has(mobile) || this.passing.has(mobile.serial)) continue;
-      const print = fingerprint(JSON.stringify(this.saveOf(mobile)));
-      if (this.written.get(mobile.serial) === print) continue;
-      this.written.set(mobile.serial, print);
+      try {
+        const print = fingerprint(JSON.stringify(this.saveOf(mobile)));
+        if (this.written.get(mobile.serial) === print) continue;
+      } catch {
+        // The store will report the record's error when it attempts to write it.
+      }
       this.world.changes.creature(mobile.serial);
     }
   }
@@ -408,7 +411,11 @@ export class NpcSystem {
 
   /** A creature put back is as it was saved: it is written again only once it changes. */
   settled(mobile: Mobile): void {
-    this.written.set(mobile.serial, fingerprint(JSON.stringify(this.saveOf(mobile))));
+    try {
+      this.written.set(mobile.serial, fingerprint(JSON.stringify(this.saveOf(mobile))));
+    } catch {
+      this.world.changes.creature(mobile.serial);
+    }
   }
 
   /** Removes a spawner's creatures, as when the spawner itself is deleted. */

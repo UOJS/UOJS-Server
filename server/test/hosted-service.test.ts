@@ -113,7 +113,9 @@ describe('a hosted login service', () => {
     fetch(panel + path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
-        ...(body === undefined ? {} : { Origin: panel, 'Content-Type': 'application/json' }),
+        ...(body === undefined
+          ? {}
+          : { Origin: panel.replace('http:', 'https:'), 'Content-Type': 'application/json' }),
         ...(shard === undefined ? {} : { 'X-Shard': encodeURIComponent(shard) }),
         Cookie: cookie,
       },

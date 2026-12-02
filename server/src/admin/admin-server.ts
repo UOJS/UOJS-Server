@@ -108,9 +108,11 @@ export class AdminServer {
   private readonly loginAttempts = new Map<string, { count: number; resetAt: number }>();
   private readonly side: PanelSide;
   private readonly audit: AuditLog;
+  private readonly secureCookies: boolean;
   port = 0;
 
-  constructor(side: PanelSide, audit: AuditLog) {
+  constructor(side: PanelSide, audit: AuditLog, secureCookies = false) {
+    this.secureCookies = secureCookies;
     this.side = side;
     this.audit = audit;
     this.server = createServer((req, res) => {
@@ -192,8 +194,14 @@ export class AdminServer {
   private async readBody(req: IncomingMessage): Promise<Body> {
     const origin = req.headers.origin;
     // An origin that is no address at all ("null", from a sandboxed page or a file) is not the panel's either.
-    const from = origin && URL.canParse(origin) ? new URL(origin).host : undefined;
-    if (!from || from !== req.headers.host)
+    const from = origin && URL.canParse(origin) ? new URL(origin) : undefined;
+    const protocol = this.secureCookies ? 'https:' : 'http:';
+    if (
+      !from ||
+      from.origin !== origin ||
+      from.protocol !== protocol ||
+      from.host !== req.headers.host
+    )
       throw new HttpError(403, 'This request did not come from the admin panel.');
     if (!(req.headers['content-type'] ?? '').startsWith('application/json'))
       throw new HttpError(415, 'Send JSON.');
@@ -246,10 +254,7 @@ export class AdminServer {
     if (path === '/api/logout' && req.method === 'POST') {
       await this.readBody(req);
       this.sessions.delete(current.token);
-      res.setHeader(
-        'Set-Cookie',
-        `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`,
-      );
+      this.setSessionCookie(res, '', 0);
       return this.json(res, 200, { ok: true });
     }
 
@@ -308,11 +313,16 @@ export class AdminServer {
       outcome: 'signed in',
       ok: true,
     });
+    this.setSessionCookie(res, token, SESSION_HOURS * 3600);
+    this.json(res, 200, { ok: true, account });
+  }
+
+  private setSessionCookie(res: ServerResponse, token: string, seconds: number): void {
+    const secure = this.secureCookies ? '; Secure' : '';
     res.setHeader(
       'Set-Cookie',
-      `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_HOURS * 3600}`,
+      `${SESSION_COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${seconds}${secure}`,
     );
-    this.json(res, 200, { ok: true, account });
   }
 
   /**

@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { writeSettingsFile } from '../settings-file.ts';
 import type { IncomingMessage } from 'node:http';
 import { validPattern } from '../accounts/security.ts';
 import {
@@ -633,21 +634,18 @@ export class ServicePanel {
     }
     const keys = Object.keys(parsed) as (keyof LoginConfig)[];
     if (keys.length === 0) throw new HttpError(400, 'Nothing was changed.');
-    // What is read when the service starts waits for a restart; the rest takes effect now.
-    for (const key of keys) {
-      const spec = LOGIN_SETTINGS.find((one) => one.key === key)!;
-      if (spec.restart) this.waiting.add(key);
-      else Object.assign(this.config, { [key]: parsed[key] });
-    }
     if (this.configPath) {
       const saved = existsSync(this.configPath)
         ? (JSON.parse(readFileSync(this.configPath, 'utf8')) as Record<string, unknown>)
-        : {};
-      writeFileSync(
-        `${this.configPath}.tmp`,
-        `${JSON.stringify({ ...saved, ...parsed }, null, 2)}\n`,
-      );
-      renameSync(`${this.configPath}.tmp`, this.configPath);
+        : this.config;
+      writeSettingsFile(this.configPath, { ...saved, ...parsed });
+    }
+    // Publish the change only once it has been saved.
+    for (const key of keys) {
+      const spec = LOGIN_SETTINGS.find((one) => one.key === key)!;
+      if (!spec.restart) Object.assign(this.config, { [key]: parsed[key] });
+      else if (parsed[key] === this.config[key]) this.waiting.delete(key);
+      else this.waiting.add(key);
     }
     const labels = keys.map((key) => LOGIN_SETTINGS.find((one) => one.key === key)!.label);
     return `Changed: ${labels.join(', ')}.`;

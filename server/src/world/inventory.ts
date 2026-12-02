@@ -106,7 +106,8 @@ export function canReach(world: World, mobile: Mobile, item: ItemRecord): boolea
     // The bank box and what is in it are within reach only where the box was opened: a step away closes it.
     const bank = world.items.equippedOn(mobile.serial, Layer.bank);
     if (!bank || !world.items.isWithin(item, bank)) return true;
-    return mobile.bankOpenAt?.x === mobile.x && mobile.bankOpenAt.y === mobile.y;
+    const at = mobile.bankOpenAt;
+    return at?.map === mobile.map && at.x === mobile.x && at.y === mobile.y && at.z === mobile.z;
   }
   // Near enough, and not on the other side of a wall.
   return (
@@ -155,6 +156,31 @@ function spotIn(): { x: number; y: number } {
   return { x: 44 + Math.floor(Math.random() * 100), y: 65 + Math.floor(Math.random() * 60) };
 }
 
+/** Where a held item goes when it returns, including when recovered from a save. */
+export function heldReturnPlace(
+  world: World,
+  mobile: Mobile,
+  { item, origin }: NonNullable<Mobile['holding']>,
+  canUseContainer: (container: ItemRecord) => boolean = () => true,
+): ItemPlace {
+  if (origin.kind === 'world') return origin;
+  if (origin.kind === 'container') {
+    const parent = world.items.get(origin.parent);
+    if (parent && !world.items.isWithin(parent, item) && canUseContainer(parent)) return origin;
+  }
+  if (
+    origin.kind === 'equipped' &&
+    (world.mobiles.has(origin.parent) || world.characters.has(origin.parent)) &&
+    !world.items.equippedOn(origin.parent, origin.layer)
+  )
+    return origin;
+
+  const pack = backpackOf(world, mobile);
+  return pack && !world.items.isWithin(pack, item) && canUseContainer(pack)
+    ? { kind: 'container', parent: pack.serial, x: 75, y: 75 }
+    : { kind: 'world', map: mobile.map, x: mobile.x, y: mobile.y, z: mobile.z };
+}
+
 /** Puts the held item back where it came from, or failing that in the pack or at the player's feet. */
 export function putBack(world: World, mobile: Mobile): void {
   const holding = mobile.holding;
@@ -164,17 +190,8 @@ export function putBack(world: World, mobile: Mobile): void {
   // What was held may be gone meanwhile (used up, taken away by a script): there is nothing to put back.
   if (world.items.get(item.serial) !== item) return;
 
-  let place: ItemPlace = origin;
-  const parentGone =
-    (origin.kind === 'container' && !world.items.get(origin.parent)) ||
-    (origin.kind === 'equipped' &&
-      world.items.equippedOn(origin.parent, origin.layer) !== undefined);
-  if (parentGone) {
-    const pack = backpackOf(world, mobile);
-    place = pack
-      ? { kind: 'container', parent: pack.serial, ...spotIn() }
-      : { kind: 'world', map: mobile.map, x: mobile.x, y: mobile.y, z: mobile.z };
-  }
+  const place = heldReturnPlace(world, mobile, holding);
+  if (place !== origin && place.kind === 'container') Object.assign(place, spotIn());
   world.items.move(item, place);
   announceItem(world, item);
   // Back on whoever wore it: it is worn again, as it stopped being worn when it was lifted.
@@ -432,8 +449,6 @@ export function drop(
     // A quest item piles with nothing, nor anything with it; an infused thing only with one infused alike;
     // and two things of different scripted kinds, or with different names of their own, are not one pile
     // though they look alike (a lesser potion and a greater one).
-    const differs = (a: string | undefined, b: string | undefined): boolean =>
-      a !== undefined && b !== undefined && a !== b;
     const stacks =
       world.traits(item.itemId).stackable &&
       onto.itemId === item.itemId &&
@@ -441,8 +456,8 @@ export function drop(
       !item.data?.questItem &&
       !onto.data?.questItem &&
       item.data?.infused === onto.data?.infused &&
-      !differs(item.data?.kind, onto.data?.kind) &&
-      !differs(item.data?.name, onto.data?.name);
+      item.data?.kind === onto.data?.kind &&
+      item.data?.name === onto.data?.name;
     if (stacks && onto.amount + item.amount <= MAX_STACK) {
       const pile = onto.place.kind === 'container' ? world.items.get(onto.place.parent) : undefined;
       if (pile && refuses(world, mobile, pile, item, true)) return putBack(world, mobile);

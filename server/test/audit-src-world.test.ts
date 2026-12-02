@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { drop, lift } from '../src/world/inventory.ts';
-import type { ItemRecord } from '../src/world/item.ts';
+import { canReach, drop, lift } from '../src/world/inventory.ts';
+import { Layer, type ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { restingZ } from '../src/world/movement.ts';
+import { SqliteStore } from '../src/storage/sqlite-store.ts';
+import { contentsOf, holdProblem } from '../src/world/weight.ts';
+import { World } from '../src/world/world.ts';
 import { SkillLock, checkSkill } from '../src/world/skills.ts';
 import { scene, withLuck } from './support/scene.ts';
-import { testTerrain } from './support/terrain.ts';
+import { TEST_MAPS, testTerrain } from './support/terrain.ts';
 
 const GOLD = 0x0eed,
   DAGGER = 0x0f52,
@@ -103,6 +106,90 @@ describe('skill gain', () => {
 });
 
 describe('lifting and dropping', () => {
+  test('a step, a change of floor, and a change of facet close the bank until reopened', async () => {
+    const { s } = await game();
+    const p = s.person(1, 'P', 30, 30);
+    const who = s.scripts.being(p);
+    const open = () => s.scripts.engine.openBank(who);
+    const box = () => s.world.items.equippedOn(p.serial, Layer.bank)!;
+    const at = { map: p.map, x: p.x, y: p.y, z: p.z };
+    for (const there of [{ x: 31 }, { z: 8 }, { map: 1 }]) {
+      open();
+      assert.equal(canReach(s.world, p, box()), true);
+      s.world.relocate(p, { ...at, ...there });
+      assert.equal(canReach(s.world, p, box()), false);
+      s.world.relocate(p, at);
+      assert.equal(canReach(s.world, p, box()), false);
+    }
+    open();
+    assert.equal(canReach(s.world, p, box()), true);
+  });
+
+  test('a deep bag counts every item and applies each ancestor limit', () => {
+    const s = scene();
+    const root = s.world.items.create(0x0e76, { kind: 'world', map: 0, x: 30, y: 30, z: 0 });
+    let bag = root;
+    for (let i = 0; i < 70; i++) {
+      bag = s.world.items.create(0x0e76, { kind: 'container', parent: bag.serial, x: 5, y: 5 });
+      s.world.items.setData(bag, { props: { weight: 1 } });
+    }
+    const cargo = s.world.items.create(DAGGER, {
+      kind: 'container',
+      parent: bag.serial,
+      x: 5,
+      y: 5,
+    });
+    s.world.items.setData(cargo, { props: { weight: 20, items: 5 } });
+    s.world.items.setData(root, { holds: 46, props: { weightReduction: 50 } });
+    assert.deepEqual(contentsOf(s.world, root), { items: 75, weight: 45 });
+    assert.equal(s.world.items.isWithin(cargo, root), true);
+    assert.equal(
+      holdProblem(s.world, bag, { items: 1, weight: 5 }),
+      'That container cannot hold more weight.',
+    );
+    assert.equal(
+      holdProblem(s.world, bag, { items: 51, weight: 0 }),
+      'That container cannot hold more items.',
+    );
+  });
+
+  test('a held item recovers to its pack or feet if its origin disappears after a flush', async () => {
+    const { s, packOf } = await game();
+    const store = SqliteStore.open(':memory:');
+    try {
+      const p = s.person(1, 'P', 30, 30);
+      const q = s.person(2, 'Q', 34, 30);
+      const bag = s.give(p, 0x0e76);
+      const first = s.world.items.create(DAGGER, {
+        kind: 'container',
+        parent: bag.serial,
+        x: 5,
+        y: 5,
+      });
+      const second = s.give(q, DAGGER);
+      assert.equal(lift(s.world, p, first.serial, 1), undefined);
+      assert.equal(lift(s.world, q, second.serial, 1), undefined);
+      store.flush(s.world);
+      s.world.items.delete(bag);
+      s.world.items.delete(packOf(q));
+      store.flush(s.world);
+
+      const recovered = new World(TEST_MAPS);
+      store.load(recovered);
+      const place = recovered.items.get(first.serial)?.place;
+      assert.equal(place?.kind === 'container' && place.parent, packOf(p).serial);
+      assert.deepEqual(recovered.items.get(second.serial)?.place, {
+        kind: 'world',
+        map: 0,
+        x: 34,
+        y: 30,
+        z: 0,
+      });
+    } finally {
+      store.close();
+    }
+  });
+
   test('the rest of a pile taken in part is all the pile was', async () => {
     const { s } = await game();
     const p = s.person(1, 'P', 30, 30);
@@ -130,6 +217,15 @@ describe('lifting and dropping', () => {
     assert.deepEqual([lesser.amount, greater.amount], [5, 5]);
     assert.equal(lesser.place.kind === 'container' && lesser.place.parent, packOf(p).serial);
     assert.equal(s.world.items.get(lesser.serial), lesser, 'it lies beside the other');
+    // An unnamed or unscripted pile still differs from one with its own identity.
+    const plain = s.give(p, GOLD, 5);
+    for (const data of [{ kind: 'greater coin' }, { name: 'named coins' }]) {
+      s.world.items.setData(lesser, data);
+      lift(s.world, p, lesser.serial, 5);
+      drop(s.world, p, lesser.serial, 0, 0, 0, plain.serial);
+      assert.deepEqual([lesser.amount, plain.amount], [5, 5]);
+      assert.equal(s.world.items.get(lesser.serial), lesser);
+    }
     // Of one kind they are one pile.
     s.world.items.setData(lesser, { kind: 'greater coin' });
     lift(s.world, p, lesser.serial, 5);

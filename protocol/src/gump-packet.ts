@@ -1,6 +1,8 @@
 import { inflateSync } from 'node:zlib';
 import { PacketReader } from './packet-reader.ts';
 
+const MAX_GUMP_BLOCK_BYTES = 1024 * 1024;
+
 /** A gump as the client reads it, whichever of the two packets carried it. */
 export interface GumpPacket {
   /** 0xB0 (plain) or 0xDD (compressed). */
@@ -35,6 +37,8 @@ function readBlock(reader: PacketReader): Buffer {
   if (packed === 0) return Buffer.alloc(0);
   if (packed < 4) throw new RangeError('compressed gump block shorter than its own length');
   const length = reader.u32();
+  if (length > MAX_GUMP_BLOCK_BYTES)
+    throw new RangeError('compressed gump block exceeds the decoded size limit');
   const deflated = reader.bytes(packed - 4);
   let data: Buffer;
   try {
