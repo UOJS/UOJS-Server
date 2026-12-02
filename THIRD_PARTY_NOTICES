@@ -1,0 +1,76 @@
+UOJS-Server third-party notices
+================================
+
+UOJS-Server is distributed under the GNU General Public License, version 2
+only (GPL-2.0-only). See LICENSE. The notices below identify upstream
+material and the terms that accompany it.
+
+ServUO
+------
+
+Upstream: https://github.com/ServUO/ServUO
+License: GNU General Public License, version 2 (see LICENSE).
+Upstream reference revision: d76bf4443cf76d081ddaf8f57c87ff33749256af
+Upstream license: https://github.com/ServUO/ServUO/blob/d76bf4443cf76d081ddaf8f57c87ff33749256af/LICENSE
+
+UOJS includes TypeScript adaptations of portions of ServUO, including
+account security, line of sight, war-mode toggling, tooltip revision
+hashing, stranded-player rescue, chat, staff paging and help, and paperdoll
+profiles. These adaptations have been modified for UOJS.
+
+ServUO also supplied a reference for the Huffman table in
+protocol/src/huffman.ts and content used in server/scripts/game, including
+creature definitions, item catalogues, vendor lists, quests, quest NPCs,
+and other game tables. Some content was generated from ServUO sources and
+then edited for UOJS.
+
+RunUO
+-----
+
+Upstream: https://github.com/runuo/runuo
+License: GNU General Public License, version 2 (see LICENSE).
+Upstream reference revision: 71b2794f12eb6f948b1c5598ae8b350401a22d4d
+Upstream license: https://github.com/runuo/runuo/blob/71b2794f12eb6f948b1c5598ae8b350401a22d4d/LICENSE
+
+UOJS references RunUO for older region data, including parts of the inn
+region tables in server/scripts/game/world/_inns.ts. The line-of-sight and
+packed-gump implementations also identify RunUO as a reference.
+
+ClassicUO
+---------
+
+Upstream: https://github.com/ClassicUO/ClassicUO
+License: BSD 2-Clause License, reproduced below.
+Upstream reference revision: ee79d7ebc1cc0e53ff84fe6cae17d389e2737f93
+Upstream license: https://github.com/ClassicUO/ClassicUO/blob/ee79d7ebc1cc0e53ff84fe6cae17d389e2737f93/LICENSE.md
+
+The headless client's movement code in client/src/walker.ts adapts
+ClassicUO's WalkerManager, PlayerMobile, and Mobile movement logic. The
+reference revision identifies the source and license checked for this
+notice. The original port did not record its exact upstream revision.
+
+BSD 2-Clause License
+
+Copyright (c) 2025, andreakarasho
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
