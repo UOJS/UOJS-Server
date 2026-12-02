@@ -536,12 +536,36 @@ export class SqliteStore {
     }));
   }
 
+  jsonArchiveMask(): number | undefined {
+    return this.db.prepare("SELECT value FROM meta WHERE key = 'legacy_json_archive'").get()
+      ?.value as number | undefined;
+  }
+
+  finishJsonArchive(): void {
+    this.putMeta.run('legacy_json_archive', 0);
+  }
+
+  emptyForJsonImport(): boolean {
+    const tables = [
+      'meta',
+      'accounts',
+      'characters',
+      'items',
+      'creatures',
+      'spawners',
+      'houses',
+      'corpses',
+      'script_data',
+    ];
+    return tables.every((table) => !this.db.prepare(`SELECT 1 FROM ${table} LIMIT 1`).get());
+  }
+
   /**
    * Writes everything that has changed, in one transaction. This runs on the
    * game thread, so its duration is a pause in the game; it is kept short by
    * only ever writing changes.
    */
-  flush(world: World): number {
+  flush(world: World, jsonArchiveMask?: number): number {
     const changes = world.changes;
     // Creatures that changed since they were last written are found a few at a time.
     world.creatureKeeper?.check(false);
@@ -550,11 +574,14 @@ export class SqliteStore {
     // The game's clock is written with what changed, and at least every little while by itself.
     const clock = world.gameClockMs?.();
     const clockDue = clock !== undefined && clock - this.clockWritten >= CLOCK_WRITE_MS;
-    if (rows === 0 && !clockDue) return 0;
+    if (rows === 0 && !clockDue && jsonArchiveMask === undefined) return 0;
     const started = performance.now();
 
+    if (jsonArchiveMask !== undefined) this.db.exec('PRAGMA synchronous = FULL');
     this.db.exec('BEGIN IMMEDIATE');
     try {
+      if (jsonArchiveMask !== undefined && !this.emptyForJsonImport())
+        throw new Error('Database changed during legacy import. Restart to load the saved world.');
       for (const item of changes.items) {
         // Only an item still in the world is written: one changed and then deleted is not put back.
         if (world.items.get(item.serial) !== item) continue;
@@ -676,6 +703,10 @@ export class SqliteStore {
       this.putMeta.run('creatures_saved_since', world.creaturesSavedSince);
       const nextCreature = world.creatureKeeper?.nextSerial();
       if (nextCreature !== undefined) this.putMeta.run('next_creature_serial', nextCreature);
+      if (jsonArchiveMask !== undefined) {
+        if (this.problems.length) throw new Error(this.problems.join('\n'));
+        this.putMeta.run('legacy_json_archive', jsonArchiveMask);
+      }
       this.db.exec('COMMIT');
       if (clock !== undefined) this.clockWritten = clock;
     } catch (error) {
@@ -686,6 +717,8 @@ export class SqliteStore {
         // The database has rolled back by itself, as it does when the disk is full: the first error is the one to tell.
       }
       throw error;
+    } finally {
+      if (jsonArchiveMask !== undefined) this.db.exec('PRAGMA synchronous = NORMAL');
     }
     changes.clear();
 

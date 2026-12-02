@@ -366,7 +366,31 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener(
 
 // ---- sign-in ---------------------------------------------------------------
 
+let worldGeneration = 0;
+const LOGIN_CHANGE = 'uojs.adminLoginChange';
+
+// Other tabs share the session cookie. Check the marker even before a storage event arrives.
+const worldSession = () => worldGeneration + ':' + (localStorage.getItem(LOGIN_CHANGE) ?? '');
+function announceLoginChange() {
+  localStorage.setItem(LOGIN_CHANGE, crypto.getRandomValues(new Uint32Array(4)).join('.'));
+}
+window.addEventListener('storage', (event) => {
+  if (event.key === LOGIN_CHANGE) resetWorldSession();
+});
+
+function resetWorldSession() {
+  worldGeneration++;
+  deco.thing = 0;
+  deco.undo = null;
+  game.undo = null;
+}
+
+function worldUndo(session, text, path, body) {
+  return { text, run: () => session === worldSession() && act(path, body) };
+}
+
 async function showSignIn() {
+  resetWorldSession();
   clearInterval(state.timer);
   if ($('ask').open) $('ask').close('cancel');
   $('panel').hidden = true;
@@ -402,6 +426,7 @@ $('setup-form').addEventListener('submit', async (event) => {
       account: $('setup-account').value,
       password: $('setup-password').value,
     });
+    announceLoginChange();
     for (const id of ['setup-code', 'setup-password', 'setup-again']) $(id).value = '';
     await start();
   } catch (problem) {
@@ -416,6 +441,7 @@ $('signin-form').addEventListener('submit', async (event) => {
   error.hidden = true;
   try {
     await api('/api/login', { account: $('account').value, password: $('password').value });
+    announceLoginChange();
     $('password').value = '';
     await start();
   } catch (problem) {
@@ -426,6 +452,8 @@ $('signin-form').addEventListener('submit', async (event) => {
 
 $('signout').addEventListener('click', async () => {
   $('account-menu').open = false;
+  resetWorldSession();
+  announceLoginChange();
   await api('/api/logout', {}).catch(() => undefined);
   void showSignIn();
 });
@@ -537,17 +565,21 @@ function notice(text, failed = false, sticky = false) {
  * the action ran, and false when it did not.
  */
 async function act(path, body, confirm) {
+  const session = worldSession();
   if (confirm && !(await ask({ danger: true, ...confirm }))) return false;
   for (;;) {
+    if (session !== worldSession()) return false;
     try {
       const result = await api(path, body);
+      if (session !== worldSession()) return false;
       notice(result.message ?? 'Done.');
       // The settings form is drawn afresh only when settings were what changed: anything else done from that page (saving the world,
       // a backup) leaves what has been typed into it alone.
       await refresh(state.section !== 'settings' || path === '/api/settings/update');
       // The answer itself, for the few actions that hand something back.
-      return result;
+      return session === worldSession() && result;
     } catch (problem) {
+      if (session !== worldSession()) return false;
       if (problem instanceof SignedOut) {
         void showSignIn();
         return false;
@@ -3129,12 +3161,15 @@ function remember(key, list, id, most) {
  * reason already said.
  */
 async function pickInGame(prompt) {
+  const session = worldSession();
   notice(`${prompt} Escape in the game cancels.`, false, true);
   try {
     const { picked } = await api('/api/staff/target', {});
+    if (session !== worldSession()) return null;
     $('notice').hidden = true;
     return picked;
   } catch (problem) {
+    if (session !== worldSession()) return null;
     if (problem instanceof SignedOut) void showSignIn();
     else
       notice(
@@ -3149,6 +3184,7 @@ const haveGraphic = () => deco.graphic > 0 || (notice('Choose a graphic first.',
 const levelled = (z) => Math.max(-128, Math.min(127, z + deco.raise));
 
 async function placeAt(x, y, z) {
+  const session = worldSession();
   const graphic = deco.graphic;
   const made = await act('/api/items/create', {
     itemId: graphic,
@@ -3158,26 +3194,26 @@ async function placeAt(x, y, z) {
     fixed: deco.fixed,
     ...(z === undefined ? {} : { z: levelled(z) }),
   });
-  if (!made) return false;
+  if (!made || session !== worldSession()) return false;
   remember('uojs.recent', deco.recent, graphic, 48);
   const serial = made.serials?.[0];
   if (serial) {
     // What was just placed is the thing now worked on, so it can be nudged into place straight away.
     deco.thing = serial;
-    deco.undo = {
-      text: `Undo placing ${called(graphic)}`,
-      run: () => act('/api/items/delete', { serial }),
-    };
+    deco.undo = worldUndo(session, `Undo placing ${called(graphic)}`, '/api/items/delete', {
+      serial,
+    });
   }
   await refresh(true);
   return true;
 }
 
 async function placeByClick() {
+  const session = worldSession();
   if (!haveGraphic()) return;
   do {
     const picked = await pickInGame('Now click where to put it, in the game.');
-    if (!picked) return;
+    if (!picked || session !== worldSession()) return;
     if (picked.x === undefined)
       return notice(
         'That is not somewhere in the world. Click the ground, or something on it.',
@@ -3185,12 +3221,14 @@ async function placeByClick() {
       );
     if (!(await placeAt(picked.x, picked.y, picked.z))) return;
     // Kept placing, the game is asked for the next spot as soon as this one is done; Escape ends it.
-  } while (deco.keep && state.section === 'decorate');
+  } while (session === worldSession() && deco.keep && state.section === 'decorate');
 }
 
 async function placeAtFeet() {
+  const session = worldSession();
   if (!haveGraphic()) return;
   const you = await api('/api/staff/you').catch(() => ({ online: false }));
+  if (session !== worldSession()) return;
   if (!you.online)
     return notice(
       'Log a character of this account in to the game first: it goes where they stand.',
@@ -3200,12 +3238,13 @@ async function placeAtFeet() {
 }
 
 async function fillByClicks() {
+  const session = worldSession();
   if (!haveGraphic()) return;
   const first = await pickInGame('Now click one corner of the area, in the game.');
-  if (!first) return;
+  if (!first || session !== worldSession()) return;
   const second =
     first.x === undefined ? null : await pickInGame('Now click the opposite corner, in the game.');
-  if (!second) return;
+  if (!second || session !== worldSession()) return;
   if (second.x === undefined)
     return notice('That is not somewhere in the world. Click the ground.', true);
   const graphic = deco.graphic;
@@ -3220,18 +3259,21 @@ async function fillByClicks() {
     fixed: deco.fixed,
     ...(first.z === undefined ? {} : { z: levelled(first.z) }),
   });
-  if (!made) return;
+  if (!made || session !== worldSession()) return;
   remember('uojs.recent', deco.recent, graphic, 48);
-  deco.undo = {
-    text: `Undo laying ${made.serials.length} of ${called(graphic)}`,
-    run: () => act('/api/items/delete', { serials: made.serials }),
-  };
+  deco.undo = worldUndo(
+    session,
+    `Undo laying ${made.serials.length} of ${called(graphic)}`,
+    '/api/items/delete',
+    { serials: made.serials },
+  );
   await refresh(true);
 }
 
 async function pickThing() {
+  const session = worldSession();
   const picked = await pickInGame('Now click the thing to work on, in the game.');
-  if (!picked) return;
+  if (!picked || session !== worldSession()) return;
   if (picked.kind !== 'item')
     return notice('That is not an item. Click something lying in the world.', true);
   deco.thing = picked.serial;
@@ -4456,6 +4498,7 @@ async function giveSetPiece(c) {
 /** Puts creatures at a spot: once, or as a spawner that keeps them coming back, which can be taken back straight after. */
 /** Spawns the creature chosen at a spot: on a map, if said, else Felucca. */
 async function spawnAt(x, y, map) {
+  const session = worldSession();
   const kind = game.creature.trim().toLowerCase();
   if (!kind) return notice('Say which creature first.', true);
   if (!game.keep) return act('/api/creatures/spawn', { kind, map, x, y, count: game.count });
@@ -4468,11 +4511,10 @@ async function spawnAt(x, y, map) {
     range: game.range,
     respawnSeconds: game.respawn * 60,
   });
-  if (made && made.id !== undefined) {
-    game.undo = {
-      text: `Undo spawner ${made.id}`,
-      run: () => act('/api/spawners/delete', { id: made.id }),
-    };
+  if (made && made.id !== undefined && session === worldSession()) {
+    game.undo = worldUndo(session, `Undo spawner ${made.id}`, '/api/spawners/delete', {
+      id: made.id,
+    });
     redraw();
   }
   return made;
@@ -10519,14 +10561,16 @@ const sections = {
               button(
                 'At my feet',
                 async () => {
+                  const session = worldSession();
                   const you = await whereIAm();
-                  if (you) await spawnAt(you.x, you.y, you.map);
+                  if (you && session === worldSession()) await spawnAt(you.x, you.y, you.map);
                 },
                 '',
               ),
               clicker('Where I click', 'Click the ground in the game.', async () => {
+                const session = worldSession();
                 const spot = await pickSpot('put them');
-                if (spot) await spawnAt(spot.x, spot.y, spot.map);
+                if (spot && session === worldSession()) await spawnAt(spot.x, spot.y, spot.map);
               }),
               parts.undo,
             ),
@@ -20860,14 +20904,14 @@ const sections = {
                   'dd',
                   null,
                   thing('Copy', async () => {
+                    const session = worldSession();
                     const made = await act('/api/items/copy', { serial: deco.thing });
-                    if (!made) return;
+                    if (!made || session !== worldSession()) return;
                     // The copy is the one now worked on: it lies on the original, and is nudged to where it goes.
                     deco.thing = made.serial;
-                    deco.undo = {
-                      text: 'Undo the copy',
-                      run: () => act('/api/items/delete', { serial: made.serial }),
-                    };
+                    deco.undo = worldUndo(session, 'Undo the copy', '/api/items/delete', {
+                      serial: made.serial,
+                    });
                     await refresh(true);
                   }),
                   thing('Take its look', () => {
@@ -23939,7 +23983,9 @@ function chooseShard(service) {
   const names = service.shards.map((shard) => shard.name);
   const wanted = (state.shard ?? localStorage.getItem('uojs.shard') ?? '').toLowerCase();
   // An address writes the shard's name in small letters: it is the same shard.
+  const previousShard = state.shard;
   state.shard = names.find((name) => name.toLowerCase() === wanted) ?? names[0] ?? null;
+  if (previousShard !== state.shard) resetWorldSession();
   if (state.shard) localStorage.setItem('uojs.shard', state.shard);
   const pick = $('shard-switch');
   pick.hidden = names.length === 0;
@@ -23969,6 +24015,7 @@ $('shard-switch').addEventListener('change', () => {
 });
 
 async function start() {
+  resetWorldSession();
   // Opened at a page's address (a bookmark, a link, a reload): that shard and that page.
   if (!addressRead) {
     addressRead = true;

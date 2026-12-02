@@ -34,7 +34,7 @@ import type { Addons } from '../housing/addons.ts';
  *   the last fifteen of what was put in and taken out.
  * - "Trade" on another player opens a secure trade with nothing in it, and
  *   a client from 7.0.45.65 may offer gold and platinum from the account in
- *   a trade (world/secure-trade.ts asks `tradeBalance` and `tradePay` here).
+ *   a trade (world/secure-trade.ts asks `tradeBalance` and `tradeSettle` here).
  *
  * What is ours, or left out:
  *
@@ -87,6 +87,8 @@ export interface AccountGold {
   bankActions(who: Being): void;
   /** What a trade may offer from someone's account: nothing where they have none to offer. */
   tradeBalance(who: Being): number | undefined;
+  /** Apply both offers together. On success, notify after the items have moved. */
+  tradeSettle(one: Being, other: Being, oneGold: number, otherGold: number): false | (() => void);
   /** Moves gold between two accounts in a trade. */
   tradePay(from: Being, to: Being, amount: number): boolean;
   /** A sum as platinum and gold: "3 platinum and 1,500 gold", "1,500 gold". */
@@ -303,16 +305,26 @@ export default system(
       const was = engine.accountGold(account);
       if (was === undefined || was + by < 0) return false;
       if (!engine.setAccountGold(account, was + by)) return false;
+      notifyChange(who, account, by, was + by, why);
+      return true;
+    }
+
+    function notifyChange(
+      who: Being,
+      account: string,
+      by: number,
+      gold: number,
+      why: string,
+    ): void {
       engine.announce('account.gold', {
         ...engine.describe(who),
         account,
         change: by,
-        gold: was + by,
+        gold,
         why,
       });
       who.refreshStatus();
       showAgain(who);
-      return true;
     }
 
     const deposit = (who: Being, amount: number, why: string): boolean =>
@@ -476,13 +488,51 @@ export default system(
       mine.on && accountOf(who) && engine.accountGold(accountOf(who)!) !== undefined
         ? balance(who)
         : undefined;
+    function tradeSettle(
+      one: Being,
+      other: Being,
+      oneGold: number,
+      otherGold: number,
+    ): false | (() => void) {
+      const first = accountOf(one);
+      const second = accountOf(other);
+      if (!mine.on || !first || !second) return false;
+      const a = engine.accountGold(first);
+      const b = engine.accountGold(second);
+      if (
+        a === undefined ||
+        b === undefined ||
+        !Number.isSafeInteger(oneGold) ||
+        !Number.isSafeInteger(otherGold) ||
+        oneGold < 0 ||
+        otherGold < 0 ||
+        a < oneGold ||
+        b < otherGold
+      )
+        return false;
+      const delta = otherGold - oneGold;
+      if (!delta || first.toLowerCase() === second.toLowerCase()) return () => undefined;
+      const nextA = a + delta;
+      const nextB = b - delta;
+      if (!Number.isSafeInteger(nextA) || !Number.isSafeInteger(nextB)) return false;
+      // These synchronous setters only update the record and its dirty flag.
+      // No script or client is notified until both balances and all items are committed.
+      if (!engine.setAccountGold(first, nextA)) return false;
+      if (!engine.setAccountGold(second, nextB)) {
+        engine.setAccountGold(first, a);
+        return false;
+      }
+      return () => {
+        notifyChange(one, first, delta, nextA, 'trade');
+        notifyChange(other, second, -delta, nextB, 'trade');
+      };
+    }
+
     function tradePay(from: Being, to: Being, amount: number): boolean {
-      if (!mine.on || amount <= 0 || balance(from) < amount) return false;
-      if (!withdraw(from, amount, 'trade')) return false;
-      if (deposit(to, amount, 'trade')) return true;
-      // Gold that could not go in is given back.
-      change(from, amount, 'trade');
-      return false;
+      const notify = amount > 0 && tradeSettle(from, to, amount, 0);
+      if (!notify) return false;
+      notify();
+      return true;
     }
 
     /** "Trade" on another player, from Time of Legends on: a secure trade with nothing in it yet. */
@@ -732,6 +782,7 @@ export default system(
       bankActions,
       tradeBalance,
       tradePay,
+      tradeSettle,
       words,
       menu,
       thingMenu,

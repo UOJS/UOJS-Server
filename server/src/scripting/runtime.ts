@@ -2546,13 +2546,18 @@ export class ScriptSystem {
     const currency = ():
       | {
           tradeBalance?(who: Being): number | undefined;
-          tradePay?(from: Being, to: Being, amount: number): boolean;
+          tradeSettle?(
+            one: Being,
+            other: Being,
+            oneGold: number,
+            otherGold: number,
+          ): false | (() => void);
         }
       | undefined => world.services.get('account-gold');
     world.trades.currency = {
       balance: (mobile) => currency()?.tradeBalance?.(this.being(mobile)),
-      pay: (from, to, amount) =>
-        currency()?.tradePay?.(this.being(from), this.being(to), amount) === true,
+      settle: (one, other, oneGold, otherGold) =>
+        currency()?.tradeSettle?.(this.being(one), this.being(other), oneGold, otherGold) ?? false,
     };
     // What limits an account by its kind: what the "endless-accounts" system says, if there is one (Endless Journey's free accounts).
     const limits = ():

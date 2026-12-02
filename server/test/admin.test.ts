@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
@@ -600,6 +601,15 @@ describe('admin panel', () => {
     assert.equal(server.ctx.accounts.get('newbie'), undefined);
     assert.equal(server.ctx.world.characters.has(serial), false);
     await server.ctx.save();
+    const saved = new DatabaseSync(join(dataDir, 'world.db'), { readOnly: true });
+    try {
+      assert.equal(
+        saved.prepare('SELECT key FROM accounts WHERE key = ?').get('newbie'),
+        undefined,
+      );
+    } finally {
+      saved.close();
+    }
   });
 
   test('what ails or protects a character is shown, and can be mended: heal, cure, reveal, and the three stats', async () => {

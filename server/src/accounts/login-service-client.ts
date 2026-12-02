@@ -10,6 +10,8 @@ import type { Logger } from '../log.ts';
 import type { ClientVersion } from '@uojs/protocol';
 import {
   LoginServiceError,
+  KEEP_SERVICE,
+  CHECK_PLAYER_ROLE,
   UNREACHABLE,
   type JoinResponse,
   type KeyResponse,
@@ -61,6 +63,7 @@ export interface ShardSide {
   setServiceId(id: string): void;
   /** An account deleted on the service: the shard deletes it here, with its characters. */
   deleted(username: string): void;
+  banned?(username: string): void;
   /** The service connected, or lost. */
   connection(connected: boolean): void;
   /** The shard's staff roles, which the service's panel goes by. */
@@ -161,16 +164,20 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     return this.request('/accounts/create', { username, password });
   }
 
-  setPassword(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
-    return this.request('/accounts/password', { username, password });
+  setPassword(
+    username: string,
+    password: string,
+    accountId?: string,
+  ): Promise<{ problem: string } | SharedAccount> {
+    return this.request('/accounts/password', { username, password, accountId });
   }
 
-  update(username: string, changes: AccountChanges): Promise<SharedAccount> {
-    return this.request('/accounts/update', { username, changes });
+  update(username: string, changes: AccountChanges, accountId?: string): Promise<SharedAccount> {
+    return this.request('/accounts/update', { username, changes, accountId });
   }
 
-  async remove(username: string): Promise<void> {
-    await this.request('/accounts/delete', { username });
+  async remove(username: string, accountId?: string): Promise<void> {
+    await this.request('/accounts/delete', { username, accountId });
   }
 
   async block(line: FirewallEntry): Promise<string | undefined> {
@@ -212,20 +219,34 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
   // ---- keeping the copy -----------------------------------------------------------
 
   /** Joins: sends this shard's accounts and firewall, and takes the service's. Throws an AccountClashError if names clash. */
-  async join(): Promise<void> {
+  async join(): Promise<number> {
     const { accounts, security } = this.side;
     const answer = await this.request<JoinResponse>('/join', {
       shard: this.side.address().name,
       serviceId: this.side.serviceId(),
+      accountIdentities: true,
       accounts: [...accounts.all()].map(sharedOf),
       firewall: [...security.firewall],
-      roles: this.side.roles(),
+      roles: this.roles(),
       endpoints: this.side.endpoints(),
     });
     if (!answer.ok) throw new AccountClashError(answer.clashes);
     for (const name of answer.deleted) this.side.deleted(name);
     const theirs = new Set(answer.accounts.map((account) => AccountStore.key(account.username)));
-    for (const account of answer.accounts) accounts.share(account);
+    for (const grant of this.side.roles())
+      if (!accounts.get(grant.account)) this.side.deleted(grant.account);
+    for (const account of answer.accounts) {
+      const existing = accounts.get(account.username);
+      // A successful first join to a different service validated the local credential.
+      if (
+        existing &&
+        (answer.serviceId !== this.side.serviceId() || existing.salt === KEEP_SERVICE)
+      )
+        delete existing.accountId;
+      if (existing) delete existing.accountRevision;
+      accounts.share(account);
+      if (account.banned) this.side.banned?.(account.username);
+    }
     const leftOut = [...accounts.all()].filter(
       (account) => !theirs.has(AccountStore.key(account.username)),
     );
@@ -235,6 +256,7 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
       );
     security.applyFirewall(answer.firewall);
     this.side.setServiceId(answer.serviceId);
+    return answer.revision ?? -1;
   }
 
   /**
@@ -299,18 +321,44 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
   }
 
   /** The shard's staff roles changed: the service's panel goes by them. */
+  private roles(): ShardRole[] {
+    return this.side.roles().flatMap((grant) => {
+      const account = this.side.accounts.get(grant.account);
+      return account ? [{ ...grant, accountId: account.accountId }] : [];
+    });
+  }
+
   rolesChanged(): void {
     if (!this.connected) return;
-    this.request('/roles', { shard: this.side.address().name, roles: this.side.roles() }).catch(
+    this.request('/roles', { shard: this.side.address().name, roles: this.roles() }).catch(
       () => undefined,
     );
   }
 
   /** Runs a call the service passed on, and sends the answer back. */
-  private async answerCall(call: ShardCall): Promise<void> {
-    const answer = await this.side.call({
+  private runCall(call: ShardCall): Promise<PanelAnswer> {
+    if (call.path === CHECK_PLAYER_ROLE) {
+      const query = new URLSearchParams(call.query);
+      const name = (query.get('name') ?? '').toLowerCase();
+      const id = this.side.accounts.get(name)?.accountId;
+      const player =
+        !!id &&
+        id === query.get('id') &&
+        !this.side.roles().some((grant) => grant.account.toLowerCase() === name);
+      return Promise.resolve({ status: 200, json: player });
+    }
+    if (call.targetAccountId) {
+      const name = call.body?.['account'];
+      if (
+        typeof name !== 'string' ||
+        this.side.accounts.get(name.trim())?.accountId !== call.targetAccountId
+      )
+        return Promise.resolve({ status: 409, json: { error: 'The shared account has changed.' } });
+    }
+    return this.side.call({
       actor: call.actor,
       ...(call.key ? { key: call.key } : {}),
+      ...(call.sensitiveAccount ? { sensitiveAccount: true } : {}),
       ...(call.serviceAdmin ? { serviceAdmin: true } : {}),
       address: call.address,
       method: call.method,
@@ -318,6 +366,10 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
       query: new URLSearchParams(call.query),
       ...(call.body ? { body: call.body } : {}),
     });
+  }
+
+  private async answerCall(call: ShardCall): Promise<void> {
+    const answer = await this.runCall(call);
     const body = {
       shard: this.side.address().name,
       id: call.id,
@@ -431,8 +483,15 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     // What comes while joining waits: taken after what the join brought, it is the newer.
     const waiting: ServiceEvent[] = [];
     let joined = false;
+    let snapshotRevision = -1;
     const take = (event: ServiceEvent): void => {
       // A call is answered at once: it is not a change to wait behind the join.
+      if (
+        (event.type === 'account' || event.type === 'account-deleted') &&
+        event.revision !== undefined &&
+        event.revision <= snapshotRevision
+      )
+        return;
       if (joined || event.type === 'call') this.apply(event);
       else waiting.push(event);
     };
@@ -441,14 +500,14 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     // below, but is handled from now, so it is never an error nobody was listening for.
     reading.catch(() => undefined);
     try {
-      await this.join();
+      snapshotRevision = await this.join();
     } catch (error) {
       this.stream.abort();
       await reading.catch(() => undefined);
       throw error;
     }
     joined = true;
-    for (const event of waiting.splice(0)) this.apply(event);
+    for (const event of waiting) take(event);
     this.problem = undefined;
     this.connected = true;
     this.side.log.info(`connected to the login service at ${this.url}`);
@@ -481,9 +540,15 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     switch (event.type) {
       case 'account':
         accounts.share(event.account);
+        if (event.account.banned) this.side.banned?.(event.account.username);
         break;
       case 'account-deleted':
-        this.side.deleted(event.username);
+        if (
+          !event.accountId ||
+          !accounts.get(event.username)?.accountId ||
+          accounts.get(event.username)?.accountId === event.accountId
+        )
+          this.side.deleted(event.username);
         break;
       case 'firewall':
         security.applyFirewall(event.entries, event.change);

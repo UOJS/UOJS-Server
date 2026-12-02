@@ -84,8 +84,8 @@ interface Side {
 export interface TradeCurrency {
   /** What someone has in their account to offer; undefined if they have no account gold to offer (before Time of Legends). */
   balance(mobile: Mobile): number | undefined;
-  /** Moves so much from one's account to another's. False, and nothing moved, if it could not be. */
-  pay(from: Mobile, to: Mobile, amount: number): boolean;
+  /** Apply both offers or leave both balances untouched. Notify only after item delivery. */
+  settle(one: Mobile, other: Mobile, oneGold: number, otherGold: number): false | (() => void);
 }
 
 interface Trade {
@@ -411,15 +411,23 @@ export class SecureTrades {
     }
     const oneGave = this.world.items.childrenOf(trade.one.box.serial);
     const otherGave = this.world.items.childrenOf(trade.other.box.serial);
-    const paid = (from: Side, to: Side): number =>
-      from.gold > 0 && this.currency?.pay(from.mobile, to.mobile, from.gold) === true
-        ? from.gold
-        : 0;
-    const oneGold = paid(trade.one, trade.other);
-    const otherGold = paid(trade.other, trade.one);
-    this.empty(trade.one, trade.other.mobile);
-    this.empty(trade.other, trade.one.mobile);
-    this.close(trade);
+    const oneGold = trade.one.gold;
+    const otherGold = trade.other.gold;
+    const notify =
+      oneGold || otherGold
+        ? (this.currency?.settle(trade.one.mobile, trade.other.mobile, oneGold, otherGold) ?? false)
+        : undefined;
+    if (notify === false) {
+      trade.one.accepted = trade.other.accepted = false;
+      this.sendTicks(trade);
+      for (const side of [trade.one, trade.other])
+        side.mobile.client?.send(systemMessage('The currency offers could not be exchanged.'));
+      return;
+    }
+    const showOne = this.empty(trade.one, trade.other.mobile);
+    const showOther = this.empty(trade.other, trade.one.mobile);
+    this.close(trade, showOne, showOther);
+    notify?.();
     for (const [me, them, gave, got] of [
       [trade.one, trade.other, oneGold, otherGold],
       [trade.other, trade.one, otherGold, oneGold],
@@ -444,10 +452,10 @@ export class SecureTrades {
   }
 
   /** Everything in a box goes into someone's pack, or at their feet if they have none. */
-  private empty(side: Side, into: Mobile): void {
+  private empty(side: Side, into: Mobile): () => void {
     const pack = this.world.items.equippedOn(into.serial, Layer.backpack);
-    for (const item of this.world.items.childrenOf(side.box.serial)) {
-      for (const viewer of [side.mobile, into]) viewer.client?.send(removeObject(item.serial));
+    const items = this.world.items.childrenOf(side.box.serial);
+    for (const item of items) {
       if (pack)
         this.world.items.move(item, {
           kind: 'container',
@@ -463,31 +471,37 @@ export class SecureTrades {
           y: into.y,
           z: into.z,
         });
-      if (pack && into.client) into.client.send(containerItem(item, into.client.version));
-      // At their feet, it is there for anyone near to see.
-      if (!pack) announceItem(this.world, item);
     }
-    if (pack && into.client)
-      into.client.send(
-        containerContents(this.world.items.childrenOf(pack.serial), into.client.version),
-      );
+    return () => {
+      for (const item of items) {
+        for (const viewer of [side.mobile, into]) viewer.client?.send(removeObject(item.serial));
+        if (pack && into.client) into.client.send(containerItem(item, into.client.version));
+        if (!pack) announceItem(this.world, item);
+      }
+      if (pack && into.client)
+        into.client.send(
+          containerContents(this.world.items.childrenOf(pack.serial), into.client.version),
+        );
+    };
   }
 
   /** Each takes back what they put in, and the window closes. */
   cancel(trade: Trade): void {
     if (!this.trades.has(trade)) return;
-    this.empty(trade.one, trade.one.mobile);
-    this.empty(trade.other, trade.other.mobile);
-    this.close(trade);
+    const showOne = this.empty(trade.one, trade.one.mobile);
+    const showOther = this.empty(trade.other, trade.other.mobile);
+    this.close(trade, showOne, showOther);
   }
 
-  private close(trade: Trade): void {
+  private close(trade: Trade, showOne: () => void, showOther: () => void): void {
     this.trades.delete(trade);
+    for (const side of [trade.one, trade.other]) this.world.items.delete(side.box);
+    showOne();
+    showOther();
     for (const side of [trade.one, trade.other]) {
       side.mobile.client?.send(closeSecureTrade(side.box.serial));
       for (const viewer of [trade.one.mobile, trade.other.mobile])
         viewer.client?.send(removeObject(side.box.serial));
-      this.world.items.delete(side.box);
     }
     // What each carries may have changed: what was in a box weighed on whoever put it there.
     for (const side of [trade.one, trade.other]) sendStatus(this.world, side.mobile);

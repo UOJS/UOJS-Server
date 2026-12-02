@@ -127,6 +127,8 @@ describe('several shards, one login service', () => {
 
     service = new LoginService({
       ...defaultLoginConfig,
+      // These players all share loopback. Login throttling has its own account-security tests.
+      throttleFailedLogins: false,
       port: 0,
       servicePort: 0,
       secret: SECRET,
@@ -229,7 +231,13 @@ describe('several shards, one login service', () => {
   test('a ban, a comment and the firewall made on one shard are on every shard', async () => {
     await service.directory.login('fern', 'secret', '127.0.0.1');
     await until('Alpha has fern', () => alpha.ctx.accounts.get('fern') !== undefined);
+    const { login } = await shardList(loginPort, 'fern', 'secret');
+    const { game } = await goTo(login, 1, 'fern', 'secret');
+    await game.expect(0xa9);
+    assert.ok(beta.ctx.sessions.has('fern'));
     await act(alpha, '/api/accounts/ban', { account: 'fern', banned: true });
+    await until('the remote game session closes', () => !beta.ctx.sessions.has('fern'));
+    game.close();
     assert.equal(alpha.ctx.accounts.get('fern')?.banned, true);
     await until('the ban reaches Beta', () => beta.ctx.accounts.get('fern')?.banned === true);
     const refused = await TestClient.open(loginPort, false);
@@ -280,10 +288,43 @@ describe('several shards, one login service', () => {
     const betaData = beta.ctx.config.dataDir;
     await beta.stop();
     await until('Beta is out of the list', () => service.directory.shardList().length === 1);
+    assert.equal(
+      service.directory.protectedAccount('reed'),
+      true,
+      'Beta cannot confirm current roles',
+    );
     await act(alpha, '/api/accounts/delete', { account: 'reed' });
     beta = await shard('Beta', betaData);
     assert.equal(beta.ctx.accounts.get('reed'), undefined);
     await until('Beta is back in the list', () => service.directory.shardList().length === 2);
+  });
+
+  test('a new registration starts clean on a returning shard and keeps its own state on later joins', async () => {
+    await service.directory.login('alder', 'secret', '127.0.0.1');
+    await until('alder reaches Beta', () => !!beta.ctx.accounts.get('alder'));
+    const old = beta.ctx.accounts.get('alder')!;
+    beta.ctx.accounts.setGold(old, 75);
+    old.characters[0] = 0x731;
+    beta.ctx.accounts.touch(old);
+    beta.ctx.roles.set('alder', 'gm');
+    service.directory.admins.set('alder', 'admin');
+    const data = beta.ctx.config.dataDir;
+    await beta.stop();
+    await act(alpha, '/api/accounts/delete', { account: 'alder' });
+    await service.directory.login('Alder', 'fresh password', '127.0.0.1');
+    assert.equal(service.directory.admins.roleOf('alder'), '');
+    beta = await shard('Beta', data);
+    const replacement = beta.ctx.accounts.get('alder')!;
+    assert.ok(replacement.accountId && replacement.accountId !== old.accountId);
+    assert.equal(replacement.gold, undefined);
+    assert.ok(replacement.characters.every((slot) => slot === null));
+    assert.equal(beta.ctx.roles.roleOf('alder'), '');
+    assert.equal(service.directory.roleOn('Beta', 'alder'), '');
+    beta.ctx.accounts.setGold(replacement, 31);
+    await beta.stop();
+    beta = await shard('Beta', data);
+    assert.equal(beta.ctx.accounts.get('alder')?.gold, 31);
+    await until('Beta is back', () => beta.ctx.loginService?.connected === true);
   });
 
   test("a shard whose account names clash with the service's does not start, and says which", async () => {

@@ -15,7 +15,6 @@ export class LoginDatabase {
   private readonly putAccount: StatementSync;
   private readonly dropAccount: StatementSync;
   private readonly putDeleted: StatementSync;
-  private readonly dropDeleted: StatementSync;
   private readonly putMeta: StatementSync;
   /** Which service this is: a shard that joined another is joining for the first time. */
   readonly id: string;
@@ -40,13 +39,15 @@ export class LoginDatabase {
     this.putDeleted = db.prepare(
       'INSERT INTO deleted (key, username, at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET at = excluded.at',
     );
-    this.dropDeleted = db.prepare('DELETE FROM deleted WHERE key = ?');
     this.putMeta = db.prepare(
       'INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
     );
     const known = this.meta('id');
     this.id = known ?? randomUUID();
-    if (!known) this.putMeta.run('id', this.id);
+    if (!known) {
+      this.putMeta.run('id', this.id);
+      this.keep('knownShards', []);
+    }
   }
 
   static open(path: string): LoginDatabase {
@@ -93,14 +94,22 @@ export class LoginDatabase {
       account.created,
       securityOf({ ...account, characters: [] }),
     );
-    this.dropDeleted.run(key);
   }
 
   /** Deletes an account, and remembers its name as deleted. */
   deleteAccount(username: string): void {
     const key = username.toLowerCase();
-    this.dropAccount.run(key);
-    this.putDeleted.run(key, username, new Date().toISOString());
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.dropAccount.run(key);
+      this.putDeleted.run(key, username, new Date().toISOString());
+      const admins = this.admins();
+      if (admins) this.saveAdmins(admins.filter((grant) => grant.account.toLowerCase() !== key));
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   /** The names of the accounts deleted, by their keys. */
@@ -111,12 +120,14 @@ export class LoginDatabase {
   }
 
   /** The service's own admins, who manage what every shard shares; undefined before there were any. */
-  admins(): { account: string; role: 'gm' | 'admin' }[] | undefined {
+  admins(): { account: string; role: 'gm' | 'admin'; accountId?: string }[] | undefined {
     const kept = this.meta('admins');
-    return kept ? (JSON.parse(kept) as { account: string; role: 'gm' | 'admin' }[]) : undefined;
+    return kept
+      ? (JSON.parse(kept) as { account: string; role: 'gm' | 'admin'; accountId?: string }[])
+      : undefined;
   }
 
-  saveAdmins(admins: { account: string; role: 'gm' | 'admin' }[]): void {
+  saveAdmins(admins: { account: string; role: 'gm' | 'admin'; accountId?: string }[]): void {
     this.putMeta.run('admins', JSON.stringify(admins));
   }
 

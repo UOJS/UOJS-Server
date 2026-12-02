@@ -68,6 +68,7 @@ export class LoginService {
     this.ownForwarder = options.forwarder === undefined;
     this.shards?.useLog(this.log);
     this.directory = new LoginDirectory(this.db, this.config, this.log);
+    this.directory.revokeSessions = (name) => this.admin?.endSessionsOf(name);
     const hosted = options.hosted ?? null;
     this.hosted = hosted;
     this.http = new ServiceHttp(

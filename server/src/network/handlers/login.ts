@@ -150,7 +150,8 @@ async function accountLogin(conn: Connection, reader: PacketReader): Promise<voi
       return;
     }
     if (answer.ok) {
-      result = { ok: true, account: ctx.accounts.share(answer.account) };
+      // This connection only chooses a shard. The event stream owns the shard's durable copy.
+      result = { ok: true, account: { ...answer.account, characters: [] } };
       conn.shardChoices = answer.shards;
       shards = answer.shards;
     } else {
@@ -247,7 +248,16 @@ async function gameLogin(conn: Connection, reader: PacketReader): Promise<void> 
       return;
     }
     if (answer.ok) {
-      result = { ok: true, account: ctx.accounts.share(answer.account) };
+      const local = ctx.accounts.get(username);
+      // A delayed redemption must not overwrite a newer ban, deletion or password.
+      result =
+        local &&
+        !local.banned &&
+        local.accountId === answer.account.accountId &&
+        local.hash === answer.account.hash &&
+        local.salt === answer.account.salt
+          ? { ok: true, account: local }
+          : { ok: false, reason: LoginRejectReason.invalid };
       version = answer.version ?? undefined;
     } else {
       ctx.security.failed(conn.remoteAddress);

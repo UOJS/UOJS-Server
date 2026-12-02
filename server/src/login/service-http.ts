@@ -164,6 +164,8 @@ export class ServiceHttp {
     if (req.method !== 'POST') throw new LoginServiceError(404, 'There is nothing there.');
     const body = await this.body(req);
     const d = this.directory;
+    if (['/accounts/password', '/accounts/update', '/accounts/delete'].includes(url.pathname))
+      d.checkMutationIdentity(text(body, 'username'), body['accountId']);
     switch (url.pathname) {
       case '/join':
         return this.reply(res, d.join(body as unknown as JoinRequest));

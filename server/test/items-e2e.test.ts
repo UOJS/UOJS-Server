@@ -222,9 +222,9 @@ describe('items and speech', () => {
     await ivy.until(() => ivy.heard.length === 1, 'our own speech to come back');
 
     // The form a real client uses when it recognises keywords: packed keyword numbers, UTF-8 text.
-    ivy.say('bank, guards! é', 0, [0x0002, 0x0007, 0x0102]);
+    ivy.say('bank, guards! Ã©', 0, [0x0002, 0x0007, 0x0102]);
     await jon.until(() => jon.heard.length === 2, 'keyword speech to arrive');
-    assert.equal(jon.heard[1]?.text, 'bank, guards! é');
+    assert.equal(jon.heard[1]?.text, 'bank, guards! Ã©');
 
     ivy.say(`${'x'.repeat(200)}\u0007`);
     await jon.until(() => jon.heard.length === 3, 'long speech to arrive');
@@ -442,7 +442,7 @@ describe('world database', () => {
     // Two generations of old save: one account pointing into world.json, and one from the
     // very first format with its character inside the accounts file.
     await writeFile(
-      join(config.dataDir, 'accounts.json'),
+      join(config.dataDir, 'accounts.json.imported'),
       JSON.stringify({
         nextMobileSerial: 3,
         accounts: {
@@ -477,7 +477,17 @@ describe('world database', () => {
       }),
     );
 
+    // A previous startup made the schema and archived just the first file.
+    const database = join(config.dataDir, 'world.db');
+    SqliteStore.open(database).close();
     let server = await UoServer.create(config);
+    const saved = SqliteStore.open(database);
+    const imported = new World(TEST_MAPS);
+    assert.equal(saved.load(imported).length, 2);
+    assert.deepEqual([...imported.characters.keys()].sort(), [1, 2]);
+    assert.equal(imported.items.get(0x40000002)?.amount, 42);
+    assert.equal(saved.jsonArchiveMask(), 0);
+    saved.close();
     await server.listen();
     assert.equal(existsSync(join(config.dataDir, 'accounts.json')), false);
     assert.equal(existsSync(join(config.dataDir, 'accounts.json.imported')), true);
@@ -506,6 +516,48 @@ describe('world database', () => {
     assert.equal(server.ctx.world.characters.size, 2);
     // New characters must not reuse a serial that the import brought in.
     assert.ok(server.ctx.world.allocateMobileSerial() >= 3);
+    await server.stop();
+  });
+
+  test('an import retries the whole save after a row could not be written', async () => {
+    const config = await freshConfig();
+    const path = join(config.dataDir, 'world.json');
+    const items = [1, 2].map((amount) => ({
+      serial: 0x40000000 + amount,
+      itemId: GOLD,
+      hue: 0,
+      amount,
+      place: { kind: 'world', map: 0, x: 10, y: 10, z: 0 },
+    }));
+    await writeFile(path, JSON.stringify({ items: [items[0], { ...items[1], amount: null }] }));
+    await assert.rejects(UoServer.create(config), /could not be saved/);
+    const store = SqliteStore.open(join(config.dataDir, 'world.db'));
+    assert.ok(store.emptyForJsonImport());
+    store.close();
+    assert.ok(existsSync(path));
+    assert.equal(existsSync(`${path}.imported`), false);
+    await writeFile(path, JSON.stringify({ items }));
+    const server = await UoServer.create(config);
+    assert.equal(server.ctx.world.items.get(items[0]!.serial)?.amount, 1);
+    assert.equal(server.ctx.world.items.get(items[1]!.serial)?.amount, 2);
+    await server.stop();
+  });
+
+  test('startup finishes pending JSON archival using the committed database', async () => {
+    const config = await freshConfig();
+    const path = join(config.dataDir, 'world.json');
+    const world = new World(TEST_MAPS);
+    const item = world.items.create(GOLD, { kind: 'world', x: 10, y: 10, z: 0, map: 0 }, 42);
+    await writeFile(path, JSON.stringify({ items: [{ ...item, amount: 7 }] }));
+    const store = SqliteStore.open(join(config.dataDir, 'world.db'));
+    store.flush(world, 2);
+    store.close();
+
+    const server = await UoServer.create(config);
+    assert.equal(server.ctx.world.items.get(item.serial)?.amount, 42);
+    assert.equal(existsSync(path), false);
+    assert.ok(existsSync(`${path}.imported`));
+    assert.equal(server.store.jsonArchiveMask(), 0);
     await server.stop();
   });
 

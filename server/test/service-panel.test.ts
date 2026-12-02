@@ -83,10 +83,13 @@ describe("the login service's panel and API cover every shard", () => {
     panel = `http://127.0.0.1:${service.ports.panel}`;
     // A shard's own panel and API are off on a service, whatever its config says.
     alpha = await shard('Alpha', { adminPort: 0, apiPort: 0 });
-    beta = await shard('Beta', { staffAccounts: { helper: 'gm' } });
+    beta = await shard('Beta', {});
     await until('both shards listed', () => service.directory.shardList().length === 2);
     await service.directory.login('helper', 'secret', '127.0.0.1');
     await service.directory.login('player', 'secret', '127.0.0.1');
+    await until('helper has reached Beta', () => !!beta.ctx.accounts.get('helper'));
+    beta.ctx.roles.set('helper', 'gm');
+    await until('helper has the role', () => service.directory.roleOn('Beta', 'helper') === 'gm');
   });
 
   after(async () => {
@@ -178,6 +181,9 @@ describe("the login service's panel and API cover every shard", () => {
   });
 
   test('a game master on one shard sees that shard alone, and only their areas', async () => {
+    assert.equal(service.directory.protectedAccount('helper'), true, 'staff on Beta');
+    assert.equal(service.directory.protectedAccount('owner'), true, 'service administrator');
+    assert.equal(service.directory.protectedAccount('player'), false, 'all shards confirmed');
     const gm = await signIn('helper', 'secret');
     const session = await json(await call('/api/session', { as: gm }));
     const shards = session['service'] as { admin: boolean; shards: { name: string }[] };
@@ -281,6 +287,16 @@ describe("the login service's panel and API cover every shard", () => {
     assert.equal(service.directory.admins.roleOf('helper'), 'admin');
   });
 
+  test('service sessions end on shared password changes and bans', async () => {
+    const first = await signIn('helper', 'secret');
+    await alpha.ctx.accounts.setPassword(alpha.ctx.accounts.get('helper')!, 'new password');
+    assert.equal((await call('/api/session', { as: first })).status, 401);
+    const second = await signIn('helper', 'new password');
+    await alpha.ctx.accounts.update(alpha.ctx.accounts.get('helper')!, { banned: true });
+    await alpha.ctx.accounts.update(alpha.ctx.accounts.get('helper')!, { banned: false });
+    assert.equal((await call('/api/session', { as: second })).status, 401);
+  });
+
   test("one API for every shard: one set of keys, a shard named, and every shard's events", async () => {
     const made = await call('/api/keys/create', {
       body: { name: 'bot', scopes: ['*'], confirmPassword: 'a good password' },
@@ -290,6 +306,12 @@ describe("the login service's panel and API cover every shard", () => {
     const api = `http://127.0.0.1:${service.ports.api}`;
     const get = (path: string) =>
       fetch(api + path, { headers: { Authorization: `Bearer ${key}` } });
+    const reset = await fetch(api + '/v1/accounts/password?shard=Alpha', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account: 'player', password: 'player password' }),
+    });
+    assert.equal(reset.status, 200, await reset.text());
     const described = await json(await get('/v1'));
     assert.deepEqual(
       (described['shards'] as { name: string }[]).map((s) => s.name),

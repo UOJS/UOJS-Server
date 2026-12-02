@@ -181,16 +181,17 @@ export class UoServer {
       log.warn(
         `cleared from the world database: ${store.swept.items} ${store.swept.items === 1 ? 'thing' : 'things'} in containers that no longer exist, ${store.swept.corpses} ${store.swept.corpses === 1 ? "corpse's record" : "corpses' records"} with no corpse`,
       );
-    if (store.isNew) {
-      // A first run on a data folder from before the database: bring the JSON save across.
-      accountRecords = importJsonSave(config.dataDir, world, log) ?? accountRecords;
+    try {
+      accountRecords = importJsonSave(config.dataDir, world, store, log) ?? accountRecords;
+    } catch (error) {
+      store.close();
+      throw error;
     }
     const accounts = new AccountStore(
       accountRecords,
       (account) => world.changes.account(account),
       (account) => world.changes.accountDeleted(account),
     );
-    if (store.isNew) for (const account of accounts.all()) accounts.touch(account);
     log.info(`the world is in ${eraOf(world.era).name}`);
     // The client's files are read once the world's era is known: an era may have a folder of its own.
     const clientData = clientDataDir(config, world.era);
@@ -508,7 +509,11 @@ export class UoServer {
         if (world.scriptData.get(LOGIN_SERVICE_STORE)?.get('id') !== id)
           world.setScriptData(LOGIN_SERVICE_STORE, 'id', id);
       },
+      banned: (username) => ctx.sessions.get(AccountStore.key(username))?.close(),
       deleted: (username) => {
+        // firstJoin also runs during startup, before the server has attached accountGone.
+        if (ctx.accountGone) ctx.accountGone(username);
+        else if (ctx.roles.levelOf(username)) ctx.roles.set(username, '');
         const account = accounts.get(username);
         if (!account) return;
         // Deleted from another shard's panel: the player is put out of the game, and the characters deleted here too.
@@ -516,7 +521,6 @@ export class UoServer {
         const characters = account.characters.filter((serial): serial is number => serial !== null);
         for (const serial of characters) world.deleteCharacter(serial);
         accounts.forget(account.username);
-        ctx.accountGone?.(account.username);
         log.info(
           `account ${account.username} was deleted on the login service, with its ${characters.length} ${characters.length === 1 ? 'character' : 'characters'} here`,
         );

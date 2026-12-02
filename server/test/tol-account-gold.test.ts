@@ -532,6 +532,48 @@ describe('account gold in a secure trade', () => {
     assert.deepEqual([done.data['oneGaveGold'], done.data['otherGaveGold']], [2500, 200]);
   });
 
+  test('the account capacity applies to the final balances and both boxes settle together', async () => {
+    const { s, ann, bob, being, gold, account } = await traders();
+    const limit = Number.MAX_SAFE_INTEGER;
+    gold().deposit(being(ann), 1000, 'test');
+    gold().deposit(being(bob), limit, 'test');
+    const annItem = s.give(ann, GOLD, 12);
+    const bobItem = s.give(bob, GOLD, 5);
+    for (const [from, to, item] of [
+      [ann, bob, annItem],
+      [bob, ann, bobItem],
+    ] as const) {
+      lift(s.world, from, item.serial, item.amount);
+      drop(s.world, from, item.serial, 0, 0, 0, to.serial);
+    }
+    const { one, other } = s.world.trades.tradeOf(ann)!;
+    const contents = (parent: number) =>
+      s.world.items.childrenOf(parent).map((i) => [i.serial, i.amount]);
+    const annPack = s.world.items.equippedOn(ann.serial, 21)!.serial;
+    const bobPack = s.world.items.equippedOn(bob.serial, 21)!.serial;
+    const beforeAnn = contents(annPack);
+    const beforeBob = contents(bobPack);
+    const accept = () => {
+      s.world.trades.accept(ann, one.box.serial, true);
+      s.world.trades.accept(bob, other.box.serial, true);
+    };
+    s.world.trades.offerGold(ann, one.box.serial, 10, 0);
+    s.world.trades.offerGold(bob, other.box.serial, 5, 0);
+    accept();
+    assert.deepEqual([account(ann).gold, account(bob).gold], [1000, limit]);
+    assert.deepEqual(contents(one.box.serial), [[annItem.serial, 12]]);
+    assert.deepEqual(contents(other.box.serial), [[bobItem.serial, 5]]);
+    assert.deepEqual([one.accepted, other.accepted], [false, false]);
+    assert.equal(s.events.filter((e) => e.type === 'trade.completed').length, 0);
+
+    s.world.trades.offerGold(bob, other.box.serial, 15, 0);
+    accept();
+    assert.deepEqual([account(ann).gold, account(bob).gold], [1005, limit - 5]);
+    assert.deepEqual(contents(annPack), [...beforeAnn, [bobItem.serial, 5]]);
+    assert.deepEqual(contents(bobPack), [...beforeBob, [annItem.serial, 12]]);
+    assert.equal(s.events.filter((e) => e.type === 'trade.completed').length, 1);
+  });
+
   test('the client\'s 0x6F "update gold" offers gold and platinum from the account', async () => {
     const { s, ann, bob, being, gold } = await traders();
     gold().deposit(being(ann), 3 * PLATINUM, 'test');

@@ -112,6 +112,7 @@ export interface PanelRequest {
   key?: { protected: boolean };
   /** A panel signed in at the login service, by one of its admins: an admin on every shard. */
   serviceAdmin?: boolean;
+  sensitiveAccount?: boolean;
   address: string;
   /** The panel session asking, where one is: an action that ends an account's sessions may spare it. */
   session?: string;
@@ -294,7 +295,10 @@ export class PanelRequests {
 
     try {
       const sensitive =
-        typeof action.sensitive === 'function' ? action.sensitive(body) : action.sensitive === true;
+        request.sensitiveAccount ||
+        (typeof action.sensitive === 'function'
+          ? action.sensitive(body)
+          : action.sensitive === true);
       // What decides who controls the server is an admin's, whatever area it is filed under.
       if ((sensitive || action.adminOnly) && !isAdmin)
         throw new HttpError(403, 'That needs an admin.');

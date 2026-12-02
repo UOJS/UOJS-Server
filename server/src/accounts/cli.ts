@@ -80,6 +80,10 @@ if (command === 'keep-service') {
     to,
     old.toLowerCase(),
   );
+  if (to.toLowerCase() !== old.toLowerCase())
+    db.prepare(
+      "UPDATE accounts SET security = json_remove(security, '$.accountId', '$.accountRevision') WHERE key = ?",
+    ).run(to.toLowerCase());
   // The game's records that name the account: by a key ending in its name, or with its name as a value.
   const rename = (value: unknown): unknown => {
     if (value === old) return to;

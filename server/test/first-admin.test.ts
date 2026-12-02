@@ -139,6 +139,20 @@ describe('staff roles and the first admin', () => {
     assert.equal(server.ctx.roles.roleOf('player'), 'admin');
   });
 
+  test('staff panel sign-in uses the remote socket for account address restrictions', async () => {
+    const server = await start(await folder());
+    const { accounts, roles } = server.ctx;
+    await accounts.createAccount('staff', 'their-password');
+    const staff = accounts.get('staff')!;
+    roles.set('staff', 'admin');
+    await accounts.update(staff, { addressRestrictions: ['192.0.2.0/24'] });
+    const login = () =>
+      call(server, '/api/login', { account: 'staff', password: 'their-password' });
+    assert.equal((await login()).status, 401);
+    await accounts.update(staff, { addressRestrictions: ['127.0.0.0/8'] });
+    assert.equal((await login()).status, 200);
+  });
+
   test('too many wrong codes change the code', async () => {
     const server = await start(await folder());
     const code = server.ctx.roles.newCode()!;

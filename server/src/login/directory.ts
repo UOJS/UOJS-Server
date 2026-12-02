@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AccountStore,
   LoginRejectReason,
@@ -19,6 +19,7 @@ import type { LoginConfig } from './config.ts';
 import type { LoginDatabase } from './login-db.ts';
 import {
   KEEP_SERVICE,
+  CHECK_PLAYER_ROLE,
   LoginServiceError,
   type JoinRequest,
   type JoinResponse,
@@ -52,6 +53,7 @@ interface ConnectedShard {
  */
 export class LoginDirectory {
   readonly accounts: AccountStore;
+  revokeSessions: (username: string) => void = () => undefined;
   readonly security: AccountSecurity;
   private readonly db: LoginDatabase;
   private readonly config: LoginConfig;
@@ -75,20 +77,39 @@ export class LoginDirectory {
     { shard: string; resolve: (answer: PanelAnswer) => void; timer: NodeJS.Timeout }
   >();
   private nextCall = 1;
+  private revision = 0;
+  // Legacy databases have no complete list of previously participating shards.
+  private readonly knownShards: Set<string> | undefined;
 
   constructor(db: LoginDatabase, config: LoginConfig, log: Logger) {
     this.db = db;
     this.config = config;
     this.log = log;
+    const roster = db.kept<string[]>('knownShards');
+    this.knownShards = roster && new Set(roster);
+    const records = db.accounts();
+    for (const account of records) {
+      if (account.accountId) continue;
+      account.accountId = randomUUID();
+      db.saveAccount(sharedOf(account));
+    }
     this.accounts = new AccountStore(
-      db.accounts(),
+      records,
       (account) => {
+        account.accountId ??= randomUUID();
+        account.accountRevision = (account.accountRevision ?? 0) + 1;
         db.saveAccount(sharedOf(account));
+        if (account.banned) this.revokeSessions(account.username);
         this.broadcast({ type: 'account', account: sharedOf(account) });
       },
       (account) => {
         db.deleteAccount(account.username);
-        this.broadcast({ type: 'account-deleted', username: account.username });
+        this.revokeSessions(account.username);
+        this.broadcast({
+          type: 'account-deleted',
+          username: account.username,
+          accountId: account.accountId,
+        });
       },
     );
     this.accounts.announce = (type, account) =>
@@ -113,8 +134,20 @@ export class LoginDirectory {
       }),
     );
     this.admins = new StaffRoles({
-      load: () => db.admins(),
-      save: (roles) => db.saveAdmins(roles),
+      load: () =>
+        db
+          .admins()
+          ?.filter(
+            (grant) =>
+              !!grant.accountId && this.accounts.get(grant.account)?.accountId === grant.accountId,
+          ),
+      save: (roles) =>
+        db.saveAdmins(
+          roles.map((grant) => ({
+            ...grant,
+            accountId: this.named(grant.account).accountId,
+          })),
+        ),
     });
     this.security.changed = (change) => {
       log.info(
@@ -131,6 +164,8 @@ export class LoginDirectory {
   }
 
   private broadcast(event: ServiceEvent): void {
+    if (event.type === 'account' || event.type === 'account-deleted')
+      event.revision = ++this.revision;
     for (const shard of this.shards.values()) shard.send(event);
   }
 
@@ -162,6 +197,7 @@ export class LoginDirectory {
     if (this.shards.has(key))
       throw new LoginServiceError(409, `A shard named ${address.name} is connected already.`);
     const shard: ConnectedShard = { listing: { ...address, players: 0 }, send };
+    this.shardRoles.delete(key);
     this.shards.set(key, shard);
     this.log.info(`shard ${address.name} connected, at ${address.address}:${address.port}`);
     this.broadcast({ type: 'shards', shards: this.shardList() });
@@ -201,41 +237,75 @@ export class LoginDirectory {
    */
   join(request: JoinRequest): JoinResponse {
     const again = request.serviceId === this.db.id;
-    this.shardRoles.set(request.shard.toLowerCase(), request.roles ?? []);
     if (request.endpoints) this.shardEndpoints.set(request.shard.toLowerCase(), request.endpoints);
     const deleted = this.db.deleted();
-    if (!again) {
-      const clashes = request.accounts
-        .filter((theirs) => {
-          const ours = this.accounts.get(theirs.username);
-          if (theirs.salt === KEEP_SERVICE) return !ours;
-          return ours !== undefined && (ours.hash !== theirs.hash || ours.salt !== theirs.salt);
-        })
-        .map((theirs) => theirs.username);
-      if (clashes.length > 0) {
-        this.log.warn(
-          `shard ${request.shard} was refused: ${clashes.length} of its account names clash (${clashes.join(', ')})`,
+    const clashes = request.accounts
+      .filter((theirs) => {
+        const ours = this.accounts.get(theirs.username);
+        const wasDeleted = deleted.has(theirs.username.toLowerCase());
+        if (!ours) {
+          // A new shard's local account is not proven to be the one named by a tombstone.
+          if (wasDeleted) return !again;
+          return theirs.salt === KEEP_SERVICE || (again && !!theirs.accountId);
+        }
+        if (theirs.salt === KEEP_SERVICE) return false; // Explicit operator reconciliation.
+        if (again && theirs.accountId) return false;
+        if (again && wasDeleted && !request.accountIdentities) return true;
+        return (
+          ours.hash !== theirs.hash ||
+          ours.salt !== theirs.salt ||
+          (again && ours.created !== theirs.created)
         );
-        return { ok: false, clashes };
-      }
+      })
+      .map((account) => account.username);
+    if (clashes.length) {
+      this.log.warn(
+        `shard ${request.shard} was refused: account names clash (${clashes.join(', ')})`,
+      );
+      return { ok: false, clashes };
     }
     const gone: string[] = [];
     let brought = 0;
     for (const theirs of request.accounts) {
       const ours = this.accounts.get(theirs.username);
+      const reused = deleted.has(theirs.username.toLowerCase());
+      if (
+        (!ours && reused) ||
+        (theirs.salt !== KEEP_SERVICE &&
+          ours &&
+          theirs.accountId &&
+          again &&
+          ours.accountId !== theirs.accountId)
+      ) {
+        gone.push(theirs.username);
+        continue;
+      }
       if (ours) {
         if (!again && theirs.salt !== KEEP_SERVICE) this.merge(ours, theirs);
         continue;
       }
-      if (again && deleted.has(theirs.username.toLowerCase())) {
-        gone.push(theirs.username);
-        continue;
-      }
       // One kept to the service's password that the service has not got: it is left out, and the shard says so.
       if (theirs.salt === KEEP_SERVICE) continue;
-      this.accounts.share(theirs);
+      this.accounts.share({ ...theirs, accountId: randomUUID(), accountRevision: 0 });
       brought++;
     }
+    const removed = new Set(gone.map((name) => name.toLowerCase()));
+    const shardKey = request.shard.toLowerCase();
+    if (this.knownShards && !this.knownShards.has(shardKey)) {
+      this.knownShards.add(shardKey);
+      this.db.keep('knownShards', [...this.knownShards]);
+    }
+    const submitted = new Set(request.accounts.map((record) => record.username.toLowerCase()));
+    this.setRoles(
+      request.shard,
+      (request.roles ?? []).flatMap((grant) => {
+        const name = grant.account.toLowerCase();
+        const source = submitted.has(name);
+        const account = this.accounts.get(name);
+        if (!source || !account || removed.has(name)) return [];
+        return [{ ...grant, accountId: account.accountId }];
+      }),
+    );
     let entries = [...this.security.firewall];
     for (const line of request.firewall) {
       if (entries.some((one) => one.entry === line.entry)) continue;
@@ -248,6 +318,7 @@ export class LoginDirectory {
     return {
       ok: true,
       serviceId: this.db.id,
+      revision: this.revision,
       accounts: [...this.accounts.all()].map(sharedOf),
       deleted: gone,
       firewall: [...this.security.firewall],
@@ -280,7 +351,21 @@ export class LoginDirectory {
 
   /** A shard's staff roles changed. */
   setRoles(shard: string, roles: ShardRole[]): void {
-    this.shardRoles.set(shard.toLowerCase(), roles);
+    const deleted = this.db.deleted();
+    this.shardRoles.set(
+      shard.toLowerCase(),
+      roles
+        .filter((grant) => {
+          const account = this.accounts.get(grant.account);
+          return (
+            account &&
+            (grant.accountId
+              ? grant.accountId === account.accountId
+              : !deleted.has(grant.account.toLowerCase()))
+          );
+        })
+        .map((grant) => ({ ...grant, accountId: this.accounts.get(grant.account)!.accountId })),
+    );
   }
 
   /** An account's role on a shard: an admin of the service is an admin on every shard. */
@@ -288,8 +373,13 @@ export class LoginDirectory {
     if (this.admins.levelOf(account) >= 2) return 'admin';
     const wanted = account.toLowerCase();
     return (
-      this.shardRoles.get(shard.toLowerCase())?.find((one) => one.account.toLowerCase() === wanted)
-        ?.role ?? ''
+      this.shardRoles
+        .get(shard.toLowerCase())
+        ?.find(
+          (one) =>
+            one.account.toLowerCase() === wanted &&
+            one.accountId === this.accounts.get(wanted)?.accountId,
+        )?.role ?? ''
     );
   }
 
@@ -299,6 +389,15 @@ export class LoginDirectory {
       this.admins.levelOf(account) >= 2 ||
       [...this.shards.values()].some((shard) => this.roleOn(shard.listing.name, account) !== '')
     );
+  }
+
+  /** Shared access changes need elevated authority when any shard's current role is unknown. */
+  protectedAccount(username: string): boolean {
+    if (this.admins.levelOf(username) > 0 || !this.knownShards) return true;
+    for (const shard of this.knownShards)
+      if (!this.isConnected(shard) || !this.shardRoles.has(shard) || this.roleOn(shard, username))
+        return true;
+    return [...this.shards.keys()].some((name) => !this.shardRoles.has(name));
   }
 
   /** What the shards' panels and APIs can read and do, all together. */
@@ -318,7 +417,49 @@ export class LoginDirectory {
    * would, and waits for its answer. A shard that is not running, or does not
    * answer in time, is said to be so.
    */
-  call(shard: string, request: PanelRequest, waitMs = CALL_MS): Promise<PanelAnswer> {
+  async call(shard: string, request: PanelRequest, waitMs = CALL_MS): Promise<PanelAnswer> {
+    const changesAccess = [
+      '/api/accounts/password',
+      '/api/accounts/ban',
+      '/api/accounts/restrict',
+    ].includes(request.path);
+    const account = request.body?.['account'];
+    const name = typeof account === 'string' ? account.trim() : '';
+    const targetAccountId = changesAccess ? this.accounts.get(name)?.accountId : undefined;
+    let sensitiveAccount = changesAccess && (!targetAccountId || this.protectedAccount(name));
+    if (changesAccess && !sensitiveAccount && !request.key?.protected) {
+      // Role announcements are asynchronous. Confirm every live shard before using player authority.
+      const query: PanelRequest = {
+        actor: request.actor,
+        address: request.address,
+        method: 'GET',
+        path: CHECK_PLAYER_ROLE,
+        query: new URLSearchParams({ name, id: targetAccountId! }),
+      };
+      const confirmations = await Promise.all(
+        [...this.shards.keys()].map((one) => this.forward(one, query, waitMs)),
+      );
+      sensitiveAccount =
+        !confirmations.every(
+          (answer) => answer.status === 200 && 'json' in answer && answer.json === true,
+        ) ||
+        this.accounts.get(name)?.accountId !== targetAccountId ||
+        this.protectedAccount(name);
+    }
+    if (sensitiveAccount && request.key && !request.key.protected)
+      return Promise.resolve({
+        status: 403,
+        json: { error: 'Changing protected account access needs the "protected" scope.' },
+      });
+    return this.forward(shard, { ...request, sensitiveAccount }, waitMs, targetAccountId);
+  }
+
+  private forward(
+    shard: string,
+    request: PanelRequest,
+    waitMs: number,
+    targetAccountId?: string,
+  ): Promise<PanelAnswer> {
     const key = shard.toLowerCase();
     const target = this.shards.get(key);
     if (!target)
@@ -337,6 +478,8 @@ export class LoginDirectory {
           id,
           actor: request.actor,
           ...(request.key ? { key: request.key } : {}),
+          ...(targetAccountId ? { targetAccountId } : {}),
+          ...(request.sensitiveAccount ? { sensitiveAccount: true } : {}),
           ...(request.serviceAdmin ? { serviceAdmin: true } : {}),
           address: request.address,
           method: request.method,
@@ -476,6 +619,20 @@ export class LoginDirectory {
     return account;
   }
 
+  checkMutationIdentity(username: string, accountId: unknown): void {
+    const account = this.named(username);
+    // Older shards send only the name. After any deletion that is ambiguous.
+    if (
+      accountId === undefined
+        ? this.db.deleted().has(username.toLowerCase())
+        : accountId !== account.accountId
+    )
+      throw new LoginServiceError(
+        409,
+        'The shared account identity has changed. Rejoin the service.',
+      );
+  }
+
   async create(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
     const problem = await this.accounts.createAccount(username, password);
     return problem ? { problem } : sharedOf(this.named(username));
@@ -487,6 +644,7 @@ export class LoginDirectory {
   ): Promise<{ problem: string } | SharedAccount> {
     const account = this.named(username);
     const problem = await this.accounts.setPassword(account, password);
+    if (!problem) this.revokeSessions(username);
     return problem ? { problem } : sharedOf(account);
   }
 

@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { AccountStore } from '../accounts/account-store.ts';
+import { addressMatches } from '../accounts/security.ts';
 import type { StaffRoles } from '../accounts/staff-roles.ts';
 import type { Logger } from '../log.ts';
 import { LoginServiceError } from '../login/protocol.ts';
@@ -177,7 +178,13 @@ export class AdminServer {
       return undefined;
     }
     // Staff rights are read each time, so taking someone's role away locks them out at once.
-    if (!this.side.mayUse(session.account)) return undefined;
+    if (
+      !this.allowedAddress(session.account, req.socket.remoteAddress ?? 'unknown') ||
+      !this.side.mayUse(session.account)
+    ) {
+      this.sessions.delete(token);
+      return undefined;
+    }
     return { token, session };
   }
 
@@ -350,7 +357,7 @@ export class AdminServer {
       made = true;
     } else {
       const result = await accounts.authenticate(account, password, false);
-      if (!result.ok)
+      if (!result.ok || !this.allowedAddress(account, address))
         throw new HttpError(
           401,
           'There is an account of that name: give its password, or choose another name.',
@@ -372,6 +379,15 @@ export class AdminServer {
     this.signIn(res, username, address);
   }
 
+  private allowedAddress(username: string, address: string): boolean {
+    const account = this.side.accounts.get(username);
+    if (!account || account.banned) return false;
+    const restrictions = account.addressRestrictions ?? [];
+    return (
+      restrictions.length === 0 || restrictions.some((pattern) => addressMatches(pattern, address))
+    );
+  }
+
   private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const address = req.socket.remoteAddress ?? 'unknown';
     this.attempt(address);
@@ -381,7 +397,11 @@ export class AdminServer {
     const password = typeof body['password'] === 'string' ? body['password'] : '';
     const result = await this.side.accounts.authenticate(account, password, false);
     // One message for every failure, so the panel cannot be used to find out which accounts exist or are staff.
-    if (!result.ok || !this.side.mayUse(result.account.username)) {
+    if (
+      !result.ok ||
+      !this.allowedAddress(account, address) ||
+      !this.side.mayUse(result.account.username)
+    ) {
       this.side.log.warn(
         `admin panel: refused sign-in as "${account.slice(0, 30)}" from ${address}`,
       );

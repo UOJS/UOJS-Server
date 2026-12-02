@@ -31,6 +31,7 @@ export interface ShardListing extends ShardAddress {
 export interface JoinRequest {
   shard: string;
   serviceId: string | null;
+  accountIdentities?: boolean;
   accounts: SharedAccount[];
   firewall: FirewallEntry[];
   /** Its staff roles, which the service's panel shows each account only the shards of. */
@@ -41,6 +42,7 @@ export interface JoinRequest {
 
 /** A staff role on a shard. */
 export interface ShardRole {
+  accountId?: string;
   account: string;
   role: 'gm' | 'admin';
 }
@@ -55,11 +57,15 @@ export interface Endpoints {
  * A panel or API request the service passes to a shard: who asks, and what.
  * The shard runs it as its own panel would (admin/panel-requests.ts).
  */
+export const CHECK_PLAYER_ROLE = '@service/check-player-role';
+
 export interface ShardCall {
   id: number;
   actor: string;
   key?: { protected: boolean };
   serviceAdmin?: boolean;
+  sensitiveAccount?: boolean;
+  targetAccountId?: string;
   address: string;
   method: string;
   path: string;
@@ -88,6 +94,7 @@ export type JoinResponse =
   | {
       ok: true;
       serviceId: string;
+      revision?: number;
       accounts: SharedAccount[];
       /** Accounts of the shard's that were deleted while it was away: it deletes them, and their characters. */
       deleted: string[];
@@ -101,8 +108,8 @@ export type JoinResponse =
 
 /** What the service tells every shard as it happens, on the stream of events. */
 export type ServiceEvent =
-  | { type: 'account'; account: SharedAccount }
-  | { type: 'account-deleted'; username: string }
+  | { type: 'account'; account: SharedAccount; revision?: number }
+  | { type: 'account-deleted'; username: string; accountId?: string; revision?: number }
   | { type: 'firewall'; entries: FirewallEntry[]; change: FirewallChange }
   | { type: 'shards'; shards: ShardListing[] }
   | { type: 'call'; call: ShardCall };

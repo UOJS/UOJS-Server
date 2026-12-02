@@ -3,6 +3,10 @@ import { atLeast, type EraKey } from '../world/eras.ts';
 
 export interface AccountRecord {
   username: string;
+  /** Immutable login-service identity, absent in standalone and legacy records. */
+  accountId?: string;
+  /** Durable order of shared updates within this account identity. */
+  accountRevision?: number;
   salt: string;
   hash: string;
   banned: boolean;
@@ -67,9 +71,13 @@ export interface AccountChanges {
  */
 export interface AccountUpstream {
   create(username: string, password: string): Promise<{ problem: string } | SharedAccount>;
-  setPassword(username: string, password: string): Promise<{ problem: string } | SharedAccount>;
-  update(username: string, changes: AccountChanges): Promise<SharedAccount>;
-  remove(username: string): Promise<void>;
+  setPassword(
+    username: string,
+    password: string,
+    accountId?: string,
+  ): Promise<{ problem: string } | SharedAccount>;
+  update(username: string, changes: AccountChanges, accountId?: string): Promise<SharedAccount>;
+  remove(username: string, accountId?: string): Promise<void>;
 }
 
 /** The shared part of an account. */
@@ -100,6 +108,9 @@ export interface AccountTag {
 export function securityOf(account: AccountRecord): string | null {
   const { comments, tags, loginAddresses, addressRestrictions } = account;
   const kept = {
+    ...(account.accountId
+      ? { accountId: account.accountId, accountRevision: account.accountRevision }
+      : {}),
     ...(comments?.length ? { comments } : {}),
     ...(tags?.length ? { tags } : {}),
     ...(loginAddresses?.length ? { loginAddresses } : {}),
@@ -238,7 +249,9 @@ export class AccountStore {
     changed: (account: AccountRecord) => void,
     removed: (account: AccountRecord) => void = () => undefined,
   ) {
-    this.changed = changed;
+    this.changed = (account) => {
+      if (this.get(account.username) === account) changed(account);
+    };
     this.removed = removed;
     for (const account of records) this.accounts.set(AccountStore.key(account.username), account);
   }
@@ -300,17 +313,26 @@ export class AccountStore {
       existing = account.account;
     }
     if (existing.banned) return { ok: false, reason: LoginRejectReason.blocked };
+    const originalHash = existing.hash;
+    const stillCurrent = () =>
+      this.get(username) === existing && !existing.banned && existing.hash === originalHash;
     const { cost, key: expected } = readHash(existing.hash);
     // An account kept to the login service's password has no hash of its own to check.
     if (expected.length === 0) return { ok: false, reason: LoginRejectReason.badPassword };
     const actual = await hashPassword(password, Buffer.from(existing.salt, 'hex'), cost);
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+    if (
+      !stillCurrent() ||
+      expected.length !== actual.length ||
+      !timingSafeEqual(expected, actual)
+    ) {
       return { ok: false, reason: LoginRejectReason.badPassword };
     }
     // A password hashed at an older, lighter cost is hashed again at today's, now that it is known.
     // Not on a shard that shares its accounts: the login service, which checks its logins, does it there.
     if (!this.upstream && weakerHash(existing.hash)) {
-      Object.assign(existing, await newHash(password));
+      const upgraded = await newHash(password);
+      if (!stillCurrent()) return { ok: false, reason: LoginRejectReason.invalid };
+      Object.assign(existing, upgraded);
       this.changed(existing);
     }
     return { ok: true, account: existing };
@@ -338,12 +360,19 @@ export class AccountStore {
     const problem = passwordProblem(password);
     if (problem) return problem;
     if (this.upstream) {
-      const changed = await this.upstream.setPassword(account.username, password);
+      const changed = await this.upstream.setPassword(
+        account.username,
+        password,
+        account.accountId,
+      );
       if ('problem' in changed) return changed.problem;
+      if (this.get(account.username) !== account) return 'The account has changed.';
       this.share(changed);
       return undefined;
     }
-    Object.assign(account, await newHash(password));
+    const replacement = await newHash(password);
+    if (this.get(account.username) !== account) return 'The account has changed.';
+    Object.assign(account, replacement);
     this.changed(account);
     return undefined;
   }
@@ -351,7 +380,9 @@ export class AccountStore {
   /** Changes what staff may change on an account: whether it is banned, its comments, tags and address restrictions. */
   async update(account: AccountRecord, changes: AccountChanges): Promise<void> {
     if (this.upstream) {
-      this.share(await this.upstream.update(account.username, changes));
+      const changed = await this.upstream.update(account.username, changes, account.accountId);
+      if (this.get(account.username) !== account) throw new Error('The account has changed.');
+      this.share(changed);
       return;
     }
     applyChanges(account, changes);
@@ -360,8 +391,8 @@ export class AccountStore {
 
   /** Forgets an account, on the login service too where there is one. Its characters are the caller's to delete first. */
   async remove(account: AccountRecord): Promise<void> {
-    if (this.upstream) await this.upstream.remove(account.username);
-    this.forget(account.username);
+    if (this.upstream) await this.upstream.remove(account.username, account.accountId);
+    if (this.get(account.username) === account) this.forget(account.username);
   }
 
   /** Forgets an account here only: one the login service has deleted. Its characters are the caller's to delete first. */
@@ -414,6 +445,12 @@ export class AccountStore {
    */
   share(shared: SharedAccount): AccountRecord {
     const existing = this.get(shared.username);
+    if (
+      existing?.accountId &&
+      existing.accountId === shared.accountId &&
+      (existing.accountRevision ?? 0) > (shared.accountRevision ?? 0)
+    )
+      return existing;
     // Only what the service shares is taken from it: whatever else came with it is not this shard's to believe.
     const {
       characters: _characters,
@@ -430,10 +467,22 @@ export class AccountStore {
       ...(existing?.lastSeen !== undefined ? { lastSeen: existing.lastSeen } : {}),
     };
     // A name may differ from the service's in its capitals only: the service's is kept, and the old written over.
-    if (existing && existing.username !== account.username) this.removed(existing);
+    if (existing) {
+      if (existing.accountId && shared.accountId !== existing.accountId)
+        throw new Error('The shared account identity changed before reconciliation.');
+      if (existing.username !== account.username) this.removed(existing);
+      // Live connections hold this record too. Keep it current as shared fields change.
+      delete existing.comments;
+      delete existing.tags;
+      delete existing.loginAddresses;
+      delete existing.addressRestrictions;
+      Object.assign(existing, account);
+      this.changed(existing);
+      return existing;
+    }
     this.accounts.set(AccountStore.key(account.username), account);
     this.changed(account);
-    if (!existing) this.announce('account.created', account);
+    this.announce('account.created', account);
     return account;
   }
 
