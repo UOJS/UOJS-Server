@@ -438,7 +438,7 @@ export const HOLD = {
     chance: 0.1,
     graphics: [3644, 3645, 3646, 3647, 3648, 3649, 3650, 3651],
     cliloc: 1150042,
-    drinks: [15, 20],
+    drinks: [15, 20] as const,
     /** A bottle and a jug of each: what each looks like. */
     bottles: { ale: 0x099f, cider: 0x099f, liquor: 0x099b, wine: 0x09c7 },
     jug: 0x09c8,
