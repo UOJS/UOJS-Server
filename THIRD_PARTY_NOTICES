@@ -24,6 +24,10 @@ creature definitions, item catalogues, vendor lists, quests, quest NPCs,
 and other game tables. Some content was generated from ServUO sources and
 then edited for UOJS.
 
+The generated JSON game data in server/content/ uses ServUO source files
+from the reference revision above, with RunUO contributions described
+below.
+
 RunUO
 -----
 
@@ -35,6 +39,9 @@ Upstream license: https://github.com/runuo/runuo/blob/71b2794f12eb6f948b1c5598ae
 UOJS references RunUO for older region data, including parts of the inn
 region tables in server/scripts/game/world/_inns.ts. The line-of-sight and
 packed-gump implementations also identify RunUO as a reference.
+
+The generated game data also uses RunUO's Data/Regions.xml and
+Data/signs.cfg for older world regions, spawns and signs.
 
 ClassicUO
 ---------

@@ -1,0 +1,2810 @@
+{
+  "Blacksmith": {
+    "small": {
+      "armor": [
+        {
+          "type": "ChainChest",
+          "graphic": 5055
+        },
+        {
+          "type": "ChainLegs",
+          "graphic": 5054
+        },
+        {
+          "type": "Bascinet",
+          "graphic": 5132
+        },
+        {
+          "type": "ChainCoif",
+          "graphic": 5051
+        },
+        {
+          "type": "CloseHelm",
+          "graphic": 5128
+        },
+        {
+          "type": "Helmet",
+          "graphic": 5130
+        },
+        {
+          "type": "NorseHelm",
+          "graphic": 5134
+        },
+        {
+          "type": "PlateHelm",
+          "graphic": 5138
+        },
+        {
+          "type": "FemalePlateChest",
+          "graphic": 7172
+        },
+        {
+          "type": "PlateArms",
+          "graphic": 5136
+        },
+        {
+          "type": "PlateChest",
+          "graphic": 5141
+        },
+        {
+          "type": "PlateGloves",
+          "graphic": 5140
+        },
+        {
+          "type": "PlateGorget",
+          "graphic": 5139
+        },
+        {
+          "type": "PlateLegs",
+          "graphic": 5137
+        },
+        {
+          "type": "RingmailArms",
+          "graphic": 5102
+        },
+        {
+          "type": "RingmailChest",
+          "graphic": 5100
+        },
+        {
+          "type": "RingmailGloves",
+          "graphic": 5099
+        },
+        {
+          "type": "RingmailLegs",
+          "graphic": 5104
+        },
+        {
+          "type": "BronzeShield",
+          "graphic": 7026
+        },
+        {
+          "type": "Buckler",
+          "graphic": 7027
+        },
+        {
+          "type": "HeaterShield",
+          "graphic": 7030
+        },
+        {
+          "type": "MetalKiteShield",
+          "graphic": 7028
+        },
+        {
+          "type": "MetalShield",
+          "graphic": 7035
+        },
+        {
+          "type": "WoodenKiteShield",
+          "graphic": 7032
+        }
+      ],
+      "weapons": [
+        {
+          "type": "Axe",
+          "graphic": 3913
+        },
+        {
+          "type": "BattleAxe",
+          "graphic": 3911
+        },
+        {
+          "type": "Dagger",
+          "graphic": 3922
+        },
+        {
+          "type": "DoubleAxe",
+          "graphic": 3915
+        },
+        {
+          "type": "ExecutionersAxe",
+          "graphic": 3909
+        },
+        {
+          "type": "LargeBattleAxe",
+          "graphic": 5115
+        },
+        {
+          "type": "TwoHandedAxe",
+          "graphic": 5187
+        },
+        {
+          "type": "WarAxe",
+          "graphic": 5040
+        },
+        {
+          "type": "HammerPick",
+          "graphic": 5181
+        },
+        {
+          "type": "Mace",
+          "graphic": 3932
+        },
+        {
+          "type": "Maul",
+          "graphic": 5179
+        },
+        {
+          "type": "WarHammer",
+          "graphic": 5177
+        },
+        {
+          "type": "WarMace",
+          "graphic": 5127
+        },
+        {
+          "type": "Bardiche",
+          "graphic": 3917
+        },
+        {
+          "type": "Halberd",
+          "graphic": 5182
+        },
+        {
+          "type": "ShortSpear",
+          "graphic": 5123
+        },
+        {
+          "type": "Spear",
+          "graphic": 3938
+        },
+        {
+          "type": "WarFork",
+          "graphic": 5125
+        },
+        {
+          "type": "Broadsword",
+          "graphic": 3934
+        },
+        {
+          "type": "Cutlass",
+          "graphic": 5185
+        },
+        {
+          "type": "Katana",
+          "graphic": 5119
+        },
+        {
+          "type": "Kryss",
+          "graphic": 5121
+        },
+        {
+          "type": "Longsword",
+          "graphic": 3937
+        },
+        {
+          "type": "Scimitar",
+          "graphic": 5046
+        },
+        {
+          "type": "VikingSword",
+          "graphic": 5049
+        }
+      ]
+    },
+    "large": {
+      "axes": [
+        {
+          "type": "Axe",
+          "graphic": 3913
+        },
+        {
+          "type": "BattleAxe",
+          "graphic": 3911
+        },
+        {
+          "type": "DoubleAxe",
+          "graphic": 3915
+        },
+        {
+          "type": "ExecutionersAxe",
+          "graphic": 3909
+        },
+        {
+          "type": "LargeBattleAxe",
+          "graphic": 5115
+        },
+        {
+          "type": "TwoHandedAxe",
+          "graphic": 5187
+        }
+      ],
+      "chain": [
+        {
+          "type": "ChainCoif",
+          "graphic": 5051
+        },
+        {
+          "type": "ChainLegs",
+          "graphic": 5054
+        },
+        {
+          "type": "ChainChest",
+          "graphic": 5055
+        }
+      ],
+      "fencing": [
+        {
+          "type": "Dagger",
+          "graphic": 3922
+        },
+        {
+          "type": "ShortSpear",
+          "graphic": 5123
+        },
+        {
+          "type": "Spear",
+          "graphic": 3938
+        },
+        {
+          "type": "WarFork",
+          "graphic": 5125
+        },
+        {
+          "type": "Kryss",
+          "graphic": 5121
+        }
+      ],
+      "maces": [
+        {
+          "type": "WarAxe",
+          "graphic": 5040
+        },
+        {
+          "type": "HammerPick",
+          "graphic": 5181
+        },
+        {
+          "type": "Mace",
+          "graphic": 3932
+        },
+        {
+          "type": "Maul",
+          "graphic": 5179
+        },
+        {
+          "type": "WarHammer",
+          "graphic": 5177
+        },
+        {
+          "type": "WarMace",
+          "graphic": 5127
+        }
+      ],
+      "plate": [
+        {
+          "type": "PlateArms",
+          "graphic": 5136
+        },
+        {
+          "type": "PlateLegs",
+          "graphic": 5137
+        },
+        {
+          "type": "PlateHelm",
+          "graphic": 5138
+        },
+        {
+          "type": "PlateGorget",
+          "graphic": 5139
+        },
+        {
+          "type": "PlateGloves",
+          "graphic": 5140
+        },
+        {
+          "type": "PlateChest",
+          "graphic": 5141
+        }
+      ],
+      "polearms": [
+        {
+          "type": "Bardiche",
+          "graphic": 3917
+        },
+        {
+          "type": "Halberd",
+          "graphic": 5182
+        }
+      ],
+      "ring": [
+        {
+          "type": "RingmailGloves",
+          "graphic": 5099
+        },
+        {
+          "type": "RingmailChest",
+          "graphic": 5100
+        },
+        {
+          "type": "RingmailArms",
+          "graphic": 5102
+        },
+        {
+          "type": "RingmailLegs",
+          "graphic": 5104
+        }
+      ],
+      "swords": [
+        {
+          "type": "Broadsword",
+          "graphic": 3934
+        },
+        {
+          "type": "Cutlass",
+          "graphic": 5185
+        },
+        {
+          "type": "Katana",
+          "graphic": 5119
+        },
+        {
+          "type": "Longsword",
+          "graphic": 3937
+        },
+        {
+          "type": "Scimitar",
+          "graphic": 5046
+        },
+        {
+          "type": "VikingSword",
+          "graphic": 5049
+        }
+      ]
+    }
+  },
+  "Tailoring": {
+    "small": {
+      "cloth": [
+        {
+          "type": "SkullCap",
+          "graphic": 5444
+        },
+        {
+          "type": "Bandana",
+          "graphic": 5440
+        },
+        {
+          "type": "FloppyHat",
+          "graphic": 5907
+        },
+        {
+          "type": "Cap",
+          "graphic": 5909
+        },
+        {
+          "type": "WideBrimHat",
+          "graphic": 5908
+        },
+        {
+          "type": "StrawHat",
+          "graphic": 5911
+        },
+        {
+          "type": "TallStrawHat",
+          "graphic": 5910
+        },
+        {
+          "type": "WizardsHat",
+          "graphic": 5912
+        },
+        {
+          "type": "Bonnet",
+          "graphic": 5913
+        },
+        {
+          "type": "FeatheredHat",
+          "graphic": 5914
+        },
+        {
+          "type": "TricorneHat",
+          "graphic": 5915
+        },
+        {
+          "type": "JesterHat",
+          "graphic": 5916
+        },
+        {
+          "type": "Doublet",
+          "graphic": 8059
+        },
+        {
+          "type": "Shirt",
+          "graphic": 5399
+        },
+        {
+          "type": "FancyShirt",
+          "graphic": 7933
+        },
+        {
+          "type": "Tunic",
+          "graphic": 8097
+        },
+        {
+          "type": "Surcoat",
+          "graphic": 8189
+        },
+        {
+          "type": "PlainDress",
+          "graphic": 7937
+        },
+        {
+          "type": "FancyDress",
+          "graphic": 7935
+        },
+        {
+          "type": "Cloak",
+          "graphic": 5397
+        },
+        {
+          "type": "Robe",
+          "graphic": 7939
+        },
+        {
+          "type": "JesterSuit",
+          "graphic": 8095
+        },
+        {
+          "type": "ShortPants",
+          "graphic": 5422
+        },
+        {
+          "type": "LongPants",
+          "graphic": 5433
+        },
+        {
+          "type": "Kilt",
+          "graphic": 5431
+        },
+        {
+          "type": "Skirt",
+          "graphic": 5398
+        },
+        {
+          "type": "BodySash",
+          "graphic": 5441
+        },
+        {
+          "type": "HalfApron",
+          "graphic": 5435
+        },
+        {
+          "type": "FullApron",
+          "graphic": 5437
+        }
+      ],
+      "leather": [
+        {
+          "type": "LeatherGorget",
+          "graphic": 5063
+        },
+        {
+          "type": "LeatherCap",
+          "graphic": 7609
+        },
+        {
+          "type": "LeatherGloves",
+          "graphic": 5062
+        },
+        {
+          "type": "LeatherArms",
+          "graphic": 5069
+        },
+        {
+          "type": "LeatherLegs",
+          "graphic": 5067
+        },
+        {
+          "type": "LeatherChest",
+          "graphic": 5068
+        },
+        {
+          "type": "StuddedGorget",
+          "graphic": 5078
+        },
+        {
+          "type": "StuddedGloves",
+          "graphic": 5077
+        },
+        {
+          "type": "StuddedArms",
+          "graphic": 5084
+        },
+        {
+          "type": "StuddedLegs",
+          "graphic": 5082
+        },
+        {
+          "type": "StuddedChest",
+          "graphic": 5083
+        },
+        {
+          "type": "LeatherShorts",
+          "graphic": 7168
+        },
+        {
+          "type": "LeatherSkirt",
+          "graphic": 7176
+        },
+        {
+          "type": "LeatherBustierArms",
+          "graphic": 7178
+        },
+        {
+          "type": "StuddedBustierArms",
+          "graphic": 7180
+        },
+        {
+          "type": "FemaleLeatherChest",
+          "graphic": 7174
+        },
+        {
+          "type": "FemaleStuddedChest",
+          "graphic": 7170
+        },
+        {
+          "type": "BoneHelm",
+          "graphic": 5201
+        },
+        {
+          "type": "BoneGloves",
+          "graphic": 5200
+        },
+        {
+          "type": "BoneArms",
+          "graphic": 5198
+        },
+        {
+          "type": "BoneLegs",
+          "graphic": 5202
+        },
+        {
+          "type": "BoneChest",
+          "graphic": 5199
+        },
+        {
+          "type": "Boots",
+          "graphic": 5899
+        },
+        {
+          "type": "ThighBoots",
+          "graphic": 5905
+        },
+        {
+          "type": "Shoes",
+          "graphic": 5903
+        },
+        {
+          "type": "Sandals",
+          "graphic": 5901
+        }
+      ]
+    },
+    "large": {
+      "boneset": [
+        {
+          "type": "BoneHelm",
+          "graphic": 5201
+        },
+        {
+          "type": "BoneGloves",
+          "graphic": 5200
+        },
+        {
+          "type": "BoneArms",
+          "graphic": 5198
+        },
+        {
+          "type": "BoneLegs",
+          "graphic": 5202
+        },
+        {
+          "type": "BoneChest",
+          "graphic": 5199
+        }
+      ],
+      "farmer": [
+        {
+          "type": "StrawHat",
+          "graphic": 5911
+        },
+        {
+          "type": "Tunic",
+          "graphic": 8097
+        },
+        {
+          "type": "LongPants",
+          "graphic": 5433
+        },
+        {
+          "type": "Boots",
+          "graphic": 5899
+        }
+      ],
+      "femaleleatherset": [
+        {
+          "type": "LeatherSkirt",
+          "graphic": 7176
+        },
+        {
+          "type": "LeatherBustierArms",
+          "graphic": 7178
+        },
+        {
+          "type": "LeatherShorts",
+          "graphic": 7168
+        },
+        {
+          "type": "FemaleLeatherChest",
+          "graphic": 7174
+        },
+        {
+          "type": "FemaleStuddedChest",
+          "graphic": 7170
+        },
+        {
+          "type": "StuddedBustierArms",
+          "graphic": 7180
+        }
+      ],
+      "fishergirl": [
+        {
+          "type": "FloppyHat",
+          "graphic": 5907
+        },
+        {
+          "type": "FullApron",
+          "graphic": 5437
+        },
+        {
+          "type": "PlainDress",
+          "graphic": 7937
+        },
+        {
+          "type": "Sandals",
+          "graphic": 5901
+        }
+      ],
+      "gypsy": [
+        {
+          "type": "Bandana",
+          "graphic": 5440
+        },
+        {
+          "type": "Shirt",
+          "graphic": 5399
+        },
+        {
+          "type": "Skirt",
+          "graphic": 5398
+        },
+        {
+          "type": "ThighBoots",
+          "graphic": 5905
+        }
+      ],
+      "hatset": [
+        {
+          "type": "TricorneHat",
+          "graphic": 5915
+        },
+        {
+          "type": "Cap",
+          "graphic": 5909
+        },
+        {
+          "type": "WideBrimHat",
+          "graphic": 5908
+        },
+        {
+          "type": "TallStrawHat",
+          "graphic": 5910
+        }
+      ],
+      "jester": [
+        {
+          "type": "JesterHat",
+          "graphic": 5916
+        },
+        {
+          "type": "JesterSuit",
+          "graphic": 8095
+        },
+        {
+          "type": "Cloak",
+          "graphic": 5397
+        },
+        {
+          "type": "Shoes",
+          "graphic": 5903
+        }
+      ],
+      "lady": [
+        {
+          "type": "Bonnet",
+          "graphic": 5913
+        },
+        {
+          "type": "HalfApron",
+          "graphic": 5435
+        },
+        {
+          "type": "FancyDress",
+          "graphic": 7935
+        },
+        {
+          "type": "Sandals",
+          "graphic": 5901
+        }
+      ],
+      "maleleatherset": [
+        {
+          "type": "LeatherGorget",
+          "graphic": 5063
+        },
+        {
+          "type": "LeatherCap",
+          "graphic": 7609
+        },
+        {
+          "type": "LeatherGloves",
+          "graphic": 5062
+        },
+        {
+          "type": "LeatherArms",
+          "graphic": 5069
+        },
+        {
+          "type": "LeatherLegs",
+          "graphic": 5067
+        },
+        {
+          "type": "LeatherChest",
+          "graphic": 5068
+        }
+      ],
+      "pirate": [
+        {
+          "type": "SkullCap",
+          "graphic": 5444
+        },
+        {
+          "type": "Doublet",
+          "graphic": 8059
+        },
+        {
+          "type": "Kilt",
+          "graphic": 5431
+        },
+        {
+          "type": "Shoes",
+          "graphic": 5903
+        }
+      ],
+      "shoeset": [
+        {
+          "type": "Sandals",
+          "graphic": 5901
+        },
+        {
+          "type": "Shoes",
+          "graphic": 5903
+        },
+        {
+          "type": "Boots",
+          "graphic": 5899
+        },
+        {
+          "type": "ThighBoots",
+          "graphic": 5905
+        }
+      ],
+      "studdedset": [
+        {
+          "type": "StuddedGorget",
+          "graphic": 5078
+        },
+        {
+          "type": "StuddedGloves",
+          "graphic": 5077
+        },
+        {
+          "type": "StuddedArms",
+          "graphic": 5084
+        },
+        {
+          "type": "StuddedLegs",
+          "graphic": 5082
+        },
+        {
+          "type": "StuddedChest",
+          "graphic": 5083
+        }
+      ],
+      "towncrier": [
+        {
+          "type": "FeatheredHat",
+          "graphic": 5914
+        },
+        {
+          "type": "Surcoat",
+          "graphic": 8189
+        },
+        {
+          "type": "FancyShirt",
+          "graphic": 7933
+        },
+        {
+          "type": "ShortPants",
+          "graphic": 5422
+        },
+        {
+          "type": "ThighBoots",
+          "graphic": 5905
+        }
+      ],
+      "wizard": [
+        {
+          "type": "WizardsHat",
+          "graphic": 5912
+        },
+        {
+          "type": "BodySash",
+          "graphic": 5441
+        },
+        {
+          "type": "Robe",
+          "graphic": 7939
+        },
+        {
+          "type": "Boots",
+          "graphic": 5899
+        }
+      ]
+    }
+  },
+  "Alchemy": {
+    "small": {
+      "smalls": [
+        {
+          "type": "LesserHealPotion",
+          "graphic": 3852,
+          "cliloc": 1041328
+        },
+        {
+          "type": "HealPotion",
+          "graphic": 3852,
+          "cliloc": 1041329
+        },
+        {
+          "type": "GreaterHealPotion",
+          "graphic": 3852,
+          "cliloc": 1041330
+        },
+        {
+          "type": "LesserCurePotion",
+          "graphic": 3847,
+          "cliloc": 1041315
+        },
+        {
+          "type": "CurePotion",
+          "graphic": 3847,
+          "cliloc": 1041316
+        },
+        {
+          "type": "GreaterCurePotion",
+          "graphic": 3847,
+          "cliloc": 1041317
+        },
+        {
+          "type": "LesserPoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041322
+        },
+        {
+          "type": "PoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041323
+        },
+        {
+          "type": "GreaterPoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041324
+        },
+        {
+          "type": "ParasiticPotion",
+          "graphic": 3850,
+          "cliloc": 1072848,
+          "hue": 380
+        },
+        {
+          "type": "DarkglowPotion",
+          "graphic": 3850,
+          "cliloc": 1072849,
+          "hue": 150
+        },
+        {
+          "type": "DeadlyPoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041325
+        },
+        {
+          "type": "LesserExplosionPotion",
+          "graphic": 3853,
+          "cliloc": 1041331
+        },
+        {
+          "type": "ExplosionPotion",
+          "graphic": 3853,
+          "cliloc": 1041332
+        },
+        {
+          "type": "GreaterExplosionPotion",
+          "graphic": 3853,
+          "cliloc": 1041333
+        },
+        {
+          "type": "ConfusionBlastPotion",
+          "graphic": 3846,
+          "cliloc": 1072106,
+          "hue": 1165
+        },
+        {
+          "type": "ConflagrationPotion",
+          "graphic": 3846,
+          "cliloc": 1072095,
+          "hue": 1161
+        },
+        {
+          "type": "GreaterConfusionBlastPotion",
+          "graphic": 3846,
+          "cliloc": 1072109,
+          "hue": 1165
+        },
+        {
+          "type": "GreaterConflagrationPotion",
+          "graphic": 3846,
+          "cliloc": 1072098,
+          "hue": 1161
+        },
+        {
+          "type": "RefreshPotion",
+          "graphic": 3851,
+          "cliloc": 1041326
+        },
+        {
+          "type": "TotalRefreshPotion",
+          "graphic": 3851,
+          "cliloc": 1041327
+        },
+        {
+          "type": "AgilityPotion",
+          "graphic": 3848,
+          "cliloc": 1041318
+        },
+        {
+          "type": "GreaterAgilityPotion",
+          "graphic": 3848,
+          "cliloc": 1041319
+        },
+        {
+          "type": "StrengthPotion",
+          "graphic": 3849,
+          "cliloc": 1041320
+        },
+        {
+          "type": "GreaterStrengthPotion",
+          "graphic": 3849,
+          "cliloc": 1041321
+        },
+        {
+          "type": "NexusCore",
+          "graphic": 19330,
+          "cliloc": 1153501
+        }
+      ]
+    },
+    "large": {
+      "explosive": [
+        {
+          "type": "ExplosionPotion",
+          "graphic": 3853,
+          "cliloc": 1041332
+        },
+        {
+          "type": "ConfusionBlastPotion",
+          "graphic": 3846,
+          "cliloc": 1072106,
+          "hue": 1165
+        },
+        {
+          "type": "ConflagrationPotion",
+          "graphic": 3846,
+          "cliloc": 1072095,
+          "hue": 1161
+        },
+        {
+          "type": "GreaterExplosionPotion",
+          "graphic": 3853,
+          "cliloc": 1041333
+        },
+        {
+          "type": "GreaterConfusionBlastPotion",
+          "graphic": 3846,
+          "cliloc": 1072109,
+          "hue": 1165
+        },
+        {
+          "type": "GreaterConflagrationPotion",
+          "graphic": 3846,
+          "cliloc": 1072098,
+          "hue": 1161
+        }
+      ],
+      "greater": [
+        {
+          "type": "TotalRefreshPotion",
+          "graphic": 3851,
+          "cliloc": 1041327
+        },
+        {
+          "type": "GreaterAgilityPotion",
+          "graphic": 3848,
+          "cliloc": 1041319
+        },
+        {
+          "type": "GreaterStrengthPotion",
+          "graphic": 3849,
+          "cliloc": 1041321
+        }
+      ],
+      "lesser": [
+        {
+          "type": "LesserHealPotion",
+          "graphic": 3852,
+          "cliloc": 1041328
+        },
+        {
+          "type": "LesserCurePotion",
+          "graphic": 3847,
+          "cliloc": 1041315
+        },
+        {
+          "type": "LesserPoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041322
+        },
+        {
+          "type": "LesserExplosionPotion",
+          "graphic": 3853,
+          "cliloc": 1041331
+        }
+      ],
+      "regular": [
+        {
+          "type": "RefreshPotion",
+          "graphic": 3851,
+          "cliloc": 1041326
+        },
+        {
+          "type": "HealPotion",
+          "graphic": 3852,
+          "cliloc": 1041329
+        },
+        {
+          "type": "CurePotion",
+          "graphic": 3847,
+          "cliloc": 1041316
+        }
+      ],
+      "toxic": [
+        {
+          "type": "PoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041323
+        },
+        {
+          "type": "GreaterPoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041324
+        },
+        {
+          "type": "ParasiticPotion",
+          "graphic": 3850,
+          "cliloc": 1072848,
+          "hue": 380
+        },
+        {
+          "type": "DarkglowPotion",
+          "graphic": 3850,
+          "cliloc": 1072849,
+          "hue": 150
+        },
+        {
+          "type": "DeadlyPoisonPotion",
+          "graphic": 3850,
+          "cliloc": 1041325
+        }
+      ]
+    }
+  },
+  "Carpentry": {
+    "small": {
+      "smalls": [
+        {
+          "type": "FootStool",
+          "graphic": 2910
+        },
+        {
+          "type": "BarrelStaves",
+          "graphic": 7857
+        },
+        {
+          "type": "BarrelLid",
+          "graphic": 7608
+        },
+        {
+          "type": "Stool",
+          "graphic": 2602
+        },
+        {
+          "type": "GnarledStaff",
+          "graphic": 5112
+        },
+        {
+          "type": "QuarterStaff",
+          "graphic": 3721
+        },
+        {
+          "type": "ShepherdsCrook",
+          "graphic": 3713
+        },
+        {
+          "type": "Tetsubo",
+          "graphic": 10150
+        },
+        {
+          "type": "Bokuto",
+          "graphic": 10152
+        },
+        {
+          "type": "WoodenBox",
+          "graphic": 2474
+        },
+        {
+          "type": "SmallCrate",
+          "graphic": 2473,
+          "cliloc": 1015093
+        },
+        {
+          "type": "MediumCrate",
+          "graphic": 3647,
+          "cliloc": 1015094
+        },
+        {
+          "type": "LargeCrate",
+          "graphic": 3644,
+          "cliloc": 1015096
+        },
+        {
+          "type": "WoodenChest",
+          "graphic": 3651
+        },
+        {
+          "type": "EmptyBookcase",
+          "graphic": 2718
+        },
+        {
+          "type": "WoodenBench",
+          "graphic": 2861
+        },
+        {
+          "type": "WoodenThrone",
+          "graphic": 2862,
+          "cliloc": 1015082
+        },
+        {
+          "type": "TallCabinet",
+          "graphic": 10261
+        },
+        {
+          "type": "ShortCabinet",
+          "graphic": 10263
+        },
+        {
+          "type": "RedArmoire",
+          "graphic": 10327
+        },
+        {
+          "type": "ElegantArmoire",
+          "graphic": 10329
+        },
+        {
+          "type": "MapleArmoire",
+          "graphic": 10331
+        },
+        {
+          "type": "CherryArmoire",
+          "graphic": 10333
+        },
+        {
+          "type": "LapHarp",
+          "graphic": 3762
+        },
+        {
+          "type": "Lute",
+          "graphic": 3763
+        },
+        {
+          "type": "Drums",
+          "graphic": 3740
+        },
+        {
+          "type": "Harp",
+          "graphic": 3761
+        },
+        {
+          "type": "PlainWoodenChest",
+          "graphic": 10251
+        },
+        {
+          "type": "OrnateWoodenChest",
+          "graphic": 10253
+        },
+        {
+          "type": "GildedWoodenChest",
+          "graphic": 10255
+        },
+        {
+          "type": "WoodenFootLocker",
+          "graphic": 10257
+        },
+        {
+          "type": "FinishedWoodenChest",
+          "graphic": 10259
+        },
+        {
+          "type": "WildStaff",
+          "graphic": 11557,
+          "cliloc": 1031557
+        },
+        {
+          "type": "ArcanistsWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073549
+        },
+        {
+          "type": "AncientWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073550
+        },
+        {
+          "type": "ThornedWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073551
+        },
+        {
+          "type": "HardenedWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073552
+        }
+      ]
+    },
+    "large": {
+      "armoire": [
+        {
+          "type": "RedArmoire",
+          "graphic": 10327
+        },
+        {
+          "type": "ElegantArmoire",
+          "graphic": 10329
+        },
+        {
+          "type": "MapleArmoire",
+          "graphic": 10331
+        },
+        {
+          "type": "CherryArmoire",
+          "graphic": 10333
+        }
+      ],
+      "cabinets": [
+        {
+          "type": "TallCabinet",
+          "graphic": 10261
+        },
+        {
+          "type": "ShortCabinet",
+          "graphic": 10263
+        }
+      ],
+      "chests": [
+        {
+          "type": "PlainWoodenChest",
+          "graphic": 10251
+        },
+        {
+          "type": "OrnateWoodenChest",
+          "graphic": 10253
+        },
+        {
+          "type": "GildedWoodenChest",
+          "graphic": 10255
+        },
+        {
+          "type": "WoodenFootLocker",
+          "graphic": 10257
+        },
+        {
+          "type": "FinishedWoodenChest",
+          "graphic": 10259
+        }
+      ],
+      "elvenweapons": [
+        {
+          "type": "WildStaff",
+          "graphic": 11557,
+          "cliloc": 1031557
+        },
+        {
+          "type": "ArcanistsWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073549
+        },
+        {
+          "type": "AncientWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073550
+        },
+        {
+          "type": "ThornedWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073551
+        },
+        {
+          "type": "HardenedWildStaff",
+          "graphic": 11557,
+          "cliloc": 1073552
+        }
+      ],
+      "instruments": [
+        {
+          "type": "LapHarp",
+          "graphic": 3762
+        },
+        {
+          "type": "Lute",
+          "graphic": 3763
+        },
+        {
+          "type": "Drums",
+          "graphic": 3740
+        },
+        {
+          "type": "Harp",
+          "graphic": 3761
+        }
+      ],
+      "weapons": [
+        {
+          "type": "GnarledStaff",
+          "graphic": 5112
+        },
+        {
+          "type": "QuarterStaff",
+          "graphic": 3721
+        },
+        {
+          "type": "ShepherdsCrook",
+          "graphic": 3713
+        },
+        {
+          "type": "Tetsubo",
+          "graphic": 10150
+        },
+        {
+          "type": "Bokuto",
+          "graphic": 10152
+        }
+      ],
+      "woodfurniture": [
+        {
+          "type": "WoodenBox",
+          "graphic": 2474
+        },
+        {
+          "type": "EmptyBookcase",
+          "graphic": 2718
+        },
+        {
+          "type": "WoodenBench",
+          "graphic": 2861
+        },
+        {
+          "type": "WoodenThrone",
+          "graphic": 2862,
+          "cliloc": 1015082
+        }
+      ]
+    }
+  },
+  "Cooking": {
+    "small": {
+      "regular": [
+        {
+          "type": "EnchantedApple",
+          "graphic": 12248,
+          "cliloc": 1072952,
+          "hue": 1160
+        },
+        {
+          "type": "TribalPaint",
+          "graphic": 2540,
+          "cliloc": 1040000,
+          "hue": 2101
+        },
+        {
+          "type": "GrapesOfWrath",
+          "graphic": 12247,
+          "cliloc": 1072953,
+          "hue": 1154
+        },
+        {
+          "type": "EggBomb",
+          "graphic": 10248
+        },
+        {
+          "type": "CookedBird",
+          "graphic": 2487
+        },
+        {
+          "type": "FishSteak",
+          "graphic": 2427
+        },
+        {
+          "type": "FriedEggs",
+          "graphic": 2486
+        },
+        {
+          "type": "LambLeg",
+          "graphic": 5642
+        },
+        {
+          "type": "Ribs",
+          "graphic": 2546
+        }
+      ],
+      "smalls": [
+        {
+          "type": "SweetCocoaButter",
+          "graphic": 4157,
+          "cliloc": 1156401
+        },
+        {
+          "type": "SackFlour",
+          "graphic": 4153
+        },
+        {
+          "type": "Dough",
+          "graphic": 4157
+        },
+        {
+          "type": "UnbakedFruitPie",
+          "graphic": 4162,
+          "cliloc": 1041334
+        },
+        {
+          "type": "UnbakedPeachCobbler",
+          "graphic": 4162,
+          "cliloc": 1041335
+        },
+        {
+          "type": "UnbakedApplePie",
+          "graphic": 4162,
+          "cliloc": 1041336
+        },
+        {
+          "type": "UnbakedPumpkinPie",
+          "graphic": 4162,
+          "cliloc": 1041342
+        },
+        {
+          "type": "Cookies",
+          "graphic": 5643
+        },
+        {
+          "type": "Cake",
+          "graphic": 2537
+        },
+        {
+          "type": "Muffins",
+          "graphic": 2539
+        },
+        {
+          "type": "ThreeTieredCake",
+          "graphic": 19363,
+          "cliloc": 1098235
+        },
+        {
+          "type": "MisoSoup",
+          "graphic": 10317
+        },
+        {
+          "type": "WhiteMisoSoup",
+          "graphic": 10318
+        },
+        {
+          "type": "RedMisoSoup",
+          "graphic": 10319
+        },
+        {
+          "type": "AwaseMisoSoup",
+          "graphic": 10320
+        },
+        {
+          "type": "WasabiClumps",
+          "graphic": 9451
+        },
+        {
+          "type": "SushiRolls",
+          "graphic": 10302
+        },
+        {
+          "type": "SushiPlatter",
+          "graphic": 10304
+        },
+        {
+          "type": "GreenTea",
+          "graphic": 10316
+        },
+        {
+          "type": "SweetDough",
+          "graphic": 4157,
+          "cliloc": 1041340,
+          "hue": 150
+        },
+        {
+          "type": "CakeMix",
+          "graphic": 4159,
+          "cliloc": 1041002
+        },
+        {
+          "type": "CookieMix",
+          "graphic": 4159
+        },
+        {
+          "type": "UnbakedQuiche",
+          "graphic": 4162,
+          "cliloc": 1041339
+        },
+        {
+          "type": "UnbakedMeatPie",
+          "graphic": 4162,
+          "cliloc": 1041338
+        },
+        {
+          "type": "UncookedSausagePizza",
+          "graphic": 4227,
+          "cliloc": 1041337
+        },
+        {
+          "type": "UncookedCheesePizza",
+          "graphic": 4227,
+          "cliloc": 1041341
+        },
+        {
+          "type": "Quiche",
+          "graphic": 4161,
+          "cliloc": 1041345
+        },
+        {
+          "type": "MeatPie",
+          "graphic": 4161,
+          "cliloc": 1041347
+        },
+        {
+          "type": "SausagePizza",
+          "graphic": 4160,
+          "cliloc": 1044517
+        },
+        {
+          "type": "CheesePizza",
+          "graphic": 4160,
+          "cliloc": 1044516
+        },
+        {
+          "type": "FruitPie",
+          "graphic": 4161,
+          "cliloc": 1041346
+        },
+        {
+          "type": "PeachCobbler",
+          "graphic": 4161,
+          "cliloc": 1041344
+        },
+        {
+          "type": "ApplePie",
+          "graphic": 4161,
+          "cliloc": 1041343
+        },
+        {
+          "type": "PumpkinPie",
+          "graphic": 4161,
+          "cliloc": 1041348
+        },
+        {
+          "type": "ChickenLeg",
+          "graphic": 5640
+        }
+      ]
+    },
+    "large": {
+      "barbeque": [
+        {
+          "type": "CookedBird",
+          "graphic": 2487
+        },
+        {
+          "type": "FishSteak",
+          "graphic": 2427
+        },
+        {
+          "type": "FriedEggs",
+          "graphic": 2486
+        },
+        {
+          "type": "LambLeg",
+          "graphic": 5642
+        },
+        {
+          "type": "Ribs",
+          "graphic": 2546
+        }
+      ],
+      "dough": [
+        {
+          "type": "SweetCocoaButter",
+          "graphic": 4157,
+          "cliloc": 1156401
+        },
+        {
+          "type": "SackFlour",
+          "graphic": 4153
+        },
+        {
+          "type": "Dough",
+          "graphic": 4157
+        }
+      ],
+      "fruits": [
+        {
+          "type": "EnchantedApple",
+          "graphic": 12248,
+          "cliloc": 1072952,
+          "hue": 1160
+        },
+        {
+          "type": "TribalPaint",
+          "graphic": 2540,
+          "cliloc": 1040000,
+          "hue": 2101
+        },
+        {
+          "type": "WrathGrapes",
+          "graphic": 12247,
+          "cliloc": 1072953,
+          "hue": 1154
+        },
+        {
+          "type": "EggBomb",
+          "graphic": 10248
+        }
+      ],
+      "miso": [
+        {
+          "type": "MisoSoup",
+          "graphic": 10317
+        },
+        {
+          "type": "WhiteMisoSoup",
+          "graphic": 10318
+        },
+        {
+          "type": "RedMisoSoup",
+          "graphic": 10319
+        },
+        {
+          "type": "AwaseMisoSoup",
+          "graphic": 10320
+        }
+      ],
+      "sushi": [
+        {
+          "type": "WasabiClumps",
+          "graphic": 9451
+        },
+        {
+          "type": "SushiRolls",
+          "graphic": 10302
+        },
+        {
+          "type": "SushiPlatter",
+          "graphic": 10304
+        },
+        {
+          "type": "GreenTea",
+          "graphic": 10316
+        }
+      ],
+      "sweets": [
+        {
+          "type": "Cookies",
+          "graphic": 5643
+        },
+        {
+          "type": "Cake",
+          "graphic": 2537
+        },
+        {
+          "type": "Muffins",
+          "graphic": 2539
+        },
+        {
+          "type": "ThreeTieredCake",
+          "graphic": 19363,
+          "cliloc": 1098235
+        }
+      ],
+      "unbakedpies": [
+        {
+          "type": "UnbakedFruitPie",
+          "graphic": 4162,
+          "cliloc": 1041334
+        },
+        {
+          "type": "UnbakedPeachCobbler",
+          "graphic": 4162,
+          "cliloc": 1041335
+        },
+        {
+          "type": "UnbakedApplePie",
+          "graphic": 4162,
+          "cliloc": 1041336
+        },
+        {
+          "type": "UnbakedPumpkinPie",
+          "graphic": 4162,
+          "cliloc": 1041342
+        }
+      ]
+    }
+  },
+  "Fletching": {
+    "small": {
+      "regular": [
+        {
+          "type": "Arrow",
+          "graphic": 3902
+        },
+        {
+          "type": "Bolt",
+          "graphic": 7163
+        },
+        {
+          "type": "Kindling",
+          "graphic": 3553
+        },
+        {
+          "type": "Shaft",
+          "graphic": 7124
+        }
+      ],
+      "smalls": [
+        {
+          "type": "Bow",
+          "graphic": 5042
+        },
+        {
+          "type": "CompositeBow",
+          "graphic": 9932
+        },
+        {
+          "type": "Yumi",
+          "graphic": 10224
+        },
+        {
+          "type": "Crossbow",
+          "graphic": 3919
+        },
+        {
+          "type": "HeavyCrossbow",
+          "graphic": 5117
+        },
+        {
+          "type": "RepeatingCrossbow",
+          "graphic": 9933
+        },
+        {
+          "type": "MagicalShortbow",
+          "graphic": 11551
+        },
+        {
+          "type": "RangersShortbow",
+          "graphic": 11551,
+          "cliloc": 1073509
+        },
+        {
+          "type": "LightweightShortbow",
+          "graphic": 11551,
+          "cliloc": 1073510
+        },
+        {
+          "type": "MysticalShortbow",
+          "graphic": 11551,
+          "cliloc": 1073511
+        },
+        {
+          "type": "AssassinsShortbow",
+          "graphic": 11551,
+          "cliloc": 1073512
+        },
+        {
+          "type": "ElvenCompositeLongbow",
+          "graphic": 11550
+        },
+        {
+          "type": "BarbedLongbow",
+          "graphic": 11550,
+          "cliloc": 1073505
+        },
+        {
+          "type": "SlayerLongbow",
+          "graphic": 11550,
+          "cliloc": 1073506
+        },
+        {
+          "type": "FrozenLongbow",
+          "graphic": 11550,
+          "cliloc": 1073507
+        },
+        {
+          "type": "LongbowOfMight",
+          "graphic": 11550,
+          "cliloc": 1073508
+        }
+      ]
+    },
+    "large": {
+      "ammunition": [
+        {
+          "type": "Arrow",
+          "graphic": 3902
+        },
+        {
+          "type": "Bolt",
+          "graphic": 7163
+        }
+      ],
+      "elvenbows1": [
+        {
+          "type": "MagicalShortbow",
+          "graphic": 11551
+        },
+        {
+          "type": "RangersShortbow",
+          "graphic": 11551,
+          "cliloc": 1073509
+        },
+        {
+          "type": "LightweightShortbow",
+          "graphic": 11551,
+          "cliloc": 1073510
+        },
+        {
+          "type": "MysticalShortbow",
+          "graphic": 11551,
+          "cliloc": 1073511
+        },
+        {
+          "type": "AssassinsShortbow",
+          "graphic": 11551,
+          "cliloc": 1073512
+        }
+      ],
+      "elvenbows2": [
+        {
+          "type": "ElvenCompositeLongbow",
+          "graphic": 11550
+        },
+        {
+          "type": "BarbedLongbow",
+          "graphic": 11550,
+          "cliloc": 1073505
+        },
+        {
+          "type": "SlayerLongbow",
+          "graphic": 11550,
+          "cliloc": 1073506
+        },
+        {
+          "type": "FrozenLongbow",
+          "graphic": 11550,
+          "cliloc": 1073507
+        },
+        {
+          "type": "LongbowOfMight",
+          "graphic": 11550,
+          "cliloc": 1073508
+        }
+      ],
+      "humanbows1": [
+        {
+          "type": "Bow",
+          "graphic": 5042
+        },
+        {
+          "type": "CompositeBow",
+          "graphic": 9932
+        },
+        {
+          "type": "Yumi",
+          "graphic": 10224
+        }
+      ],
+      "humanbows2": [
+        {
+          "type": "Crossbow",
+          "graphic": 3919
+        },
+        {
+          "type": "HeavyCrossbow",
+          "graphic": 5117
+        },
+        {
+          "type": "RepeatingCrossbow",
+          "graphic": 9933
+        }
+      ]
+    }
+  },
+  "Inscription": {
+    "small": {
+      "smalls": [
+        {
+          "type": "ReactiveArmorScroll",
+          "graphic": 7981
+        },
+        {
+          "type": "ClumsyScroll",
+          "graphic": 7982
+        },
+        {
+          "type": "CreateFoodScroll",
+          "graphic": 7983
+        },
+        {
+          "type": "FeeblemindScroll",
+          "graphic": 7984
+        },
+        {
+          "type": "HealScroll",
+          "graphic": 7985
+        },
+        {
+          "type": "MagicArrowScroll",
+          "graphic": 7986
+        },
+        {
+          "type": "NightSightScroll",
+          "graphic": 7987
+        },
+        {
+          "type": "WeakenScroll",
+          "graphic": 7988
+        },
+        {
+          "type": "AgilityScroll",
+          "graphic": 7989
+        },
+        {
+          "type": "CunningScroll",
+          "graphic": 7990
+        },
+        {
+          "type": "CureScroll",
+          "graphic": 7991
+        },
+        {
+          "type": "HarmScroll",
+          "graphic": 7992
+        },
+        {
+          "type": "MagicTrapScroll",
+          "graphic": 7993
+        },
+        {
+          "type": "MagicUntrapScroll",
+          "graphic": 7994
+        },
+        {
+          "type": "ProtectionScroll",
+          "graphic": 7995
+        },
+        {
+          "type": "StrengthScroll",
+          "graphic": 7996
+        },
+        {
+          "type": "BlessScroll",
+          "graphic": 7997
+        },
+        {
+          "type": "FireballScroll",
+          "graphic": 7998
+        },
+        {
+          "type": "MagicLockScroll",
+          "graphic": 7999
+        },
+        {
+          "type": "PoisonScroll",
+          "graphic": 8000
+        },
+        {
+          "type": "TelekinisisScroll",
+          "graphic": 8001
+        },
+        {
+          "type": "TeleportScroll",
+          "graphic": 8002
+        },
+        {
+          "type": "UnlockScroll",
+          "graphic": 8003
+        },
+        {
+          "type": "WallOfStoneScroll",
+          "graphic": 8004
+        },
+        {
+          "type": "ArchCureScroll",
+          "graphic": 8005
+        },
+        {
+          "type": "ArchProtectionScroll",
+          "graphic": 8006
+        },
+        {
+          "type": "CurseScroll",
+          "graphic": 8007
+        },
+        {
+          "type": "FireFieldScroll",
+          "graphic": 8008
+        },
+        {
+          "type": "GreaterHealScroll",
+          "graphic": 8009
+        },
+        {
+          "type": "LightningScroll",
+          "graphic": 8010
+        },
+        {
+          "type": "ManaDrainScroll",
+          "graphic": 8011
+        },
+        {
+          "type": "RecallScroll",
+          "graphic": 8012
+        },
+        {
+          "type": "BladeSpiritsScroll",
+          "graphic": 8013
+        },
+        {
+          "type": "DispelFieldScroll",
+          "graphic": 8014
+        },
+        {
+          "type": "IncognitoScroll",
+          "graphic": 8015
+        },
+        {
+          "type": "MagicReflectScroll",
+          "graphic": 8016
+        },
+        {
+          "type": "MindBlastScroll",
+          "graphic": 8017
+        },
+        {
+          "type": "ParalyzeScroll",
+          "graphic": 8018
+        },
+        {
+          "type": "PoisonFieldScroll",
+          "graphic": 8019
+        },
+        {
+          "type": "SummonCreatureScroll",
+          "graphic": 8020
+        },
+        {
+          "type": "DispelScroll",
+          "graphic": 8021
+        },
+        {
+          "type": "EnergyBoltScroll",
+          "graphic": 8022
+        },
+        {
+          "type": "ExplosionScroll",
+          "graphic": 8023
+        },
+        {
+          "type": "InvisibilityScroll",
+          "graphic": 8024
+        },
+        {
+          "type": "MarkScroll",
+          "graphic": 8025
+        },
+        {
+          "type": "MassCurseScroll",
+          "graphic": 8026
+        },
+        {
+          "type": "ParalyzeFieldScroll",
+          "graphic": 8027
+        },
+        {
+          "type": "RevealScroll",
+          "graphic": 8028
+        },
+        {
+          "type": "ChainLightningScroll",
+          "graphic": 8029
+        },
+        {
+          "type": "EnergyFieldScroll",
+          "graphic": 8030
+        },
+        {
+          "type": "FlameStrikeScroll",
+          "graphic": 8031
+        },
+        {
+          "type": "GateTravelScroll",
+          "graphic": 8032
+        },
+        {
+          "type": "ManaVampireScroll",
+          "graphic": 8033
+        },
+        {
+          "type": "MassDispelScroll",
+          "graphic": 8034
+        },
+        {
+          "type": "MeteorSwarmScroll",
+          "graphic": 8035
+        },
+        {
+          "type": "PolymorphScroll",
+          "graphic": 8036
+        },
+        {
+          "type": "EarthquakeScroll",
+          "graphic": 8037
+        },
+        {
+          "type": "EnergyVortexScroll",
+          "graphic": 8038
+        },
+        {
+          "type": "ResurrectionScroll",
+          "graphic": 8039
+        },
+        {
+          "type": "SummonAirElementalScroll",
+          "graphic": 8040
+        },
+        {
+          "type": "SummonDaemonScroll",
+          "graphic": 8041
+        },
+        {
+          "type": "SummonEarthElementalScroll",
+          "graphic": 8042
+        },
+        {
+          "type": "SummonFireElementalScroll",
+          "graphic": 8043
+        },
+        {
+          "type": "SummonWaterElementalScroll",
+          "graphic": 8044
+        },
+        {
+          "type": "AnimateDeadScroll",
+          "graphic": 8800
+        },
+        {
+          "type": "BloodOathScroll",
+          "graphic": 8801
+        },
+        {
+          "type": "CorpseSkinScroll",
+          "graphic": 8802
+        },
+        {
+          "type": "CurseWeaponScroll",
+          "graphic": 8803
+        },
+        {
+          "type": "EvilOmenScroll",
+          "graphic": 8804
+        },
+        {
+          "type": "HorrificBeastScroll",
+          "graphic": 8805
+        },
+        {
+          "type": "LichFormScroll",
+          "graphic": 8806
+        },
+        {
+          "type": "MindRotScroll",
+          "graphic": 8807
+        },
+        {
+          "type": "PainSpikeScroll",
+          "graphic": 8808
+        },
+        {
+          "type": "PoisonStrikeScroll",
+          "graphic": 8809
+        },
+        {
+          "type": "StrangleScroll",
+          "graphic": 8810
+        },
+        {
+          "type": "SummonFamiliarScroll",
+          "graphic": 8811
+        },
+        {
+          "type": "VampiricEmbraceScroll",
+          "graphic": 8812
+        },
+        {
+          "type": "VengefulSpiritScroll",
+          "graphic": 8813
+        },
+        {
+          "type": "WitherScroll",
+          "graphic": 8814
+        },
+        {
+          "type": "WraithFormScroll",
+          "graphic": 8815
+        },
+        {
+          "type": "Spellbook",
+          "graphic": 3834
+        },
+        {
+          "type": "NecromancerSpellbook",
+          "graphic": 8787
+        },
+        {
+          "type": "Runebook",
+          "graphic": 8901
+        },
+        {
+          "type": "RunicAtlas",
+          "graphic": 39958,
+          "cliloc": 1156443
+        }
+      ]
+    },
+    "large": {
+      "books": [
+        {
+          "type": "Spellbook",
+          "graphic": 3834
+        },
+        {
+          "type": "NecromancerSpellbook",
+          "graphic": 8787
+        },
+        {
+          "type": "Runebook",
+          "graphic": 8901
+        },
+        {
+          "type": "RunicAtlas",
+          "graphic": 39958,
+          "cliloc": 1156443
+        }
+      ],
+      "circle1": [
+        {
+          "type": "ClumsyScroll",
+          "graphic": 7982
+        },
+        {
+          "type": "FeeblemindScroll",
+          "graphic": 7984
+        },
+        {
+          "type": "WeakenScroll",
+          "graphic": 7988
+        }
+      ],
+      "circle1and2": [
+        {
+          "type": "HealScroll",
+          "graphic": 7985
+        },
+        {
+          "type": "AgilityScroll",
+          "graphic": 7989
+        },
+        {
+          "type": "CunningScroll",
+          "graphic": 7990
+        },
+        {
+          "type": "CureScroll",
+          "graphic": 7991
+        },
+        {
+          "type": "StrengthScroll",
+          "graphic": 7996
+        }
+      ],
+      "circle4": [
+        {
+          "type": "CurseScroll",
+          "graphic": 8007
+        },
+        {
+          "type": "GreaterHealScroll",
+          "graphic": 8009
+        },
+        {
+          "type": "RecallScroll",
+          "graphic": 8012
+        }
+      ],
+      "circle5": [
+        {
+          "type": "BladeSpiritsScroll",
+          "graphic": 8013
+        },
+        {
+          "type": "DispelFieldScroll",
+          "graphic": 8014
+        },
+        {
+          "type": "MagicReflectScroll",
+          "graphic": 8016
+        },
+        {
+          "type": "ParalyzeScroll",
+          "graphic": 8018
+        },
+        {
+          "type": "SummonCreatureScroll",
+          "graphic": 8020
+        }
+      ],
+      "circle7": [
+        {
+          "type": "ChainLightningScroll",
+          "graphic": 8029
+        },
+        {
+          "type": "FlameStrikeScroll",
+          "graphic": 8031
+        },
+        {
+          "type": "ManaVampireScroll",
+          "graphic": 8033
+        },
+        {
+          "type": "MeteorSwarmScroll",
+          "graphic": 8035
+        },
+        {
+          "type": "PolymorphScroll",
+          "graphic": 8036
+        }
+      ],
+      "circle8": [
+        {
+          "type": "SummonAirElementalScroll",
+          "graphic": 8040
+        },
+        {
+          "type": "SummonDaemonScroll",
+          "graphic": 8041
+        },
+        {
+          "type": "SummonEarthElementalScroll",
+          "graphic": 8042
+        },
+        {
+          "type": "SummonFireElementalScroll",
+          "graphic": 8043
+        },
+        {
+          "type": "SummonWaterElementalScroll",
+          "graphic": 8044
+        }
+      ],
+      "necromancy1": [
+        {
+          "type": "BloodOathScroll",
+          "graphic": 8801
+        },
+        {
+          "type": "CorpseSkinScroll",
+          "graphic": 8802
+        },
+        {
+          "type": "CurseWeaponScroll",
+          "graphic": 8803
+        },
+        {
+          "type": "EvilOmenScroll",
+          "graphic": 8804
+        },
+        {
+          "type": "PainSpikeScroll",
+          "graphic": 8808
+        }
+      ],
+      "necromancy2": [
+        {
+          "type": "AnimateDeadScroll",
+          "graphic": 8800
+        },
+        {
+          "type": "HorrificBeastScroll",
+          "graphic": 8805
+        },
+        {
+          "type": "MindRotScroll",
+          "graphic": 8807
+        },
+        {
+          "type": "SummonFamiliarScroll",
+          "graphic": 8811
+        }
+      ],
+      "necromancy3": [
+        {
+          "type": "PoisonStrikeScroll",
+          "graphic": 8809
+        },
+        {
+          "type": "StrangleScroll",
+          "graphic": 8810
+        },
+        {
+          "type": "WitherScroll",
+          "graphic": 8814
+        }
+      ]
+    }
+  },
+  "Tinkering": {
+    "small": {
+      "regular": [
+        {
+          "type": "Gears",
+          "graphic": 4179
+        },
+        {
+          "type": "Axle",
+          "graphic": 4187
+        },
+        {
+          "type": "Springs",
+          "graphic": 4189
+        },
+        {
+          "type": "AxleGears",
+          "graphic": 4177
+        },
+        {
+          "type": "ClockParts",
+          "graphic": 4175
+        },
+        {
+          "type": "Clock",
+          "graphic": 4171
+        },
+        {
+          "type": "PotionKeg",
+          "graphic": 6464
+        },
+        {
+          "type": "ClockFrame",
+          "graphic": 4173
+        },
+        {
+          "type": "MetalContainerEngraver",
+          "graphic": 7864,
+          "cliloc": 1072154,
+          "hue": 1165
+        },
+        {
+          "type": "Hinge",
+          "graphic": 4181,
+          "cliloc": 1011202
+        },
+        {
+          "type": "SextantParts",
+          "graphic": 4185
+        }
+      ],
+      "smalls": [
+        {
+          "type": "GoldRing",
+          "graphic": 4234,
+          "cliloc": 1011207
+        },
+        {
+          "type": "GoldBracelet",
+          "graphic": 4230,
+          "cliloc": 1011219
+        },
+        {
+          "type": "GoldEarrings",
+          "graphic": 4231,
+          "cliloc": 1011208
+        },
+        {
+          "type": "KeyRing",
+          "graphic": 4113
+        },
+        {
+          "type": "Key",
+          "graphic": 4112
+        },
+        {
+          "type": "Globe",
+          "graphic": 4167
+        },
+        {
+          "type": "Spyglass",
+          "graphic": 5365
+        },
+        {
+          "type": "BarrelTap",
+          "graphic": 4100
+        },
+        {
+          "type": "BarrelHoops",
+          "graphic": 4321
+        },
+        {
+          "type": "MortarPestle",
+          "graphic": 3739
+        },
+        {
+          "type": "SmithyHammer",
+          "graphic": 5091
+        },
+        {
+          "type": "Skillet",
+          "graphic": 2431,
+          "cliloc": 1044567
+        },
+        {
+          "type": "SewingKit",
+          "graphic": 3997
+        },
+        {
+          "type": "FletcherTools",
+          "graphic": 4130
+        },
+        {
+          "type": "ButcherKnife",
+          "graphic": 5110
+        },
+        {
+          "type": "SpoonLeft",
+          "graphic": 2552
+        },
+        {
+          "type": "ForkLeft",
+          "graphic": 2548
+        },
+        {
+          "type": "Plate",
+          "graphic": 2519
+        },
+        {
+          "type": "KnifeLeft",
+          "graphic": 2550
+        },
+        {
+          "type": "Goblet",
+          "graphic": 2458
+        },
+        {
+          "type": "PewterMug",
+          "graphic": 4095
+        },
+        {
+          "type": "Clippers",
+          "graphic": 3580,
+          "cliloc": 1112117
+        },
+        {
+          "type": "Tongs",
+          "graphic": 4027
+        },
+        {
+          "type": "SledgeHammer",
+          "graphic": 4021
+        },
+        {
+          "type": "Saw",
+          "graphic": 4148
+        },
+        {
+          "type": "Froe",
+          "graphic": 4325
+        },
+        {
+          "type": "FlourSifter",
+          "graphic": 4158
+        },
+        {
+          "type": "Nunchaku",
+          "graphic": 10158
+        },
+        {
+          "type": "Hatchet",
+          "graphic": 3907
+        },
+        {
+          "type": "Pickaxe",
+          "graphic": 3718
+        },
+        {
+          "type": "Cleaver",
+          "graphic": 3779
+        },
+        {
+          "type": "Pitchfork",
+          "graphic": 3719
+        },
+        {
+          "type": "Lantern",
+          "graphic": 2597
+        },
+        {
+          "type": "Candelabra",
+          "graphic": 2599
+        },
+        {
+          "type": "Scales",
+          "graphic": 6226
+        }
+      ]
+    },
+    "large": {
+      "dining": [
+        {
+          "type": "ButcherKnife",
+          "graphic": 5110
+        },
+        {
+          "type": "Spoon",
+          "graphic": 2552
+        },
+        {
+          "type": "Fork",
+          "graphic": 2548
+        },
+        {
+          "type": "Plate",
+          "graphic": 2519
+        },
+        {
+          "type": "Knife",
+          "graphic": 2550
+        },
+        {
+          "type": "Goblet",
+          "graphic": 2458
+        }
+      ],
+      "jewelry": [
+        {
+          "type": "GoldRing",
+          "graphic": 4234,
+          "cliloc": 1011207
+        },
+        {
+          "type": "GoldBracelet",
+          "graphic": 4230,
+          "cliloc": 1011219
+        },
+        {
+          "type": "GoldEarrings",
+          "graphic": 4231,
+          "cliloc": 1011208
+        }
+      ],
+      "keyglobe": [
+        {
+          "type": "KeyRing",
+          "graphic": 4113
+        },
+        {
+          "type": "Key",
+          "graphic": 4112
+        },
+        {
+          "type": "Globe",
+          "graphic": 4167
+        },
+        {
+          "type": "Spyglass",
+          "graphic": 5365
+        }
+      ],
+      "tools": [
+        {
+          "type": "MortarPestle",
+          "graphic": 3739
+        },
+        {
+          "type": "SmithyHammer",
+          "graphic": 5091
+        },
+        {
+          "type": "Skillet",
+          "graphic": 2431
+        },
+        {
+          "type": "SewingKit",
+          "graphic": 3997
+        },
+        {
+          "type": "FletcherTools",
+          "graphic": 4130
+        }
+      ]
+    }
+  }
+}
