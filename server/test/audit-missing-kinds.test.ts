@@ -295,10 +295,7 @@ describe('what the spawn points of the world ask for', () => {
     const known = new Set(Object.keys(s.world.content.creatures));
     // What the extracted data makes with no script is there too.
     const data = JSON.parse(
-      readFileSync(
-        join(import.meta.dirname, '..', 'content', 'generated', 'creatures.json'),
-        'utf8',
-      ),
+      readFileSync(join(import.meta.dirname, '..', 'content', 'creatures.json'), 'utf8'),
     ) as Record<string, { bodyIds?: number[]; hits?: unknown; damage?: unknown }>;
     const people = [400, 401, 402, 403, 605, 606, 666, 667];
     for (const [name, entry] of Object.entries(data))
@@ -310,7 +307,7 @@ describe('what the spawn points of the world ask for', () => {
       )
         known.add(name.toLowerCase());
     const points = JSON.parse(
-      readFileSync(join(import.meta.dirname, '..', 'content', 'generated', 'spawns.json'), 'utf8'),
+      readFileSync(join(import.meta.dirname, '..', 'content', 'spawns.json'), 'utf8'),
     ) as { name: string; entries: { kind: string }[] }[];
     assert.ok(points.length > 1000, `${points.length} spawn points`);
     const missing = new Set<string>();

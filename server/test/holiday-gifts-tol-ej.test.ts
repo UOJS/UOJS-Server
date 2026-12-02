@@ -22,10 +22,7 @@ import { buildMultiFiles, testTerrain } from './support/terrain.ts';
  * themselves, the chocolate nutcrackers and the recipe book.
  */
 
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const DAY = 86_400_000;
 const COOKING = SKILL_NAMES.indexOf('Cooking');
 

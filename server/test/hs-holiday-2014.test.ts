@@ -32,7 +32,7 @@ const SKILLET = 0x097f,
   MILK_PITCHER = 0x09f0;
 
 const REAL: Content = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
+  join(import.meta.dirname, '..', 'content'),
   createLogger('silent'),
 );
 

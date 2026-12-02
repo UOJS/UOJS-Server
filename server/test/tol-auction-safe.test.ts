@@ -285,10 +285,7 @@ describe('the wall safe', () => {
   });
 
   test('tinkers make its deed from twenty iron ingots, from Time of Legends, and not before', async () => {
-    const real = loadContent(
-      join(import.meta.dirname, '..', 'content', 'generated'),
-      createLogger('silent'),
-    );
+    const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
     const recipe = real.crafts['Tinkering']!.recipes.find((one) => one.label === 'wall safe deed');
     assert.ok(recipe);
     assert.deepEqual(

@@ -3,6 +3,7 @@ import { networkInterfaces } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { ServerContext } from '../network/connection.ts';
 import { checkClientFolder, likelyClientFolders } from '../world/client-folder.ts';
+import { resolveContentDir, suggestedContentDir } from '../world/content.ts';
 import { ERAS, atLeast, eraChangeProblem, eraOf, type EraKey } from '../world/eras.ts';
 import { havenProblem } from '../world/haven.ts';
 import { maginciaProblem } from '../world/magincia.ts';
@@ -23,9 +24,6 @@ import type { ConfigStore } from './settings.ts';
  * who can connect, which its host decides, and is not asked for its folders:
  * the client files and the content are what its host provides.
  */
-
-/** The default location for supplied game data, relative to the server folder. */
-const SUGGESTED_CONTENT = 'content/generated';
 
 /** Where the world keeps how far its setup has come. */
 const STORE = '~onboarding';
@@ -484,11 +482,10 @@ export function buildOnboardingApi(deps: {
               ),
           contentDir,
           content: {
-            found: contentDir !== null && existsSync(join(folderOf(contentDir), 'creatures.json')),
-            // The content extracted into the server folder, where there is some: what to offer when none is set.
-            suggested: existsSync(join(folderOf(SUGGESTED_CONTENT), 'creatures.json'))
-              ? SUGGESTED_CONTENT
-              : null,
+            found:
+              contentDir !== null &&
+              existsSync(join(resolveContentDir(contentDir), 'creatures.json')),
+            suggested: suggestedContentDir(process.cwd()),
             creatures: Object.keys(world.content.creatures).length,
           },
         },

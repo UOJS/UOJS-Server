@@ -27,10 +27,7 @@ import { buildMultiFiles, testTerrain } from './support/terrain.ts';
  */
 
 const ILSHENAR = 2;
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const KINDS = new Set(['zombie', 'nightmarefairy', 'headlesself', 'jackinthebox']);
 const BEASTS = (await bestiary()).filter((kind) => KINDS.has(kind.key));
 

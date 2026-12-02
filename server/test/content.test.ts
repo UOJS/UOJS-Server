@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { ManualClock } from '@uojs/protocol';
 import { createLogger } from '../src/log.ts';
 import { CombatSystem } from './support/engines.ts';
-import { loadContent } from '../src/world/content.ts';
+import { loadContent, suggestedContentDir } from '../src/world/content.ts';
 import { GameLoop } from '../src/world/game-loop.ts';
 import { Mobile, type CharacterRecord } from '../src/world/mobile.ts';
 import { NpcSystem } from './support/engines.ts';
@@ -157,6 +157,22 @@ describe('extracted content', () => {
   });
 
   after(() => rm(dir, { recursive: true, force: true }));
+
+  test('suggests the correct content folder and loads it through a legacy config after the move', async () => {
+    const server = join(dir, 'server');
+    const content = join(server, 'content');
+    const legacy = join(content, 'generated');
+    await mkdir(legacy, { recursive: true });
+    await writeFile(join(legacy, 'creatures.json'), JSON.stringify(CREATURES));
+    assert.equal(suggestedContentDir(server), 'content/generated');
+    assert.ok(loadContent(legacy, log).creatures['greathart']);
+
+    await rename(join(legacy, 'creatures.json'), join(content, 'creatures.json'));
+    await rmdir(legacy);
+
+    assert.equal(suggestedContentDir(server), 'content');
+    assert.ok(loadContent(legacy, log).creatures['greathart']);
+  });
 
   test('without a content folder only the built-in set exists', () => {
     const content = loadContent(null, log);

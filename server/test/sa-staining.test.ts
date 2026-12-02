@@ -27,10 +27,7 @@ interface Crafting {
 type Menu = { cliloc: number; run: () => void }[];
 
 /** The content folder's own recipes, as the extractor wrote them. */
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 
 async function world(era: EraKey = 'sa') {
   const s = scene();

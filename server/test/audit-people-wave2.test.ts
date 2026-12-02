@@ -137,7 +137,7 @@ describe('the people the spawn points name', () => {
     assert.deepEqual(s.scripts.errors, []);
     const known = new Set(Object.keys(s.world.content.creatures));
     const points = JSON.parse(
-      readFileSync(join(import.meta.dirname, '..', 'content', 'generated', 'spawns.json'), 'utf8'),
+      readFileSync(join(import.meta.dirname, '..', 'content', 'spawns.json'), 'utf8'),
     ) as { entries: { kind: string }[] }[];
     assert.ok(points.length > 1000, `${points.length} spawn points`);
     const nobody = new Set<string>();

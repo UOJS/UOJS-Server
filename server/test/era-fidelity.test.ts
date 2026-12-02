@@ -55,10 +55,7 @@ const TONGS = 0x0fbb,
  */
 const REAL: Content = await (async () => {
   const s = scene();
-  s.world.content = loadContent(
-    join(import.meta.dirname, '..', 'content', 'generated'),
-    createLogger('silent'),
-  );
+  s.world.content = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
   s.world.setEra('se', { by: 'a test', backup: null });
   await s.scripts.load(null);
   return s.world.content;

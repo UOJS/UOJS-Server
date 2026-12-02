@@ -11,6 +11,7 @@ import { createServer } from 'node:net';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Logger } from '../log.ts';
+import { suggestedContentDir } from '../world/content.ts';
 import type { Hosted } from './hosted.ts';
 
 /**
@@ -28,8 +29,6 @@ import type { Hosted } from './hosted.ts';
 /** The server folder: where a shard is started from, so its scripts and content are where its config says. */
 const SERVER_DIR = fileURLToPath(new URL('../../', import.meta.url));
 const MAIN = join(SERVER_DIR, 'src', 'main.ts');
-/** Where tools/content-extract puts the content, from the server folder. */
-const DEFAULT_CONTENT = 'content/generated';
 /** Lines of a shard's output kept for the panel, the newest last. */
 const LINES_KEPT = 200;
 /** Stops in a row without being asked within this long: past them, it is left stopped as crashed. */
@@ -256,6 +255,7 @@ export class ShardManager {
         : join(this.root, folder, 'scripts')
       : null;
     if (scripts) mkdirSync(scripts, { recursive: true });
+    const contentDir = suggestedContentDir(SERVER_DIR);
     const config = {
       serverName: name,
       port: options.port,
@@ -273,9 +273,7 @@ export class ShardManager {
           }
         : {}),
       // The content extracted into the server folder, where there is some: without it a world has nothing to place.
-      ...(existsSync(join(SERVER_DIR, DEFAULT_CONTENT, 'creatures.json'))
-        ? { contentDir: DEFAULT_CONTENT }
-        : {}),
+      ...(contentDir === null ? {} : { contentDir }),
     };
     writeFileSync(this.configPath(folder), `${JSON.stringify(config, null, 2)}\n`);
     writeFileSync(this.managerPath(folder), `${JSON.stringify({ enabled: true }, null, 2)}\n`);

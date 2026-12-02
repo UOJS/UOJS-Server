@@ -286,7 +286,7 @@ describe('fish pies', () => {
   test('the sixteen pies are of High Seas in the content folder, of their fish and seasonings', async () => {
     assert.equal(FISH_PIES.length, 16);
     const crafts = JSON.parse(
-      readFileSync(new URL('../content/generated/crafts.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('../content/crafts.json', import.meta.url), 'utf8'),
     ) as Record<string, { recipes: { item: string; since?: string }[] }>;
     const pies = crafts['Cooking']!.recipes.filter((recipe) =>
       FISH_PIES.some((pie) => pie.key.replaceAll(' ', '') === recipe.item.toLowerCase()),

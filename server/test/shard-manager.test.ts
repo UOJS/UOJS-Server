@@ -102,9 +102,7 @@ describe('the login service makes and runs shards', () => {
     // With the content extracted on this machine, where there is some: without it the world has nothing to place.
     assert.equal(
       config.contentDir,
-      existsSync(join(SERVER_FOLDER, 'content', 'generated', 'creatures.json'))
-        ? 'content/generated'
-        : undefined,
+      existsSync(join(SERVER_FOLDER, 'content', 'creatures.json')) ? 'content' : undefined,
     );
     assert.equal(config.port, listed.port);
     assert.equal(config.loginServiceSecret, SECRET);

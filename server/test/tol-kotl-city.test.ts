@@ -60,10 +60,7 @@ import { scene, withLuck, type Scene } from './support/scene.ts';
 const TER_MUR = 5;
 const TINKER_TOOLS = 0x1eb8;
 const skill = (name: string): number => SKILL_NAMES.indexOf(name);
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const KINDS = new Set([
   'kotlautomaton',
   'blackrockautomaton',

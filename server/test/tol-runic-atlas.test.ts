@@ -150,10 +150,7 @@ describe('the runic atlas', () => {
   });
 
   test('a scribe makes it from recipe 800, from Time of Legends', () => {
-    const real = loadContent(
-      join(import.meta.dirname, '..', 'content', 'generated'),
-      createLogger('silent'),
-    );
+    const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
     const recipe = real.crafts['Inscription']!.recipes.find((one) => one.label === 'runic atlas');
     assert.ok(recipe);
     assert.deepEqual([recipe.since, recipe.recipe, recipe.skill], ['tol', 800, [45, 95]]);

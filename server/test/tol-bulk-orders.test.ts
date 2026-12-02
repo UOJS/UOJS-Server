@@ -33,10 +33,7 @@ recordWindows('tol-bulk-orders');
 const GOLD = 0x0eed;
 const REWARD_WINDOW = 0x5000 + 0x2258;
 const skill = (name: string): number => SKILL_NAMES.indexOf(name);
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 
 interface Order {
   trade: string;

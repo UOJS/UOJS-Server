@@ -4728,7 +4728,7 @@ function onboardingShard(data) {
     ? `Found: ${plural(shard.content.creatures, 'creature', 'creatures')} loaded from it.`
     : shard.content.suggested
       ? `None is set. ${without} Game data is available in ${shard.content.suggested}.`
-      : `None is set. ${without} Supply a generated game data folder containing creatures.json.`;
+      : `None is set. ${without} Put the game data in content or specify a folder containing creatures.json.`;
 
   const save = async () => {
     const values = (await api('/api/settings')).values;

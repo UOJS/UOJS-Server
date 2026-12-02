@@ -374,10 +374,7 @@ describe('Exploring the Deep', () => {
 
 describe('Going Gumshoe', () => {
   test('the guide, the epitaphs, the evidence, the parchment and the people’s stories', async () => {
-    const real = loadContent(
-      join(import.meta.dirname, '..', 'content', 'generated'),
-      createLogger('silent'),
-    );
+    const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
     const at = (x: number, y: number, z = 0) => ({ map: TRAMMEL, x, y, z });
     const s = scene();
     for (const map of [

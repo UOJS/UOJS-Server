@@ -241,7 +241,7 @@ describe("the Darkwood set, a carpenter's", () => {
     const { s, being } = await world();
     const hero = s.person(1, 'Hero', 50, 50);
     const crafts = JSON.parse(
-      readFileSync(new URL('../content/generated/crafts.json', import.meta.url), 'utf8'),
+      readFileSync(new URL('../content/crafts.json', import.meta.url), 'utf8'),
     ) as Record<string, { recipes?: { item: string }[] }>;
     const labels = Object.values(crafts)
       .flatMap((trade) => trade.recipes ?? [])

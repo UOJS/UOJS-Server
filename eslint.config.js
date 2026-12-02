@@ -21,7 +21,7 @@ const unused = [
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/', '**/dist/', '.cache/', 'data/', 'server/content/generated/'],
+    ignores: ['**/node_modules/', '**/dist/', '.cache/', 'data/', 'server/content/'],
   },
   {
     files: ['**/*.ts'],

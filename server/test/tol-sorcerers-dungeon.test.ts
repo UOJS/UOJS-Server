@@ -38,10 +38,7 @@ import { buildMultiFiles, testTerrain } from './support/terrain.ts';
 
 const ILSHENAR = 2;
 const HATCHED = new Set(HATCHLINGS.map((kind) => kind.replaceAll(' ', '')));
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const KINDS = new Set([
   // The rooms' troops and leaders, and what a jack o' lantern hatches.
   'zombie',

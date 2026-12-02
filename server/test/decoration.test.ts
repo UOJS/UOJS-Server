@@ -128,7 +128,7 @@ describe("the world's decoration", () => {
 
   test('the stone fountains of Moonglow and the hedge maze stand whole, every piece where the game has it', async () => {
     const real = loadContent(
-      join(import.meta.dirname, '..', 'content', 'generated'),
+      join(import.meta.dirname, '..', 'content'),
       createLogger('silent'),
     ).decoration!;
     const fountains = real.lists.filter((one) => one.type === 'StoneFountainAddon');

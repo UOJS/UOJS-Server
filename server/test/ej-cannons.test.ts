@@ -126,10 +126,8 @@ async function harbour(era: 'hs' | 'ej' = 'ej', realCrafts = false) {
   if (realCrafts)
     s.world.content = {
       ...s.world.content,
-      crafts: loadContent(
-        join(import.meta.dirname, '..', 'content', 'generated'),
-        createLogger('silent'),
-      ).crafts,
+      crafts: loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'))
+        .crafts,
     };
   s.world.tileData = testTerrain().data;
   s.world.map(0).tiles = sea();

@@ -42,7 +42,7 @@ const FISHING = SKILL_NAMES.indexOf('Fishing');
 const CARPENTRY = SKILL_NAMES.indexOf('Carpentry');
 const HATCHET = 0x0f43;
 const CRAFTS = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
+  join(import.meta.dirname, '..', 'content'),
   createLogger('silent'),
 ).crafts;
 

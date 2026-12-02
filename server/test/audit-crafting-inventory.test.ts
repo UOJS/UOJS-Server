@@ -25,10 +25,7 @@ const [CARTOGRAPHY, CARPENTRY, TINKERING] = [
 ];
 const [SAW, BOARD, TINKER_TOOLS] = [0x1034, 0x1bd7, 0x1eb8];
 
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 
 interface Crafting {
   recipes(trade: string): readonly Recipe[];

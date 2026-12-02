@@ -33,10 +33,7 @@ const QUEST_WINDOW = 0x5000 + 0x6d51;
 const ACCEPT = 4;
 const ACCEPT_REWARD = 5;
 const COMPLETE = 8;
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const at = (x: number, y: number, z = 0, map = TRAMMEL) => ({ map, x, y, z });
 
 async function world(era: EraKey = 'ej') {

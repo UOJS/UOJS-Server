@@ -853,10 +853,7 @@ describe('Time of Legends: the Eodonian potions', () => {
 
   test('they are made from recipes 900 to 905 of the content, and none goes in a keg; their plants grow in the villages', async () => {
     const w = await world();
-    const real = loadContent(
-      join(import.meta.dirname, '..', 'content', 'generated'),
-      createLogger('silent'),
-    );
+    const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
     const alchemy = real.crafts['Alchemy']!.recipes;
     for (const potion of POTIONS) {
       const recipe = alchemy.find((one) => one.recipe === potion.recipe);

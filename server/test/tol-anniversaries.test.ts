@@ -25,10 +25,7 @@ import { buildMultiFiles, testTerrain } from './support/terrain.ts';
  * the white leather dye tub and the scroll books.
  */
 
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const DAY = 86_400_000;
 
 async function world(era: EraKey = 'tol') {

@@ -40,7 +40,7 @@ const MAPS: readonly MapDefinition[] = [
 ];
 const KINDS = new Set(['hungrycoconutcrab', 'orc', 'ettin']);
 const CRAFTS = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
+  join(import.meta.dirname, '..', 'content'),
   createLogger('silent'),
 ).crafts;
 const BEASTS = (await bestiary()).filter((kind) => KINDS.has(kind.key));

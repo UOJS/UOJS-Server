@@ -193,7 +193,7 @@ async function realSeas() {
   const s = scene(DEFAULT_MAPS.filter((map) => [0, 1, 4].includes(map.id)));
   loadClientData(s.world, CLIENT!, createLogger('silent'));
   // The game's own creatures where the content folder has been made, the sea's among them; the test's few otherwise, the sea's standing on a skeleton's numbers.
-  const generated = fileURLToPath(new URL('../content/generated', import.meta.url));
+  const generated = fileURLToPath(new URL('../content', import.meta.url));
   const made = existsSync(generated)
     ? loadContent(generated, createLogger('silent')).creatures
     : Object.fromEntries(SEA_KINDS.map((kind) => [kind, s.world.content.creatures['skeleton']!]));

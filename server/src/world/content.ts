@@ -2,7 +2,7 @@ import type { EraKey } from './eras.ts';
 import { forHaven, type Haven } from './haven.ts';
 import { forMagincia, type Magincia } from './magincia.ts';
 import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { Logger } from '../log.ts';
 import { CREATURES, type CreatureDefinition } from './creatures.ts';
 import { Skill } from './skills.ts';
@@ -871,6 +871,30 @@ function creatureFrom(
   };
 }
 
+const CONTENT_DIR = 'content';
+const LEGACY_CONTENT_DIR = 'content/generated';
+
+/** A new shard prefers the current layout and can also use an existing legacy layout. */
+export function suggestedContentDir(serverDir: string): string | null {
+  return (
+    [CONTENT_DIR, LEGACY_CONTENT_DIR].find((dir) =>
+      existsSync(join(serverDir, dir, 'creatures.json')),
+    ) ?? null
+  );
+}
+
+/** Follow the relocated game data when an existing config still names its old folder. */
+export function resolveContentDir(dir: string): string {
+  const folder = resolve(dir);
+  const parent = dirname(folder);
+  return basename(folder) === basename(LEGACY_CONTENT_DIR) &&
+    basename(parent) === CONTENT_DIR &&
+    !existsSync(folder) &&
+    existsSync(join(parent, 'creatures.json'))
+    ? parent
+    : dir;
+}
+
 /** Loads extracted content from a folder over the built-in set. A missing folder or file is not an error. */
 export function loadContent(
   dir: string | null,
@@ -880,6 +904,7 @@ export function loadContent(
 ): Content {
   const content = builtInContent();
   if (!dir) return content;
+  dir = resolveContentDir(dir);
   if (!existsSync(dir)) {
     log.warn(`content folder ${dir} does not exist; using built-in content only`);
     return content;

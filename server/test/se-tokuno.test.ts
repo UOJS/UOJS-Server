@@ -111,7 +111,7 @@ describe("Tokuno's creatures, from Samurai Empire on", () => {
     }
     // Every kind Tokuno's spawns and Samurai Empire's on Malas name has a script, but for later eras' and the quests' and Treasures of Tokuno's own.
     const spawns = JSON.parse(
-      readFileSync(join(GAME_DIR, '..', '..', 'content', 'generated', 'spawns.json'), 'utf8'),
+      readFileSync(join(GAME_DIR, '..', '..', 'content', 'spawns.json'), 'utf8'),
     ) as { map: number; since?: string; entries: { kind: string }[] }[];
     const known = new Set(
       [...all, ...GAME].filter((k) => k.made === 'creature').map((k) => bare(k.key)),

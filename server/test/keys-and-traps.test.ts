@@ -33,7 +33,7 @@ const TINKER_TOOLS = 0x1eb8,
   LOCKPICK = 0x14fc;
 
 const REAL: Content = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
+  join(import.meta.dirname, '..', 'content'),
   createLogger('silent'),
 );
 

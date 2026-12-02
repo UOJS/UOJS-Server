@@ -46,10 +46,7 @@ function laterBy<T>(ms: number, run: () => T): T {
 
 const CHICKENS = ['chicken', 'chickenlizard', 'battlechickenlizard'];
 /** The content folder's recipes, as a whole server has them. */
-const REAL = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const REAL = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 
 /** A world in an era, with the chickens and the content folder's recipes; ready once its first tick is done. */
 async function ready(s: ReturnType<typeof scene>, era: 'sa' | 'ml'): Promise<void> {

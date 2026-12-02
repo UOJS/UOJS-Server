@@ -295,10 +295,7 @@ describe('house add-ons', () => {
 
   test('a carpenter makes the deeds, as ServUO has them for these eras; before Age of Shadows they are blessed', async () => {
     // The content folder's recipes: the deeds are there, and nothing later.
-    const real = loadContent(
-      join(import.meta.dirname, '..', 'content', 'generated'),
-      createLogger('silent'),
-    );
+    const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
     const carpentry = real.crafts['Carpentry']!;
     const labels = carpentry.recipes.map((recipe) => recipe.label);
     for (const deed of [

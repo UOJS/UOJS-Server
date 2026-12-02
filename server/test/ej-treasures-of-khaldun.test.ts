@@ -35,10 +35,7 @@ import { scene, withLuck, type Scene } from './support/scene.ts';
 
 const FELUCCA = 0;
 const TRAMMEL = 1;
-const real = loadContent(
-  join(import.meta.dirname, '..', 'content', 'generated'),
-  createLogger('silent'),
-);
+const real = loadContent(join(import.meta.dirname, '..', 'content'), createLogger('silent'));
 const KINDS = new Set([
   'khalankur',
   'khalankurwarrior',
