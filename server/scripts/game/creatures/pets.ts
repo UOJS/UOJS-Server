@@ -1950,6 +1950,7 @@ export default system(
     // One that must be subdued before it is tamed says so as a blow takes it to a tenth of its health.
     // From Time of Legends a pet does a player half the harm: "All pet damage is now reduced by 30% when targeting players" (Publish
     // 97), and "Increased Pet damage reduction vs Players from 30% to 50%" (Publish 98.1). What is summoned is not a pet.
+    // Apply it here once, after resistances for typed damage and at the same point for direct damage.
     adjust('harm', (target, from, damage) => {
       if (!engine.era.atLeast('tol') || !from || !target.isPlayer) return undefined;
       if (serviceOf(from) === undefined || from.masterSerial === undefined || from.summoned)

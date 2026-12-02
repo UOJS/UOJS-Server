@@ -126,7 +126,7 @@ describe('a fight by the rules of Age of Shadows', () => {
     assert.equal(rules.resisted(being(p), 1), 1);
   });
 
-  test("a creature has its own resistances within its kind's range, and blows of its own kinds; a pet's blow on a player counts half only from Time of Legends", async () => {
+  test("a creature has its own resistances within its kind's range, and blows of its own kinds", async () => {
     const { s, rules, being } = await aos();
     s.scripts.builtin(
       creature('test salamander', {
@@ -156,12 +156,6 @@ describe('a fight by the rules of Age of Shadows', () => {
       ],
       [20, 120],
     );
-    const p = s.person(1, 'P', 30, 30);
-    salamander.npc = { ...salamander.npc!, master: p.serial };
-    const q = s.person(2, 'Q', 32, 30);
-    assert.equal(rules.resisted(being(q), 100, { fire: 100 }, being(salamander)), 100);
-    s.world.setEra('tol', { by: 'a test', backup: null });
-    assert.equal(rules.resisted(being(q), 100, { fire: 100 }, being(salamander)), 50);
   });
 
   test('a parry turns a blow aside whole; otherwise armour takes its knocks and nothing off the blow', async () => {

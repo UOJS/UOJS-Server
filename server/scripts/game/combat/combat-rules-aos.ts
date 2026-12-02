@@ -848,21 +848,13 @@ export default system(
         return dealt;
       },
 
-      /** Each kind's share of the harm, less what the target resists of that kind; never less than one. From Time of Legends, with its pet training, a pet's harm to a player counts half. */
+      /** Each kind's share of the harm, less what the target resists of that kind; never less than one. */
       resisted(target, amount, types = { physical: 100 }, from) {
         let total = 0;
         for (const kind of KINDS) {
           const share = Math.max(0, types[kind] ?? 0);
           if (share > 0) total += (amount * share * (100 - resistOf(target, kind))) / 10000;
         }
-        let dealt = Math.max(1, Math.floor(total));
-        if (
-          from?.masterSerial !== undefined &&
-          !from.isPlayer &&
-          target.isPlayer &&
-          engine.era.atLeast('tol')
-        )
-          dealt = Math.max(1, Math.floor(dealt / 2));
         // Reflect Physical Damage: a share of the physical part, as it landed, goes back to whoever dealt it.
         const physical = Math.max(0, types['physical'] ?? 0);
         const reflect =
@@ -877,7 +869,7 @@ export default system(
           );
           if (back > 0) combat()?.damage(from, back, target);
         }
-        return dealt;
+        return Math.max(1, Math.floor(total));
       },
 
       /** Half of 40000 / ((stamina + 100) * the weapon's speed), rounded down, in seconds (from Samurai Empire on, its own formula: see above): never faster than a second and a quarter. A creature swings at its kind's own pace. */

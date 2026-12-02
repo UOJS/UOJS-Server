@@ -361,21 +361,37 @@ describe("Time of Legends: Publish 96's spells, and Publish 90's others", () => 
 });
 
 describe('Time of Legends: pets (Publishes 97 and 98.1)', () => {
-  test('a pet does a player half the harm; any creature of Grandmaster Wrestling may parry', async () => {
+  test('a pet deals half damage to a player once, for both typed and direct damage', async () => {
     for (const era of ['hs', 'tol'] as const) {
       const { s, being, spawn } = await world(era);
       const master = s.person(1, 'Master', 30, 30);
       const victim = s.person(2, 'Victim', 31, 30);
       const pet = spawn('testfiend', 32);
       s.pets().adopt(s.scripts.being(pet), being(master));
-      assert.equal(
-        s.scripts.engine.adjusted('harm', being(victim), being(pet), 40),
-        era === 'tol' ? 20 : 40,
-        era,
-      );
+      const combat = s.world.services.get('combat') as unknown as {
+        harm(target: Being, amount: number, kinds: { physical: number }, from: Being): void;
+      };
+      const afterPetPenalty = era === 'tol' ? 20 : 40;
+      const before = victim.hits;
+      s.combat.damage(victim, 40, pet);
+      assert.equal(before - victim.hits, afterPetPenalty, `${era}: direct damage`);
+      victim.hits = victim.hitsMax;
+      being(victim).setResistMod('test armour', { physical: 20 });
+      const beforeTyped = victim.hits;
+      combat.harm(being(victim), 40, { physical: 100 }, being(pet));
+      assert.equal(beforeTyped - victim.hits, (afterPetPenalty * 4) / 5, `${era}: typed damage`);
       const wild = spawn('testfiend', 33);
-      assert.equal(s.scripts.engine.adjusted('harm', being(victim), being(wild), 40), 40);
+      victim.hits = victim.hitsMax;
+      const beforeWild = victim.hits;
+      combat.harm(being(victim), 40, { physical: 100 }, being(wild));
+      assert.equal(beforeWild - victim.hits, 32, `${era}: wild creature`);
+    }
+  });
 
+  test('any creature of Grandmaster Wrestling may parry from Time of Legends', async () => {
+    for (const era of ['hs', 'tol'] as const) {
+      const { s, being, spawn } = await world(era);
+      const master = s.person(1, 'Master', 30, 30);
       const brawler = spawn('testbrawler', 40);
       const rules = s.world.services.get('combat-rules') as unknown as {
         defend(target: Being, dealt: number, weapon: Being['weapon'], struck: object): number;
