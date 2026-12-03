@@ -374,17 +374,24 @@ describe("Necromancy scrolls in loot, from Age of Shadows on, as ServUO's Random
     assert.deepEqual(which('low scrolls'), [0, 1, 2, 3, 4, 5]);
     assert.deepEqual(which('medium scrolls'), [6, 7, 8, 9, 10, 11, 12, 13]);
     assert.deepEqual(which('high scrolls'), [14]);
-    // The packs that have scrolls draw them the same way (in Mondain's Legacy five times in six: ml-items.test.ts; from
-    // Stygian Abyss on every time again, a mystic's among them: sa-mysticism.test.ts).
-    const rich = lootPack('rich').filter((line) => line.chance === 0.2 && line.item);
-    assert.deepEqual(
-      rich.map((line) => [line.until, line.since]),
-      [
-        ['aos', undefined],
-        ['ml', 'aos'],
-        [undefined, 'sa'],
-      ],
-    );
+    // A pack of a creature's worth holds no scrolls of its own: a creature adds the scroll packs itself.
+    for (const pack of [
+      'poor',
+      'meager',
+      'average',
+      'rich',
+      'filthy rich',
+      'ultra rich',
+      'super boss',
+    ] as const)
+      assert.equal(
+        lootPack(pack).some(
+          (line) =>
+            Array.isArray(line.item) && line.item.some((one) => String(one).endsWith(' scroll')),
+        ),
+        false,
+        pack,
+      );
   });
 
   test('a body from Age of Shadows on may hold one, a necromancer may read it', async () => {

@@ -294,8 +294,8 @@ describe('what creatures do beyond swinging', () => {
     const inside = s.world.items.childrenOf(body.serial);
     // The game's ultra rich gold before Age of Shadows is 5d100+500: at its least, 505.
     assert.equal(inside.find((item) => item.itemId === 0x0eed)?.amount, 505);
-    // Reagents, a gem from the pack, a scroll of each kind, the two gems asked for besides, before Age of Shadows the six magic arms of the old ultra rich pack, and its instrument that slays (2%, so at the luckiest throw).
-    assert.equal(inside.length, 14);
+    // The gold, the two gems asked for besides (the pack holds none of its own), before Age of Shadows the six magic arms of the old ultra rich pack, and its instrument that slays (2%, so at the luckiest throw).
+    assert.equal(inside.length, 10);
     assert.ok(
       inside.some((item) => item.itemId === 0x0e9c && item.data?.props?.['slayer'] !== undefined),
       'a slaying drum',

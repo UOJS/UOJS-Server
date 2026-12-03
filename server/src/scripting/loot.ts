@@ -8,8 +8,9 @@ import type { Dice, Loot } from './api.ts';
  * with gems and scrolls apart. Gold is by the game's dice for each pack and
  * era (before Age of Shadows, in it, and Samurai Empire's richer ones from
  * that expansion on), and each pack has the game's small chance of a musical
- * instrument that slays. The chance of gems, reagents and scrolls that grows
- * with a pack's worth is ours. A
+ * instrument that slays. A pack of a creature's worth holds no gems,
+ * reagents or scrolls of its own, as in the game: a creature adds those
+ * itself, with the gems and scrolls packs. A
  * scroll is a mage's, and from Age of Shadows on a necromancer's one time in
  * five, as the game draws them (below, at `scrolls`); from Mondain's Legacy on
  * four in six a mage's and one in six a necromancer's, the last sixth being
@@ -36,16 +37,6 @@ const POTIONS = [
   'lesser poison potion',
 ] as const;
 const GEMS = ['amber', 'amethyst', 'citrine', 'diamond', 'emerald', 'ruby', 'sapphire'] as const;
-const REAGENTS = [
-  'black pearl',
-  'bloodmoss',
-  'garlic',
-  'ginseng',
-  'mandrake root',
-  'nightshade',
-  "spiders' silk",
-  'sulfurous ash',
-] as const;
 /**
  * A mage's scrolls by how hard they are to come by, as the game draws them: any of the first three
  * circles, any of the fourth to the seventh, and any of the eighth. Each circle's eight in the
@@ -320,7 +311,6 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
   meager: [
     ...gold('5d10+25', '3d10+20', '4d10+40'),
     instrument(0.1),
-    { item: REAGENTS, amount: [1, 3], chance: 0.2 },
     magic(1, 2, 0, 10, KINDS.meager1),
     magic(0.2, 5, 0, 90, KINDS.meager2),
     se(20.4, 2, 0, 50, KINDS.meager1),
@@ -331,8 +321,6 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
   average: [
     ...gold('10d10+50', '5d10+50', '8d10+100'),
     instrument(0.4),
-    { item: REAGENTS, amount: [2, 5], chance: 0.35 },
-    { item: GEMS, chance: 0.15 },
     magic(5, 4, 0, 20, KINDS.average1),
     magic(2, 3, 0, 50, KINDS.average1),
     magic(0.5, 5, 0, 90, KINDS.average2),
@@ -346,9 +334,6 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
   rich: [
     ...gold('10d10+250', '10d10+150', '15d10+225'),
     instrument(1),
-    { item: REAGENTS, amount: [3, 8], chance: 0.5 },
-    { item: GEMS, chance: 0.35 },
-    ...scrolls('low', { chance: 0.2 }),
     magic(20, 4, 0, 40, KINDS.rich1),
     magic(10, 5, 0, 60, KINDS.rich1),
     magic(1, 5, 0, 90, KINDS.rich2),
@@ -362,9 +347,6 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
   'filthy rich': [
     ...gold('2d125+400', '2d100+200', '3d100+400'),
     instrument(2),
-    { item: REAGENTS, amount: [5, 12], chance: 0.6 },
-    { item: GEMS, amount: [1, 2], chance: 0.6 },
-    ...scrolls('medium', { chance: 0.3 }),
     magic(33, 4, 0, 50, KINDS.filthy1),
     magic(33, 4, 0, 60, KINDS.filthy1),
     magic(20, 5, 0, 75, KINDS.filthy2),
@@ -380,10 +362,6 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
   'ultra rich': [
     ...gold('5d100+500', '5d100+500', '6d100+600'),
     instrument(2),
-    { item: REAGENTS, amount: [8, 16], chance: 0.7 },
-    { item: GEMS, amount: [1, 3] },
-    ...scrolls('medium', { chance: 0.5 }),
-    ...scrolls('high', { chance: 0.2 }),
     ...Array.from({ length: 5 }, () => magic(100, 5, 25, 100, KINDS.ultra)),
     magic(100, 5, 35, 100, KINDS.ultra),
     ...Array.from({ length: 5 }, () => se(100, 5, 25, 100, KINDS.ultra)),
@@ -393,10 +371,6 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
   'super boss': [
     ...gold('5d100+500', '5d100+500', '10d100+800'),
     instrument(2),
-    { item: REAGENTS, amount: [12, 24] },
-    { item: GEMS, amount: [2, 5] },
-    ...scrolls('high', { chance: 0.6 }),
-    ...scrolls('high', { chance: 0.3 }),
     // Samurai Empire's super boss has the same magic as Age of Shadows'.
     ...[25, 25, 25, 25, 33, 33, 33, 33, 50, 50].map((least) =>
       magic(100, 5, least, 100, KINDS.ultra, { since: 'aos' }),
