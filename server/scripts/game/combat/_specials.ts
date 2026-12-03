@@ -61,6 +61,8 @@ export interface Specials {
   wound?(who: Being, seconds: number): void;
   /** Ends a mortal wound, as Remove Curse does. */
   heal(who: Being): void;
+  /** Bonus to damage subject to resistances while the target's armor is pierced (Publish 81). */
+  piercedDamage(target: Being, amount: number): number;
   /** Ends a Bleed Attack's bleeding, as a talisman of Lasting Damage Removal does. False if they were not bleeding. */
   stopBleeding?(who: Being): boolean;
   /** Whether someone bleeds from a Bleed Attack or a splinter now. */

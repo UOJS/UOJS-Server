@@ -25,6 +25,7 @@ const skill = (name: string): number => SKILL_NAMES.indexOf(name);
 const MAGERY = skill('Magery');
 const SPELL = {
   magicArrow: 5,
+  curse: 27,
   magicTrap: 13,
   removeTrap: 14,
   telekinesis: 21,
@@ -262,19 +263,44 @@ describe('magic: spells and their targets', () => {
     assert.equal(s.world.items.childrenOf(book.serial).length, 1);
   });
 
-  test('Corpse Skin lowers the most a player resists of fire and poison, until it is lifted', async () => {
-    const { s, being, service, mage } = await world('aos');
-    const [caster, target] = [
-      mage(1, 30, 30, { [skill('Necromancy')]: 100, [skill('Spirit Speak')]: 100 }),
-      mage(2, 32),
-    ];
-    const art = service<{ corpseSkin(caster: Being, target: Being): void }>('necromancy');
-    art.corpseSkin(being(caster), being(target));
-    assert.deepEqual(being(target).data['laid corpse skin'], {
-      fireResistCap: -15,
-      poisonResistCap: -15,
-    });
-    s.clock.advance(120_000);
-    assert.equal(being(target).data['laid corpse skin'], undefined);
+  test('from ToL, Corpse Skin and Curse use the strongest penalty to each resistance cap', async () => {
+    for (const era of ['aos', 'hs', 'tol', 'ej'] as const) {
+      const { s, being, service, mage } = await world(era);
+      const caster = mage(1, 30, 30, {
+        [skill('Necromancy')]: 100,
+        [skill('Spirit Speak')]: 100,
+      });
+      const target = mage(2, 32);
+      const who = being(target);
+      const art = service<{ corpseSkin(caster: Being, target: Being): void }>('necromancy');
+      const combat = service<{
+        harm(
+          target: Being,
+          amount: number,
+          kinds: Partial<Record<'fire' | 'poison' | 'cold', number>>,
+        ): void;
+        setHits(target: Being, hits: number): void;
+      }>('combat');
+      who.setBaseStat('str', 400);
+      who.setResistMod('test armor', { fire: 90, poison: 90, cold: 90 });
+      const loss = (kind: 'fire' | 'poison' | 'cold'): number => {
+        const before = who.hitsMax;
+        combat.setHits(who, before);
+        combat.harm(who, 100, { [kind]: 100 });
+        return before - who.hits;
+      };
+      assert.equal(loss('fire'), 30, era);
+      withLuck(0, () => art.corpseSkin(being(caster), who));
+      assert.equal(who.resistMod('corpse skin')?.fire, -15, era);
+      const later = era === 'tol' || era === 'ej';
+      assert.equal(loss('fire'), later ? 45 : 30, era);
+      withLuck(0, () => s.cast(caster, SPELL.curse, target));
+      assert.equal(loss('fire'), later ? 45 : 40, era);
+      assert.equal(loss('poison'), later ? 45 : 40, era);
+      assert.equal(loss('cold'), 40, era);
+      s.clock.advance(120_000);
+      assert.equal(who.data['laid corpse skin'], undefined, era);
+      assert.equal(loss('fire'), 30, era);
+    }
   });
 });

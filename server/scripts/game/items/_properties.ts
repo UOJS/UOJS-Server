@@ -633,10 +633,12 @@ export function gearOf(who: Being): Thing[] {
 /**
  * What spells and forms have laid on someone for a while, as properties are:
  * each laid under a name of its own in their data ("laid divine fury"), and
- * summed here.
+ * combined here.
  */
 export function laidOf(who: Being, key: string): number {
   let total = 0;
+  let curse = 0;
+  const sharedCap = key === 'fireResistCap' || key === 'poisonResistCap';
   let now: number | undefined;
   for (const [name, value] of Object.entries(who.data)) {
     if (!name.startsWith('laid ') || !value || typeof value !== 'object') continue;
@@ -644,9 +646,18 @@ export function laidOf(who: Being, key: string): number {
     const ends = (value as Record<string, unknown>)['ends'];
     if (typeof ends === 'number' && ends <= (now ??= who.engine.now())) continue;
     const amount = (value as Record<string, unknown>)[key];
-    if (typeof amount === 'number') total += amount;
+    if (typeof amount !== 'number') continue;
+    // Publish 96 uses the strongest of Curse and Corpse Skin for each resistance cap.
+    // Older saves can still carry a Corpse Skin cap entry from before the ToL gate.
+    if (sharedCap && name === 'laid corpse skin') {
+      if (who.engine.era.atLeast('tol')) curse = Math.min(curse, amount);
+    } else if (sharedCap && name === 'laid curse') {
+      curse = Math.min(curse, amount);
+    } else {
+      total += amount;
+    }
   }
-  return total;
+  return total + curse;
 }
 
 /** Someone's total of a property: the sum of what they wear, and of what spells have laid on them. */

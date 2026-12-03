@@ -667,6 +667,11 @@ export default system(
     }
 
     const specials: Specials = {
+      piercedDamage(target, amount) {
+        return (pierced.get(target.serial) ?? 0) > engine.now()
+          ? amount + Math.trunc((amount * PIERCED.percent) / 100)
+          : amount;
+      },
       choose(who, index) {
         if (index === 0) return clear(who);
         const move = MOVES[index - 1];
@@ -1876,7 +1881,6 @@ export default system(
         if (pierced.get(target.serial) === until) pierced.delete(target.serial);
       });
     }
-    const piercedNow = (who: Being): boolean => (pierced.get(who.serial) ?? 0) > engine.now();
 
     // Block and Feint take their share off spells too: Block's as Spell Damage Increase lost, Feint's as a share of the
     // spell's harm.
@@ -1889,15 +1893,12 @@ export default system(
       }
       const feinted = specials.feint(target, caster);
       if (feinted > 0) amount -= Math.trunc((damage * feinted) / 100);
-      // Armour pierced takes a tenth more (High Seas).
-      if (piercedNow(target)) amount += Math.trunc((amount * PIERCED.percent) / 100);
       return Math.max(0, amount);
     });
     // And off blows, after the target's resistances (before or after, a share is a share).
     adjust('damage', (attacker, target, damage) => {
       const feinted = specials.feint(target, attacker);
-      const dealt = feinted > 0 ? damage - Math.trunc((damage * feinted) / 100) : damage;
-      return piercedNow(target) ? dealt + Math.trunc((dealt * PIERCED.percent) / 100) : dealt;
+      return feinted > 0 ? damage - Math.trunc((damage * feinted) / 100) : damage;
     });
 
     // Disarmed, nobody takes a weapon up again for five seconds.

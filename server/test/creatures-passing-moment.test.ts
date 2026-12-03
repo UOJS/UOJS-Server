@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { scene, type Scene } from './support/scene.ts';
+import { scene, withLuck, type Scene } from './support/scene.ts';
 import { bestiary } from './support/game.ts';
 import { empowerJuka } from '../scripts/game/creatures/_tokuno-creatures.ts';
 import { petrify } from '../scripts/game/creatures/named/_sa-bosses.ts';
@@ -115,17 +115,27 @@ describe('creatures of the moment, and timed states, over a restart', () => {
 
   test('power a juka mage gave a juka lord ends over a restart', async () => {
     const s = await started();
-    const lord = s.scripts.being(s.npcs.spawn('jukalord', spot, 2)!);
-    const { hitsMax, str } = { hitsMax: lord.hitsMax, str: lord.rawStats.str };
+    const lord = s.scripts.being(withLuck(0.999, () => s.npcs.spawn('jukalord', spot, 2))!);
+    const { hitsMax, str, dex } = { hitsMax: lord.hitsMax, ...lord.rawStats };
+    assert.equal(hitsMax, 300);
     empowerJuka(lord, 20);
-    assert.ok(lord.hitsMax > hitsMax);
+    const empoweredMax = lord.hitsMax;
+    const empoweredStats = lord.rawStats;
+    assert.equal(empoweredMax, 525);
+    s.clock.advance(5_000);
+    lord.setHits(350);
 
     const again = await restarted(s);
     const back = again.scripts.being(again.world.mobiles.get(lord.serial)!);
-    assert.ok(back.hitsMax > hitsMax, 'still empowered: its twenty seconds are not up');
-    again.clock.advance(21_000);
+    assert.equal(back.hitsMax, empoweredMax, 'empowered maximum survives restart');
+    assert.equal(back.hits, 350, 'current health survives restart');
+    assert.deepEqual(back.rawStats, empoweredStats);
+    again.clock.advance(14_000);
+    assert.equal(back.hitsMax, empoweredMax, 'the original duration still has time left');
+    again.clock.advance(2_000);
     assert.equal(back.hitsMax, hitsMax);
     assert.equal(back.rawStats.str, str);
+    assert.equal(back.rawStats.dex, dex);
     assert.equal(back.data['jukaEmpowered'], undefined);
   });
 

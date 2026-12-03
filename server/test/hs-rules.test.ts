@@ -51,6 +51,7 @@ const TEKAGI = 0x27ab, // Dual Wield
   BANDAGE = 0x0e21;
 /** The client's numbers for the moves: their places in the list, from one. */
 const MOVE = {
+  ArmorIgnore: 1,
   CrushingBlow: 4,
   Disarm: 5,
   Dismount: 6,
@@ -239,7 +240,7 @@ describe("High Seas: Publish 81's and 86's move costs, and the moves' own change
     }
   });
 
-  test('Publish 81: Armor Pierce no harder but a tenth more harm taken for three seconds; a slow Crushing Blow takes stamina; Mortal Strike always anew; one disarmed spared ten seconds', async () => {
+  test('Publish 81: Armor Pierce amplifies typed damage for three seconds and exempts Armor Ignore', async () => {
     for (const era of ['sa', 'hs'] as const) {
       const { s, being, specials, fighter, land } = await world(era);
       const ninja = fighter(1, 30, SAI, { [NINJITSU]: 100 });
@@ -247,11 +248,36 @@ describe("High Seas: Publish 81's and 86's move costs, and the moves' own change
       specials.choose(being(ninja), MOVE.ArmorPierce);
       assert.equal(specials.forBlow(being(ninja), being(foe))?.scalar, era === 'hs' ? 1 : 1.5, era);
       land(ninja, foe);
-      const harm = s.scripts.engine.adjusted('damage', being(ninja), being(foe), 100);
-      assert.equal(harm, era === 'hs' ? 110 : 100, `${era}: pierced`);
+      const combat = s.world.services.get('combat') as unknown as {
+        harm(target: Being, amount: number, kinds: { poison: number }): void;
+        swingAt(from: Being, target: Being, share: number): void;
+      };
+      const loss = (hit: () => void): number => {
+        foe.hits = foe.hitsMax;
+        hit();
+        return foe.hitsMax - foe.hits;
+      };
+      const poison = () => combat.harm(being(foe), 20, { poison: 100 });
+      const sword = fighter(7, 30, KATANA);
+      const ignore = (): number => {
+        sword.mana = 100;
+        specials.choose(being(sword), MOVE.ArmorIgnore);
+        assert.equal(specials.forBlow(being(sword), being(foe))?.ignoreArmour, true);
+        return loss(() => withLuck(0, () => combat.swingAt(being(sword), being(foe), 1)));
+      };
+      assert.equal(loss(poison), era === 'hs' ? 22 : 20, `${era}: pierced`);
+      const ignored = ignore();
+      assert.ok(ignored > 0);
       s.clock.advance(3500);
-      assert.equal(s.scripts.engine.adjusted('damage', being(ninja), being(foe), 100), 100);
+      assert.equal(loss(poison), 20);
+      assert.equal(ignore(), ignored, `${era}: Armor Ignore is exempt`);
+    }
+  });
 
+  test('Publish 81: a slow Crushing Blow takes stamina; Mortal Strike always anew; one disarmed spared ten seconds', async () => {
+    for (const era of ['sa', 'hs'] as const) {
+      const { s, being, specials, fighter, land } = await world(era);
+      const foe = s.person(2, 'Foe', 31, 30);
       const smasher = fighter(3, 30, SCEPTER);
       foe.stam = foe.stamMax = 100;
       specials.choose(being(smasher), MOVE.CrushingBlow);

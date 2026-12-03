@@ -1,6 +1,7 @@
 import { system, type Being, type Creature, type Spot } from '@uojs/server/scripting';
 import { spawning } from './_spawning.ts';
 import { beginsToRun, runsOn } from './_flight.ts';
+import { JUKA_EMPOWERED } from './_tokuno-creatures.ts';
 
 /**
  * How creatures think, and how spawners are kept topped up.
@@ -151,6 +152,8 @@ export default system(
       for (const who of shard.everyone()) {
         const kind = who.natural?.hits;
         if (!kind || who.isPlayer || who.summoned || who.dead) continue;
+        // Juka empowerment owns these hit points until its restore hook or timer takes it off.
+        if (who.data[JUKA_EMPOWERED] === true) continue;
         const [low, high] = hitRange(kind);
         if (who.hitsMax >= low && who.hitsMax <= high) continue;
         const moved =

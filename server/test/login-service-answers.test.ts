@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { LoginServiceClient, type ShardSide } from '../src/accounts/login-service-client.ts';
+import { createLogger } from '../src/log.ts';
+import { defaultLoginConfig } from '../src/login/config.ts';
+import { LoginDirectory } from '../src/login/directory.ts';
+import { LoginDatabase } from '../src/login/login-db.ts';
 
 /**
  * A shard's answer to a panel request its login service passed on. The thing asked for has been
@@ -90,4 +94,40 @@ describe("a shard's answers to its login service", () => {
       /the answer to POST \/api\/world\/spawns did not reach the login service: No such shard\./,
     );
   });
+});
+
+test('the login service allows script reloads to answer past the normal request deadline', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const db = LoginDatabase.open(':memory:');
+  t.after(() => db.close());
+  const directory = new LoginDirectory(db, defaultLoginConfig, createLogger('silent'));
+  const calls: { id: number; path: string }[] = [];
+  directory.arrive(
+    { name: 'Full', address: '127.0.0.1', port: 2593, era: 'ej', eraName: 'Endless Journey' },
+    (event) => {
+      if (event.type === 'call') calls.push(event.call);
+    },
+  );
+  const request = {
+    actor: 'boss',
+    address: '127.0.0.1',
+    method: 'POST',
+    query: new URLSearchParams(),
+  };
+  const reload = directory.call('Full', { ...request, path: '/api/scripts/reload' });
+  const other = directory.call('Full', { ...request, path: '/api/content/reload' });
+  t.mock.timers.tick(30_000);
+  assert.equal((await other).status, 504);
+  const call = calls.find((entry) => entry.path === '/api/scripts/reload')!;
+  directory.answer({
+    shard: 'Full',
+    id: call.id,
+    status: 200,
+    json: { message: 'Scripts read again.' },
+  });
+  assert.deepEqual(await reload, { status: 200, json: { message: 'Scripts read again.' } });
+
+  const unanswered = directory.call('Full', { ...request, path: '/api/scripts/reload' });
+  t.mock.timers.tick(5 * 60_000);
+  assert.equal((await unanswered).status, 504);
 });

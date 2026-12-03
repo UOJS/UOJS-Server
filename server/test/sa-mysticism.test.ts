@@ -176,6 +176,7 @@ async function world(era: EraKey) {
     id: number,
     at?: Mobile | ItemRecord | { x: number; y: number },
     luck = 0,
+    beforePick?: () => void,
   ): void => {
     s.clock.advance(5000);
     m.mana = m.manaMax;
@@ -188,7 +189,10 @@ async function world(era: EraKey) {
         waited += 50
       )
         s.clock.advance(50);
-      if (at && m.targetRequest) s.pick(m, at);
+      if (at && m.targetRequest) {
+        beforePick?.();
+        s.pick(m, at);
+      }
     });
   };
   const art = (): Mysticism => service<Mysticism>('mysticism');
@@ -656,6 +660,54 @@ describe('Mysticism: each spell', () => {
     assert.equal(lastIcon(lifted, 0x41b)?.added, false);
   });
 
+  test('Spell Plague initially benefits from SDI starting in ToL', async () => {
+    for (const era of ['sa', 'hs', 'tol', 'ej'] as const) {
+      const { s, mystic, dummy, cast } = await world(era);
+      const m = mystic(1, 30);
+      const target = dummy(2, 31);
+      const initial = (): number => {
+        target.hits = target.hitsMax;
+        cast(m, SPELL_PLAGUE, target, 0.99);
+        return target.hitsMax - target.hits;
+      };
+      const base = initial();
+      const ring = s.world.items.create(0x108a, { kind: 'equipped', parent: m.serial, layer: 8 });
+      s.world.items.setData(ring, { props: { properties: { spellDamage: 15 } } });
+      assert.equal(initial(), era === 'tol' || era === 'ej' ? Math.trunc(base * 1.15) : base, era);
+      assert.equal(base, 26, era);
+    }
+  });
+
+  test('Spell Plague uses resistance above 70 for follow-up explosions from HS', async () => {
+    const { s, mystic, dummy, cast } = await world('hs');
+    const m = mystic(1, 30);
+    const loss = (serial: number, resist: number, roll: number, plagued: boolean): number => {
+      const target = dummy(serial, 32, resist);
+      if (plagued) cast(m, SPELL_PLAGUE, target, 0.99);
+      withLuck(roll, () => {
+        cast(m, NETHER_BOLT, target, roll, () => {
+          target.hits = target.hitsMax;
+        });
+        s.clock.advance(1200);
+      });
+      return target.hitsMax - target.hits;
+    };
+    for (const [i, resist, below, above] of [
+      [10, 100, 0.8, 0.82],
+      [20, 120, 0.74, 0.76],
+    ] as const) {
+      assert.ok(
+        loss(i, resist, below, true) > loss(i + 1, resist, below, false),
+        `${resist}: proc`,
+      );
+      assert.equal(
+        loss(i + 2, resist, above, true),
+        loss(i + 3, resist, above, false),
+        `${resist}: miss`,
+      );
+    }
+  });
+
   test('Eagle Strike and Bombard: energy and physical from afar; Bombard holds them after', async () => {
     const { s, being, mystic, dummy, cast } = await world('sa');
     const m = mystic(1, 30);
@@ -723,6 +775,30 @@ describe('Mysticism: each spell', () => {
     being(t).poison(1);
     cast(m, CLEANSING_WINDS, t, 0);
     assert.equal(being(t).poisoned, false);
+  });
+
+  test('Cleansing Winds preserves the caster’s self-heal when in a party from HS', async () => {
+    for (const era of ['sa', 'hs'] as const) {
+      const { s, being, service, mystic, dummy, cast } = await world(era);
+      const m = mystic(1, 30);
+      const ally = dummy(2, 31);
+      s.scripts.packet(m, 0xbf, Buffer.from([0xbf, 0, 6, 0, 6, 1]));
+      s.pick(m, ally);
+      const accept = Buffer.from([0xbf, 0, 10, 0, 6, 8, 0, 0, 0, 0]);
+      accept.writeUInt32BE(m.serial, 6);
+      s.scripts.packet(ally, 0xbf, accept);
+      assert.equal(
+        service<{ membersOf(who: Creature): Creature[] }>('parties').membersOf(being(m)).length,
+        2,
+      );
+      for (const target of [m, ally]) {
+        cast(m, CLEANSING_WINDS, target, 0.5, () => {
+          m.hits = ally.hits = 10;
+        });
+        assert.equal(m.hits, target === m && era === 'hs' ? 70 : 40, era);
+        assert.equal(ally.hits, 40, era);
+      }
+    }
   });
 
   test('Spell Trigger: once cast, a choice of the spells the mystic reaches; the stone casts at once, then a wait', async () => {

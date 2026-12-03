@@ -342,7 +342,8 @@ export default system(
     }
 
     /** A blow with a cursed weapon gives half of what it did back as life. */
-    function blowLanded(attacker: Being, _target: Being, weapon: Weapon, harm: number): void {
+    function blowLanded(attacker: Being, weapon: Weapon, harm: number): void {
+      if (harm <= 0) return;
       if (attacker.data['familiar']) familiarStruck(attacker, harm);
       const cursed = cursedWeapons.get(attacker.serial);
       if (!cursed || cursed.until <= now() || weapon.thing?.serial !== cursed.weapon) return;
@@ -476,10 +477,14 @@ export default system(
         Math.min(15, (caster.skill('Necromancy') + spiritSpeak(caster)) * 0.075) * strength,
       );
       target.setResistMod('corpse skin', { fire: -malus, poison: -malus, cold: 10, physical: 10 });
-      // A player's most fire and poison resistance fall by as much while it lasts (game/items/_properties.ts).
-      if (target.isPlayer)
-        target.data['laid corpse skin'] = { fireResistCap: -malus, poisonResistCap: -malus };
       const until = now() + seconds;
+      // Publish 94 introduced the cap penalty, and Publish 96 removed the focus requirement.
+      if (target.isPlayer && engine.era.atLeast('tol'))
+        target.data['laid corpse skin'] = {
+          fireResistCap: -malus,
+          poisonResistCap: -malus,
+          ends: until,
+        };
       corpseSkin.set(target.serial, until);
       icons()?.show(target, 'corpse skin', { seconds });
       engine.later(seconds, () => {

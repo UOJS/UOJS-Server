@@ -40,6 +40,8 @@ const MAX_PENDING_KEYS = 10_000;
 const KEY_CLEANUP_LIMIT = 64;
 /** How long a shard has to answer a panel or API request passed to it. */
 const CALL_MS = 30_000;
+/** Reloading all of a shard's scripts can outlast the normal request deadline. */
+const SCRIPT_RELOAD_MS = 5 * 60_000;
 
 /** A shard connected to the service: listed while it is, and told of every change. */
 interface ConnectedShard {
@@ -419,7 +421,13 @@ export class LoginDirectory {
    * would, and waits for its answer. A shard that is not running, or does not
    * answer in time, is said to be so.
    */
-  async call(shard: string, request: PanelRequest, waitMs = CALL_MS): Promise<PanelAnswer> {
+  async call(
+    shard: string,
+    request: PanelRequest,
+    waitMs = request.method === 'POST' && request.path === '/api/scripts/reload'
+      ? SCRIPT_RELOAD_MS
+      : CALL_MS,
+  ): Promise<PanelAnswer> {
     const changesAccess = [
       '/api/accounts/password',
       '/api/accounts/ban',

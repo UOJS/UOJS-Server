@@ -832,14 +832,14 @@ export default system(
         }
         // Its kinds, where resistances had their say on it, for what eats harm of a kind.
         const ignored = special?.ignoreArmour || move?.ignoreArmour;
-        withBlow(weaponBlow(attacker, weapon), () =>
+        const lost = withBlow(weaponBlow(attacker, weapon), () =>
           damage(target, Math.max(1, landed), attacker, ignored ? undefined : kinds),
         );
         era.landed(attacker, target, weapon, Math.max(1, landed));
         // A cursed weapon gives life back; a vampire bat its master's.
-        use<{ blowLanded(attacker: Being, target: Being, weapon: Weapon, harm: number): void }>(
+        use<{ blowLanded(attacker: Being, weapon: Weapon, harm: number): void }>(
           'necromancy',
-        )?.blowLanded(attacker, target, weapon, Math.max(1, landed));
+        )?.blowLanded(attacker, weapon, lost);
         // An immolated weapon burns as it strikes, from Mondain's Legacy on (game/magic/spellweaving.ts).
         use<{ blowLanded(attacker: Being, target: Being, weapon: Weapon): void }>(
           'spellweaving',
@@ -996,14 +996,15 @@ export default system(
       };
     };
 
-    /** Hurts someone, shows it, and kills them if that was the last of their hit points. */
+    /** Hurts someone, shows it, kills them if needed, and returns the hit points they lost. */
     function damage(
       target: Being,
       amount: number,
       from?: Being,
       kinds?: Partial<Record<ResistKind, number>>,
-    ): void {
-      if (target.dead || amount <= 0 || target.invulnerable) return;
+    ): number {
+      if (target.dead || amount <= 0 || target.invulnerable) return 0;
+      if (kinds) amount = specials()?.piercedDamage(target, amount) ?? amount;
       // From Age of Shadows on, a necromancer's curses and forms have their say on any harm: Evil Omen, Blood Oath, the vampire's and the wraith's drinking.
       const necromancy = use<{ dealt(target: Being, amount: number, from?: Being): number }>(
         'necromancy',
@@ -1020,20 +1021,26 @@ export default system(
               from?: Being,
             ): number;
           }>('sea-fishing')?.soak(target, amount, kinds, from) ?? amount;
-      if (amount <= 0) return;
+      if (amount <= 0) return 0;
       // However the harm comes (a blow, a spell, a field of fire), a rule against it holds.
-      if (from && !from.is(target) && engine.forbidden('harm', from, target) !== undefined) return;
+      if (from && !from.is(target) && engine.forbidden('harm', from, target) !== undefined)
+        return 0;
       if (from) engine.harmed(from, target);
       // Last, what the systems make of any harm, however it comes (a swamp dragon's barding takes its share).
       amount = Math.max(0, Math.round(engine.adjusted('harm', target, from, amount)));
-      if (amount <= 0) return;
+      if (amount <= 0) return 0;
       // A rider does not flinch: the client has no such animation on a mount.
       if (!riding(target)) target.animate(...hurtAction(target));
       voice(target, 3);
       target.showDamage(amount, from);
       if (amount < target.hits) tire(target, amount);
-      setHits(target, target.hits - amount);
-      if (target.hits <= 0) return kill(target, from);
+      const before = target.hits;
+      setHits(target, before - amount);
+      const lost = before - target.hits;
+      if (target.hits <= 0) {
+        kill(target, from);
+        return lost;
+      }
       // From Mondain's Legacy, a spell's harm may give the hidden away: a chance in three, less under a ninja's Shadow (Time of Legends).
       if (spellDepth > 0 && target.hidden && engine.era.atLeast('ml')) {
         const shadow =
@@ -1053,6 +1060,7 @@ export default system(
         'tol-weapon-properties',
       )?.harmed(target, kinds);
       engine.tellHurt(target, amount, from);
+      return lost;
     }
 
     /**

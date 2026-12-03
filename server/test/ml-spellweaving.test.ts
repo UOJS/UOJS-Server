@@ -533,6 +533,32 @@ describe('Spellweaving: each spell, at 120 Spellweaving, without a focus and wit
       assert.ok(s.told(a).includes('This spell is already in effect.'));
     });
 
+    test(`Curse Weapon returns only life actually lost after Attunement (focus ${strength})`, async () => {
+      const { s, being, service, arcanist, weave } = await world('ml');
+      const shielded = arcanist(1, 30, strength);
+      const attacker = s.person(2, 'Attacker', 31, 30, { [SWORDS]: 100, [TACTICS]: 100 });
+      const unshielded = s.person(3, 'Unshielded', 31, 31);
+      const aboutToDie = s.person(4, 'Low health', 32, 31);
+      s.world.items.create(KATANA, { kind: 'equipped', parent: attacker.serial, layer: 1 });
+      weave(shielded, ATTUNE_WEAPON);
+      service<{ curseWeapon(who: Being): void }>('necromancy').curseWeapon(being(attacker));
+      const combat = service<{ swingAt(from: Being, target: Being, share: number): void }>(
+        'combat',
+      );
+      const swing = (target: Mobile): [lost: number, healed: number] => {
+        attacker.hits = 20;
+        const before = target.hits;
+        withLuck(0, () => combat.swingAt(being(attacker), being(target), 1));
+        return [before - target.hits, attacker.hits - 20];
+      };
+      assert.deepEqual(swing(shielded), [0, 0]);
+      const [lost, healed] = swing(unshielded);
+      assert.ok(lost >= 2);
+      assert.equal(healed, Math.trunc(lost / 2));
+      aboutToDie.hits = 4;
+      assert.deepEqual(swing(aboutToDie), [4, 2]);
+    });
+
     test(`Thunderstorm: ${strength ? 20 : 15} energy within ${3 + strength} tiles (focus ${strength})`, async () => {
       const { s, being, arcanist, weave } = await world('ml');
       const a = arcanist(1, 30, strength);

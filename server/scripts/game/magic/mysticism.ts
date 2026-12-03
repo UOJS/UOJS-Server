@@ -702,14 +702,16 @@ export default system(
       until: number;
     }
     const plagues = new Map<number, Plague[]>();
-    function burst(target: Being, caster: Being | undefined, bursts: number): void {
+    function burst(target: Being, caster: Being | undefined, bursts?: number): void {
       if (!caster) return;
       const [prim, sec] = skillsOf(caster);
       let damage = Math.trunc((prim + sec) / 12) + between(1, 6);
-      if (bursts > 1) damage = Math.trunc(damage / bursts);
+      if (bursts !== undefined && bursts > 1) damage = Math.trunc(damage / bursts);
       target.sound(0x658);
       engine.glow(target, 0x375a, 1, 17, 0);
-      damage = Math.trunc((damage * (100 + sdiOn(caster, target))) / 100);
+      // Publish 96 added SDI to the initial explosion.
+      if (bursts !== undefined || engine.era.atLeast('tol'))
+        damage = Math.trunc((damage * (100 + sdiOn(caster, target))) / 100);
       if (damage > 0) combat()?.harm(target, damage, chaos(), caster);
     }
     function dropPlague(target: Being, plague: Plague): void {
@@ -736,14 +738,16 @@ export default system(
       plagues.set(target.serial, list);
       icons()?.show(target, 'spell plague', { seconds: 8 });
       engine.later(8, () => dropPlague(target, plague));
-      burst(target, caster, 1);
+      burst(target, caster);
     }
     /** A spell has harmed someone: a plague on them may burst. */
     function spellLanded(target: Being): void {
       const plague = plagues.get(target.serial)?.[0];
       if (!plague || plague.next > now() || target.dead) return;
-      const resist = target.skill('Resisting Spells');
-      const less = resist >= 70 ? (resist / 1000) * 3 : 0;
+      // Publish 69: three percentage points per ten skill above 70.
+      const less = engine.era.atLeast('hs')
+        ? Math.max(0, target.skill('Resisting Spells') - 70) * 0.003
+        : 0;
       const chance = [0.9, 0.6, 0.3][plague.bursts] ?? 0;
       if (chance - less <= Math.random()) return;
       plague.next = now() + 1.5;
@@ -838,18 +842,21 @@ export default system(
         .slice(0, 3);
       const targets = [target, ...others];
       const [prim, sec] = skillsOf(caster);
-      const share = Math.trunc((Math.trunc((prim + sec) / 4) + between(-3, 3)) / targets.length);
+      const total = Math.trunc((prim + sec) / 4) + between(-3, 3);
+      const share = Math.trunc(total / targets.length);
+      const selfCast = engine.era.atLeast('hs') && target.is(caster);
       for (const one of targets) {
         engine.helped(caster, one);
         engine.glow(one, 0x3709, 1, 30, 0);
-        let heal = share;
+        const potential = selfCast && one.is(caster) ? total : share;
+        let heal = potential;
         if (one.poisoned) {
           const level = (one.poisonLevel ?? 0) + 1;
           const chance = Math.trunc(
             (10000 + Math.trunc(((prim + sec) / 2) * 75) - level * 1750) / 100,
           );
           if (chance > random(100) && use<Afflictions>('afflictions')?.cure(one, caster))
-            heal -= Math.trunc(share * level * 0.15);
+            heal -= Math.trunc(potential * level * 0.15);
           else heal = 0;
         }
         const specials = use<Specials>('weapon-abilities');
