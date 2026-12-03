@@ -1,5 +1,6 @@
 import { item, type Being, type ItemKind, type Thing } from '@uojs/server/scripting';
 import { HOUSE_TYPES, type Houses } from './houses.ts';
+import { useKeyOn } from '../items/keys.ts';
 
 /**
  * What housing is bought, opened and run with (game/housing/houses.ts): a deed for each classic house; from Age of Shadows on the
@@ -21,12 +22,24 @@ const placementTool = item('house placement tool', {
   onUse: (tool, by) => houses(by)?.usePlacementTool(tool, by),
 });
 
-/** A gold key, to a house's doors by its value. Used, it says what it is to. */
+/**
+ * A gold key, to a house's doors by its value. Used, it asks what to use it on, as any key does (game/items/keys.ts):
+ * a door of its house is locked or unlocked with it, before Age of Shadows; itself, to be given a description.
+ */
 const houseKey = item('house key', {
   graphic: 0x100e,
   onUse(key, by) {
-    if (!key.holder?.is(by)) return by.tellCliloc(501661); // That key is unreachable.
-    by.tell(key.data['keyValue'] ? 'This key opens the doors of a house.' : 'This key is blank.');
+    let carried = false;
+    for (let at: Thing | undefined = key; at && !carried; at = at.container)
+      carried = at.holder?.is(by) === true;
+    if (!carried) return by.tellCliloc(501661); // That key is unreachable.
+    if (!Number(key.data['keyValue'] ?? 0)) return by.tell('This key is blank.');
+    useKeyOn(key, by);
+  },
+  // Its description, after its name.
+  onLook(key) {
+    const description = key.data['description'];
+    return typeof description === 'string' && description ? `a key (${description})` : undefined;
   },
 });
 
@@ -84,8 +97,8 @@ const keyRing = item('key ring', {
   },
 });
 
-/** The sign before a house, and the shop signs it may be changed for. */
-const SIGNS = [0x0bd1, 0x0bd2, ...Array.from({ length: 108 }, (_, i) => 0x0ba3 + i)];
+/** The sign before a house, and the shop signs it may be changed for (from Mondain's Legacy the library's and the beekeeper's too). */
+const SIGNS = [0x0bd1, 0x0bd2, ...Array.from({ length: 108 }, (_, i) => 0x0ba3 + i), 2966, 3140];
 const houseSign = item('house sign', {
   graphic: SIGNS[0]!,
   alsoGraphics: SIGNS.slice(1),
@@ -94,6 +107,7 @@ const houseSign = item('house sign', {
     if (by.engine.houseOf(sign)) houses(by)?.useSign(sign, by);
   },
   onLook: (sign) => sign.engine.service<Houses>('houses')?.signLook(sign),
+  tooltip: (sign) => sign.engine.service<Houses>('houses')?.signTooltip(sign),
 });
 
 export default [...deeds, placementTool, houseKey, keyRing, houseSign];

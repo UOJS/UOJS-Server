@@ -23,13 +23,21 @@ import type { BuffIcons } from '../combat/_buff-icons.ts';
  *
  * - Healing Stone: a blessed stone of life force in the mystic's pack (half
  *   again their power), that heals them at most a fifth of their power at
- *   once and gathers its strength again over fifteen seconds; it cures
- *   poison instead, for twenty-five of its force a level. Only its maker may
+ *   once and gathers its strength again over fifteen seconds (worked out
+ *   from when it was last used, so a restart does not weaken it); it cures
+ *   poison instead, for twenty-five of its force a level above the least
+ *   (a lesser poison for nothing, a lethal one for a hundred). Only its maker may
  *   use it, with a hand free and two seconds between; dropped or given, it
  *   is gone.
  * - Purge Magic: takes one ward at random off its target (Magic Reflection,
  *   Reactive Armor, Protection, a form, a blessing), who cannot be purged
- *   again for a fifteenth of the mystic's power in seconds.
+ *   again for a fifteenth of the mystic's power in seconds. From High Seas,
+ *   a target with nothing to purge is cursed instead, for a twenty-eighth of
+ *   the mystic's power in seconds: they may not cast Purge Magic (1154212)
+ *   and cannot be purged, their spells and special moves cost half again,
+ *   and the first harm they do, or the curse's end, strikes them for five
+ *   chaos a second the curse has lasted; then they cannot be purged for
+ *   sixteen seconds.
  * - Enchant: the weapon in hand is given the hit spell its wielder chose,
  *   at a quarter of their power in per cent, for half their power and thirty
  *   seconds more; a mystic of eighty in both may channel spells through it,
@@ -55,7 +63,8 @@ import type { BuffIcons } from '../combat/_buff-icons.ts';
  *   off a burst of chaos on them, at most three and a second and a half
  *   apart, the first likelier than the next (nine, six and three in ten,
  *   less for a target of seventy Resisting Spells or more), each weaker than
- *   the last; one bursts as it is cast.
+ *   the last (from High Seas three less for each burst before it); one
+ *   bursts as it is cast.
  * - Spell Trigger: a spell stone in the pack, of one of eleven spells the
  *   mystic's power reaches (forty for each rank), which casts it at once
  *   with no words and no wait after; it is used up, and its owner waits five
@@ -193,6 +202,7 @@ interface Afflictions {
 }
 interface Necromancy {
   omened(who: Being): boolean;
+  spendOmen(who: Being): boolean;
   cleanse(who: Being): number;
   resistOf(who: Being): number;
 }
@@ -303,8 +313,20 @@ export default system(
 
     /** Who may not use a healing stone again until when. */
     const stoneLocks = new Map<number, number>();
-    /** Each stone's gathering of its strength, by serial. */
-    const gathering = new Map<number, () => void>();
+    /**
+     * What a stone heals at once now: its strength gathers again over fifteen
+     * seconds after each use, a fifteenth of its most each second. Worked out
+     * from when it was used (kept on the stone, by the game's clock, which runs
+     * on through a restart), so a restart does not leave it weak.
+     */
+    function healNow(stone: Thing): number {
+      const most = Number(stone.data['healMax'] ?? 0);
+      const left = Number(stone.data['heal'] ?? 0);
+      const used = stone.data['healUsedAt'];
+      if (typeof used !== 'number') return left;
+      const seconds = Math.min(15, Math.max(0, Math.floor(now() - used)));
+      return Math.min(most, left + Math.trunc(most / 15) * seconds);
+    }
 
     function healingStone(caster: Being): void {
       if (!caster.pack) return;
@@ -343,9 +365,10 @@ export default system(
       if ((stoneLocks.get(by.serial) ?? 0) > now()) return by.tellCliloc(1095172); // You must wait a few seconds before using another Healing Stone.
       stoneLocks.set(by.serial, now() + 2);
       let force = n('lifeForce');
-      const heal = Math.min(n('heal'), force);
+      const heal = Math.min(healNow(stone), force);
       if (by.poisoned) {
-        const needs = Math.min(120, ((by.poisonLevel ?? 0) + 1) * 25);
+        // Twenty-five of its force for each level above the least: a lesser poison costs nothing, a lethal one a hundred.
+        const needs = Math.min(120, (by.poisonLevel ?? 0) * 25);
         if (n('lifeForceMax') < needs)
           by.tellCliloc(1115265); // Your Mysticism, Focus, or Imbuing Skills are not enough to use the heal stone to cure yourself.
         else if (force < needs) {
@@ -366,35 +389,43 @@ export default system(
       engine.glow(by, 0x376a, 9, 32, 0x202);
       force -= healed;
       stone.set('lifeForce', force);
+      // Its strength comes back over fifteen seconds, a fifteenth each (healNow).
       stone.set('heal', 1);
+      stone.set('healUsedAt', now());
       if (force <= 0) {
         by.tellCliloc(1115266); // The healing stone has used up all its energy and has been destroyed.
         stone.remove();
-        return;
       }
-      // Its strength comes back over fifteen seconds, a fifteenth each.
-      gathering.get(stone.serial)?.();
-      let ticks = 0;
-      let stopped = false;
-      gathering.set(stone.serial, () => void (stopped = true));
-      const tick = (): void => {
-        if (stopped || !stone.exists) return void gathering.delete(stone.serial);
-        const most = n('healMax');
-        stone.set(
-          'heal',
-          Math.min(most, n('heal') + Math.min(most - n('heal'), Math.trunc(most / 15))),
-        );
-        if (++ticks < 15) engine.later(1, tick);
-        else gathering.delete(stone.serial);
-      };
-      engine.later(1, tick);
     }
 
     // ---- Purge Magic ----------------------------------------------------------
 
     const purged = new Map<number, number>();
+    /** Purge Magic's curse, by the cursed one's serial: the mystic who laid it, and when. */
+    const purgeCurses = new Map<number, { caster: number; since: number; until: number }>();
+    const purgeCursed = (who: Being): boolean => (purgeCurses.get(who.serial)?.until ?? 0) > now();
+    /** The curse ends, by the harm its bearer did or by its time: it strikes them for five chaos each second it lasted, and leaves them unpurgeable for sixteen. */
+    function endPurgeCurse(who: Being): void {
+      const curse = purgeCurses.get(who.serial);
+      if (!curse) return;
+      purgeCurses.delete(who.serial);
+      purged.set(who.serial, now() + 16);
+      if (who.gone || who.dead) return;
+      const harm = 5 * Math.trunc(now() - curse.since);
+      if (harm <= 0) return;
+      engine.glow(who, 0x36bd, 20, 10, 0x307);
+      combat()?.harm(who, harm, chaos(), shard.being(curse.caster));
+    }
+    // The first harm a cursed one does ends it.
+    onHurt((_who, by, amount) => {
+      if (by && amount > 0 && purgeCurses.has(by.serial)) endPurgeCurse(by);
+    });
     function purgeProblem(caster: Being, target: Being): string | undefined {
-      if ((purged.get(target.serial) ?? 0) > now()) {
+      if (purgeCursed(caster)) {
+        caster.tellCliloc(1154212); // You may not use the Purge Magic spell while you are under its curse.
+        return ' ';
+      }
+      if ((purged.get(target.serial) ?? 0) > now() || purgeCursed(target)) {
         caster.tellCliloc(1080119); // Your Purge Magic has been resisted!
         return ' ';
       }
@@ -481,7 +512,19 @@ export default system(
       engine.sparkle({ map: target.map, x: target.x, y: target.y, z: target.z }, 0x3728, 0);
       const wards = wardsOn(target);
       const ward = wards[random(wards.length)];
-      if (!ward) return caster.tellCliloc(1080120); // Your target has no magic that can be purged.
+      if (!ward) {
+        caster.tellCliloc(1080120); // Your target has no magic that can be purged.
+        // From High Seas, nothing to purge leaves them cursed.
+        if (engine.era.atLeast('hs')) {
+          const seconds = Math.max(1, Math.trunc(powerOf(caster) / 28));
+          const curse = { caster: caster.serial, since: now(), until: now() + seconds };
+          purgeCurses.set(target.serial, curse);
+          engine.later(seconds, () => {
+            if (purgeCurses.get(target.serial) === curse) endPurgeCurse(target);
+          });
+        }
+        return;
+      }
       ward.take();
       target.tellCliloc(1080117, undefined, { args: ward.name }); // Your ~1_ABILITY_NAME~ has been purged.
       caster.tellCliloc(1080118, undefined, { args: ward.name }); // Your target's ~1_ABILITY_NAME~ has been purged.
@@ -681,11 +724,11 @@ export default system(
       icons()?.show(caster, 'stone form', { args: [-10, -2, resist, most, harm] });
     }
     const inStone = (who: Being): boolean => transformations()?.formOf(who) === 'stone form';
-    /** Whether a statue shrugs off a curse, Strangle or a bleeding: as often as their power is of 480, thirty fewer under an Evil Omen. */
+    /** Whether a statue shrugs off a curse, Strangle or a bleeding: as often as their power is of 480, thirty fewer under an Evil Omen, which is spent by it. */
     function stoneResists(who: Being): boolean {
       if (!inStone(who)) return false;
       let chance = Math.trunc((powerOf(who) / 480) * 100);
-      if (use<Necromancy>('necromancy')?.omened(who)) chance -= 30;
+      if (use<Necromancy>('necromancy')?.spendOmen(who)) chance -= 30;
       return chance > random(100);
     }
     // A statue's pace is its own again as they come back into the game.
@@ -706,7 +749,11 @@ export default system(
       if (!caster) return;
       const [prim, sec] = skillsOf(caster);
       let damage = Math.trunc((prim + sec) / 12) + between(1, 6);
-      if (bursts !== undefined && bursts > 1) damage = Math.trunc(damage / bursts);
+      // A later burst is weaker: from High Seas (Publish 69, "Base Damage lowered by 3 for each explosion") three less
+      // for each burst before it, the cast's own counting; before, the third burst is halved.
+      if (bursts !== undefined && engine.era.atLeast('hs'))
+        damage = Math.max(0, damage - 3 * (bursts + 1));
+      else if (bursts !== undefined && bursts > 1) damage = Math.trunc(damage / bursts);
       target.sound(0x658);
       engine.glow(target, 0x375a, 1, 17, 0);
       // Publish 96 added SDI to the initial explosion.
@@ -999,11 +1046,13 @@ export default system(
       asleep.delete(serial);
       plagues.delete(serial);
       pendingSpell.delete(serial);
+      purgeCurses.delete(serial);
     };
     onDeath((victim) => {
       stopEnchant(victim, false);
       if (asleep.has(victim.serial)) wake(victim);
       if (plagues.delete(victim.serial)) icons()?.hide(victim, 'spell plague');
+      purgeCurses.delete(victim.serial);
     });
     onLogout(({ serial }) => forget(serial));
     // Old marks are let go.
@@ -1032,6 +1081,9 @@ export default system(
           seconds: left(enchant.until),
           amount: enchant.amount,
         });
+      const curse = purgeCurses.get(who.serial);
+      if (curse && curse.until > t)
+        list.push({ name: 'Purge Magic curse', seconds: left(curse.until) });
       const immune = purged.get(who.serial);
       if (immune && immune > t) list.push({ name: 'Purge Magic immunity', seconds: left(immune) });
       const wait = stoneWaits.get(who.serial);
@@ -1056,6 +1108,7 @@ export default system(
       useHealingStone,
       purgeProblem,
       purgeMagic,
+      purgeCursed,
       enchantProblem,
       chooseEnchantment,
       enchant,

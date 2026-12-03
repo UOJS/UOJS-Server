@@ -82,7 +82,7 @@ mlQuest({
   onRewarded(who) {
     who.sound(0x1e0);
     who.effect(0x3709, { speed: 1, duration: 30 });
-    who.engine.service<SacredQuest>('sacred-quest')?.setEntry(who, true);
+    who.engine.service<SacredQuest>('sacred-quest')?.setEntry(who, true, 'quest');
   },
 });
 

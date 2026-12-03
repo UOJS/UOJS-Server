@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack, poisonBite } from '@uojs/server/scripting';
 import { fromEra, library } from '../../_monster-abilities.ts';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A fetid essence. Goes for people on sight, casts spells, poisons with its blows (deadly).
@@ -43,5 +44,5 @@ export default creature('fetid essence', {
     poisonBite({ level: 3, chance: 0.5 }),
     fromEra('ml', library('EssenceOfDisease')),
   ],
-  loot: [...lootPack('filthy rich')],
+  loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich')],
 });

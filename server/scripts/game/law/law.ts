@@ -22,6 +22,10 @@ export interface LawScript {
   /** Whether someone is in the heat of battle: at odds with another player, not with a monster; with `aggressedOnly`, only with those they attacked. */
   heatOfBattle(who: Being, aggressedOnly?: boolean): boolean;
   criminalAction(who: Being, announce: boolean): void;
+  /** A thief has stolen, or tried to, from an innocent player: that player may attack them freely until the thief dies (saved). */
+  permaFlag(thief: Being, victim: Being): void;
+  /** The players who may attack a thief freely, by serial. */
+  permaFlagged(thief: Being): number[];
   entered(who: Being): void;
   left(who: Being): void;
   playerDied(victim: Being): void;

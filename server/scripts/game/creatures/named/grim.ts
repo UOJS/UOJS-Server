@@ -1,4 +1,5 @@
 import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Grim, from Mondain's Legacy on. Goes for people on sight, breathes fire.
@@ -40,6 +41,7 @@ export default creature('grim', {
   sound: 362,
   abilities: [fireBreath()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('filthy rich', 3),
     ...lootPack('medium scrolls'),
     ...lootPack('high scrolls', 2),

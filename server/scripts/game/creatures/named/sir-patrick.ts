@@ -1,6 +1,7 @@
 import { creature, lootPack } from '@uojs/server/scripting';
 import { lifeDrain } from '../_monster-abilities.ts';
 import { setPieceDrop } from '../../items/_item-sets.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Sir Patrick, from Mondain's Legacy on. Goes for people on sight, drains the life of those about it.
@@ -35,7 +36,11 @@ export default creature('sir patrick', {
   aggroRange: 10,
   sound: 451,
   abilities: [lifeDrain()],
-  loot: [...lootPack('ultra rich', 2), { item: 'disintegrating thesis notes', chance: 0.15 }],
+  loot: [
+    arcanistScrolls(0, 1),
+    ...lootPack('ultra rich', 2),
+    { item: 'disintegrating thesis notes', chance: 0.15 },
+  ],
   // One time in 20, its set piece in its body.
   onDeath: setPieceDrop(0.05, ['assassin chest']),
 });

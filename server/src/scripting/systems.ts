@@ -218,8 +218,10 @@ export class SystemHost {
   }[] = [];
   private crimes: { system: string; crime: (who: Being) => void }[] = [];
   private harms: { system: string; harm: (attacker: Being, target: Being) => void }[] = [];
-  private deaths: { system: string; died: (victim: Being, killer: Being | undefined) => void }[] =
-    [];
+  private deaths: {
+    system: string;
+    died: (victim: Being, killer: Being | undefined, corpse: Thing | undefined) => void;
+  }[] = [];
   private hurts: {
     system: string;
     hurt: (who: Being, by: Being | undefined, amount: number) => void;
@@ -239,6 +241,7 @@ export class SystemHost {
   }[] = [];
   private gear: { system: string; changed: (who: Being) => void }[] = [];
   private spawns: { system: string; spawned: (creature: Creature) => void }[] = [];
+  private restores: { system: string; restored: (creature: Creature) => void }[] = [];
   private gifts: {
     system: string;
     given: (giver: Being, receiver: Being, thing: Thing) => boolean | void;
@@ -303,6 +306,7 @@ export class SystemHost {
     this.virtueRequests = [];
     this.gear = [];
     this.spawns = [];
+    this.restores = [];
     this.gifts = [];
     this.beingUses = [];
     this.handlings = [];
@@ -359,6 +363,7 @@ export class SystemHost {
     this.virtueRequests = others(this.virtueRequests);
     this.gear = others(this.gear);
     this.spawns = others(this.spawns);
+    this.restores = others(this.restores);
     this.gifts = others(this.gifts);
     this.beingUses = others(this.beingUses);
     this.handlings = others(this.handlings);
@@ -569,6 +574,7 @@ export class SystemHost {
       onVirtueRequest: (handler) => void this.virtueRequests.push({ system, asked: handler }),
       onGearChange: (handler) => void this.gear.push({ system, changed: handler }),
       onSpawn: (handler) => void this.spawns.push({ system, spawned: handler }),
+      onCreatureRestored: (handler) => void this.restores.push({ system, restored: handler }),
       provide: (name, api) => {
         // Each thing asked of it is the system's own doing, and so is its going wrong.
         const guardedApi: Record<string, unknown> = {};
@@ -930,6 +936,14 @@ export class SystemHost {
       this.scripts.run(`system ${system}, onSpawn`, () => spawned(creature));
   }
 
+  /** A creature saved has been put back in the world, as the shard started: after its own script's onRestore. */
+  creatureRestored(mobile: Mobile): void {
+    if (this.restores.length === 0) return;
+    const creature = this.scripts.being(mobile);
+    for (const { system, restored } of this.restores)
+      this.scripts.run(`system ${system}, onCreatureRestored`, () => restored(creature));
+  }
+
   /** What someone wears has changed. */
   gearChanged(mobile: Mobile): void {
     if (this.gear.length === 0) return;
@@ -1020,13 +1034,14 @@ export class SystemHost {
       this.scripts.run(`system ${system}, onHeal`, () => healed(being, by, amount));
   }
 
-  /** Someone has died. */
-  died(victim: Mobile, by: Mobile | undefined): void {
+  /** Someone has died, leaving a corpse where one was laid. */
+  died(victim: Mobile, by: Mobile | undefined, corpse?: ItemRecord): void {
     if (this.deaths.length === 0) return;
     const being = this.scripts.being(victim);
     const killer = by ? this.scripts.being(by) : undefined;
+    const body = corpse ? this.scripts.thing(corpse) : undefined;
     for (const { system, died } of this.deaths)
-      this.scripts.run(`system ${system}, onDeath`, () => died(being, killer));
+      this.scripts.run(`system ${system}, onDeath`, () => died(being, killer, body));
   }
 
   /**

@@ -30,9 +30,12 @@ const PARTS = [
 /** The parts, each in the pack, or the one that is missing. */
 function formWhetstone(thing: Thing, by: Being): void {
   if (!inPack(thing, by)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
-  const pack = by.pack!;
+  // The other parts anywhere in the pack, in a bag within it too.
+  const within = (container: Thing): Thing[] =>
+    container.contents().flatMap((one) => [one, ...(one.isContainer ? within(one) : [])]);
+  const held = within(by.pack!);
   const found = PARTS.map((part) =>
-    part.kind === thing.kind ? thing : pack.contents().find((one) => one.kind === part.kind),
+    part.kind === thing.kind ? thing : held.find((one) => one.kind === part.kind),
   );
   const missing = PARTS.find((_, i) => !found[i]);
   if (missing) return by.tellCliloc(1151813, undefined, { args: `#${missing.cliloc}` }); // You do not have a required component: ~1_val~

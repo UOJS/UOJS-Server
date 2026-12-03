@@ -40,4 +40,5 @@ export default creature('black solen warrior', {
     { item: 'bracelet of binding', chance: 0.05, since: 'aos' },
   ],
   onDeath: solenSpoils(3, 13),
+  since: 'lbr',
 });

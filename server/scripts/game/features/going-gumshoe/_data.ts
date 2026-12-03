@@ -99,7 +99,7 @@ export const ALL_CLUES: readonly Clue[] = TRAILS.flatMap((trail) =>
   CLUES_PER_TRAIL.map((clue): Clue => `${trail.town} ${clue}`),
 );
 
-/** A trap door's looks hidden and found, how long it stays found, and how often one passing within four tiles notices it. */
+/** A trap door's looks hidden and found, how long it stays found, and how often one passing within four tiles senses it (passive Detecting Hidden). */
 export const DOOR_HIDDEN = 0xa1cd;
 export const DOOR_FOUND = 0xa1cc;
 export const DOOR_FOUND_MINUTES = 20;

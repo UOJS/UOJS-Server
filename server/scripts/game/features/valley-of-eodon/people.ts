@@ -4,6 +4,7 @@ import {
   lootPack,
   type Creature,
   type CreatureScript,
+  type ResistKind,
 } from '@uojs/server/scripting';
 import { NAMES, SHAMAN_NAMES } from '../../creatures/monsters/humanoids/savages.ts';
 import {
@@ -65,20 +66,31 @@ function become(self: Creature, rank: Rank, tribe: Tribe): void {
   const names = rank === 'shaman' ? [...NAMES, ...SHAMAN_NAMES] : NAMES;
   const title = rank === 'chieftain' ? (female ? 'chieftess' : 'chieftain') : rank;
   self.rename(`${names[random(0, names.length - 1)]} the ${tribe} ${title}`);
-  // Its tribe's resistances, each rolled within its range.
-  const resists = TRIBE_RESISTS[tribe];
-  self.setResistMod(
-    'eodon tribe',
-    Object.fromEntries(
-      Object.entries(resists).map(([kind, [low, high]]) => [kind, random(low, high)]),
-    ),
+  // Its tribe's resistances, each rolled within its range, and kept to be laid on again after a restart.
+  self.data['tribeResists'] = Object.fromEntries(
+    Object.entries(TRIBE_RESISTS[tribe]).map(([kind, [low, high]]) => [kind, random(low, high)]),
   );
+  layResists(self);
   const fights = arm ?? FISTS;
   self.data['weaponSkill'] = fights.skill;
   self.data['weaponMoves'] = [...fights.moves];
   // A shaman keeps seven tiles off to cast; an archer shoots from as far.
   self.setRanged(arm?.ranged ? { ...arm.ranged } : undefined);
   self.data['built'] = true;
+}
+
+/** Its tribe's resistances, as rolled (one from before they were kept rolls them again), laid on it: a laid change is not saved. */
+function layResists(self: Creature): void {
+  let rolled = self.data['tribeResists'];
+  const tribe = tribeOf(self.data['tribe']);
+  if ((typeof rolled !== 'object' || rolled === null) && tribe) {
+    rolled = Object.fromEntries(
+      Object.entries(TRIBE_RESISTS[tribe]).map(([kind, [low, high]]) => [kind, random(low, high)]),
+    );
+    self.data['tribeResists'] = rolled;
+  }
+  if (typeof rolled === 'object' && rolled !== null)
+    self.setResistMod('eodon tribe', { ...(rolled as Partial<Record<ResistKind, number>>) });
 }
 
 /** The tribe its spawn point named, or one at random. */
@@ -124,6 +136,9 @@ const tribesman = (
     self.after(0, () => {
       if (self.data['built'] !== true) become(self, rank, spawnTribe(self));
     });
+  },
+  onRestore(self) {
+    if (self.data['built'] === true) layResists(self);
   },
   onOrder(self, what) {
     if (what === 'spawn args') become(self, rank, spawnTribe(self));

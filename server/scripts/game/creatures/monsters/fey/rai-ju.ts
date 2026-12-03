@@ -3,7 +3,7 @@ import { creature, lootPack } from '@uojs/server/scripting';
 /**
  * A Rai-Ju, of Tokuno, from Samurai Empire on. Goes for people on sight.
  *
- * Lightning Fist (RaiJu.OnGaveMeleeAttack): one blow in ten it lands
+ * Lightning Fist, as its blow lands: one blow in ten it lands
  * strikes with stunning force (1070839): its foe is held where they stand
  * for four seconds, and cannot be held so again until then; then told they
  * can move again (1005603).

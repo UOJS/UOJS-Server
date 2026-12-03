@@ -1,6 +1,7 @@
 import { creature, lootPack } from '@uojs/server/scripting';
 import { setPieceDrop } from '../../items/_item-sets.ts';
 import { library } from '../_monster-abilities.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Swoop, from Mondain's Legacy on. Fights only when it is attacked, and stands its ground however hurt.
@@ -37,6 +38,7 @@ export default creature('swoop', {
   sound: 750,
   abilities: [library('GraspingClaw')],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 2),
     ...lootPack('high scrolls'),
     { item: 'pet parrot', chance: 0.1 },

@@ -21,25 +21,70 @@ function once(self: Creature, name: string): boolean {
   return true;
 }
 
-/** Breathes fire at whoever it is fighting, from a distance, every so often. */
+/** The combat service's harm, as far as a breath needs it: an amount, of its kinds, resisted as a blow's is. */
+interface Harms {
+  harm(target: Being, amount: number, kinds: { fire: number }, from?: Being): void;
+}
+
+/**
+ * Breathes fire at whoever it is fighting. Without options it is the game's breath: at a foe within
+ * twelve tiles in its line of sight, thirty to forty-five seconds apart, for 30 mana; a sixth of its
+ * own health in harm (a twentieth before Age of Shadows), two hundred at most, all of it fire and
+ * resisted as fire, landing a little after it rears and the fire flies. A shard's creature may say
+ * its own wait (`every`, seconds), harm (`damage`, a range) and reach (`range`); then it costs no
+ * mana unless it says so, and the fire lands sooner.
+ */
 export function fireBreath(
-  options: { every?: number; damage?: Range; range?: number } = {},
+  options: { every?: number; damage?: Range; range?: number; mana?: number } = {},
 ): Ability {
-  const { every = 12, damage = [20, 30], range = 8 } = options;
+  const own = options.every !== undefined || options.damage !== undefined;
+  const { range = 12, mana = own ? 0 : 30 } = options;
   return {
     name: 'fire breath',
     think(self, target) {
       if (
         self.distanceTo(target) > range ||
         !self.canSee(target) ||
-        !self.ready('fire breath', every)
+        !self.lineTo(target) ||
+        self.mana < mana
       )
         return;
-      self.shoot(target, 0x36d4, { speed: 5, explodes: true });
-      self.sound(0x227);
+      const now = self.engine.now();
+      if (now < Number(self.data['next fire breath'] ?? 0)) return;
+      self.data['next fire breath'] = now + (options.every ?? roll([30, 45]));
+      if (mana > 0) self.setMana(self.mana - mana);
       const victim = target;
-      // The fire takes a moment to arrive.
-      self.after(0.8, () => victim.damage(roll(damage), self));
+      const strength = (): number =>
+        options.damage
+          ? roll(options.damage)
+          : Math.min(200, Math.trunc(self.hits * (self.engine.era.atLeast('aos') ? 0.16 : 0.05)));
+      const burn = (): void => {
+        if (self.gone || self.dead || victim.gone || victim.dead) return;
+        self.engine.harmed(self, victim);
+        const combat = self.engine.service<Harms>('combat');
+        if (combat) combat.harm(victim, strength(), { fire: 100 }, self);
+        else victim.damage(strength(), self);
+      };
+      if (own) {
+        self.shoot(victim, 0x36d4, { speed: 5, explodes: true });
+        self.sound(0x227);
+        // The fire takes a moment to arrive.
+        self.engine.later(0.8, burn);
+        return;
+      }
+      // It rears with its angry cry, and breathes a little after.
+      if (self.hidden) self.reveal();
+      const natural = self.natural;
+      const anger =
+        natural?.sounds?.anger ?? (natural?.sound !== undefined ? natural.sound + 1 : 0x16a);
+      if (anger > 0) self.sound(anger);
+      self.animate(12, 5);
+      self.engine.later(1.3, () => {
+        if (self.gone || self.dead || victim.gone || victim.dead) return;
+        self.shoot(victim, 0x36d4, { speed: 5 });
+        self.sound(0x227);
+        self.engine.later(1, burn);
+      });
     },
   };
 }
@@ -159,24 +204,67 @@ export function deathBurst(options: { damage?: Range; range?: number } = {}): Ab
   };
 }
 
-/** The spells a creature that casts reaches for in a fight, each with its circle: the higher its Magery, the further down the list it can go. */
-const BATTLE_SPELLS: readonly (readonly [name: string, circle: number])[] = [
-  ['Magic Arrow', 1],
-  ['Weaken', 1],
-  ['Clumsy', 1],
-  ['Feeblemind', 1],
-  ['Harm', 2],
-  ['Fireball', 3],
-  ['Poison', 3],
-  ['Lightning', 4],
-  ['Curse', 4],
-  ['Mana Drain', 4],
-  ['Mind Blast', 5],
-  ['Paralyze', 5],
-  ['Energy Bolt', 6],
-  ['Explosion', 6],
-  ['Flame Strike', 7],
-];
+/** The mana each circle's spell takes, as a caster weighs whether it can cast one. */
+const CIRCLE_MANA = [4, 6, 9, 11, 14, 20, 40, 50] as const;
+/** Its harmful spells, weakest first: a caster draws alike among the first two, three, four, five, six or all eight, as far as it reaches. */
+const DAMAGE_SPELLS = [
+  'Magic Arrow',
+  'Harm',
+  'Fireball',
+  'Lightning',
+  'Mind Blast',
+  'Energy Bolt',
+  'Explosion',
+  'Flame Strike',
+] as const;
+
+/**
+ * Whether a casting creature can cast a circle: the mana for it, and Magery within twenty points of
+ * the circle's (a seventh of a hundred for each), which from Stygian Abyss on it need not have.
+ */
+function canCastCircle(self: Creature, circle: number): boolean {
+  const at = Math.max(1, Math.min(8, circle));
+  return (
+    self.mana >= (CIRCLE_MANA[at - 1] ?? 50) &&
+    (self.engine.era?.atLeast?.('sa') === true || self.skill('Magery') >= (100 / 7) * at - 20)
+  );
+}
+
+/** A harmful spell: drawn alike among those of the highest circle it can cast of the eighth, sixth, fifth, fourth, third and second. */
+function damageSpell(self: Creature): string {
+  const select = [8, 6, 5, 4, 3, 2].find((circle) => canCastCircle(self, circle)) ?? 1;
+  return DAMAGE_SPELLS[Math.floor(Math.random() * select)] ?? 'Magic Arrow';
+}
+
+/** A curse: Curse half the time where it can cast the fifth circle, else Weaken, Clumsy or Feeblemind. */
+function curseSpell(self: Creature): string {
+  if (Math.random() < 0.5 && canCastCircle(self, 5)) return 'Curse';
+  return (['Weaken', 'Clumsy', 'Feeblemind'] as const)[Math.floor(Math.random() * 3)] ?? 'Weaken';
+}
+
+/**
+ * What a mage among creatures casts at its foe, as the game's casters choose: of fifteen turns,
+ * two poison its foe (where it is not poisoned and it can cast the third circle), one blesses
+ * itself (or, blessed, goes invisible, from the sixth circle, if it serves nobody), two curse,
+ * one paralyzes (a curse below the fifth circle), one drains mana (Mana Vampire half the time from
+ * the seventh circle, else Mana Drain from the fourth), and the rest harm. A turn that cannot be
+ * had harms instead. The second of the pair says whether it is cast on itself.
+ */
+export function mageChoice(self: Creature, target: Being): [spell: string, atSelf: boolean] {
+  const turn = Math.floor(Math.random() * 15);
+  if (turn <= 1 && !target.poisoned && canCastCircle(self, 3)) return ['Poison', false];
+  if (turn === 2 && canCastCircle(self, 3)) {
+    if (self.statMod('str', 'buff') <= 0) return ['Bless', true];
+    if (self.masterSerial === undefined && canCastCircle(self, 6)) return ['Invisibility', true];
+  }
+  if (turn === 3 || turn === 4) return [curseSpell(self), false];
+  if (turn === 5) return [canCastCircle(self, 5) ? 'Paralyze' : curseSpell(self), false];
+  if (turn === 6) {
+    if (Math.random() < 0.5 && canCastCircle(self, 7)) return ['Mana Vampire', false];
+    if (canCastCircle(self, 4)) return ['Mana Drain', false];
+  }
+  return [damageSpell(self), false];
+}
 
 /**
  * A mystic's spells a creature reaches for, from Stygian Abyss on: to harm,
@@ -299,9 +387,11 @@ const byMana = (
 };
 
 /**
- * Casts spells in a fight, as a mage would: something harmful at whoever it
- * is fighting, of a circle its Magery reaches, and a healing or a cure on
- * itself when it is badly hurt or poisoned. It needs the mana for each, as
+ * Casts spells in a fight, as a mage would: at whoever it is fighting, of
+ * fifteen turns two Poison, one a blessing on itself, two curses, one
+ * Paralyze, one a drain of mana and the rest harm, drawn alike among the
+ * harmful spells as far as its Magery and mana reach (`mageChoice`); and a
+ * healing or a cure on itself when it is badly hurt or poisoned. It needs the mana for each, as
  * anyone does, and can be knocked out of a casting by a blow; with no mana
  * left it fights with what it has.
  *
@@ -399,12 +489,8 @@ export function castsSpells(
       )
         return;
       if (self.distanceTo(target) > range || !self.canSee(target)) return;
-      // Mostly the strongest it can manage; sometimes something lesser, as a curse is.
-      const known = BATTLE_SPELLS.filter(([, circle]) => circle <= reach);
-      const strongest = known.filter(([, circle]) => circle >= reach - 1);
-      const from = Math.random() < 0.7 ? strongest : known;
-      const [spell] = from[Math.floor(Math.random() * from.length)] ?? [];
-      if (spell) self.cast(spell, { at: target, free: true });
+      const [spell, atSelf] = mageChoice(self, target);
+      if (spell) self.cast(spell, { at: atSelf ? self : target, free: true });
     },
   };
 }

@@ -28,4 +28,5 @@ export default creature('ravager', {
   aggroRange: 10,
   sound: 357,
   loot: [...lootPack('rich')],
+  since: 'aos',
 });

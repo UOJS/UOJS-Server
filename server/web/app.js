@@ -746,6 +746,75 @@ const tag = (text, kind = '') =>
 const when = (iso) => new Date(iso).toLocaleString();
 
 /**
+ * A trade's bulk order points on a character (the bulk-orders script, from Time of Legends): banked, and the reward
+ * owed with the share it would bank while it is owed (a large order's fifth, kept over restarts). Either is left out
+ * when it is none.
+ */
+const bulkOrderTradeWords = (trade, one) =>
+  `${trade} ${(one.banked ?? 0).toFixed(2)} banked${one.owed > 0 ? `, ${one.owed} owed${typeof one.share === 'number' ? ` (${one.share.toFixed(2)} if banked)` : ''}` : ''}`;
+
+/** Why a pirate's or merchant's ship sinks, and when (the npc-ships script): its captain killed, taken by a bounty hunter, or lost. */
+const SINKING_WORDS = {
+  killed: 'its captain killed',
+  taken: 'its captain taken by a bounty hunter',
+  lost: 'its captain gone from it',
+};
+const shipSinkingWords = (n) =>
+  `sinks at ${new Date(n.sinksAt).toLocaleTimeString()}${SINKING_WORDS[n.sinking] ? `, ${SINKING_WORDS[n.sinking]}` : ''}`;
+
+/**
+ * How the Sea Market stands (the sea-market script, from High Seas): its people, the docking limit, the dockmaster's
+ * shipping crates (one left at a warehouse spot runs out; one put in the bank is kept, with no end) and the ships
+ * moored there.
+ */
+const seaMarketWords = (sm) =>
+  `${sm.placed > 0 ? `Its people placed (${sm.placed} spawners)` : 'Its people not placed'}; ${sm.dockLimit ? 'a time limit on docking' : 'no time limit on docking'}. ${
+    sm.crates.length === 0
+      ? 'No shipping crates.'
+      : `Shipping crates: ${sm.crates
+          .map(
+            (one) =>
+              `${one.owner}'s, ${one.items} item${one.items === 1 ? '' : 's'}, ${one.expires ? `left out until ${new Date(one.expires).toLocaleString()}` : 'put away (kept)'}`,
+          )
+          .join('; ')}.`
+  } ${sm.docked.length === 0 ? 'No ship moored.' : `${sm.docked.length} ship${sm.docked.length === 1 ? '' : 's'} moored.`}`;
+
+/**
+ * To whom a guild member is loyal, where it is neither themselves nor the guildmaster (whom fealty is to unless said):
+ * the vote they give in the guild's elections (`votesFor`, kept with the guild, so it counts whether they are in the
+ * game or not).
+ */
+const fealtyWords = (g, m) => {
+  if (typeof m.votesFor !== 'number' || m.votesFor === m.serial || m.votesFor === g.leader?.serial)
+    return '';
+  const to = g.members.find((one) => one.serial === m.votesFor);
+  return `, loyal to ${to ? to.name : `#${m.votesFor}`}`;
+};
+
+/** A release from jail given while they were out of the game, owed until they next log in (game/law/jail.ts). */
+const releaseOwedWords = (owed) =>
+  `Released from jail${owed.by ? ` by ${owed.by}` : ''}${owed.since ? ` on ${when(owed.since)}` : ''} while out of the game: let out where they were taken from as they next log in.`;
+
+/**
+ * One of a character's New Magincia messages: its title and body as the client shows them where the server has the
+ * client's words, else by number with what fills the blanks; and when it goes.
+ */
+const maginciaMessageWords = (m) => {
+  const said = (text, raw, args = []) =>
+    text ??
+    (typeof raw === 'number'
+      ? `cliloc ${raw}${args.length ? ` (${args.join(', ')})` : ''}`
+      : String(raw));
+  const title = m.title === null ? null : said(m.text?.title, m.title);
+  const body = said(m.text?.body, m.body, m.args ?? []);
+  return `${title ? `${title}: ` : ''}${body}${m.expires ? ` (until ${when(m.expires)})` : ''}`;
+};
+
+/** A thief's victims, who may attack them freely until the thief dies (game/law/crime.ts). */
+const permaFlaggedWords = (victims) =>
+  `Stole, or tried to steal, from ${victims.map((v) => v.name ?? `#${v.serial}`).join(', ')}: each may attack them freely, without blame, until they die.`;
+
+/**
  * A small form: a heading, a line of help, some fields and one button.
  * `submit` is given the values, numbers already as numbers, and returns
  * whether it worked; the form is cleared of what it should forget when it did.
@@ -7686,35 +7755,7 @@ function drawEffectEditor() {
       el(
         'div',
         { class: 'actions' },
-        button(
-          fx.draft.editing ? 'Save' : 'Make it',
-          async () => {
-            let definitionJson;
-            let numbersJson;
-            try {
-              definitionJson = JSON.parse(fx.draft.definition);
-              numbersJson = draftNumbers().typed;
-            } catch (problem) {
-              return notice(`Not JSON: ${problem.message}`, true);
-            }
-            const done = await act('/api/effects/save', {
-              name: fx.draft.name,
-              description: fx.draft.description,
-              group: fx.draft.group,
-              numbers: numbersJson,
-              definition: definitionJson,
-            });
-            if (!done) return;
-            if (fx.draft.editing && fx.draft.editing !== fx.draft.name)
-              await act('/api/effects/delete', { name: fx.draft.editing });
-            fx.catalogue = await api('/api/effects');
-            fx.mode = 'browse';
-            fx.effect = fx.draft.name;
-            fx.numbers = {};
-            drawEffectsAll();
-          },
-          '',
-        ),
+        button(fx.draft.editing ? 'Save' : 'Make it', () => saveEffectDraft(), ''),
         fx.draft.editing &&
           button(
             'Delete',
@@ -7743,6 +7784,42 @@ function drawEffectEditor() {
       ),
     ),
   );
+}
+
+/**
+ * Saves the effect being made, as a definition of the kind `effect`. One being edited says the name it had, so a
+ * rename onto the name of another effect is refused (that one is not put in its place) and the old name goes in the
+ * same save. Whether it was saved.
+ */
+async function saveEffectDraft() {
+  let definition;
+  let numbers;
+  try {
+    definition = JSON.parse(fx.draft.definition);
+    numbers = draftNumbers().typed;
+  } catch (problem) {
+    notice(`Not JSON: ${problem.message}`, true);
+    return false;
+  }
+  const editing = fx.draft.editing;
+  const done = await act('/api/definitions/save', {
+    kind: 'effect',
+    name: fx.draft.name,
+    description: fx.draft.description,
+    group: fx.draft.group,
+    numbers,
+    definition,
+    ...(editing ? { renamedFrom: editing } : {}),
+  });
+  if (!done) return false;
+  const name = done.name ?? fx.draft.name.trim();
+  notice(`${done.new ? 'Made' : 'Saved'} ${name}: play it with [fx ${name}.`);
+  fx.catalogue = await api('/api/effects');
+  fx.mode = 'browse';
+  fx.effect = name;
+  fx.numbers = {};
+  drawEffectsAll();
+  return true;
 }
 
 /** Starts making an effect: a new one, or one made before. */
@@ -11511,6 +11588,18 @@ const sections = {
           c.murderer && tag('murderer', true),
           c.criminal && tag('criminal', true),
           c.jailed && tag('jailed', 'warn'),
+          c.releaseOwed &&
+            el(
+              'span',
+              { class: 'tag info', title: releaseOwedWords(c.releaseOwed) },
+              'released, let out at next login',
+            ),
+          c.permaFlaggedBy?.length > 0 &&
+            el(
+              'span',
+              { class: 'tag warn', title: permaFlaggedWords(c.permaFlaggedBy) },
+              `attackable by ${c.permaFlaggedBy.length} they stole from`,
+            ),
           s.hidden && tag('hidden'),
           s.poison && tag(`${s.poison.name} poison`, true),
           s.paralyzed && tag('paralysed', true),
@@ -11720,6 +11809,28 @@ const sections = {
               ],
             ]
           : []),
+        // From High Seas on, their New Magincia messages, each with a way to delete it as they may in the game.
+        ...(c.maginciaMessages ?? []).map((m) => [
+          'Magincia message',
+          el(
+            'span',
+            null,
+            maginciaMessageWords(m),
+            ' ',
+            m.id !== null &&
+              button('Delete', () =>
+                act(
+                  '/api/characters/magincia-message',
+                  { serial: c.serial, id: m.id },
+                  {
+                    title: `Delete ${c.name}'s message?`,
+                    text: 'It is gone from their New Magincia messages, as if they had deleted it themselves.',
+                    ok: 'Delete',
+                  },
+                ),
+              ),
+          ),
+        ]),
         // Each pet, where it is, and a way to part them.
         ...(c.pets ?? []).map((p) => [
           p.summoned ? 'Summoned' : 'Pet',
@@ -13066,26 +13177,26 @@ const sections = {
                     el(
                       'span',
                       null,
-                      ` · ${BOD_TRADE_WORDS[trade] ?? trade} ${one.banked.toFixed(2)} banked${one.owed > 0 ? `, ${one.owed} owed` : ''} `,
+                      ` · ${bulkOrderTradeWords(BOD_TRADE_WORDS[trade] ?? trade, one)} `,
                       c.online
                         ? button(
                             'Set',
                             async () => {
                               const answer = await ask({
                                 title: `${BOD_TRADE_WORDS[trade] ?? trade} bulk order points of ${c.name}`,
-                                text: "Banked points buy rewards from the trade's vendors; a reward owed (of an order not yet claimed) stops them taking another until it is claimed.",
+                                text: "Banked points buy rewards from the trade's vendors; a reward owed (of an order not yet claimed) stops them taking another until it is claimed. Setting what is owed forgets the share it would bank (a large order's fifth): banked, it banks a small order's.",
                                 fields: [
                                   {
                                     name: 'banked',
                                     label: 'Points banked',
                                     type: 'number',
-                                    value: String(one.banked),
+                                    value: String(one.banked ?? 0),
                                   },
                                   {
                                     name: 'owed',
                                     label: 'Reward owed, in points (0 for none)',
                                     type: 'number',
-                                    value: String(one.owed),
+                                    value: String(one.owed ?? 0),
                                   },
                                 ],
                                 ok: 'Set',
@@ -16307,6 +16418,7 @@ const sections = {
         'townCryer',
         'britainCommons',
         'accountVaults',
+        'seaMarket',
         'holidayGifts',
         'anniversaryGifts',
         'heritageItems',
@@ -16972,7 +17084,7 @@ const sections = {
           'kotlCity',
           !k
             ? off('Kotl City is', 'kotl-city')
-            : `The setting is ${k.setting} (in season from ${k.season.starts} for ${k.season.days} days): ${k.running ? 'running' : 'not running'}. ${k.placed ? `Placed; Hal ${k.hal ? 'stands' : 'is not standing'}; the circuit ${k.circuit.thrown} of ${k.circuit.order.length} thrown${k.circuit.unsealedUntil ? `, the Time Room open until ${new Date(k.circuit.unsealedUntil).toLocaleTimeString()}` : ''}; the Wheels ${k.wheels.turning ? `turning until ${new Date(k.wheels.until).toLocaleTimeString()}` : 'still'}; ${k.stations.powered} of ${k.stations.of} stations powered; the simulation ${k.simulation.active ? `at level ${k.simulation.level}, ${k.simulation.kills} slain, ${k.simulation.out} out` : 'not under way'}; ${k.chests.filter((c) => c.hidden).length} of ${k.chests.length} chests hidden; statues ${k.statues.map((st) => `${st.standing}/${st.of}`).join(', ')}` : 'Not placed'}. ${k.players.length === 0 ? 'Nobody in the game has points.' : k.players.map((pl) => `${pl.name} ${pl.points} points`).join(', ') + '.'}${ka ? ` Automatons: ${ka.pets.filter((one) => one.master !== null).length} pets, ${ka.broken.length} broken.` : ''}`,
+            : `The setting is ${k.setting} (in season from ${k.season.starts} for ${k.season.days} days): ${k.running ? 'running' : 'not running'}. ${k.placed ? `Placed; Hal ${k.hal ? 'stands' : 'is not standing'}; the circuit ${k.circuit.thrown} of ${k.circuit.order.length} thrown${k.circuit.unsealedUntil ? `, the Time Room open until ${new Date(k.circuit.unsealedUntil).toLocaleTimeString()}` : ''}; the Wheels ${k.wheels.turning ? `turning until ${new Date(k.wheels.until).toLocaleTimeString()}` : 'still'}; ${k.stations.powered} of ${k.stations.of} stations powered; the simulation ${k.simulation.active ? `at level ${k.simulation.level}, ${k.simulation.kills} slain, ${k.simulation.out} out` : 'not under way'}; ${k.chests.filter((c) => c.hidden).length} of ${k.chests.length} chests hidden; statues ${k.statues.map((st) => `${st.standing}/${st.of}`).join(', ')}` : k.removed ? 'Taken away by staff (it stays away until placed again)' : 'Not placed'}. ${k.players.length === 0 ? 'Nobody in the game has points.' : k.players.map((pl) => `${pl.name} ${pl.points} points`).join(', ') + '.'}${ka ? ` Automatons: ${ka.pets.filter((one) => one.master !== null).length} pets, ${ka.broken.length} broken.` : ''}`,
         );
         const af = world.artisanFestival;
         status(
@@ -17015,7 +17127,7 @@ const sections = {
           'astronomy',
           !as
             ? off('Astronomy is', 'astronomy')
-            : `${as.discovered} of ${as.constellations} constellations discovered (${as.periods.map((p) => `${p.period} ${p.discovered}/${p.constellations}`).join(', ')}). Willebrord's tent is ${as.placed ? `placed on ${as.tentMap === 1 ? 'Trammel' : 'Felucca'}; Willebrord ${as.willebrord ? 'stands' : 'is not standing'}` : 'not placed'}.${
+            : `${as.discovered} of ${as.constellations} constellations discovered (${as.periods.map((p) => `${p.period} ${p.discovered}/${p.constellations}`).join(', ')}). Willebrord's tent is ${as.placed ? `placed on ${as.tentMap === 1 ? 'Trammel' : 'Felucca'}; Willebrord ${as.willebrord ? 'stands' : 'is not standing'}` : as.removed ? 'taken away by staff (it stays away until placed again)' : 'not placed'}.${
                 as.discoveries.length === 0
                   ? ''
                   : ` The ledger: ${as.discoveries
@@ -17109,7 +17221,13 @@ const sections = {
           'britainCommons',
           !bc
             ? off('Britain Commons is', 'britain-commons')
-            : `${bc.era ? 'Of the era' : 'Not of the era (Trammel shut)'}; ${bc.placed ? 'placed' : 'not placed'}: ${bc.people.map((p) => `${p.key} at ${p.x}, ${p.y} ${p.standing ? 'standing' : 'not standing'}`).join(', ')}; ${bc.decorationGone} places of the decoration of before gone.${tq ? ` The Town Cryer quests' people are ${tq.placed ? 'placed' : 'not placed'}.` : ''}`,
+            : `${bc.era ? 'Of the era' : 'Not of the era (Trammel shut)'}; ${bc.placed ? 'placed' : bc.removed ? 'taken away by staff (it stays away over restarts until placed again)' : 'not placed'}: ${bc.people.map((p) => `${p.key} at ${p.x}, ${p.y} ${p.standing ? 'standing' : 'not standing'}`).join(', ')}; ${bc.decorationGone} places of the decoration of before gone.${tq ? ` The Town Cryer quests' people are ${tq.placed ? 'placed' : 'not placed'}.` : ''}`,
+        );
+        status(
+          'seaMarket',
+          !world.seaMarket
+            ? off('The Sea Market is', 'sea-market')
+            : seaMarketWords(world.seaMarket),
         );
         const av = world.accountVaults;
         status(
@@ -17545,7 +17663,7 @@ const sections = {
                     g.members
                       .map(
                         (m) =>
-                          `${m.name}${m.rank === null ? '' : ` (${GUILD_RANKS[m.rank]})`}${m.online ? ', on' : ''}`,
+                          `${m.name}${m.rank === null ? '' : ` (${GUILD_RANKS[m.rank]})`}${m.online ? ', on' : ''}${fealtyWords(g, m)}`,
                       )
                       .join('; '),
                   ),
@@ -17739,7 +17857,7 @@ const sections = {
                         `${n.crew} crew`,
                         n.fighting ? `fighting ${n.fighting}` : '',
                         n.captain?.captive ? 'its captain taken' : '',
-                        n.sinksAt ? `sinks at ${new Date(n.sinksAt).toLocaleTimeString()}` : '',
+                        n.sinksAt ? shipSinkingWords(n) : '',
                       ].filter(Boolean);
                       return el('div', { class: 'muted' }, said.join(', '));
                     })(),

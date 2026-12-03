@@ -328,6 +328,12 @@ export interface Despise {
   stepGate(gate: Thing, who: Being): void;
   /** Someone's Dungeon Crystal Points of Despise. */
   points(who: Being): number;
+  /**
+   * Gives someone so many Dungeon Crystal Points of Despise (or takes them, for a number below
+   * nothing, never below none), as a quest's reward does: what they have then. The one place their
+   * points are written; nothing is said to them.
+   */
+  addPoints(who: Being, amount: number): number;
   /** Putrid hearts for someone, onto their pile. */
   giveHearts(to: Being, amount: number): void;
   /** How many hearts a pile holds. */
@@ -495,6 +501,16 @@ export default system(
       const done = harmDone.get(who.serial) ?? new Map<number, number>();
       done.set(by.serial, (done.get(by.serial) ?? 0) + amount);
       harmDone.set(who.serial, done);
+      // Whoever fought the overlord, by their creature, is kept with the battle: over a restart, and
+      // though the creature dies or is let go before he falls.
+      const owner = ownerOf(by);
+      const battle = isBoss(who) ? battleOf() : undefined;
+      if (
+        owner?.isPlayer &&
+        battle?.boss === who.serial &&
+        !battle.fighters?.includes(owner.serial)
+      )
+        saveBattle({ ...battle, fighters: [...(battle.fighters ?? []), owner.serial] });
     });
     every(60, () => {
       for (const serial of harmDone.keys()) if (!shard.being(serial)) harmDone.delete(serial);
@@ -1181,7 +1197,7 @@ export default system(
     }
 
     function callToArms(): string {
-      if (!hs()) return 'Despise is High Seas'.concat("'.");
+      if (!hs()) return "Despise's Final Battle comes with High Seas; this shard's era is earlier.";
       if (battleOf()) return 'A battle is under way already.';
       return sound();
     }
@@ -1393,6 +1409,12 @@ export default system(
     // ---- the mysterious wisp, the hearts and the shop ------------------------------------------
 
     const points = (who: Being): number => Number(who.saved['despiseCrystals'] ?? 0);
+    /** Every change to someone's points comes through here. */
+    function addPoints(who: Being, amount: number): number {
+      const now = Math.max(0, points(who) + Math.trunc(amount));
+      who.save('despiseCrystals', now);
+      return now;
+    }
 
     /** How many hearts a pile is: its amount where its look piles up, else the count it keeps. */
     const heartsIn = (hearts: Thing): number =>
@@ -1409,7 +1431,7 @@ export default system(
       if (!hs()) return;
       if (!by.pack || !hearts.isWithin(by.pack)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
       const amount = heartsIn(hearts);
-      by.save('despiseCrystals', points(by) + amount);
+      addPoints(by, amount);
       hearts.remove();
       by.tellCliloc(1153423, undefined, { args: String(amount) }); // You have gained ~1_AMT~ Dungeon Crystal Points of Despise.
     }
@@ -1523,7 +1545,7 @@ export default system(
       if (!by.pack || !thing.putIn(by.pack))
         thing.place({ map: by.map, x: by.x, y: by.y, z: by.z });
       thing.set('despisePrice', undefined);
-      by.save('despiseCrystals', have - cost);
+      addPoints(by, -cost);
       by.tellCliloc(1153427, undefined, { args: String(cost) }); // You have spent ~1_AMT~ Dungeon Crystal Points of Despise.
       engine.announce('despise.bought', { ...engine.describe(by), cost, graphic: thing.graphic });
     }
@@ -1651,7 +1673,7 @@ export default system(
         if (!Number.isFinite(serial) || !Number.isFinite(amount))
           return { error: 'Say the serial and the points.' };
         const who = shard.being(serial);
-        if (who?.isPlayer) who.save('despiseCrystals', amount);
+        if (who?.isPlayer) addPoints(who, amount - points(who));
         else {
           const away = engine.character(serial);
           if (!away) return { error: 'There is no such character.' };
@@ -1742,6 +1764,7 @@ export default system(
       useAnkh,
       stepGate,
       points,
+      addPoints,
       giveHearts,
       heartsIn,
       growthOf,

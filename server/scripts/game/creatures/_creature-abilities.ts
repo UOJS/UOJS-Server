@@ -262,7 +262,11 @@ export function dragonBreath(
       self.data['next dragon breath'] = self.engine.now() + roll(wait[0], wait[1]);
       if (mana > 0) self.setMana(self.mana - mana);
       if (self.hidden) self.reveal();
-      self.sound(self.natural?.sound !== undefined ? self.natural.sound + 1 : 0x16a);
+      // Its anger sound: its kind's own where it says one, else counted from its first.
+      const natural = self.natural;
+      const anger =
+        natural?.sounds?.anger ?? (natural?.sound !== undefined ? natural.sound + 1 : 0x16a);
+      if (anger > 0) self.sound(anger);
       self.animate(12, 5);
       const scalar = options.scalar ?? (self.engine.era.atLeast('aos') ? 0.16 : 0.05);
       self.engine.later(1.3, () => {
@@ -428,7 +432,7 @@ function venomousBite(mana = 30): Ability {
       target.sound(0xdd);
       target.effect(0x3728, { speed: 244, duration: 25 });
       for (const who of bitten) {
-        who.tellCliloc(1008097, undefined, { args: self.name }); // : poisoned you!
+        who.tellCliloc(1008097, undefined, { affix: { text: self.name, before: true } }); // : poisoned you!
         who.poison(level, self);
       }
     },
@@ -540,7 +544,7 @@ function areaEffect(
 function auraOfEnergy(mana = 20): Ability {
   return areaEffect('aura of energy', mana, (self, foe) => {
     harm(self, foe, roll(20, 30), { energy: 100 });
-    foe.tellCliloc(1072073, undefined, { args: self.name }); // : The creature's aura of energy is damaging you!
+    foe.tellCliloc(1072073, undefined, { affix: { text: self.name, before: true } }); // : The creature's aura of energy is damaging you!
     foe.effect(0x374a, { speed: 10, duration: 30 });
     foe.sound(0x51d);
   });
@@ -549,7 +553,7 @@ function auraOfEnergy(mana = 20): Ability {
 function essenceOfDisease(mana = 20): Ability {
   return areaEffect('essence of disease', mana, (self, foe) => {
     harm(self, foe, roll(20, 30), { poison: 100 });
-    foe.tellCliloc(1072074, undefined, { args: self.name }); // : The creature's essence of disease is damaging you!
+    foe.tellCliloc(1072074, undefined, { affix: { text: self.name, before: true } }); // : The creature's essence of disease is damaging you!
     foe.effect(0x374a, { speed: 10, duration: 30 });
     foe.sound(0x476);
   });
@@ -558,7 +562,7 @@ function essenceOfDisease(mana = 20): Ability {
 function essenceOfEarth(mana = 20): Ability {
   return areaEffect('essence of earth', mana, (self, foe) => {
     harm(self, foe, roll(20, 30), { physical: 100 });
-    foe.tellCliloc(1072075, undefined, { args: self.name }); // : The creature's essence of earth is damaging you!
+    foe.tellCliloc(1072075, undefined, { affix: { text: self.name, before: true } }); // : The creature's essence of earth is damaging you!
     foe.effect(0x374a, { speed: 10, duration: 30 });
     foe.sound(0x22c);
   });
@@ -641,12 +645,12 @@ export const CREATURE_ABILITIES: readonly LibraryAbility[] = [
   }),
   entry('Inferno', 'special', 1157416, 1157417, 30, inferno),
   entry('LightningForce', 'special', 1157408, 1157409, 30, lightningForce),
-  entry('ManaDrain', 'special', 1157432, 1157433, 10, manaDrainAbout, { names: ['drains mana'] }),
+  entry('ManaDrain', 'special', 1157432, 1157433, 30, manaDrainAbout, { names: ['drains mana'] }),
   entry('RagingBreath', 'special', 1157404, 1157405, 30, ragingBreath),
   entry('Repel', 'special', 1157434, 1157435, 30, repel),
   entry('SearingWounds', 'special', 1157422, 1157423, 25, searingWounds),
   entry('StealLife', 'special', 1157410, 1157411, 30, stealLife),
-  entry('VenomousBite', 'special', 1157430, 1157431, 50, venomousBite),
+  entry('VenomousBite', 'special', 1157430, 1157431, 30, venomousBite),
   entry('ViciousBite', 'special', 1157420, 1157421, 20, asIs(viciousBite), {
     since: 'sa',
     names: ['vicious bite'],

@@ -118,7 +118,7 @@ function judge(by: Being, them: Being): void {
   if (!them.shop && !them.banker && !them.natural?.gold) return by.tellCliloc(500404); // They seem unwilling to give you any money.
   const purse = purseOf(them);
   if (karma < 0 && 0.5 - karma / 8570 > Math.random()) return sayOver(them, 500406); // Thou dost not look trustworthy... no gold for thee today!
-  if (!by.checkSkill('Begging', by.skill('Begging') / 100)) return by.tellCliloc(500404); // They seem unwilling to give you any money.
+  if (!by.checkSkill('Begging', by.skill('Begging') / 100, them)) return by.tellCliloc(500404); // They seem unwilling to give you any money.
   const most = Math.max(10, Math.min(14, 10 + Math.trunc((fame?.fameOf(by) ?? 0) / 2500)));
   const given = Math.min(most, Math.trunc(purse / 10));
   if (given <= 0) return sayOver(them, 500407); // I have not enough money to give thee any!

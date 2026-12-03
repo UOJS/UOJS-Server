@@ -662,7 +662,8 @@ export default system(
       const shrine = shrineByFloor(at.x, at.y);
       if (!shrine || shrineByHue(fragment.hue) !== shrine) return;
       const state = shrineState(at.map, shrine.key);
-      if (state.battle || state.fragments >= FRAGMENTS_PER_BATTLE) return;
+      // Not while its army is on its way either: the battle would begin from none.
+      if (state.battle || state.coming || state.fragments >= FRAGMENTS_PER_BATTLE) return;
       keepShrine(at.map, shrine.key, { ...state, fragments: state.fragments + 1 });
       sinking.set(fragment.serial, {
         map: at.map,
@@ -719,7 +720,12 @@ export default system(
       if (state.fragments >= FRAGMENTS_PER_BATTLE && !state.battle) {
         keepShrine(laid.map, laid.shrine, { ...state, fragments: 0, coming: true });
         after(ARMY_COMES_SECONDS, () => {
-          if (running()) battle(laid.map, laid.shrine);
+          // Called off since (the event taken away): it comes no more.
+          const now = shrineState(laid.map, laid.shrine);
+          if (!now.coming || now.battle) return;
+          if (running() && battle(laid.map, laid.shrine)) return;
+          // No army came (the event switched off, or none could be made): it is not on its way.
+          keepShrine(laid.map, laid.shrine, { fragments: now.fragments });
         });
       }
     }
@@ -1472,7 +1478,12 @@ export default system(
       const was = placed();
       let taken = 0;
       for (const map of [FELUCCA, TRAMMEL])
-        for (const shrine of SHRINES) if (endBattle(map, shrine.key)) taken++;
+        for (const shrine of SHRINES) {
+          if (endBattle(map, shrine.key)) taken++;
+          // An army on its way comes no more.
+          const state = shrineState(map, shrine.key);
+          if (state.coming) keepShrine(map, shrine.key, { fragments: state.fragments });
+        }
       if (!was) return taken;
       for (const serial of [
         ...was.things,

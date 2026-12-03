@@ -787,13 +787,9 @@ export default system(
           failed = threw ? 'Something went wrong: you have your money back.' : answer;
         }
         if (failed) {
+          // Paid back whole: the cap limits what is earned, not what is given back.
           if (cost > 0)
-            change(
-              currency,
-              held,
-              Math.min(most(currency), fit(currency, read(currency, held) + cost)),
-              `returned: ${why}`,
-            );
+            change(currency, held, fit(currency, read(currency, held) + cost), `returned: ${why}`);
           return failed;
         }
         const record = boughtOf(shop, held);
@@ -903,7 +899,8 @@ export default system(
         const done = change(
           currency,
           held,
-          Math.min(most(currency), fit(currency, read(currency, held) + back)),
+          // Given back whole, past the cap: it was spent, not earned.
+          fit(currency, read(currency, held) + back),
           `refund: ${shop.title}, ${which.map((ware) => ware.name).join(', ')}`,
           by,
         );

@@ -42,4 +42,5 @@ export default creature('demon knight', {
   ignoresYoungProtection: true,
   abilities: [castsSpells()],
   loot: [...lootPack('super boss', 2), ...lootPack('high scrolls', [6, 60])],
+  since: 'aos',
 });

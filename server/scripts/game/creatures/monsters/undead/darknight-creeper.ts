@@ -42,4 +42,5 @@ export default creature('darknight creeper', {
   ignoresYoungProtection: true,
   abilities: [castsSpells(), poisonBite({ level: 4, chance: 0.5 })],
   loot: [...lootPack('ultra rich', 2)],
+  since: 'aos',
 });

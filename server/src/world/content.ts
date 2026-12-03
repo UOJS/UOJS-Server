@@ -382,6 +382,9 @@ export interface CraftRecipe {
   alsoGraphics?: readonly number[];
   /** What it is listed under: "Bladed", "Shields". */
   group: string;
+  /** The client's own words for its name and for its group, by number, where the content has them (the crafting window's). */
+  nameCliloc?: number;
+  groupCliloc?: number;
   /** The skill at which it can first be tried, and at which it never fails, in points. */
   skill: readonly [min: number, max: number];
   /** What it is made of: so many of something, which may have more than one graphic. */
@@ -596,6 +599,7 @@ interface ExtractedRecipe {
   item?: string;
   itemIds?: number[];
   name?: string;
+  nameCliloc?: number;
   group?: string;
   groupCliloc?: number;
   skill?: [number, number];
@@ -743,6 +747,10 @@ function tradeFrom(e: ExtractedTrade): CraftTrade | undefined {
       graphic,
       ...((r.itemIds?.length ?? 0) > 1 ? { alsoGraphics: r.itemIds!.slice(1) } : {}),
       group: r.group ?? CRAFT_GROUPS[r.groupCliloc ?? 0] ?? 'Other',
+      ...(typeof r.nameCliloc === 'number' && r.nameCliloc > 0 ? { nameCliloc: r.nameCliloc } : {}),
+      ...(typeof r.groupCliloc === 'number' && r.groupCliloc > 0
+        ? { groupCliloc: r.groupCliloc }
+        : {}),
       skill: [min, max],
       needs,
       ...(alsoSkills.length > 0 ? { alsoSkills } : {}),

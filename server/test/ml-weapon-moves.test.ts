@@ -138,7 +138,8 @@ describe("Mondain's Legacy's weapon special moves", () => {
 
   test('Bladeweave weaves into another move for the blow, at its own thirty mana', async () => {
     const { s, being, specials, fighter } = await world('ml');
-    const a = fighter(1, 30, MACHETE, { [SWORDS]: 100 });
+    // Bushido enough for Block and Feint, which are woven only for one who could use them.
+    const a = fighter(1, 30, MACHETE, { [SWORDS]: 100, [skill('Bushido')]: 90 });
     const b = s.person(2, 'B', 31, 30);
     specials.choose(being(a), BLADEWEAVE);
     assert.equal(specials.chosen(being(a)), 'Bladeweave');
@@ -149,8 +150,9 @@ describe("Mondain's Legacy's weapon special moves", () => {
     withLuck(0.99, () => specials.landed(being(a), being(b), being(a).weapon, 5));
     assert.ok(s.clilocs(a).includes(1072841), 'You weave your blade to the ~1_type~ position');
     assert.equal(s.clilocs(a).at(-1), 1060090, 'You have delivered a crushing blow!');
-    // Thirty, Bladeweave's, where a Crushing Blow alone costs twenty; five off each for a human's twenty in every skill (Jack of All Trades), which comes to two hundred in the fighting skills.
-    assert.equal(a.mana, 75);
+    // Thirty, Bladeweave's, where a Crushing Blow alone costs twenty; ten off, for the Bushido with a human's twenty in every
+    // other skill (Jack of All Trades) comes to three hundred in the fighting skills.
+    assert.equal(a.mana, 80);
     assert.equal(specials.chosen(being(a)), undefined, 'spent');
 
     // Woven into Block, its accuracy is the blow's.
@@ -191,6 +193,8 @@ describe("Mondain's Legacy's weapon special moves", () => {
     const b = s.person(2, 'B', 34, 30);
     const others = [3, 4, 5].map((serial) => s.person(serial, `O${serial}`, 34, 30 + serial - 2));
     for (const m of [b, ...others]) m.hits = m.hitsMax;
+    // Criminals: the lightning spares the innocent.
+    for (const m of others) being(m).setCriminal(true);
     specials.choose(being(a), LIGHTNING_ARROW);
     assert.equal(specials.spendsNoAmmo(being(a)), true);
     land(a, b);

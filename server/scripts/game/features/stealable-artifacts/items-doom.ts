@@ -9,8 +9,9 @@ import { DOOM_DECORATIONS, DOOM_STEALABLE_ARMS, INCENSE, LAMP_POST_HUES } from '
  * armour of rarity 10 (the Zyronic Claw, Titan's Hammer, Blade of the
  * Righteous and the Inquisitor's Resolution), made as artifacts are; and,
  * from Time of Legends, the incense burner, which its owner lights and puts
- * out by double-clicking it once it is theirs (not while it stands in Doom),
- * "Incense" while it burns.
+ * out by double-clicking it once it is theirs (not while it stands in Doom;
+ * locked down in a house, by those the house lets at it, as its lights),
+ * "Incense" while it burns, giving light as the client draws its lit look.
  */
 
 const rarity = (value: number) => (): readonly { cliloc: number; args: string }[] => [
@@ -35,10 +36,23 @@ const decoration = (one: (typeof DOOM_DECORATIONS)[number]) =>
 
 /** The incense burner lit or put out: the same way turned, the other look. */
 function burn(thing: Thing, by: Being): void {
-  if (thing.fixed || thing.data['stealable'] !== undefined) return;
+  // Still standing in Doom, it is the dungeon's.
+  if (thing.data['stealable'] !== undefined) return;
   const holder = thing.holder;
   if (holder && !holder.is(by)) return;
   if (!holder && thing.spot && by.distanceTo(thing.spot) > 2) return by.tellCliloc(500446); // That is too far away.
+  // Locked down in a house, it is for those the house lets at what is locked down there, as its lights are;
+  // fixed anywhere else, for staff.
+  if (!holder && thing.fixed && !by.isStaff) {
+    const house = thing.spot
+      ? thing.engine.houseAt({ map: thing.map ?? by.map, ...thing.spot })
+      : undefined;
+    if (!house) return;
+    const houses = thing.engine.service<{
+      lockedAccess(by: Being, thing: Thing, level: string): boolean;
+    }>('houses');
+    if (houses && !houses.lockedAccess(by, thing, 'friend')) return by.tellCliloc(1061637, thing); // You are not allowed to access this.
+  }
   const unlit = INCENSE.unlit.indexOf(thing.graphic as (typeof INCENSE.unlit)[number]);
   const lit = INCENSE.lit.indexOf(thing.graphic as (typeof INCENSE.lit)[number]);
   if (unlit >= 0) {

@@ -123,8 +123,8 @@ describe("Time of Legends' animal training", () => {
       assert.ok(entry.cliloc > 1150000, entry.key);
     }
     const mana = Object.fromEntries(CREATURE_ABILITIES.map((one) => [one.key, one.mana]));
-    // Publish 97's: Aura of Nausea 100, Venomous Bite 50, Poison Breath 50, Explosive Goo 30, Tail Swipe 30,
-    // Life Leech 5, Searing Wounds 25, Sticky Skin 5.
+    // Publish 97's: Aura of Nausea 100, Poison Breath 50, Explosive Goo 30, Tail Swipe 30, Life Leech 5, Searing
+    // Wounds 25, Sticky Skin 5; Venomous Bite 30, as the training window says (1157431).
     assert.deepEqual(
       [
         mana['AuraOfNausea'],
@@ -136,7 +136,7 @@ describe("Time of Legends' animal training", () => {
         mana['SearingWounds'],
         mana['StickySkin'],
       ],
-      [100, 50, 50, 30, 30, 5, 25, 5],
+      [100, 30, 50, 30, 30, 5, 25, 5],
     );
     // Every kind's packages are of the library and of the weapon moves.
     const keys = new Set(CREATURE_ABILITIES.map((one) => one.key));
@@ -193,8 +193,10 @@ describe("Time of Legends' animal training", () => {
     drake.setMana(100);
     const hits = drake.hits;
     const theirs = being(victim).hits;
-    withLuck(0, () => drake.damage(40, being(victim)));
-    assert.equal(drake.hits, hits, 'it takes none');
+    // A blow or a spell is turned back; poison, a bleed or a field is not.
+    const dealt = withLuck(0, () => s.scripts.engine.adjusted('damage', being(victim), drake, 40));
+    assert.equal(dealt, 0, 'it takes none');
+    assert.equal(drake.hits, hits);
     // Half turned back, and that a pet's harm to a player, halved again (Publish 98.1).
     assert.equal(being(victim).hits, theirs - 10, 'half is turned back');
   });
@@ -253,18 +255,21 @@ describe("Time of Legends' animal training", () => {
     pets().release(nightmare, 'released');
     nightmare.remove();
 
-    // A weak greater dragon (its health at its kind's least) takes four; one of the most, five.
+    // A weak greater dragon (born with its health at its kind's least) takes four; one of the most, five.
+    // What it was born with counts, not what its health is later (a spell or a halving at taming).
     const weak = tamedBy('greaterdragon', m, 32);
     weak.setHitsMax(weak.natural!.hits[0]);
     pets().release(weak, 'released');
     const again = make('greaterdragon', 32);
     again.setHitsMax(again.natural!.hits[0]);
+    again.data['born strength'] = 0;
     pets().adopt(again, being(m));
     training().tamed(again, being(m));
     assert.equal(profile(again).slots, 4);
     assert.equal(pets().slotsOf(again), 4, 'the pets system counts its own slots');
     const strong = make('greaterdragon', 33);
-    strong.setHitsMax(strong.natural!.hits[1]);
+    strong.setHitsMax(strong.natural!.hits[0]);
+    strong.data['born strength'] = 1;
     pets().release(again, 'released');
     pets().adopt(strong, being(m));
     training().tamed(strong, being(m));

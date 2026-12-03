@@ -29,4 +29,5 @@ export default creature('chaos daemon', {
   aggroRange: 10,
   sound: 1001,
   loot: [...lootPack('average'), ...lootPack('meager')],
+  since: 'aos',
 });

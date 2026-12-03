@@ -413,8 +413,7 @@ describe('hirelings, healers and hair', () => {
     const dye = being(s, man).give('special hair dye', 1)!;
     assert.equal(dye.data['blessed'], true);
     s.scripts.use(man, s.world.items.get(dye.serial)!);
-    // The first of the bright ranges, its third shade.
-    press(man, 1);
+    // One window: the first of the bright ranges' page, its third shade.
     press(man, 1, [3]);
     assert.equal(worn(being(s, man), 11)?.hue, 14);
     assert.equal(worn(being(s, man), 16)?.hue, 1102, 'the beard as it was');

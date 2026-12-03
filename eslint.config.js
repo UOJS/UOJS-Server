@@ -21,7 +21,16 @@ const unused = [
 
 export default tseslint.config(
   {
-    ignores: ['**/node_modules/', '**/dist/', '.cache/', 'data/', 'server/content/'],
+    ignores: [
+      '**/node_modules/',
+      '**/dist/',
+      '.cache/',
+      'data/',
+      'server/content/',
+      // The local test shards and login service data (git-ignored).
+      'server/shards/',
+      'server/login-data/',
+    ],
   },
   {
     files: ['**/*.ts'],

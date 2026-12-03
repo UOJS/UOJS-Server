@@ -1,8 +1,15 @@
-import { STAFF_SUBCOMMAND, type PacketReader } from '@uojs/protocol';
+import { ProtocolChange, STAFF_SUBCOMMAND, supports, type PacketReader } from '@uojs/protocol';
 import { answerGump, answerTarget } from '../../world/interaction.ts';
 import { answerRequest } from '../../world/tooltips.ts';
 import { SPELLBOOKS, booksOf, type School } from '../../world/spellbook.ts';
-import type { Mobile } from '../../world/mobile.ts';
+import { directionOffset, type Mobile } from '../../world/mobile.ts';
+import { isDoor } from '../../world/doors.ts';
+import { Layer, seesItem } from '../../world/item.ts';
+import { canSee } from '../../world/hiding.ts';
+import { atLeast } from '../../world/eras.ts';
+import { isGargoyleBody, isPersonBody } from '../../world/body-types.ts';
+import { ANIMATION_TYPES, animation, newAnimation } from '../outgoing/combat.ts';
+import { clilocMessage } from '../outgoing/items.ts';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
 import { statLocksOf } from '../outgoing/world.ts';
 import { DESIGN_COMMANDS, designCommand, designQuery } from './house-design.ts';
@@ -168,6 +175,8 @@ const VIRTUE_MACROS: Readonly<Record<number, number>> = { 1: 107, 2: 110, 3: 112
 function textCommand(conn: Connection, reader: PacketReader): void {
   const type = reader.u8();
   const mobile = player(conn);
+  if (type === 0x58) return openDoorMacro(conn, mobile);
+  if (type === 0xc7) return emote(conn, mobile, reader.ascii(reader.remaining));
   if (type === 0x43 && reader.remaining > 0) {
     const raw = reader.bytes();
     const first = raw[0] ?? 0;
@@ -191,6 +200,54 @@ function textCommand(conn: Connection, reader: PacketReader): void {
   else if (type === 0x24) conn.ctx.skills.use(mobile, number);
   else if (type === 0xf4)
     conn.ctx.world.virtueRequest?.(mobile, mobile.serial, VIRTUE_MACROS[number] ?? 0, []);
+}
+
+/**
+ * The client's "Open Door" macro (0x12 type 0x58): the door on the tile they face, within their
+ * height and in sight, is used as a double-click would ("Opening door...", 500024). The dead are
+ * told "I am dead and cannot do that." (1019048).
+ */
+function openDoorMacro(conn: Connection, mobile: Mobile): void {
+  const { world } = conn.ctx;
+  const [dx, dy] = directionOffset(mobile.direction & 7);
+  const [x, y] = [mobile.x + dx, mobile.y + dy];
+  const door = world.items
+    .at(mobile.map, x, y)
+    .find(
+      (item) =>
+        item.place.kind === 'world' &&
+        isDoor(item.itemId) &&
+        item.place.z + (world.tileData?.itemHeight(item.itemId) ?? 20) > mobile.z &&
+        mobile.z + 16 > item.place.z &&
+        seesItem(mobile, item) &&
+        world.sees(mobile, item),
+    );
+  if (!door) return;
+  if (mobile.dead) return conn.send(clilocMessage(1019048, 0x3b2, mobile.serial));
+  conn.send(clilocMessage(500024));
+  conn.ctx.scripts.use(mobile, door);
+}
+
+/**
+ * The client's bow and salute (0x12 type 0xC7, "bow" or "salute"): played by a living person or
+ * gargoyle on foot. Before Stygian Abyss as the old movements 32 and 33; from it as the emote of
+ * the newer clients (0 and 1), and as the old movements to a client too old for them.
+ */
+function emote(conn: Connection, mobile: Mobile, said: string): void {
+  const { world } = conn.ctx;
+  const which = said.replace(/\0+$/, '').trim().toLowerCase();
+  const index = which === 'bow' ? 0 : which === 'salute' ? 1 : undefined;
+  if (index === undefined || mobile.dead) return;
+  if (world.items.equippedOn(mobile.serial, Layer.mount) !== undefined) return;
+  if (!isPersonBody(world.bodyTypes, mobile.body) && !isGargoyleBody(mobile.body)) return;
+  const sa = atLeast(world.era, 'sa');
+  const old = animation(mobile.serial, 32 + index);
+  const fresh = newAnimation(mobile.serial, ANIMATION_TYPES.emote, index);
+  for (const viewer of world.watchersOf(mobile.map, mobile.x, mobile.y)) {
+    const client = viewer.client;
+    if (!client || !canSee(viewer, mobile, world)) continue;
+    client.send(sa && supports(client.version, ProtocolChange.worldItemSA) ? fresh : old);
+  }
 }
 
 /** 0xB1: a button pressed on a gump, with the state of its switches and text boxes. */

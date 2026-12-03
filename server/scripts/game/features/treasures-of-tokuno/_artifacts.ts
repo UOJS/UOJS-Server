@@ -313,7 +313,7 @@ export const PIGMENTS: readonly { key: string; hue: number; cliloc: number }[] =
   { key: 'fire orange', hue: 0x54f, cliloc: 1070996 },
 ];
 
-/** The second Treasures of Tokuno's pigments of Tokuno, the metal colours, as Ihara Soko offers them then. Fifty uses each. */
+/** The second Treasures of Tokuno's pigments of Tokuno, the metal colours, as Ihara Soko offers them then. Ten uses each. */
 export const METAL_PIGMENTS: readonly { key: string; hue: number; cliloc: number }[] = [
   { key: 'faded coal', hue: 0x96a, cliloc: 1079579 },
   { key: 'coal', hue: 0x96b, cliloc: 1079580 },

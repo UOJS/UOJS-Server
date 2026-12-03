@@ -55,7 +55,7 @@ export default creature('ignis fatalis', {
     for (const who of foesNear(self, 5)) {
       if (self.engine.forbidden('harm', self, who) !== undefined) continue;
       harm(self, who, roll(20, 30), { energy: 100 });
-      who.tellCliloc(1072073, undefined, { args: self.name }); // : The creature's aura of energy is damaging you!
+      who.tellCliloc(1072073, undefined, { affix: { text: self.name, before: true } }); // <name> : The creature's aura of energy is damaging you!
       who.effect(0x374a, { speed: 10, duration: 30 });
       who.sound(0x51d);
     }

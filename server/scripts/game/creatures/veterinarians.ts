@@ -31,9 +31,7 @@ import { bankBalance, payFromBank } from '../economy/_bank.ts';
  *
  * A player's own Veterinary raises a pet's ghost in every era with bonded
  * pets (game/skills/bandaging.ts). Told: `veterinarians.resurrected` (the pet, its
- * `fee`; who). The reference server's fee is a sum of its own (100 and
- * 1.1041 to the power of the taming, at most 30,000); the game's table is
- * taken here.
+ * `fee`; who). The fee is the game's table, by the pet's taming.
  */
 
 export interface Veterinarians {

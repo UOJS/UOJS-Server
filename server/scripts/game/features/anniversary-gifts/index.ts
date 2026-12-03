@@ -687,10 +687,18 @@ export default system(
       } else if (EJ_ANNIVERSARIES.some((one) => one.token === token.kind)) {
         // Endless Journey's 22nd to 24th: the gift in a bag of the year's colour; the 22nd's one time in ten antique.
         const year = EJ_ANNIVERSARIES.find((one) => one.token === token.kind)!;
-        const kinds = year.choices.find((one) => one.key === choice.key)?.kinds ?? [];
+        const chosen = year.choices.find((one) => one.key === choice.key);
+        const kinds = chosen?.kinds ?? [];
         const bag = by.pack.fits(BAG, 1) ? by.pack.add(BAG, 1, { apart: true }) : undefined;
         const antique = year.year === 22 && Math.random() < ANTIQUE.chance;
-        const pieces = bag ? kinds.map((kind) => bag.add(kind, 1, { apart: true })) : [];
+        const pieces = bag
+          ? kinds.map((kind, at) => {
+              const piece = bag.add(kind, 1, { apart: true });
+              const look = chosen?.looks?.[at];
+              if (piece && look !== undefined) engine.setGraphic(piece, look);
+              return piece;
+            })
+          : [];
         if (bag && pieces.length > 0 && pieces.every((one) => one !== undefined)) {
           bag.setHue(year.bagHue);
           for (const piece of pieces) {

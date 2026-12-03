@@ -775,6 +775,7 @@ export const SET_OF_PIECE: ReadonlyMap<string, { set: ItemSet; piece: SetPiece }
  */
 export const SET_LINES: readonly (readonly [key: string, whole: number, part: number])[] = [
   ['regenHits', 1080244, 1060444], // hit point regeneration ~1_val~ (total)
+  ['regenStam', 1060443, 1060443], // stamina regeneration ~1_val~ (the Lune Rouge set's)
   ['regenMana', 1080245, 1080250], // mana regeneration ~1_val~ (total)
   ['defendChance', 1073493, 1060408], // defense chance increase ~1_val~% (total)
   ['hitChance', 1073490, 1060415], // hit chance increase ~1_val~% (total)

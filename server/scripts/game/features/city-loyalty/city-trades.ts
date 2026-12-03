@@ -61,7 +61,8 @@ import type { EndlessAccounts } from '../../social/endless-accounts.ts';
  * towns' teleport tiles, the Solen holes) and no house teleporter (1151733);
  * carried off by a public moongate the order has gone no distance, and
  * turning it in then gives nothing (no gold to the treasury, no love or
- * hate, no reward), though it is taken and counted. Outside a guarded town, five minutes after the last, an
+ * hate, no reward), though it is taken and counted, and its karma (a
+ * minister's hundred, Slim's hundred taken) comes as ever. Outside a guarded town, five minutes after the last, an
  * ambush may come (a quarter of the time the first time, a twentieth after;
  * 1155479, 1049330): three to five trolls, ettins, giant spiders and
  * brigands, or at sea serpents, deep sea serpents, krakens and water

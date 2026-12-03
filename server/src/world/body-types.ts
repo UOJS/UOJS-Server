@@ -37,3 +37,37 @@ export function bodyTypeOf(
 ): BodyType {
   return types?.get(body) ?? (body < 200 ? 'monster' : body < 400 ? 'animal' : 'human');
 }
+
+/** The ghosts' bodies: a human's, an elf's, a gargoyle's, and the one of 970. */
+const GHOST_BODIES: ReadonlySet<number> = new Set([402, 403, 607, 608, 694, 695, 970]);
+
+/** Whether a body is a ghost's. */
+export const isGhostBody = (body: number): boolean => GHOST_BODIES.has(body);
+
+/** Whether a body is a living person's (a human's, an elf's, or another body the client counts a person), not a ghost's. */
+export function isPersonBody(
+  types: ReadonlyMap<number, BodyType> | undefined,
+  body: number,
+): boolean {
+  return !GHOST_BODIES.has(body) && bodyTypeOf(types, body) === 'human';
+}
+
+/** Whether a body is a living gargoyle's. */
+export const isGargoyleBody = (body: number): boolean => body === 666 || body === 667;
+
+/**
+ * Whether someone's paperdoll may be opened by another: a person's, a ghost's, or one whose body
+ * a spell or a disguise has changed; anyone may open their own.
+ */
+export function paperdollOpens(
+  types: ReadonlyMap<number, BodyType> | undefined,
+  target: { body: number; record: { body: number } },
+  self: boolean,
+): boolean {
+  return (
+    self ||
+    isPersonBody(types, target.body) ||
+    isGhostBody(target.body) ||
+    target.body !== target.record.body
+  );
+}

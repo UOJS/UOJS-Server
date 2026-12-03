@@ -67,7 +67,10 @@ function quest(
         if (own.words !== undefined) made.set('words', own.words);
         const life = LIFESPANS[key];
         // By the real clock, in seconds: it is kept with the thing, and the game's own clock begins again when the shard does.
-        if (life) made.set('expires', Date.now() / 1000 + life);
+        if (life) {
+          made.set('expires', Date.now() / 1000 + life);
+          deep(made)?.lasting(made);
+        }
         more.onCreate?.(made);
       },
     },

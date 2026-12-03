@@ -12,6 +12,7 @@ interface State {
   active: boolean;
   type: string;
   level: number;
+  startLevel?: number;
   kills: number;
   out: number[];
   champion?: number;
@@ -374,6 +375,100 @@ describe('champion spawns', () => {
     assert.equal(state(again).harrower, undefined);
   });
 
+  test("the Harrower's stat scrolls and title go to the fallen who fought him too; the artifact to the living", async () => {
+    const { s, spawns } = await felucca();
+    s.world.content = {
+      ...s.world.content,
+      creatures: {
+        ...s.world.content.creatures,
+        harrower: s.world.content.creatures['skeleton']!,
+        trueharrower: s.world.content.creatures['skeleton']!,
+        harrowertentacles: s.world.content.creatures['skeleton']!,
+      },
+    };
+    spawns.generate();
+    const state = (): { braziers: { serial: number; skull: string }[]; harrower?: number } =>
+      s.world.scriptData.get('harrower')?.get('state') as never;
+    const hero = s.person(1, 'Hero', 30, 30);
+    for (const { serial, skull } of state().braziers) {
+      const brazier = s.world.items.get(serial)!;
+      const place = brazier.place as { x: number; y: number };
+      s.world.relocate(hero, { x: place.x + 1, y: place.y, z: 1, map: 0 });
+      const held = s.scripts.being(hero).give('champion skull', 1)!;
+      held.set('skull', skull);
+      s.scripts.use(hero, brazier);
+      s.pick(hero, s.world.items.get(held.serial)!);
+    }
+    const first = s.world.mobiles.get(state().harrower!)!;
+    s.scripts.being(first).damage(first.hits + 10, s.scripts.being(hero));
+    const risen = s.world.mobiles.get(state().harrower!)!;
+    // Another fought him and fell.
+    const fallen = s.person(2, 'Fallen', risen.x + 1, risen.y);
+    s.world.relocate(fallen, { x: risen.x + 1, y: risen.y, z: risen.z, map: 0 });
+    s.scripts.being(risen).quarrels.aggressors.set(fallen.serial, {
+      at: 0,
+      criminal: false,
+      canReport: false,
+      name: 'Fallen',
+      player: true,
+    });
+    s.combat.kill(fallen);
+    s.combat.kill(risen, hero);
+    const scrollsOf = (m: typeof hero): number =>
+      s.scripts
+        .being(m)
+        .pack!.contents()
+        .filter((one) => one.kind === 'stat cap scroll').length;
+    assert.equal(scrollsOf(hero) + scrollsOf(fallen), 16, 'sixteen between them');
+    assert.ok(scrollsOf(fallen) > 0, 'the fallen are dealt theirs, into their pack');
+  });
+
+  test('a spawn: no recall, gate, mark or Sacred Journey out of it; no recall or gate into it; teleporting is free', async () => {
+    const { s, spawns } = await felucca();
+    spawns.generate();
+    const champions = s.world.services.get('champion-spawns') as unknown as {
+      travelForbidden(
+        how: string,
+        spot: { map: number; x: number; y: number; z: number },
+      ): string | undefined;
+    };
+    const inside = { map: 0, x: 5814, y: 1350, z: 2 }; // the Fire spawn
+    const outside = { map: 0, x: 5814 + 200, y: 1350, z: 2 };
+    for (const how of ['recallTo', 'gateTo'])
+      assert.equal(champions.travelForbidden(how, inside), 'You are not allowed to travel there.');
+    for (const how of ['recallFrom', 'gateFrom', 'mark'])
+      assert.equal(champions.travelForbidden(how, inside), 'Thy spell doth not appear to work...');
+    assert.equal(champions.travelForbidden('teleportTo', inside), undefined);
+    assert.equal(champions.travelForbidden('recallTo', outside), undefined);
+    const hero = s.person(1, 'Hero', 30, 30);
+    s.world.relocate(hero, { ...inside });
+    assert.ok(s.world.forbidden?.('cast', hero, 'Sacred Journey'), 'no Sacred Journey from inside');
+    s.world.relocate(hero, { ...outside });
+    assert.equal(s.world.forbidden?.('cast', hero, 'Sacred Journey'), undefined);
+  });
+
+  test('on Felucca from High Seas: one who comes back into the game inside a spawn is sent to a shrine; a ghost with no body cannot walk in', async () => {
+    for (const era of ['hs', 'ml'] as const) {
+      const { s, spawns } = await felucca();
+      s.world.setEra(era, { by: 'a test', backup: null });
+      spawns.generate();
+      const inside = { map: 0, x: 5814, y: 1350, z: 2 };
+      const hero = s.person(1, 'Hero', 30, 30);
+      s.world.relocate(hero, { ...inside });
+      // Back into the game where they left it.
+      s.world.events.emit('player.enter', { serial: hero.serial, name: hero.name, account: '' });
+      const moved = hero.x !== inside.x || hero.y !== inside.y;
+      assert.equal(moved, era === 'hs', `${era}: sent away`);
+      // A ghost whose body is gone, at the edge, is kept out; staff are not asked.
+      const ghost = s.person(3, 'Ghost', 30, 30);
+      s.world.relocate(ghost, { map: 0, x: 5814 + 51, y: 1350, z: 2 });
+      s.combat.kill(ghost);
+      for (const thing of s.scripts.engine.corpses()) thing.remove();
+      const barred = s.world.forbidden?.('step', ghost, { map: 0, x: 5814 + 50, y: 1350, z: 2 });
+      assert.equal(barred !== undefined, era === 'hs', `${era}: a ghost kept out`);
+    }
+  });
+
   test("Valor used on a running spawn's idol moves it on a level, once; killing its creatures earns Valor", async () => {
     const { s, spawns, stateOf } = await felucca();
     spawns.generate();
@@ -389,6 +484,9 @@ describe('champion spawns', () => {
     const idol = (stateOf(id) as unknown as { fixtures: number[] }).fixtures
       .map((serial) => s.world.items.get(serial)!)
       .find((item) => item.itemId === 0x1f18)!;
+    // Within the reach of Valor's cursor.
+    const near = idol.place as { x: number; y: number; z: number };
+    s.world.relocate(hero, { map: 0, x: near.x + 2, y: near.y, z: near.z });
     s.world.virtueRequest?.(hero, hero.serial, 112, []);
     s.pick(hero, idol);
     assert.equal(stateOf(id).level, before + 1, 'a level on');
@@ -414,7 +512,7 @@ describe('champion spawns over a restart, and with nobody left standing', () => 
     s.clock.advance(1_000);
     assert.ok(timed().expires > Date.now() / 1000, 'ten minutes on, by the wall clock');
     // A time of the clock that began again: the count is kept, and the ten minutes begin now.
-    set(id, { level: 3, kills: 10, expires: 700 } as Partial<State>);
+    set(id, { level: 3, kills: 10, expires: 700, startLevel: 0 } as Partial<State>);
     s.clock.advance(1_000);
     assert.equal(stateOf(id).level, 3);
     assert.equal(stateOf(id).kills, 10, 'nothing lost');
@@ -424,6 +522,10 @@ describe('champion spawns over a restart, and with nobody left standing', () => 
     s.clock.advance(1_000);
     assert.equal(stateOf(id).kills, 0);
     assert.equal(stateOf(id).level, 2);
+    // The red skulls it started with are never lost so.
+    set(id, { startLevel: 2, expires: Date.now() / 1000 - 1 } as Partial<State>);
+    s.clock.advance(1_000);
+    assert.equal(stateOf(id).level, 2, 'not below where it started');
     // At rest with such a time to start again by: it starts.
     set(id, { active: false, restartAt: 900, restarts: true } as Partial<State>);
     s.clock.advance(1_000);
@@ -447,7 +549,7 @@ describe('champion spawns over a restart, and with nobody left standing', () => 
     assert.equal(stateOf(id).active, true);
   });
 
-  test('a champion that falls with none of its foes alive leaves its skull where it fell, and the spawn rests', async () => {
+  test('a champion that falls with its only foe dead gives that ghost its skull, and the spawn rests', async () => {
     const { s, spawns, stateOf, set } = await felucca();
     spawns.generate();
     const id = spawns.status().find((one) => one.active)!.id;
@@ -468,6 +570,24 @@ describe('champion spawns over a restart, and with nobody left standing', () => 
     s.combat.kill(champion);
     assert.equal(stateOf(id).active, false, 'it rests');
     assert.equal(stateOf(id).champion, undefined);
+    assert.ok(
+      s.scripts
+        .being(hero)
+        .pack!.contents()
+        .some((one) => one.kind === 'champion skull'),
+      "its skull in the fallen fighter's pack",
+    );
+  });
+
+  test('a champion that falls with nobody having fought it leaves its skull where it fell', async () => {
+    const { s, spawns, stateOf, set } = await felucca();
+    spawns.generate();
+    const id = spawns.status().find((one) => one.active)!.id;
+    s.clock.advance(1_000);
+    set(id, { level: 15, kills: 40 });
+    s.clock.advance(1_000);
+    const champion = s.world.mobiles.get(stateOf(id).champion ?? 0)!;
+    s.combat.kill(champion);
     assert.ok(
       [...s.world.items.all()].some(
         (item) => item.data?.kind === 'champion skull' && item.place.kind === 'world',

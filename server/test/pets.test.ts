@@ -196,7 +196,17 @@ describe('pets', () => {
     // Only by name is one let go, and then it is its own.
     s.say(master, 'all release');
     assert.equal(horse.npc.master, 1);
-    s.say(master, 'dobbin release');
+    // The game asks first (cliloc 1046257): CANCEL keeps it, CONTINUE lets it go.
+    const pressRelease = (button: number): void => {
+      const found = [...master.gumps.entries()].at(-1);
+      assert.ok(found, 'no release window');
+      s.answer(master, found[0], found[1].typeId, button);
+    };
+    withLuck(0, () => s.say(master, 'dobbin release'));
+    pressRelease(2);
+    assert.equal(horse.npc.master, 1);
+    withLuck(0, () => s.say(master, 'dobbin release'));
+    pressRelease(1);
     assert.equal(horse.npc.master, undefined);
     assert.equal(s.told(master).at(-1), 'Dobbin is released, and is its own again.');
     assert.deepEqual(
@@ -240,7 +250,11 @@ describe('pets', () => {
     withLuck(0, () =>
       drop(s.world, master, master.holding?.item.serial ?? 0, 0, 0, 0, mare.serial),
     );
-    assert.deepEqual([service.loyalty, mine.amount, s.clilocs(master).at(-1)], [100, 2, 502060]);
+    // It eats all it is given, as the game has it.
+    assert.deepEqual(
+      [service.loyalty, s.world.items.get(mine.serial) === undefined, s.clilocs(master).at(-1)],
+      [100, true, 502060],
+    );
     // A dagger is not food.
     const dagger = s.give(master, DAGGER);
     lift(s.world, master, dagger.serial, 1);

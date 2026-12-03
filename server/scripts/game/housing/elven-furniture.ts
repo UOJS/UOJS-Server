@@ -7,7 +7,10 @@ import type { Addons } from './addons.ts';
  * ornate elven chest, the elven dresser and the arcane bookshelf, each two
  * pieces. Its first piece is the container (a container whatever the client
  * data says); this is its other piece, which opens the first when used and
- * puts into it what is dropped on it, as far as the first has room.
+ * puts into it what is dropped on it, as far as the first has room. Either
+ * is as the first itself: whoever may not open the first (secured in a house,
+ * and not theirs to use) opens it from neither, and what may not go into the
+ * first (past the house's storage) goes in by neither.
  * The fancy elven armoire, made whole, is a container of its own look.
  */
 
@@ -24,11 +27,22 @@ const piece = (graphic: number, cliloc?: number): ItemScript => ({
   ...(cliloc !== undefined ? { onCreate: (thing: Thing) => thing.set('cliloc', cliloc) } : {}),
   onUse(thing, by) {
     const holder = holderOf(thing);
-    if (holder?.exists) by.lookIn(holder);
+    if (!holder?.exists) return;
+    // Whatever keeps them from opening the first piece by hand keeps them from it here.
+    const problem = thing.engine.forbidden('use', by, holder);
+    if (problem !== undefined) return void (problem.trim() && by.tell(problem));
+    by.lookIn(holder);
   },
   onReceive(thing, given, by) {
     const holder = holderOf(thing);
     if (!holder?.exists) return false;
+    // Whatever keeps it out of the first piece, dropped there, keeps it out here.
+    const problem = thing.engine.forbidden('put', by, { thing: given, into: holder });
+    // A rule that has said why already hands back a blank.
+    if (problem !== undefined) {
+      if (problem.trim()) by.tell(problem);
+      return false;
+    }
     if (!holder.fits(given.graphic, given.amount)) {
       by.tellCliloc(1080017); // That container cannot hold more items.
       return false;

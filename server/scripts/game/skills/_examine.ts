@@ -37,7 +37,7 @@ export function examine(by: Being, what: 'body' | 'mind'): number {
       const percent = (now: number, most: number): number =>
         Math.floor((now * 100) / Math.max(most, 1));
       if (body) {
-        if (!by.checkSkill(skill, points / 100)) return by.tellCliloc(1042666, target);
+        if (!by.checkSkill(skill, points / 100, target)) return by.tellCliloc(1042666, target);
         by.tellCliloc(1038045 + guess(target.str) * 11 + guess(target.dex), target);
         // The skilled can also tell how tired someone is.
         if (points >= 65)
@@ -46,7 +46,8 @@ export function examine(by: Being, what: 'body' | 'mind'): number {
       }
       // He, she or it: people by their sex, everything else as a thing.
       const kind = target.body >= 400 && target.body <= 403 ? (target.female ? 11 : 0) : 22;
-      if (!by.checkSkill(skill, points / 120)) return by.tellCliloc(1038166 + kind / 11, target);
+      if (!by.checkSkill(skill, points / 120, target))
+        return by.tellCliloc(1038166 + kind / 11, target);
       by.tellCliloc(1038169 + guess(target.int) + kind, target);
       if (points >= 76)
         by.tellCliloc(1038202 + guess(percent(target.mana, target.manaMax)), target);

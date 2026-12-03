@@ -35,7 +35,7 @@ function aura(self: Creature): void {
   for (const who of self.nearby(5)) {
     if (!isFoe(self, who)) continue;
     harm(self, who, between(20, 30), { energy: 100 });
-    who.tellCliloc(1072073, undefined, { args: self.name }); // : The creature's aura of energy is damaging you!
+    who.tellCliloc(1072073, undefined, { affix: { text: self.name, before: true } }); // <name> : The creature's aura of energy is damaging you!
     who.effect(0x374a, { speed: 10, duration: 30 });
     who.sound(0x51d);
   }

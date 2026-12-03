@@ -43,7 +43,7 @@ export default skill('Arms Lore', {
             : !by.canReach(thing)
         )
           return by.tell('That is too far away.');
-        if (!by.checkSkill('Arms Lore', by.skill('Arms Lore') / 100) && !by.isStaff)
+        if (!by.checkSkill('Arms Lore', by.skill('Arms Lore') / 100, thing) && !by.isStaff)
           return by.tellCliloc(500353); // You are not certain...
         const state = conditionOf(thing);
         const worn = state ? Math.floor((state.hits / Math.max(1, state.most)) * 10) : 9;

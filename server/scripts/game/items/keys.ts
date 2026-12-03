@@ -8,8 +8,14 @@ import type { Locks } from './locks.ts';
  *
  * Used, a key must be in its owner's pack (501661). One with a value asks
  * what to use it on (501662), within three paces: a chest whose key it is is
- * locked or unlocked (locks.ts); itself, to be given a description, shown
- * with its name (501665); anything else will not do (501666, 501668).
+ * locked or unlocked (locks.ts); so is a door whose key it is (1048000,
+ * 1048001): a door given a lock of its own (`keyValue` on it), and before
+ * Age of Shadows a house's door, which is locked from the first and which
+ * its key leaves unlocked for anyone to open (`unlocked`), as for a shop,
+ * until it is locked again; from Age of Shadows a house's doors have no
+ * locks. Itself, to be given a description, shown with its name (501665);
+ * anything else will not do (501666, 501668). `useKeyOn` is that for any
+ * key with a value: a house's key too (game/housing/houses-items.ts).
  *
  * A blank asks which key to copy (501663): another blank will not do
  * (501675); a key with a value is copied with Tinkering, from nothing to 75
@@ -36,10 +42,59 @@ function placeOf(thing: Thing): { map: number; x: number; y: number } | undefine
   return spot && thing.map !== undefined ? { map: thing.map, x: spot.x, y: spot.y } : undefined;
 }
 
+/** Whether someone carries a key of a value, on a key ring or not, however deep in their pack. */
+export function hasKeyFor(by: Being, value: number): boolean {
+  const look = (where: Thing | undefined, depth: number): boolean =>
+    depth < 16 &&
+    (where?.contents() ?? []).some(
+      (thing) =>
+        (KEY_KINDS.has(thing.kind ?? '') && Number(thing.data['keyValue'] ?? 0) === value) ||
+        (thing.kind === 'key ring' &&
+          ((thing.data['keys'] as number[] | undefined) ?? []).includes(value)) ||
+        (thing.isContainer && look(thing, depth + 1)),
+    );
+  return look(by.pack, 0);
+}
+
 const carriedBy = (key: Thing, by: Being): boolean => {
   for (let at: Thing | undefined = key; at; at = at.container) if (at.holder?.is(by)) return true;
   return false;
 };
+
+/**
+ * The lock a door has, if it has one: its own (`keyValue` on it, locked while
+ * `locked`), or before Age of Shadows its house's, locked while not
+ * `unlocked`. Nothing for a door with no lock, and for anything not a door.
+ */
+export function doorLock(
+  door: Thing,
+): { keyValue: number; locked: boolean; field: 'locked' | 'unlocked' } | undefined {
+  const { engine } = door;
+  if (engine.doorIsOpen(door) === undefined) return undefined;
+  const own = Number(door.data['keyValue'] ?? 0);
+  if (own) return { keyValue: own, locked: door.data['locked'] === true, field: 'locked' };
+  if (engine.era.atLeast('aos')) return undefined;
+  const house = engine.service<{ doorKey?(door: Thing): number | undefined }>('houses');
+  const value = house?.doorKey?.(door);
+  return value
+    ? { keyValue: value, locked: door.data['unlocked'] !== true, field: 'unlocked' }
+    : undefined;
+}
+
+/** Locks or unlocks a door with a key of a value: false, and nothing done, if it is not that door's key. */
+function turnDoorKey(door: Thing, value: number, by: Being): boolean {
+  const lock = doorLock(door);
+  if (!lock || lock.keyValue !== value) return false;
+  const nowLocked = !lock.locked;
+  door.set(lock.field, (lock.field === 'locked' ? nowLocked : !nowLocked) || undefined);
+  by.tellCliloc(nowLocked ? 1048000 : 1048001); // You lock it. / You unlock it.
+  return true;
+}
+
+/** A key with a value used: what shall it be used on. For any kind of key, a house's too. */
+export function useKeyOn(key: Thing, by: Being): void {
+  useOn(key, by);
+}
 
 function useOn(key: Thing, by: Being): void {
   const value = Number(key.data['keyValue'] ?? 0);
@@ -56,6 +111,12 @@ function useOn(key: Thing, by: Being): void {
       });
     }
     const at = target ? placeOf(target) : undefined;
+    // A door with a lock.
+    if (target && doorLock(target)) {
+      if (!at || at.map !== by.map || by.distanceTo(at) > REACH) return by.tellCliloc(500446); // That is too far away.
+      if (!turnDoorKey(target, value, by)) by.tellCliloc(501668); // This key doesn't seem to unlock that.
+      return;
+    }
     const lock = locks(by);
     if (!target || !lock?.isChest(target) || lock.keyValueOf(target) === undefined)
       return by.tellCliloc(501666); // You can't unlock that!
@@ -75,7 +136,7 @@ function copy(blank: Thing, by: Being): void {
     if (!at || at.map !== by.map || by.distanceTo(at) > REACH) return by.tellCliloc(500446); // That is too far away.
     const value = Number(source.data['keyValue'] ?? 0);
     if (!value) return by.tellCliloc(501675); // This key is also blank.
-    if (!by.checkSkill('Tinkering', Math.min(1, by.skill('Tinkering') / 75))) {
+    if (!by.checkSkill('Tinkering', Math.min(1, by.skill('Tinkering') / 75), source)) {
       by.tellCliloc(501677); // You fail to make a copy of the key.
       if (Math.random() <= 0.1) {
         by.tellCliloc(501678); // The key was destroyed in the attempt.

@@ -126,6 +126,8 @@ const THOUSAND = 1000;
 /** How long a winner who could not carry their prize has to make room (uo.com). */
 const STORAGE_HOURS = 3;
 const MENU_RANGE = 8;
+/** How near a vault is opened by double-click: three tiles, as the vault's own reach. */
+const REACH = 3;
 const KIND = {
   actions: windowKind(0x7a30, import.meta.url, 'Vault Actions'),
   locations: windowKind(0x7a31, import.meta.url, 'Vault Locations'),
@@ -863,7 +865,11 @@ const accountVaults = system(
       if (by.criminal && !by.isStaff) return 1158195; // Thou art a criminal and cannot access thy vault.
       const at = vault.spot;
       if (!at || vault.map === undefined) return undefined;
-      if (by.map !== vault.map || by.distanceTo({ map: vault.map, ...at }) > 1) {
+      // A double-click reaches three tiles; Open Vault at the manager brings anyone more than two away.
+      if (
+        by.map !== vault.map ||
+        by.distanceTo({ map: vault.map, ...at }) > (manager ? 2 : REACH)
+      ) {
         // Open Vault brings its renter to the vault.
         const to = manager ? standBy(vault) : undefined;
         if (!to) return 1158510; // You are too far away to open your vault.
@@ -997,6 +1003,14 @@ const accountVaults = system(
       return true;
     }
 
+    /** An account's credit come in: each of its past-due vaults not yet awaiting auction is paid if it can be. */
+    function rescue(account: string): void {
+      const now = Date.now();
+      for (const vault of vaultsOf(account))
+        if (vault.data['pastDue'] !== undefined && vault.data['awaiting'] !== true)
+          charge(vault, now);
+    }
+
     function deposit(by: Being, vault: Thing, amount: number): number | undefined {
       if (!mayAccess(by, vault) || !accountOfVault(vault)) return 1061637;
       if (!Number.isSafeInteger(amount) || amount <= 0) return 1155867; // The amount entered is invalid...
@@ -1121,18 +1135,13 @@ const accountVaults = system(
       if (!account || (!by.isStaff && by.account !== account)) return 1158034; // You don’t have a vault to claim.
       if (vault.data['awaiting'] === true) return 1158146; // You are unable to claim this vault. This vault is awaiting auction.
       const pack = by.pack;
-      if (!pack) return 1158079;
       const data = dataOf(vault);
       const chest = chestFor(data.index, { map: by.map, x: by.x, y: by.y, z: by.z });
-      if (!chest) return 1158079;
+      if (!chest) return 1158079; // You cannot currently unpack this vault or claim this item, as doing so would overload you!
       for (const one of vault.contents()) one.putIn(chest, one.inside);
-      if (!pack.canHold(chest)) {
-        // It will not go: everything goes back, and nothing is claimed.
-        for (const one of chest.contents()) one.putIn(vault, one.inside);
-        chest.remove();
-        return 1158079; // You cannot currently unpack this vault or claim this item, as doing so would overload you!
-      }
-      chest.putIn(pack);
+      // Into the pack, or, when the pack cannot take it, the bank box, which takes it whatever it holds.
+      if (pack && pack.canHold(chest)) chest.putIn(pack);
+      else chest.putIn(by.bankBox);
       // What the rent account held goes back to the bank.
       const kept = balanceOf(vault);
       if (kept > 0) payIntoBank(by, kept, 'vault');
@@ -1241,7 +1250,8 @@ const accountVaults = system(
         const data = dataOf(vault);
         if (data.awaiting) lapse(vault);
         else if (data.pastDue !== undefined) {
-          if (now >= data.pastDue) lapse(vault);
+          // A token or gold come since is the rent paid; only then does the vault lapse.
+          if (!charge(vault, now) && now >= data.pastDue) lapse(vault);
         } else if (data.rentDue !== undefined && now >= data.rentDue) {
           // Each month due is charged in its turn, from when it fell due.
           let due = data.rentDue;
@@ -1530,6 +1540,7 @@ const accountVaults = system(
         account,
         tokens: tokensOf(account),
       });
+      rescue(account);
     }
 
     // ---- the menus ---------------------------------------------------------------------------------
@@ -1709,7 +1720,10 @@ const accountVaults = system(
           return { error: `An account holds from 0 to ${MOST_TOKENS} vault tokens.`, code: 400 };
         setTokens(account, n);
         engine.announce('account-vaults.token', { account, tokens: n, by: 'staff' });
-        return `${account} now has ${n} vault token${n === 1 ? '' : 's'}.`;
+        rescue(account);
+        // A past-due vault of the account may have taken one for its rent.
+        const left = tokensOf(account);
+        return `${account} now has ${left} vault token${left === 1 ? '' : 's'}${left < n ? ` (${n - left} paid past-due rent)` : ''}.`;
       }
       const serial = Number(body['vault']);
       const vault = Number.isInteger(serial) ? shard.thing(serial) : undefined;
@@ -1903,7 +1917,7 @@ const vault = item('account vault', {
   graphic: VAULT_SOUTH,
   alsoGraphics: [VAULT_EAST],
   since: 'ej',
-  reach: 3,
+  reach: REACH,
   onUse: (thing, by) => vaults(thing)?.useVault(thing, by),
   tooltip: (thing) => vaults(thing)?.vaultTooltip(thing) ?? [],
 });

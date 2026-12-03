@@ -15,7 +15,9 @@ import { system, type Being, type Spot } from '@uojs/server/scripting';
  * taken from; "[jail list" tells who is there. From the panel and the API
  * it is the jail button of a character's page. Someone jailed who is found
  * outside it, however they got out, is put back at once; logged out, they
- * stay jailed until released.
+ * stay jailed until released. One released while logged out is owed their
+ * release: they are let out to where they were taken from as they next come
+ * into the game, after a restart too.
  *
  * The jail command keeps who is jailed, by whom and from where. A character
  * that logged out in jail may still be deleted.
@@ -37,6 +39,8 @@ export interface Jail {
   release(serial: number, by: string): string | undefined;
   /** Who is jailed, by serial: by whom and when, and from where. */
   jailed(): Record<string, { name: string; by: string; at: number; from: Required<Spot> }>;
+  /** Who was released while logged out and is let out as they next log in, by serial: by whom, when, and where they go. */
+  owed(): Record<string, { name: string; by: string; at: number; from: Required<Spot> }>;
 }
 
 export default system(
@@ -45,6 +49,8 @@ export default system(
     type Jailing = { name: string; by: string; at: number; from: Required<Spot> };
     const jailed = (): Record<string, Jailing> =>
       store.get<Record<string, Jailing>>('jailed') ?? {};
+    /** Released while logged out: by whom and when (`at`), and where they go as they come back. */
+    const owed = (): Record<string, Jailing> => store.get<Record<string, Jailing>>('owed') ?? {};
     const [x0, y0, w, h] = JAIL.rect;
     const inJail = (at: Spot): boolean =>
       (JAIL.maps as readonly number[]).includes(at.map ?? 0) &&
@@ -83,6 +89,18 @@ export default system(
       return undefined;
     }
 
+    /** Lets someone in the game out, to where they were taken from (Felucca's spot if that map is closed now). */
+    function letOut(who: Being, from: Required<Spot>): void {
+      if (inJail(who)) {
+        engine.teleport(
+          who,
+          engine.maps().some((map) => map.id === from.map && map.open) ? from : { ...from, map: 0 },
+        );
+        who.checkLight();
+      }
+      who.tell('You have been released from jail.');
+    }
+
     function release(serial: number, by: string): string | undefined {
       const all = { ...jailed() };
       const found = all[serial];
@@ -90,27 +108,35 @@ export default system(
       delete all[serial];
       store.set('jailed', all);
       const who = shard.being(serial);
-      if (who && inJail(who)) {
-        engine.teleport(
-          who,
-          engine.maps().some((map) => map.id === found.from.map && map.open)
-            ? found.from
-            : { ...found.from, map: 0 },
-        );
-        who.checkLight();
-        who.tell('You have been released from jail.');
-      }
-      shard.emit('released', { serial, name: found.name, by });
+      // Logged out: let out as they come back, whenever that is.
+      const away = !who || who.gone;
+      if (away) store.set('owed', { ...owed(), [serial]: { ...found, by, at: Date.now() } });
+      else if (who) letOut(who, found.from);
+      shard.emit('released', { serial, name: found.name, by, ...(away ? { owed: true } : {}) });
       return undefined;
     }
 
-    /** Someone jailed is put back if found outside it. */
+    /** Someone jailed is put back if found outside it; one released while away is let out as they come back. */
     const keep = (who: Being): void => {
       if (!who.isPlayer || who.isStaff || !jailed()[who.serial] || inJail(who)) return;
       engine.teleport(who, cell(who));
     };
     onArrive(keep);
-    onLogin(keep);
+    onLogin((who) => {
+      const release = owed()[who.serial];
+      if (release) {
+        const rest = { ...owed() };
+        delete rest[who.serial];
+        store.set('owed', rest);
+        letOut(who, release.from);
+      }
+      keep(who);
+    });
+    /** Releases owed, but for characters deleted since. */
+    const owedNow = (): Record<string, Jailing> =>
+      Object.fromEntries(
+        Object.entries(owed()).filter(([serial]) => engine.character(Number(serial)) !== undefined),
+      );
 
     command('jail', {
       access: 'gm',
@@ -120,18 +146,31 @@ export default system(
         const word = args[0]?.toLowerCase();
         if (word === 'list') {
           const all = Object.entries(jailed());
-          return by.tell(
+          by.tell(
             all.length === 0
               ? 'Nobody is jailed.'
               : `Jailed: ${all.map(([, one]) => `${one.name} (by ${one.by})`).join(', ')}.`,
           );
+          const waiting = Object.values(owedNow());
+          if (waiting.length > 0)
+            by.tell(
+              `Released, to be let out as they log in: ${waiting.map((one) => `${one.name} (by ${one.by})`).join(', ')}.`,
+            );
+          return;
         }
         if (word === 'release') {
           const name = args.slice(1).join(' ').toLowerCase();
           const found = Object.entries(jailed()).find(([, one]) => one.name.toLowerCase() === name);
           if (!found) return by.tell(`Nobody called "${args.slice(1).join(' ')}" is jailed.`);
+          const there = shard.being(Number(found[0]));
+          const away = !there || there.gone;
           const problem = release(Number(found[0]), by.name);
-          return by.tell(problem ?? `${found[1].name} is released.`);
+          return by.tell(
+            problem ??
+              (away
+                ? `${found[1].name} is released, and will be let out of the jail as they next log in.`
+                : `${found[1].name} is released.`),
+          );
         }
         let who = args.length > 0 ? shard.find(args.join(' ')) : undefined;
         if (args.length > 0 && !who)
@@ -146,7 +185,7 @@ export default system(
       },
     });
 
-    provide('jail', { inJail, jail, release, jailed } satisfies Jail);
+    provide('jail', { inJail, jail, release, jailed, owed: owedNow } satisfies Jail);
   },
   'The jail: staff send players there, where they cannot cast, fight, use skills or gain in them, and let them go again.',
 );

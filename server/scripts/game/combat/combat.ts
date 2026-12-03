@@ -53,8 +53,8 @@ import type { Throwing } from './throwing.ts';
  * blow that lands, once all that blow has done is done. From Samurai Empire on an arrow that misses
  * is no longer left on the ground: four in ten are kept for the archer, who
  * finds them in their pack ten seconds after leaving war mode, or after
- * killing another player ("You recover ~1_NUM~ ~2_AMMO~.", 1073504), as long
- * as they stay in the game.
+ * killing another player ("You recover ~1_NUM~ ~2_AMMO~.", 1073504). They are
+ * kept with the character, while the archer is away and through a restart.
  *
  * From Stygian Abyss on a thrown weapon (throwing.ts) uses nothing up: it
  * flies as itself and comes back, reaches as far as its thrower's strength
@@ -133,8 +133,9 @@ export function conditionOf(thing: Thing): { hits: number; most: number } | unde
 /** Animation numbers differ by kind of body: monsters, animals and people each have their own sets. */
 function attackAction(who: Being, weapon: Weapon): number {
   const sort = who.bodyType;
-  if (sort === 'monster' || sort === 'sea monster') return between(4, 6);
-  if (sort === 'animal') return between(5, 6);
+  // Sea creatures swing as animals do.
+  if (sort === 'monster') return between(4, 6);
+  if (sort === 'animal' || sort === 'sea monster') return between(5, 6);
   const action = weapon.action ?? 9;
   if (!riding(who)) return action;
   // On a mount: a one-handed blow or a fist, a two-handed one, a bow, a crossbow.
@@ -148,8 +149,8 @@ const riding = (who: Being): boolean =>
 /** The flinch of something struck: the animation and how many frames of it there are. */
 function hurtAction(who: Being): [action: number, frames: number] {
   const sort = who.bodyType;
-  if (sort === 'monster' || sort === 'sea monster') return [10, 4];
-  if (sort === 'animal') return [7, 5];
+  if (sort === 'monster') return [10, 4];
+  if (sort === 'animal' || sort === 'sea monster') return [7, 5];
   return [20, 5];
 }
 
@@ -308,7 +309,9 @@ export default system(
           continue;
         }
         // Each clock starts when that vital drops below full, so the first point is a full interval away.
-        if (who.hits >= who.hitsMax) due.hits = at + era.hitsMs(who);
+        // A summoned creature never heals itself: what it lost stays lost until it is dispelled or its time runs out.
+        // Poison does not stop it: hit points come back through poison in every era.
+        if (who.hits >= who.hitsMax || who.summoned) due.hits = at + era.hitsMs(who);
         else if (at >= due.hits) {
           // Counted from when the point was due, not from when it was noticed, so the rate is exact.
           due.hits += era.hitsMs(who);
@@ -329,7 +332,11 @@ export default system(
             who.tell('You are at peace.');
           }
         }
-        if (who.hits >= who.hitsMax && who.stam >= who.stamMax && who.mana >= who.manaMax)
+        if (
+          (who.hits >= who.hitsMax || who.summoned) &&
+          who.stam >= who.stamMax &&
+          who.mana >= who.manaMax
+        )
           recovering.delete(serial);
       }
     }
@@ -628,8 +635,17 @@ export default system(
       fightBack(target, attacker);
     }
 
-    /** Arrows each archer (by serial) has kept, from Samurai Empire on, by graphic, until they are found: kept while the archer is away. */
-    const recoverable = new Map<number, Map<number, number>>();
+    /** Where an archer's kept arrows are saved with the character, by graphic, so they last while the archer is away and through a restart. */
+    const KEPT_ARROWS = 'kept arrows';
+    /** The arrows an archer has kept, from Samurai Empire on, by graphic, until they are found. */
+    function keptArrows(archer: Being): Map<number, number> | undefined {
+      const saved = archer.saved[KEPT_ARROWS];
+      if (!saved || typeof saved !== 'object') return undefined;
+      const kept = new Map<number, number>();
+      for (const [graphic, count] of Object.entries(saved as Record<string, unknown>))
+        if (typeof count === 'number' && count > 0) kept.set(Number(graphic), count);
+      return kept.size ? kept : undefined;
+    }
 
     /** An arrow that missed: on the ground about the target, or from Samurai Empire on kept for the archer. */
     function arrowMissed(archer: Being, target: Being, ammo: number): void {
@@ -642,17 +658,17 @@ export default system(
         });
         return;
       }
-      let kept = recoverable.get(archer.serial);
-      if (!kept) recoverable.set(archer.serial, (kept = new Map()));
+      const kept = keptArrows(archer) ?? new Map<number, number>();
       kept.set(ammo, (kept.get(ammo) ?? 0) + 1);
+      archer.save(KEPT_ARROWS, Object.fromEntries(kept));
       if (!archer.warMode) after(10, () => recoverAmmo(archer));
     }
 
     /** An archer who has fallen finds what they kept as they fell: with their body, told how many. */
     function arrowsToBody(archer: Being): void {
-      const kept = recoverable.get(archer.serial);
+      const kept = keptArrows(archer);
       if (!kept) return;
-      recoverable.delete(archer.serial);
+      archer.save(KEPT_ARROWS, undefined);
       const body = engine
         .corpses()
         .map((thing) => ({ thing, kept: engine.corpseOf(thing) }))
@@ -669,9 +685,9 @@ export default system(
 
     /** The archer finds the arrows they kept: in their pack, and told how many. Not while dead. */
     function recoverAmmo(archer: Being): void {
-      const kept = recoverable.get(archer.serial);
+      const kept = keptArrows(archer);
       if (!kept || archer.dead || archer.gone) return;
-      recoverable.delete(archer.serial);
+      archer.save(KEPT_ARROWS, undefined);
       for (const [ammo, count] of kept) {
         if (count <= 0 || !archer.give(ammo, count)) continue;
         const name = ammo === BOLT ? 'bolt' : 'arrow';
@@ -1222,7 +1238,8 @@ export default system(
         for (const [ammo, count] of lodged.get(victim.serial) ?? [])
           loot.push({ graphic: ammo, amount: count, x: between(40, 100), y: between(50, 90) });
         lodged.delete(victim.serial);
-        const corpse = engine.layCarcass(victim, loot);
+        // It lies its time on the game's clock, over a restart too.
+        const corpse = engine.layCarcass(victim, loot, mine.creatureCorpseSeconds);
         // What it was, for a taxidermist (game/items/taxidermy.ts), whether or not it has been carved.
         if (victim.kind) corpse.set('creature', victim.kind);
         // What a blade would have from the body is left with it, for whoever carves it (game/items/blade.ts).
@@ -1239,9 +1256,6 @@ export default system(
         engine.tellDied(victim, by, corpse);
         victim.showDeath(corpse);
         engine.remove(victim);
-        engine.later(mine.creatureCorpseSeconds, () => {
-          if (corpse.exists) corpse.remove();
-        });
         return;
       }
 
@@ -1342,6 +1356,8 @@ export default system(
       swingAt,
       arc,
       reachOf,
+      /** Takes one arrow or bolt for a shot, from a quiver worn first and then anywhere in the pack; false, and the archer told, if there are none. */
+      takeAmmo,
     });
   },
   {

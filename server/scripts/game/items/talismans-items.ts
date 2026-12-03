@@ -116,7 +116,7 @@ const LIBRARY_TALISMANS = [
     'life of a traveling minstrel talisman',
     library(
       'life of a traveling minstrel talisman',
-      0x2f5a,
+      0x2f5b,
       1073360,
       {},
       { Provocation: 5, Musicianship: 5 },

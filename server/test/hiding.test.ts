@@ -263,22 +263,21 @@ describe('hiding and the skills one uses, in simulated time', () => {
     const master = s.person(3, 'Master', 34, 30, { [HIDING]: 121 });
     const distant = s.person(4, 'Distant', 55, 30);
     for (const mobile of [poor, master, distant]) hide(s.world, mobile);
-    const search = (x: number, y: number): string[] => {
-      const before = s.told(seeker).length;
+    // In the client's words: 500819 "Where will you search?", 500817 "You can see nothing hidden there.",
+    // 500814 "You have been revealed!", 500446 "That is too far away."
+    const search = (x: number, y: number): number[] => {
+      const before = s.clilocs(seeker).length;
       s.clock.advance(10_100);
       s.skills.use(seeker, DETECT);
       assert.ok(seeker.targetRequest);
       answerTarget(seeker, seeker.targetRequest.id, false, { serial: 0, x, y, z: 0 });
-      return s.told(seeker).slice(before);
+      return s.clilocs(seeker).slice(before);
     };
-    assert.deepEqual(search(33, 30), ['Where will you search?']);
+    assert.deepEqual(search(33, 30), [500819]);
     assert.deepEqual([poor.hidden, master.hidden, distant.hidden], [false, true, true]);
-    assert.equal(s.told(poor).at(-1), 'You have been revealed!');
-    assert.deepEqual(search(33, 30), [
-      'Where will you search?',
-      'You can see nothing hidden there.',
-    ]);
-    assert.deepEqual(search(60, 30), ['Where will you search?', 'That is too far away.']);
+    assert.equal(s.clilocs(poor).at(-1), 500814);
+    assert.deepEqual(search(33, 30), [500819, 500817]);
+    assert.deepEqual(search(60, 30), [500819, 500446]);
   });
 
   test('Meditation doubles how fast mana returns, and almost anything ends it', () => {

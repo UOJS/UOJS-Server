@@ -288,11 +288,13 @@ describe('the windows of the trade menus and the creatures', () => {
     const m = w.s.person(1, 'Hob', 30, 30, { [skill('Blacksmithy')]: 100 });
     const tongs = w.s.give(m, TONGS);
     w.s.scripts.use(m, tongs);
-    w.press(m, 1); // Working in iron: change
-    w.press(m, 1); // iron
-    w.press(m, 2); // the first group
-    w.press(m, 2); // Back
-    w.press(m, 0);
+    // The game's numbers: 1 + sort + index * 7.
+    w.press(m, 7); // the metal: its page
+    w.press(m, 6); // iron
+    w.press(m, 1); // the first group
+    w.press(m, 3); // the first thing's details
+    w.press(m, 0); // BACK
+    w.press(m, 0); // EXIT
     assert.equal(w.open(m), 0);
   });
 
@@ -316,7 +318,7 @@ describe('the windows of the trade menus and the creatures', () => {
     // Asked once it is made: CONTINUE marks it.
     w.press(m, w.buttonFor(m, 'Swords'));
     withLuck(0, () => {
-      w.press(m, 1); // the katana
+      w.press(m, 2); // MAKE the katana, the group's first
       w.s.clock.advance(2600);
     });
     assert.equal(katanas().length, 1);
@@ -349,7 +351,7 @@ describe('the windows of the trade menus and the creatures', () => {
     assert.equal(w.s.told(m).at(-1), 'You create an exceptional quality item.');
     assert.equal(katanas().filter((one) => one.data['maker'] === undefined).length, 2);
     // Before Stygian Abyss no number is made, and nothing counts it.
-    w.press(m, w.buttons(m)[1]!); // the katana by itself
+    w.press(m, 3); // the katana by itself: its details
     assert.throws(() => w.buttonFor(m, 1112623));
     w.press(m, w.buttonFor(m, 1044150)); // BACK
     w.press(m, 0);
@@ -369,16 +371,16 @@ describe('the windows of the trade menus and the creatures', () => {
     w.s.scripts.use(m, w.s.give(m, TONGS));
     w.press(m, w.buttonFor(m, 'Swords'));
     // MAKE NUMBER: from one to a hundred.
-    w.press(m, w.buttons(m)[1]!); // the katana by itself
+    w.press(m, 3); // the katana by itself: its details
     w.press(m, w.buttonFor(m, 1112623));
     assert.equal(w.s.clilocs(m).at(-1), 1112576);
     w.type(m, '101');
     assert.equal(w.s.clilocs(m).at(-1), 1112587); // Invalid entry.
-    w.press(m, w.buttons(m)[1]!);
+    w.press(m, 3);
     w.press(m, w.buttonFor(m, 1112623));
     w.type(m);
     assert.equal(w.s.clilocs(m).at(-1), 501806); // Request cancelled.
-    w.press(m, w.buttons(m)[1]!);
+    w.press(m, 3);
     w.press(m, w.buttonFor(m, 1112623));
     withLuck(0.99, () => {
       w.type(m, '3');
@@ -404,7 +406,7 @@ describe('the windows of the trade menus and the creatures', () => {
     assert.equal(run(), undefined);
     assert.equal(w.s.events.filter((e) => e.type === 'craft.made').length, 3);
     // MAKE MAX: until the ingots run out (two more of the sixteen left).
-    w.press(m, w.buttons(m)[1]!);
+    w.press(m, 3);
     withLuck(0.99, () => {
       w.press(m, w.buttonFor(m, 1112624));
       assert.equal(run()?.total, 9999);
@@ -415,7 +417,7 @@ describe('the windows of the trade menus and the creatures', () => {
     assert.equal(w.s.told(m).at(-1), 'You do not have enough iron ingot to make that.');
     // CANCEL MAKE stops it; a smith who walks from the anvil and forge stops it too.
     w.s.give(m, 0x1bf2, 40);
-    w.press(m, w.buttons(m)[1]!);
+    w.press(m, 3);
     withLuck(0.99, () => {
       w.press(m, w.buttonFor(m, 1112624));
       w.s.clock.advance(3600);
@@ -425,7 +427,7 @@ describe('the windows of the trade menus and the creatures', () => {
       assert.equal(run(), undefined);
       for (let i = 0; i < 10; i++) w.s.clock.advance(1000);
       assert.equal(katanas(), 6);
-      w.press(m, w.buttons(m)[1]!);
+      w.press(m, 3);
       w.press(m, w.buttonFor(m, 1112624));
       w.s.clock.advance(3600);
       w.s.clock.advance(2600);

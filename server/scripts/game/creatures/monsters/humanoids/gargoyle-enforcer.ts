@@ -43,4 +43,5 @@ export default creature('gargoyle enforcer', {
     ...lootPack('medium scrolls'),
     { item: "gargoyle's pickaxe", chance: 0.2 },
   ],
+  since: 'td',
 });

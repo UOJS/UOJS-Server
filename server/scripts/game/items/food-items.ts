@@ -1,9 +1,11 @@
 import { item } from '@uojs/server/scripting';
 import { FOODS, type Food } from './food.ts';
+import { withinReach } from './_reach.ts';
 
 /**
  * Food: every loaf, ham, cheese and apple, of whatever graphic, is eaten by
- * double-clicking it from within a step (game/items/food.ts). Food that cannot
+ * double-clicking it from within a step, a chest beside one as well as the
+ * ground (game/items/food.ts). Food that cannot
  * be picked up (a town's laid table, a house's locked-down feast) is only
  * to look at.
  */
@@ -16,10 +18,8 @@ export default item('food', {
   onUse(thing, by) {
     // Food that is part of the scenery, or locked down in a house, is not eaten.
     if (!thing.movable) return;
-    const carried = thing.holder?.is(by) === true;
-    const spot = thing.spot;
-    if (!carried && (!spot || by.distanceTo({ map: by.map, x: spot.x, y: spot.y, z: spot.z }) > 1))
-      return by.tellCliloc(500446); // That is too far away.
+    // Within a step: what they carry, or what lies near, in a chest beside them as well as on the ground.
+    if (!withinReach(by, thing, 1)) return by.tellCliloc(500446); // That is too far away.
     by.engine.service<Food>('food')?.eat(by, thing);
   },
 });

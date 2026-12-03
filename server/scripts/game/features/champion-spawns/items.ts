@@ -6,6 +6,8 @@ import { STAR_ROOM } from './index.ts';
  * What champion spawns leave (game/features/champion-spawns/index.ts): a scroll of power, which raises how far its reader may go in a
  * skill (110 to 120 from a champion, 105, "wondrous", from a spawn levelled on Felucca); a scroll of
  * transcendence, which raises the skill itself; a champion's skull; and the black moongate to the star room.
+ * All but the scroll of power are of Lord Blackthorn's Revenge on, with the spawns (the scroll of
+ * transcendence of Mondain's Legacy); the scroll of power is made by bulk orders too, so it is kept in every era.
  */
 const powerScroll = item('power scroll', {
   graphic: 0x14f0,
@@ -95,12 +97,13 @@ const scrollOfTranscendence = item('scroll of transcendence', {
   },
 });
 
-const championSkull = item('champion skull', { graphic: 0x1ae1 });
+const championSkull = item('champion skull', { graphic: 0x1ae1, since: 'lbr' });
 
 /** The black moongate at a fallen champion's altar: it takes whoever steps in to the star room. */
 const championMoongate = item('champion moongate', {
   name: 'a black moongate',
   graphic: 0x1fd4,
+  since: 'lbr',
   onStep(gate, who) {
     if (!who.isPlayer || who.dead) return;
     who.engine.teleport(who, STAR_ROOM);
@@ -111,6 +114,7 @@ const championMoongate = item('champion moongate', {
 /** One of the Harrower's sixteen: raises its reader's stat cap to its value (230 to 250). */
 const statCapScroll = item('stat cap scroll', {
   graphic: 0x14f0,
+  since: 'lbr',
   hue: 0x481,
   onUse(scroll, by) {
     if (!scroll.holder?.is(by)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
@@ -127,6 +131,7 @@ const statCapScroll = item('stat cap scroll', {
 /** A brazier of the star room's platform, for one champion's skull (game/features/champion-spawns/harrower.ts). */
 const brazier = item('champion skull brazier', {
   graphic: 0x19bb,
+  since: 'lbr',
   onUse: (thing, by) =>
     by.engine
       .service<{ useBrazier(brazier: Thing, by: Being): void }>('harrower')
@@ -138,6 +143,7 @@ const brazier = item('champion skull brazier', {
 const harrowerGate = item('harrower gate', {
   name: 'a dark moongate',
   graphic: 0x1fd4,
+  since: 'lbr',
   onStep(gate, who) {
     const to = gate.data['to'] as { map: number; x: number; y: number; z: number } | undefined;
     if (!to || !who.isPlayer || who.dead) return;

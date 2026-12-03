@@ -25,9 +25,9 @@ import { propertyOf } from '../items/_properties.ts';
  *
  * What one is called follows from both: the paperdoll's "The Glorious Lord
  * Bob", and from Age of Shadows on "Lord" or "Lady" before a famed player's
- * name in their tooltip. Snooping (game/skills/thievery.ts) and bulk orders
- * (game/features/bulk-orders/index.ts) award their own; what the other awards come from
- * (begging, poisoning, escorts) is not on this server yet.
+ * name in their tooltip. Snooping (game/skills/thievery.ts), begging
+ * (game/skills/begging.ts), escorts (game/quests/escorts.ts) and bulk orders
+ * (game/features/bulk-orders/index.ts) award their own.
  *
  * Offered to the rest of the game as "fame".
  */

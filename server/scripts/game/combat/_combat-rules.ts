@@ -90,3 +90,6 @@ export function trainByWaiting(who: Being, skill: string, current: number, most:
   const talent = Math.sqrt(who.skill(skill) * 0.005);
   who.checkSkill(skill, (current / most) * (1 - talent) + talent);
 }
+
+/** A creature's kind as the slayer lists name it: run together, without spaces, in lower case ("bone knight" is "boneknight"). */
+export const bareKind = (who: Being): string => who.kind.replace(/[^a-z0-9]/gi, '').toLowerCase();

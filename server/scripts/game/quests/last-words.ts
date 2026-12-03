@@ -41,14 +41,19 @@ const roll = (least: number, most: number): number =>
 const journals = system(
   'denthes-journal',
   ({ engine, shard, store, every }) => {
-    /** The journal laid at each point, by the point's id, and when the next is due (the engine's seconds). */
+    /** The journal laid at each point, by the point's id. */
     const laid = (): Record<string, number> => store.get<Record<string, number>>('laid') ?? {};
-    const due = new Map<string, number>();
+    /**
+     * When the next journal is due at each point whose journal was taken, in the engine's seconds:
+     * kept with the journals laid, so a restart does not lay a new one before its time.
+     */
+    const due = (): Record<string, number> => store.get<Record<string, number>>('due') ?? {};
     every(60, () => {
       if (!engine.era.atLeast('ml')) return;
       if (engine.service<MlDungeons>('ml-dungeons')?.isOpen(PRISM) === false) return;
       const now = engine.now();
       const lying = { ...laid() };
+      const next = { ...due() };
       let changed = false;
       for (const point of engine.spawnPoints()) {
         if (!point.entries.some((entry) => entry.kind.toLowerCase() === POINT_KIND)) continue;
@@ -60,11 +65,11 @@ const journals = system(
         if (serial !== undefined) {
           delete lying[point.id];
           changed = true;
-          due.set(point.id, now + roll(point.minDelay, point.maxDelay));
+          next[point.id] = now + roll(point.minDelay, point.maxDelay);
           continue;
         }
-        const next = due.get(point.id);
-        if (next !== undefined && next > now) continue;
+        const at = next[point.id];
+        if (at !== undefined && at > now) continue;
         const range = Math.max(0, point.range);
         const x = point.x + roll(-range, range);
         const y = point.y + roll(-range, range);
@@ -73,9 +78,11 @@ const journals = system(
         if (!made) continue;
         lying[point.id] = made.serial;
         changed = true;
-        due.delete(point.id);
+        delete next[point.id];
       }
-      if (changed) store.set('laid', lying);
+      if (!changed) return;
+      store.set('laid', lying);
+      store.set('due', next);
     });
   },
   {

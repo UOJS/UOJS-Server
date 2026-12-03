@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A minotaur captain, from Mondain's Legacy on. Goes for people on sight.
@@ -35,5 +36,5 @@ export default creature('minotaur captain', {
   },
   aggroRange: 10,
   sounds: { idle: 0x596, anger: 0x597, attack: 0x599, hurt: 0x59a, death: 0x59c },
-  loot: [...lootPack('rich')],
+  loot: [arcanistScrolls(0, 1), ...lootPack('rich')],
 });

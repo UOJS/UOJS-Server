@@ -24,4 +24,5 @@ export default creature('skittering hopper', {
   taming: -12.9,
   sound: 959,
   loot: [...lootPack('meager')],
+  since: 'aos',
 });

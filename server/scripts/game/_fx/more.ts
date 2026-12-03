@@ -43,7 +43,7 @@ export const FIELDS: Readonly<
   fire: { art: [0x398c, 0x3996], sound: 0x20c },
   poison: { art: [0x3915, 0x3922], sound: 0x20b },
   energy: { art: [0x3946, 0x3956], sound: 0x20b },
-  paralyze: { art: [0x3967, 0x3979], sound: 0x204 },
+  paralyze: { art: [0x3967, 0x3979], sound: 0x20b },
 };
 
 /** A wall facing north or south runs east to west; one facing east or west runs north to south. */

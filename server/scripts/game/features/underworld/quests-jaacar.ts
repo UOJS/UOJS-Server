@@ -36,7 +36,12 @@ mlQuest({
   description: 1095034,
   refuse: 1095035,
   uncomplete: 1095036,
-  objectives: [slay('blood creatures', 12, ['blood elemental', 'blood worm'])],
+  completeMessage: 1095038, // Jaacar's barrel is completely full. Return to Jaacar for your reward.
+  objectives: [
+    slay('blood creatures', 12, ['blood elemental', 'blood worm'], {
+      killMessage: 1095037, // Blood from the creature goes into Jaacar's barrel.
+    }),
+  ],
   rewards: [{ item: 'large treasure bag', name: 1072706 }],
   chain: 'jaacar',
   since: 'sa',

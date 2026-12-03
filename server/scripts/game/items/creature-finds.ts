@@ -9,6 +9,8 @@ import type { Artifact } from '../creatures/_paragon-artifacts.ts';
  * - In every era: plain rope and the executioner's cap (a mushroom to look
  *   at), each of which piles. (The gargoyle's pickaxe a gargoyle may carry
  *   is the gatherers': game/crafting/gathering-tool.ts.)
+ * - From Lord Blackthorn's Revenge: the plague beast's healthy gland, which
+ *   the backup organ of a plague beast lord's dissection takes.
  * - From Age of Shadows: the glacial staff of the ice serpents, a black staff
  *   whose blows are in part cold (20 to 50%), with Hit Harm of 5 to 25% and a
  *   Mage Weapon of 20 to 25 points' cost; and the orc chopper's evil orc
@@ -16,9 +18,8 @@ import type { Artifact } from '../creatures/_paragon-artifacts.ts';
  *   intelligence or dexterity, whichever is the greater, and costs whoever
  *   puts it on a little karma.
  * - From Mondain's Legacy: tainted seeds (Tangle's and Vasanord's),
- *   Thorvald's medallion (a hydra's), the plague beast's healthy gland,
- *   vanilla (a paragon's, for the chocolatier) and the vorpal bunny's
- *   brightly colored eggs.
+ *   Thorvald's medallion (a hydra's), vanilla (a paragon's, for the
+ *   chocolatier) and the vorpal bunny's brightly colored eggs.
  * - From Stygian Abyss: fur (a boura's or a kepetch's, hued by the beast:
  *   game/items/blade.ts), kepetch wax, the lucky coin, and three artifacts:
  *   the Raptor Claw (a boomerang), the Stone Slith Claw (a cyclone, a demon
@@ -85,6 +86,10 @@ export default [
   }),
   item('executioners cap', { graphic: 0x0f83, plain: true }),
 
+  // ---- Lord Blackthorn's Revenge -------------------------------------------
+  // A healthy gland, from every plague beast: the backup organ of a plague beast lord's dissection takes one.
+  named('plague beast gland', 0x1cef, 1153759, { hue: 0x6, since: 'lbr' }),
+
   // ---- Age of Shadows ----------------------------------------------------
   item('glacial staff', {
     graphic: 0x0df0,
@@ -125,7 +130,6 @@ export default [
   // ---- Mondain's Legacy --------------------------------------------------
   named('tainted seeds', 0x0dfa, 1074233, { hue: 0x48, since: 'ml', blessed: true }),
   named('thorvalds medallion', 0x2aaa, 1074232, { hue: 0x47f, since: 'ml', blessed: true }),
-  named('plague beast gland', 0x1cef, 1153759, { hue: 0x6, since: 'ml' }), // a healthy gland
   named('vanilla', 0x0e2a, 1080009, { hue: 1122, since: 'ml' }),
   item('brightly colored eggs', {
     name: 'brightly colored eggs',

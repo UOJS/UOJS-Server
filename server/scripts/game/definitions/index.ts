@@ -103,6 +103,15 @@ export default system(
             error: 'Give it a name of 3 to 40 letters, numbers, spaces, hyphens or apostrophes.',
           };
         const before = all().find((one) => same(one, { kind: kind.kind, name }));
+        // Renamed onto the name of another: refused, not put in its place.
+        if (
+          before &&
+          options.renamedFrom &&
+          options.renamedFrom.trim().toLowerCase() !== name.toLowerCase()
+        )
+          return {
+            error: `There is already ${/^[aeiou]/i.test(kind.title) ? 'an' : 'a'} ${kind.title.toLowerCase()} called ${before.name}: choose another name, or delete that one first.`,
+          };
         if (!before && kind.taken?.(name))
           return {
             error: `${name} is the game's own ${kind.title.toLowerCase()}: choose another name.`,

@@ -13,10 +13,11 @@
  * skill it raises, and the miscellaneous: not in Felucca, of a people, cursed
  * or not, and the drawbacks or not.
  *
- * Left out, as later than these years: an auction safe's goods (Endless
- * Journey's auctions) and "Not Antique". A faction item (the factions end
- * with Publish 86) and a promotional token (nothing here is one) would match
- * nothing, and are left out too.
+ * From Endless Journey (Publish 107) "Auction Item" searches the auction
+ * safes' goods in place of the vendors' (vendor-search.ts). Left out:
+ * "Not Antique". A faction item (the factions end with Publish 86) and a
+ * promotional token (nothing here is one) would match nothing, and are left
+ * out too.
  *
  * Not a script itself: a file whose name begins with an underscore is a
  * helper for the scripts beside it.

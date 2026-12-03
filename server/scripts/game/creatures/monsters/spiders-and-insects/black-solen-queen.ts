@@ -36,4 +36,5 @@ export default creature('black solen queen', {
   sounds: { idle: 0x259, anger: 0x259, attack: 0x195, hurt: 0x250, death: 0x25b },
   loot: [...lootPack('rich'), { item: 'ball of summoning', chance: 0.05, since: 'aos' }],
   onDeath: solenSpoils(5, 25),
+  since: 'lbr',
 });

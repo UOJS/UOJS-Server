@@ -25,6 +25,8 @@ const exitGate = item('doom exit gate', {
   name: 'a moongate',
   graphic: 0x0f6c,
   hue: 0x44e,
+  // A moongate asks whoever steps into it, as well as whoever uses it.
+  onStep: (thing, who) => (who.isPlayer ? doom(who)?.useExitGate(thing, who) : undefined),
   onUse: (thing, by) => doom(by)?.useExitGate(thing, by),
 });
 const lever = item('doom lever', {

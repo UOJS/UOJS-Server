@@ -32,4 +32,5 @@ export default creature('exodus overseer', {
   sounds: { idle: 0xfd, anger: 0x26c, attack: 0x23b, hurt: 0x140, death: 0x211 },
   // In its pack: a power crystal or an arcane gem, even odds.
   loot: [...lootPack('rich'), { item: [0x1f1c, 'arcane gem'] }],
+  since: 'td',
 });

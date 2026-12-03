@@ -131,7 +131,7 @@ export function hiryuDismount(self: Creature, target: Being): void {
   harm(self, target, roll(15, 25), { physical: 100 });
 }
 
-/** A hiryu's colour (Hiryu.GetHue, LesserHiryu.GetHue): none 1000 times in 1075, else one of thirteen rare ones. */
+/** A hiryu's colour, a greater's or a lesser's alike: none 1000 times in 1075, else one of thirteen rare ones. */
 export function hiryuHue(): number {
   const rand = Math.floor(Math.random() * 1075);
   const rare: readonly (readonly [number, number])[] = [

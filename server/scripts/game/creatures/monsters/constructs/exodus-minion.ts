@@ -43,4 +43,5 @@ export default creature('exodus minion', {
   ],
   // From High Seas, what it leaves to the Exodus Encounter (game/features/exodus/): a Key, a mechanical component.
   onDeath: exodusSlain,
+  since: 'td',
 });

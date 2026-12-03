@@ -474,7 +474,11 @@ describe("High Seas: its publishes' other rules", () => {
       const insurance = s.world.services.get('insurance') as unknown as {
         selfMenu(who: Being): { cliloc: number; run(): void }[];
       };
-      insurance.selfMenu(being(who))[0]!.run();
+      // Toggle Item Insurance (from Stygian Abyss, Open Item Insurance Menu leads the menu).
+      insurance
+        .selfMenu(being(who))
+        .find((entry) => entry.cliloc === 3006201)!
+        .run();
       s.pick(who, s.world.items.get(sword.serial)!);
       const paid = 5000 - bank.gold;
       if (era === 'sa') assert.equal(paid, 600, era);

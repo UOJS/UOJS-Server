@@ -5,7 +5,8 @@ import {
   type Thing,
   type TooltipLine,
 } from '@uojs/server/scripting';
-import { QUIVERS, type QuiverKind } from './_quivers.ts';
+import { quiverKindOf } from './_quivers.ts';
+import { propertyOf } from './_properties.ts';
 
 /**
  * Quivers, from Mondain's Legacy on: the elven quiver and the two minor
@@ -20,7 +21,10 @@ import { QUIVERS, type QuiverKind } from './_quivers.ts';
  * - Every arrow or bolt shot from a bow hits harder by its damage modifier
  *   (10 in a hundred each), after the target's resistances.
  * - The Quiver of Infinity (a heritage item) spares the arrow or bolt of
- *   one shot in five (Lower Ammo Cost 20), so long as there is one to shoot.
+ *   one shot in five (Lower Ammo Cost 20), so long as there is one to shoot,
+ *   and the Lower Ammo Cost of all that is worn adds to it: a quiver's own
+ *   (the Despicable Quiver's 30), the Runed Driftwood Bow's 15. With no
+ *   quiver worn, that of all that is worn spares a shot from the pack.
  * - The two artifacts change what a bow's shots are made of: Rage's are a
  *   fifth of each kind of harm, and the Elements' all chaos (one kind at random,
  *   arrow by arrow).
@@ -58,11 +62,7 @@ const KIND_LINES = [
 export default system(
   'quivers',
   ({ provide, after, forbid, adjust }) => {
-    const kindOf = (thing: Thing | undefined): QuiverKind | undefined => {
-      // Made as one of them, or an elven quiver by its look alone.
-      const key = thing?.data['quiver'] ?? thing?.kind;
-      return typeof key === 'string' ? QUIVERS.get(key) : undefined;
-    };
+    const kindOf = quiverKindOf;
     /** The quiver someone wears, if they wear one. */
     const quiverOf = (who: Being): Thing | undefined =>
       who.worn().find(({ thing, layer }) => layer === CLOAK && kindOf(thing))?.thing;
@@ -83,17 +83,18 @@ export default system(
     function takeAmmo(archer: Being, ammo: number): boolean {
       const quiver = quiverOf(archer);
       const pile = quiver?.contents().find((one) => one.graphic === ammo);
-      // Lower Ammo Cost: so many shots in a hundred take nothing, if there is anything to shoot.
-      const spared = kindOf(quiver)?.lowerAmmoCost ?? 0;
-      if (
-        spared > 0 &&
-        Math.floor(Math.random() * 100) < spared &&
-        (pile !== undefined || carries(archer.pack, ammo))
-      )
+      const any = pile !== undefined || carries(archer.pack, ammo);
+      // Lower Ammo Cost: so many shots in a hundred take nothing, if there is anything to shoot. It is the quiver
+      // kind's own (the Quiver of Infinity's) and that of all that is worn, the quiver's own properties among it
+      // (the Despicable Quiver's, a Runed Driftwood Bow's).
+      const lower =
+        (quiver ? (kindOf(quiver)?.lowerAmmoCost ?? 0) : 0) + propertyOf(archer, 'lowerAmmoCost');
+      if (lower > 0 && any && Math.floor(Math.random() * 100) < lower) return true;
+      if (pile) {
+        pile.consume(1);
         return true;
-      if (!pile) return false;
-      pile.consume(1);
-      return true;
+      }
+      return false;
     }
 
     /** What a bow's shots are made of while a quiver that changes them is worn: Rage's and the Elements'. */

@@ -309,19 +309,19 @@ describe("Mondain's Legacy's recipe scrolls", () => {
     s.give(smith, GEM, 2);
     const blade = recipe('Blacksmithy', 'true spellblade');
     assert.equal(crafting().knows(being(smith), blade), false);
-    // Listed in the trade's window with the words of one not learnt.
+    // Listed in the trade's window; its own window says it is not learnt (1073620).
     s.scripts.use(smith, tongs);
-    const [serial, open] = [...smith.gumps.entries()].at(-1)!;
-    const groups = crafting()
-      .recipes('Blacksmithy')
-      .map((one) => one.group);
-    // The first button changes the metal; the groups follow.
-    s.answer(smith, serial, open.typeId, 2 + [...new Set(groups)].indexOf('Bladed'));
-    const words = Buffer.from('You have not learned this recipe.', 'utf16le').swap16();
-    assert.ok(
-      [...s.packets(smith, 0xb0), ...s.packets(smith, 0xdd)].some((p) => p.includes(words)),
-      'listed as not learnt',
-    );
+    const press = (button: number): void => {
+      const [serial, open] = [...smith.gumps.entries()].at(-1)!;
+      s.answer(smith, serial, open.typeId, button);
+    };
+    // The game's button numbers: a group is 1 + index * 7, a thing's own window 3 + index * 7.
+    const all = crafting().recipes('Blacksmithy');
+    press(1 + [...new Set(all.map((one) => one.group))].indexOf('Bladed') * 7);
+    press(3 + all.filter((one) => one.group === 'Bladed').indexOf(blade) * 7);
+    const layout = (s.packets(smith, 0xb0).at(-1)?.toString('latin1') ?? '').replace(/\0/g, '');
+    assert.match(layout, /resizepic 0 0 5054 530 417/, "the thing's own window");
+    assert.match(layout, / 1073620 /, 'You have not learned this recipe.');
     // Refused.
     assert.equal(make(smith, tongs, 'Blacksmithy', 'true spellblade'), undefined);
     assert.ok(s.clilocs(smith).includes(1072847));

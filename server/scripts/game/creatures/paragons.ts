@@ -11,7 +11,8 @@ import { artifactChance, dressArtifact, earnedBy } from '../items/_artifacts.ts'
  * A paragon is golden, five times as hardy, a little stronger, a fifth
  * cleverer, quicker and more skilled, hits five harder, is worth four tenths
  * more fame and karma, mends forty points faster but never gets its wind
- * back. It is not a vendor, a pet or anything summoned.
+ * back. It is not a vendor, a pet or anything summoned, and nothing a boss
+ * calls to its side; it cannot be tamed, and it never runs from a fight.
  *
  * When it dies, one time in ten it leaves a paragon chest of its kind's
  * treasure level: locked and trapped, with gold, scrolls, magic arms and
@@ -40,8 +41,13 @@ const REAGENTS = [
   "spiders' silk",
   'sulfurous ash',
 ];
-/** The champions of the champion spawns, and the Harrower, which are never born paragons. */
+/**
+ * What is never born a paragon: the champions of the champion spawns and the Harrower; the peerless masters; Mondain's
+ * Legacy's named minibosses; and a few set pieces (the corporeal brume, the interred grizzle, Clockwork Exodus, and
+ * Dupre's champion, knight and squire).
+ */
 const NEVER = new Set([
+  // Champions, and the Harrower.
   'abyssalinfernal',
   'barracoon',
   'harrower',
@@ -55,6 +61,46 @@ const NEVER = new Set([
   'semidar',
   'serado',
   'twaulo',
+  // The peerless masters.
+  'chiefparoxysmus',
+  'crimsondragon',
+  'dreadhorn',
+  'ladymelisande',
+  'monstrousinterredgrizzle',
+  'shimmeringeffusion',
+  'travesty',
+  // Mondain's Legacy's named minibosses.
+  'chiikkaha',
+  'gnaw',
+  'grobu',
+  'guile',
+  'irk',
+  'ladyjennifyr',
+  'ladylissith',
+  'ladymarai',
+  'ladysabrix',
+  'lurg',
+  'malefic',
+  'masterjonath',
+  'mastermikael',
+  'mastertheophilus',
+  'miasma',
+  'mougguur',
+  'pyre',
+  'reddeath',
+  'rend',
+  'silk',
+  'sirpatrick',
+  'spite',
+  'swoop',
+  'szavetra',
+  // Set pieces.
+  'corporealbrume',
+  'interredgrizzle',
+  'clockworkexodus',
+  'dupreschampion',
+  'dupresknight',
+  'dupressquire',
 ]);
 /** The skill a paragon chest's lock takes, by level. */
 const CHEST_SKILL = [0, 36, 76, 84, 92, 100, 100];
@@ -118,6 +164,8 @@ export default system(
     });
 
     const isParagon = (who: Being): boolean => who.data['paragon'] === true;
+    /** While above nought, nothing made is born a paragon: what a boss calls to its side (`notBorn`). */
+    let holding = 0;
 
     /** One time in twenty, and oftener for the famed: one in twenty less one for each whole 3,200 of its fame. Never a champion nor the Harrower. */
     function born(creature: Creature): boolean {
@@ -130,6 +178,7 @@ export default system(
         creature.masterSerial !== undefined ||
         creature.invulnerable ||
         NEVER.has(creature.kind) ||
+        holding > 0 ||
         // Nor a pet made again (as the server starts, got down from, claimed from a stable), nor what magic calls up.
         use<{ readonly restoring: boolean }>('pets')?.restoring === true
       )
@@ -141,6 +190,8 @@ export default system(
     /** What a paragon has beyond its numbers: its mark, and its blows, pace and worth. */
     function mark(creature: Creature): void {
       creature.data['paragon'] = true;
+      // A paragon cannot be tamed (a tamed one kept from before stays its master's).
+      creature.data['untamable'] = true;
       creature.setBoost({ damage: 5, speed: 1.2, fame: 1.4, karma: 1.4 });
     }
 
@@ -164,6 +215,10 @@ export default system(
     onSpawn((creature) => {
       if (born(creature)) convert(creature);
     });
+    // A paragon saved before paragons were kept from taming is kept from it now.
+    for (const creature of engine.creatures())
+      if (isParagon(creature) && creature.data['untamable'] !== true)
+        creature.data['untamable'] = true;
 
     provide('paragons', {
       /**
@@ -172,6 +227,15 @@ export default system(
        * numbers are the pet's own, kept with it, and already a paragon's.
        */
       restore: (creature: Creature) => mark(creature),
+      /** Makes something with none of it born a paragon: a boss's helpers, called to its side. */
+      notBorn<T>(make: () => T): T {
+        holding++;
+        try {
+          return make();
+        } finally {
+          holding--;
+        }
+      },
     });
 
     /** The spread of properties for what a paragon chest holds. */

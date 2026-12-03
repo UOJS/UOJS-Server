@@ -22,8 +22,9 @@ export default system(
       !who.isPlayer && (who.natural?.abilities.includes(name) ?? false);
     let turning = false;
 
-    adjust('harm', (target, from, damage) => {
-      if (turning || !from || from.is(target) || damage <= 0 || !has(target, REPEL.name)) return;
+    /** Repel, as a blow or a spell's harm lands: what is left of it (none, where it is turned back), or nothing to leave it. */
+    function repel(target: Being, from: Being, damage: number): number | undefined {
+      if (turning || from.is(target) || damage <= 0 || !has(target, REPEL.name)) return;
       // A pet pays the mana (Publish 97); a wild one none: the fan dancer, whose Repel is Samurai Empire's, has twenty-odd
       // Intelligence and could never pay thirty.
       const pays = target.masterSerial !== undefined;
@@ -44,7 +45,10 @@ export default system(
         }
       }
       return 0;
-    });
+    }
+    // Only a blow or a spell: poison, a field or a bleeding wound is never turned back.
+    adjust('damage', (attacker, target, damage) => repel(target, attacker, damage));
+    adjust('spellDamage', (caster, target, damage) => repel(target, caster, damage));
 
     adjust('heal', (target, _by, amount) => {
       if (!isSeared(target) || amount <= 0) return;

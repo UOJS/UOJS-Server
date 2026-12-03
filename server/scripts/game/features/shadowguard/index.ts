@@ -137,9 +137,10 @@ import { ROOMS } from './_rooms.ts';
  * - The Roof: Minax, whom nothing harms ("Minax laughs as she deflects your
  *   puny attacks!"), and her four lieutenants, one after another in an order
  *   of chance: Anon, Virtuebane, Ozymandias and Juo'nar. Each calls up help
- *   once hurt to three quarters; "Only the final monster encountered in the
- *   Shadowguard finale has substantial loot": the last showers gold about
- *   it, and each who harmed it has a chance (one in five, more with luck) of
+ *   once hurt to three quarters, while few enough of its own helpers stand;
+ *   "Only the final monster encountered in the Shadowguard finale has
+ *   substantial loot": the last showers gold about it, and each who has a
+ *   right to its loot has a chance (one in five, more with luck) of
  *   an artifact in their pack. Bested when the last falls: everyone there is
  *   Destroyer of the Time Rift (a reward title), and must best the five
  *   towers again before another Roof.
@@ -1706,8 +1707,9 @@ export default system(
       if (ready > engine.now()) return;
       const lieutenant = LIEUTENANTS.find((one) => one.kind === bare(boss.kind));
       if (!lieutenant) return;
-      const helpers = enc.creatures.filter(
-        (serial) => serial !== boss.serial && serial !== enc.minax && alive(serial),
+      // Its own helpers still standing, not those another lieutenant called.
+      const helpers = ((boss.data['helpers'] as number[] | undefined) ?? []).filter((serial) =>
+        alive(serial),
       );
       if (helpers.length > 3 + partySize(enc) * 2) return;
       const target = boss.target ?? by;
@@ -1720,8 +1722,11 @@ export default system(
           near({ map: TER_MUR, x: target.x, y: target.y, z: target.z }, 3),
           10,
         );
-        if (one) after(1, () => one.attack(target));
+        if (!one) continue;
+        helpers.push(one.serial);
+        after(1, () => one.attack(target));
       }
+      boss.data['helpers'] = helpers;
       boss.data['nextSummon'] = engine.now() + between(20, 40);
     }
 
@@ -1770,9 +1775,11 @@ export default system(
             }
           });
         }
-      // Each who harmed it has a chance of an artifact.
+      // Each who has a right to its loot has a chance of an artifact (each who harmed it, where no one keeps the rights).
       const inst = INSTANCES[enc.instance]!;
-      const harmed = Object.keys(enc.harm[boss.serial] ?? {}).map(Number);
+      const harmed =
+        use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(boss) ??
+        Object.keys(enc.harm[boss.serial] ?? {}).map(Number);
       for (const serial of harmed) {
         const who = shard.being(serial);
         if (!who?.isPlayer || who.map !== TER_MUR || !inRect(inst.bounds, who)) continue;

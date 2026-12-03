@@ -1,22 +1,12 @@
 import { system, type Being, type Thing } from '@uojs/server/scripting';
 import {
+  Sheet,
   ask as askDialog,
   askSheet,
-  blank,
-  button,
-  column,
-  confirmDialog,
-  list,
-  live,
-  menu,
   previews,
-  row,
   sample,
-  text,
-  window,
   windowKind,
-  type Laid,
-  type Node,
+  type Art,
 } from '../_ui/index.ts';
 
 /**
@@ -41,6 +31,12 @@ import {
  * One accepted uses the stone to join. The guild ends with its last member,
  * or with its stone.
  *
+ * The stone's windows are the game's own, as the client draws them: its
+ * menu, the guildmaster's, the WAR menu, the roster and candidates, the
+ * charter, the wars, the type, and the lists of members and guilds chosen
+ * from by a round button, eleven to a page the client turns. What it asks
+ * to be typed is asked in a window of UOJS's.
+ *
  * Each member declares fealty to one of the guild; whoever has most is
  * guildmaster, counted once a day and whenever the guildmaster leaves.
  *
@@ -51,9 +47,10 @@ import {
  * ("[Guildmaster, ABC]"), where they choose to show it, and always in an
  * Order or Chaos guild.
  *
- * Guilds are kept in the system's store; each member's guild, title,
- * fealty and choice to show their abbreviation with the member. Offered as
- * "guilds".
+ * Guilds are kept in the system's store, with each member's fealty, so
+ * that it counts whether they are in the game or not; each member's guild,
+ * title and choice to show their abbreviation with the member. A character
+ * deleted leaves its guild. Offered as "guilds".
  */
 
 type GuildType = 'standard' | 'order' | 'chaos';
@@ -77,6 +74,12 @@ interface Guild {
   invitations: string[];
   stone: number;
   lastFealty: number;
+  /**
+   * To whom each member is loyal, by the member's serial: kept with the guild, so the count of a
+   * guildmaster hears every member, in the game or not. A guild from before it was kept here has
+   * none, and its members' fealty is read from them as they are in the game.
+   */
+  fealty?: Record<string, number>;
 }
 
 export interface Guilds {
@@ -114,28 +117,28 @@ const TYPE_NAMES: Readonly<Record<GuildType, string>> = {
 /** The guildstone's windows: one open at a time, each in the place of the one before. */
 const GUILD_WINDOW = windowKind(0x6f86, import.meta.url, 'the guildstone');
 
-/** A line of a guildstone's menu: a choice to press, or words where there is none to be had. */
-type Line<V> = { value: V; label: string } | { note: string };
+/** The game's buttons down the guildstone's windows, and its blank where a choice is not to be had. */
+const ARROW: Art = [4005, 4007];
+const BACK_ARROW: Art = [4014, 4016];
+const NOT_HERE = 4020;
+/** The game's names in its markup: as they are, with nothing in them taken for markup. */
+const plain = (words: string): string => words.replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/** A menu's lines down a column: each choice a button with its words, each note muted where its button would be. */
-function lines<V>(of: readonly Line<V>[]): Node<V> {
-  return column<V>(
-    { gap: 's', name: 'menu' },
-    of.map((one) =>
-      'note' in one
-        ? row({ gap: 5, align: 'center' }, blank('pick'), text(one.note, { tone: 'muted' }))
-        : button(one.value, {
-            label: text(one.label, { tone: 'label', wrap: true, width: 'grow' }),
-            width: 'grow',
-          }),
-    ),
+/** The guildstone's windows, as the game draws them: a 5054 frame round a 3000 panel, where the game opens them. */
+function guildSheet<T>(height: 400 | 440): Sheet<T> {
+  return new Sheet<T>({ width: 550, height, frame: 5054, kind: GUILD_WINDOW, at: [20, 30] }).panel(
+    10,
+    10,
+    530,
+    height - 20,
+    3000,
   );
 }
 
 /** What a member sees of their guild at its stone. */
 export interface GuildstoneView {
   name: string;
-  /** The guildmaster's name, while they are a member. */
+  /** The guildmaster, with their guild title before their name ("Lord: Alys"). */
   guildmaster?: string;
   /** Whom they are loyal to: a member's name, or nothing for themselves. */
   loyalTo?: string;
@@ -156,34 +159,37 @@ export type GuildstonePress =
   | 'master'
   | 'exit';
 
-/** The guildstone's menu, to its members. */
-export function guildstoneMenu(view: GuildstoneView): Laid<GuildstonePress> {
-  return window<GuildstonePress>(
-    { title: view.name, width: 440, kind: GUILD_WINDOW, gap: 'm' },
-    view.guildmaster !== undefined && text(`Guildmaster: ${view.guildmaster}`, { tone: 'muted' }),
-    lines<GuildstonePress>([
-      { value: 'fealty', label: `Loyal to: ${view.loyalTo ?? 'yourself'}` },
-      {
-        value: 'display',
-        label: `Display guild abbreviation: ${view.showsAbbreviation ? 'on' : 'off'}`,
-      },
-      { value: 'roster', label: 'View the current roster.' },
-      { value: 'recruit', label: 'Recruit someone into the guild.' },
-      view.hasCandidates
-        ? {
-            value: 'candidates',
-            label: 'View list of candidates who have been sponsored to the guild.',
-          }
-        : { note: 'There are currently no candidates for membership.' },
-      { value: 'charter', label: "View the guild's charter." },
-      { value: 'resign', label: 'Resign from the guild.' },
-      { value: 'wars', label: 'View list of guilds you are at war with.' },
-      view.master
-        ? { value: 'master', label: 'Access guildmaster functions.' }
-        : { note: 'Reserved for guildmaster' },
-    ]),
-    row({ justify: 'end', width: 'grow' }, button('exit', { look: 'cancel', label: 'Exit' })),
-  );
+/** The guildstone's menu, to its members: the game's own, its buttons numbered as the game numbers them. */
+export function guildstoneMenu(view: GuildstoneView): Sheet<GuildstonePress> {
+  const sheet = guildSheet<GuildstonePress>(400);
+  sheet.html(20, 15, 200, 35, plain(view.name));
+  if (view.guildmaster !== undefined) sheet.html(220, 15, 250, 35, plain(view.guildmaster));
+  sheet.button(20, 50, 'fealty', ARROW, { id: 1 }).cliloc(55, 50, 100, 20, 1013022); // Loyal to
+  if (view.loyalTo === undefined)
+    sheet.cliloc(55, 70, 470, 20, 1018002); // yourself
+  else sheet.html(55, 70, 470, 20, plain(view.loyalTo));
+  sheet
+    .button(215, 50, 'display', ARROW, { id: 2 })
+    .cliloc(250, 50, 170, 20, 1013023) // Display guild abbreviation
+    .cliloc(250, 70, 50, 20, view.showsAbbreviation ? 1011262 : 1011263) // on / off
+    .button(20, 100, 'roster', ARROW, { id: 3 })
+    .cliloc(55, 100, 470, 30, 1011086) // View the current roster.
+    .button(20, 130, 'recruit', ARROW, { id: 4 })
+    .cliloc(55, 130, 470, 30, 1011085); // Recruit someone into the guild.
+  if (view.hasCandidates)
+    sheet.button(20, 160, 'candidates', ARROW, { id: 5 }).cliloc(55, 160, 470, 30, 1011093); // View list of candidates who have been sponsored to the guild.
+  else sheet.picture(20, 160, NOT_HERE).cliloc(55, 160, 470, 30, 1013031); // There are currently no candidates for membership.
+  sheet
+    .button(20, 220, 'charter', ARROW, { id: 6 })
+    .cliloc(55, 220, 470, 30, 1011087) // View the guild's charter.
+    .button(20, 250, 'resign', ARROW, { id: 7 })
+    .cliloc(55, 250, 470, 30, 1011092) // Resign from the guild.
+    .button(20, 280, 'wars', ARROW, { id: 8 })
+    .cliloc(55, 280, 470, 30, 1011095); // View list of guilds you are at war with.
+  if (view.master)
+    sheet.button(20, 310, 'master', ARROW, { id: 9 }).cliloc(55, 310, 470, 30, 1011094); // Access guildmaster functions.
+  else sheet.picture(20, 310, NOT_HERE).cliloc(55, 310, 470, 30, 1018013); // Reserved for guildmaster
+  return sheet.button(20, 360, 'exit', ARROW, { id: 0 }).cliloc(55, 360, 470, 30, 1011441); // EXIT
 }
 
 export type MasterPress =
@@ -197,29 +203,46 @@ export type MasterPress =
   | 'title'
   | 'grant'
   | 'move'
-  | 'back';
+  | 'back'
+  | 'exit';
 
-/** The guildmaster's functions, the guild's type named. */
-export function guildmasterMenu(type: GuildType): Laid<MasterPress> {
-  return window<MasterPress>(
-    { title: 'Guildmaster functions', width: 440, kind: GUILD_WINDOW, gap: 'm' },
-    lines<MasterPress>([
-      { value: 'name', label: 'Set the guild name.' },
-      { value: 'abbreviation', label: "Set the guild's abbreviation." },
-      { value: 'type', label: `Change the type of the guild. (Currently ${TYPE_NAMES[type]})` },
-      { value: 'charter', label: "Set the guild's charter." },
-      { value: 'dismiss', label: 'Dismiss a member.' },
-      { value: 'war', label: 'Go to the WAR menu.' },
-      { value: 'candidates', label: 'Administer the list of candidates.' },
-      { value: 'title', label: "Set the guildmaster's title." },
-      { value: 'grant', label: 'Grant a title to another member.' },
-      { value: 'move', label: 'Move this guildstone.' },
-    ]),
-    row(
-      { justify: 'end', width: 'grow' },
-      button('back', { look: 'back', label: 'Return to the main menu.' }),
-    ),
-  );
+/** The guildmaster's type of guild, as the game words it. */
+const TYPE_LINES: Readonly<Record<GuildType, number>> = {
+  standard: 1013059, // Change guild type: Currently Standard
+  order: 1013057, // Change guild type: Currently Order
+  chaos: 1013058, // Change guild type: Currently Chaos
+};
+
+/** The guildmaster's functions, the guild's type named; the candidates a choice only where there are some. */
+export function guildmasterMenu(type: GuildType, hasCandidates: boolean): Sheet<MasterPress> {
+  const sheet = guildSheet<MasterPress>(400)
+    .cliloc(20, 15, 510, 35, 1011121) // <center>GUILDMASTER FUNCTIONS</center>
+    .button(20, 40, 'name', ARROW, { id: 2 })
+    .cliloc(55, 40, 470, 30, 1011107) // Set the guild name.
+    .button(20, 70, 'abbreviation', ARROW, { id: 3 })
+    .cliloc(55, 70, 470, 30, 1011109) // Set the guild's abbreviation.
+    .button(20, 100, 'type', ARROW, { id: 4 })
+    .cliloc(55, 100, 470, 30, TYPE_LINES[type])
+    .button(20, 130, 'charter', ARROW, { id: 5 })
+    .cliloc(55, 130, 470, 30, 1011112) // Set the guild's charter.
+    .button(20, 160, 'dismiss', ARROW, { id: 6 })
+    .cliloc(55, 160, 470, 30, 1011113) // Dismiss a member.
+    .button(20, 190, 'war', ARROW, { id: 7 })
+    .cliloc(55, 190, 470, 30, 1011114); // Go to the WAR menu.
+  if (hasCandidates)
+    sheet.button(20, 220, 'candidates', ARROW, { id: 8 }).cliloc(55, 220, 470, 30, 1013056); // Administer the list of candidates
+  else sheet.picture(20, 220, NOT_HERE).cliloc(55, 220, 470, 30, 1013031); // There are currently no candidates for membership.
+  return sheet
+    .button(20, 250, 'title', ARROW, { id: 9 })
+    .cliloc(55, 250, 470, 30, 1011117) // Set the guildmaster's title.
+    .button(20, 280, 'grant', ARROW, { id: 10 })
+    .cliloc(55, 280, 470, 30, 1011118) // Grant a title to another member.
+    .button(20, 310, 'move', ARROW, { id: 11 })
+    .cliloc(55, 310, 470, 30, 1011119) // Move this guildstone.
+    .button(20, 360, 'back', ARROW, { id: 1 })
+    .cliloc(55, 360, 245, 30, 1011120) // Return to the main menu.
+    .button(300, 360, 'exit', ARROW, { id: 0 })
+    .cliloc(335, 360, 100, 30, 1011441); // EXIT
 }
 
 /** How a guild stands at war: whether it is at war, has been invited to it, has declared it. */
@@ -230,113 +253,174 @@ export interface WarView {
 }
 export type WarPress = 'declare' | 'peace' | 'accept' | 'reject' | 'rescind' | 'back';
 
-/** The WAR menu: declaring war on a guild found by name, and what may be done with the wars there are. */
-export function warMenuWindow(view: WarView): Laid<WarPress> {
-  return window<WarPress>(
-    { title: 'WAR menu', width: 440, kind: GUILD_WINDOW, gap: 'm' },
-    lines<WarPress>([
-      { value: 'declare', label: 'Declare war through guild name search.' },
-      view.atWar ? { value: 'peace', label: 'Declare peace.' } : { note: 'No current wars' },
-      ...(view.invited
-        ? ([
-            { value: 'accept', label: 'Accept war invitations.' },
-            { value: 'reject', label: 'Reject war invitations.' },
-          ] as const)
-        : [{ note: 'No current war declarations' }]),
-      view.declared
-        ? { value: 'rescind', label: 'Rescind your war declarations.' }
-        : { note: 'No current invitations received for war.' },
-    ]),
-    row(
-      { justify: 'end', width: 'grow' },
-      button('back', { look: 'back', label: 'Return to the previous menu.' }),
-    ),
-  );
+/** The WAR menu: declaring war on a guild found by name, and what may be done with the wars there are, line under line. */
+export function warMenuWindow(view: WarView): Sheet<WarPress> {
+  const sheet = guildSheet<WarPress>(440)
+    .cliloc(20, 10, 510, 35, 1011105) // <center>WAR FUNCTIONS</center>
+    .button(20, 40, 'declare', ARROW, { id: 1 })
+    .cliloc(55, 40, 400, 30, 1011099); // Declare war through guild name search.
+  let y = 160;
+  const choice = (value: WarPress, id: number, cliloc: number): void => {
+    sheet.button(20, y, value, ARROW, { id }).cliloc(55, y, 400, 30, cliloc);
+    y += 30;
+  };
+  const none = (cliloc: number): void => {
+    sheet.cliloc(20, y, 400, 30, cliloc);
+    y += 30;
+  };
+  if (view.atWar)
+    choice('peace', 2, 1011103); // Declare peace.
+  else none(1013033); // No current wars
+  if (view.invited) {
+    choice('accept', 3, 1011100); // Accept war invitations.
+    choice('reject', 4, 1011101); // Reject war invitations.
+  } else none(1018012); // No current invitations received for war.
+  if (view.declared)
+    choice('rescind', 5, 1011102); // Rescind your war declarations.
+  else none(1013055); // No current war declarations
+  return sheet.button(20, 400, 'back', ARROW, { id: 6 }).cliloc(55, 400, 400, 35, 1011104); // Return to the previous menu.
 }
 
-/** A line of a guild's list: words, or a heading over those that follow. */
-export type ListLine = string | { heading: string };
-export type ListPress = 'back' | { page: number };
-const LINES_PER_PAGE = 12;
+/** Eleven to a page, as the game lists a guild's members and guilds. */
+const PER_PAGE = 11;
 
-/** Words of the guild's, line by line over pages (the roster, the candidates, the charter, the wars), and the way back. */
-export function guildLines(title: string, of: readonly ListLine[], page: number): Laid<ListPress> {
-  return window<ListPress>(
-    { title, width: 380, kind: GUILD_WINDOW, gap: 'm' },
-    list<ListLine, ListPress>({
-      items: of,
-      page,
-      perPage: LINES_PER_PAGE,
-      gap: 's',
-      pager: { turn: (to) => ({ page: to }) },
-      row: (line) =>
-        typeof line === 'string'
-          ? text(line, { crop: true, width: 'grow' })
-          : text(line.heading, { tone: 'heading', crop: true, width: 'grow' }),
-    }),
-    row(
-      { justify: 'end', width: 'grow' },
-      button<ListPress>('back', { look: 'back', label: 'Return to the main menu.' }),
-    ),
-  );
-}
-
-/** One to choose of a list: a member, or a guild. */
-export interface Pick<V> {
-  value: V;
-  label: string;
-}
-export type PickPress<V> = { pick: V } | { page: number } | 'cancel';
-const PICKS_PER_PAGE = 10;
-
-/** One of a list to choose (whom to be loyal to, to dismiss; a guild to challenge), over pages, and CANCEL. */
-export function guildPick<V>(
-  title: string,
-  of: readonly Pick<V>[],
-  page: number,
-): Laid<PickPress<V>> {
-  return window<PickPress<V>>(
-    { title, width: 380, kind: GUILD_WINDOW, gap: 'm' },
-    list<Pick<V>, PickPress<V>>({
-      items: of,
-      page,
-      perPage: PICKS_PER_PAGE,
-      gap: 's',
-      pager: { turn: (to) => ({ page: to }) },
-      row: (one) => button<PickPress<V>>({ pick: one.value }, { label: one.label }),
-      empty: text('There is no one to choose.', { tone: 'muted' }),
-    }),
-    row(
-      { justify: 'end', width: 'grow' },
-      button<PickPress<V>>('cancel', { look: 'cancel', label: 'Cancel' }),
-    ),
-  );
-}
-
-/** The guild's type to choose, the one it is lit. */
-export function guildTypeWindow(now: GuildType): Laid<GuildType | 'cancel'> {
-  return window<GuildType | 'cancel'>(
-    { title: 'Select guild type', width: 260, kind: GUILD_WINDOW, gap: 'm' },
-    menu<GuildType | 'cancel'>({
-      items: (Object.keys(TYPE_NAMES) as GuildType[]).map((type) => ({
-        value: type,
-        label: TYPE_NAMES[type],
-      })),
-      now,
-    }),
-    row({ justify: 'end', width: 'grow' }, button('cancel', { look: 'cancel', label: 'Cancel' })),
-  );
-}
-
-/** A candidate sponsored to the guild, to accept or refuse. */
-export const candidateWindow = (name: string) =>
-  confirmDialog({
-    title: name,
-    text: `${name} has been sponsored to the guild.`,
-    yes: 'Accept',
-    no: 'Refuse',
-    kind: GUILD_WINDOW,
+/**
+ * A list of names over pages the client turns, eleven to each: the game's
+ * list of members or of guilds. Round buttons beside them where one is to be
+ * chosen (each its place in the list), the window's own words and buttons
+ * drawn first, on every page.
+ */
+function nameList<T>(sheet: Sheet<T>, names: readonly string[], choose: boolean): Sheet<T> {
+  names.forEach((name, i) => {
+    if (i % PER_PAGE === 0) {
+      const page = i / PER_PAGE + 1;
+      if (i !== 0) sheet.turn(300, 370, page, ARROW).cliloc(335, 370, 200, 35, 1011066); // Next page (the game's box is 300 wide, past the window's edge: the words are the same)
+      sheet.page(page);
+      if (i !== 0) sheet.turn(20, 370, page - 1, BACK_ARROW).cliloc(55, 370, 300, 35, 1011067); // Previous page
+    }
+    const y = 35 + (i % PER_PAGE) * 30;
+    if (choose) sheet.radio(20, y, `pick ${i}`, { id: i, art: [208, 209] });
+    sheet.text(choose ? 55 : 20, y, name.trim() || '(empty)', 0);
   });
+  return sheet;
+}
+
+/** The roster (the guild's name over it) or the candidates (the game's words): names over pages, and the way back. */
+export function guildNames(
+  heading: { guild: string } | 'candidates',
+  names: readonly string[],
+): Sheet<'back'> {
+  const sheet = guildSheet<'back'>(440);
+  if (heading === 'candidates')
+    sheet.cliloc(20, 10, 500, 35, 1013030); // <center> Candidates </center>
+  else sheet.html(20, 10, 500, 35, `<center>${plain(heading.guild)}</center>`);
+  sheet.button(20, 400, 'back', ARROW, { id: 1 }).cliloc(55, 400, 300, 35, 1011120); // Return to the main menu.
+  return nameList(sheet, names, false);
+}
+
+/** The guild's charter and its website, as the game shows them. */
+export function guildCharter(charter: string, website: string): Sheet<'back' | 'website'> {
+  const sheet = guildSheet<'back' | 'website'>(400)
+    .button(20, 360, 'back', ARROW, { id: 1 })
+    .cliloc(55, 360, 300, 35, 1011120); // Return to the main menu.
+  if (charter.trim() === '')
+    sheet.cliloc(20, 20, 400, 35, 1013032); // No charter has been defined.
+  else sheet.html(20, 20, 510, 75, plain(charter.trim()), { back: true, scroll: true });
+  sheet.button(20, 200, 'website', ARROW, { id: 2 }).cliloc(55, 200, 300, 20, 1011122); // Visit the guild website :
+  if (website.trim() !== '') sheet.html(55, 220, 300, 20, plain(website.trim()));
+  return sheet;
+}
+
+/** A guild's wars over three pages: at war with, declared on, declared on us; each guild by its name. */
+export interface WarsView {
+  enemies: readonly string[];
+  declared: readonly string[];
+  invitations: readonly string[];
+}
+export function guildWars(view: WarsView): Sheet<'back'> {
+  const sheet = guildSheet<'back'>(440)
+    .cliloc(20, 10, 500, 35, 1011133) // <center>WARFARE STATUS</center>
+    .button(20, 400, 'back', ARROW, { id: 1 })
+    .cliloc(55, 400, 300, 35, 1011120); // Return to the main menu.
+  const pages: [heading: number, none: number, names: readonly string[]][] = [
+    [1011134, 1013033, view.enemies], // We are at war with: / No current wars
+    [1011136, 1018012, view.declared], // Guilds that we have declared war on: / No current invitations received for war.
+    [1011135, 1013055, view.invitations], // Guilds that have declared war on us: / No current war declarations
+  ];
+  pages.forEach(([heading, none, names], i) => {
+    const page = i + 1;
+    sheet.page(page);
+    if (page < 3) sheet.turn(375, 375, page + 1, [5224, 5224]).cliloc(410, 373, 100, 25, 1011066); // Next page
+    if (page > 1) sheet.turn(30, 375, page - 1, [5223, 5223]).cliloc(65, 373, 150, 25, 1011067); // Previous page
+    sheet.cliloc(20, 45, 400, 20, heading);
+    if (names.length === 0) sheet.cliloc(20, 65, 400, 20, none);
+    else names.forEach((name, n) => sheet.html(20, 65 + n * 20, 300, 20, plain(name)));
+  });
+  return sheet;
+}
+
+/** What is chosen from a list of members or guilds, and its words: its title, its button's, and its other button's. */
+export type PickKind =
+  | 'fealty'
+  | 'dismiss'
+  | 'grant'
+  | 'candidates'
+  | 'declare'
+  | 'peace'
+  | 'accept'
+  | 'reject'
+  | 'rescind';
+const PICKS: Readonly<
+  Record<PickKind, { title: number; ok: number; other?: number; cancelId: number }>
+> = {
+  fealty: { title: 1011097, ok: 1011098, cancelId: 0 }, // Declare your fealty / I have selected my new lord.
+  dismiss: { title: 1011124, ok: 1011125, cancelId: 2 }, // Whom do you wish to dismiss? / Kick them out!
+  grant: { title: 1011118, ok: 1011127, cancelId: 2 }, // Grant a title to another member. / I dub thee...
+  candidates: { title: 1013075, ok: 1013076, other: 1013077, cancelId: 2 }, // Accept or Refuse candidates for membership / Accept / Refuse
+  declare: { title: 1011065, ok: 1011068, cancelId: 2 }, // Select the guild you wish to declare war on. / Send the challenge!
+  peace: { title: 1011137, ok: 1011138, cancelId: 2 }, // Select the guild you wish to declare peace with. / Send the olive branch.
+  accept: { title: 1011147, ok: 1011100, cancelId: 2 }, // Select the guild to accept the invitations: / Accept war invitations.
+  reject: { title: 1011148, ok: 1011101, cancelId: 2 }, // Select the guild to reject their invitations: / Reject war invitations.
+  rescind: { title: 1011150, ok: 1011102, cancelId: 2 }, // Select the guild to rescind our invitations: / Rescind your war declarations.
+};
+/** 'ok' (or, of the candidates, 'ok' to accept and 'cancel' to refuse) with the place in the list of the one chosen. */
+export type PickPress = 'ok' | 'cancel';
+
+/** One of a list of members or guilds to choose, by a round button, over pages: the game's own. */
+export function guildPick(kind: PickKind, names: readonly string[]): Sheet<PickPress> {
+  const { title, ok, other, cancelId } = PICKS[kind];
+  const sheet = guildSheet<PickPress>(440)
+    .cliloc(20, 10, 400, 35, title)
+    .button(20, 400, 'ok', ARROW, { id: 1 })
+    .cliloc(55, 400, 245, 30, ok)
+    .button(300, 400, 'cancel', ARROW, { id: cancelId })
+    .cliloc(335, 400, 100, 35, other ?? 1011012); // CANCEL
+  return nameList(sheet, names, true);
+}
+
+/** The place in the list of the one chosen in a pick: nothing if none was. */
+export function pickedOf(answer: { checked: readonly string[] }): number | undefined {
+  const on = answer.checked.find((name) => name.startsWith('pick '));
+  const at = on === undefined ? NaN : Number(on.slice(5));
+  return Number.isInteger(at) && at >= 0 ? at : undefined;
+}
+
+/** The guild's type to choose, as the game offers it: Standard, Order (its shield) or Chaos (its shield). */
+export function guildTypeWindow(): Sheet<GuildType | 'cancel'> {
+  return guildSheet<GuildType | 'cancel'>(400)
+    .cliloc(20, 15, 510, 30, 1013062) // <center>Change Guild Type Menu</center>
+    .cliloc(50, 50, 450, 30, 1013066) // Please select the type of guild you would like to change to
+    .button(20, 100, 'standard', ARROW, { id: 1 })
+    .cliloc(85, 100, 300, 30, 1013063) // Standard guild
+    .button(20, 150, 'order', ARROW, { id: 2 })
+    .item(50, 143, 7109)
+    .cliloc(85, 150, 300, 30, 1013064) // Order guild (the game's box is 300 tall, past the window's foot: the words are the same)
+    .button(20, 200, 'chaos', ARROW, { id: 3 })
+    .item(45, 200, 7107)
+    .cliloc(85, 200, 300, 30, 1013065) // Chaos guild
+    .button(300, 360, 'cancel', ARROW, { id: 4 })
+    .cliloc(335, 360, 150, 30, 1011012); // CANCEL
+}
 
 /** What the guildstone asks to be typed: its words, and the most letters taken. */
 const QUESTIONS = {
@@ -374,6 +458,8 @@ const SAMPLE_STONE: GuildstoneView = {
   master: false,
 };
 const MEMBERS = sample.names(10);
+const MANY = Array.from({ length: 14 }, (_, i) => `${sample.name(i)} ${i + 1}`);
+const toTheMenu = { back: { window: 'guildstone', preview: 'a member' } };
 
 previews(
   'guildstone',
@@ -383,8 +469,8 @@ previews(
       leads: {
         fealty: { window: 'guildstone pick', preview: 'fealty' },
         roster: { window: 'guildstone list', preview: 'roster' },
-        charter: { window: 'guildstone list', preview: 'charter' },
-        wars: { window: 'guildstone list', preview: 'wars' },
+        charter: { window: 'guild charter', preview: 'a charter' },
+        wars: { window: 'guild wars', preview: 'at war' },
       },
     },
     'the guildmaster, with candidates': {
@@ -397,8 +483,8 @@ previews(
     'a long name': () =>
       guildstoneMenu({
         ...SAMPLE_STONE,
-        name: 'The Most Honourable Company of Britain',
-        guildmaster: 'Abernathy Quillfeather',
+        name: 'Honourable Company of Britain',
+        guildmaster: 'Lord Protector: Abernathy Quillfeather',
         showsAbbreviation: false,
       }),
   },
@@ -411,11 +497,11 @@ previews(
   'guildmaster functions',
   {
     'a standard guild': {
-      draw: () => guildmasterMenu('standard'),
+      draw: () => guildmasterMenu('standard', true),
       leads: {
         name: { window: 'guildstone question', preview: 'name' },
         abbreviation: { window: 'guildstone question', preview: 'abbreviation' },
-        type: { window: 'guild type', preview: 'standard' },
+        type: { window: 'guild type', preview: 'the choice' },
         charter: { window: 'guildstone question', preview: 'charter' },
         dismiss: { window: 'guildstone pick', preview: 'dismiss' },
         war: { window: 'guild war menu', preview: 'at war' },
@@ -425,7 +511,7 @@ previews(
         back: { window: 'guildstone', preview: 'the guildmaster, with candidates' },
       },
     },
-    'a Chaos guild': () => guildmasterMenu('chaos'),
+    'a Chaos guild, no candidates': () => guildmasterMenu('chaos', false),
   },
   {
     description: "The guildmaster's own functions, from the guildstone's menu.",
@@ -446,108 +532,75 @@ previews(
       draw: () => warMenuWindow({ atWar: true, invited: true, declared: true }),
       leads: {
         declare: { window: 'guildstone question', preview: 'war' },
-        peace: { window: 'guildstone pick', preview: 'guilds' },
-        accept: { window: 'guildstone pick', preview: 'guilds' },
-        reject: { window: 'guildstone pick', preview: 'guilds' },
-        rescind: { window: 'guildstone pick', preview: 'guilds' },
+        peace: { window: 'guildstone pick', preview: 'peace' },
+        accept: { window: 'guildstone pick', preview: 'accept' },
+        reject: { window: 'guildstone pick', preview: 'reject' },
+        rescind: { window: 'guildstone pick', preview: 'rescind' },
         back: { window: 'guildmaster functions', preview: 'a standard guild' },
       },
     },
   },
   { description: "The guildmaster's WAR menu.", file: import.meta.url },
 );
-const toTheMenu = { back: { window: 'guildstone', preview: 'a member' } };
-const turning = (on: string) => (pressed: unknown) =>
-  pressed === 'back'
-    ? { window: 'guildstone', preview: 'a member' }
-    : typeof pressed === 'object'
-      ? on
-      : undefined;
 previews(
   'guildstone list',
   {
-    roster: { draw: () => guildLines('Roster', MEMBERS.slice(0, 5), 0), leads: toTheMenu },
+    roster: {
+      draw: () => guildNames({ guild: 'Order of the Rose' }, MEMBERS.slice(0, 5)),
+      leads: toTheMenu,
+    },
     'two pages of members': {
-      draw: () =>
-        guildLines(
-          'Roster',
-          Array.from({ length: 20 }, (_, i) => `${sample.name(i)} ${i + 1}`),
-          0,
-        ),
-      leads: turning('the last page'),
-    },
-    'the last page': {
-      draw: () =>
-        guildLines(
-          'Roster',
-          Array.from({ length: 20 }, (_, i) => `${sample.name(i)} ${i + 1}`),
-          1,
-        ),
-      leads: turning('two pages of members'),
-    },
-    candidates: { draw: () => guildLines('Candidates', MEMBERS.slice(6, 8), 0), leads: toTheMenu },
-    charter: {
-      draw: () => guildLines('Charter', ['To keep the roads safe.', 'Website: www.example.com'], 0),
+      draw: () => guildNames({ guild: 'Order of the Rose' }, MANY),
       leads: toTheMenu,
     },
-    wars: {
-      draw: () =>
-        guildLines(
-          'Wars',
-          [
-            { heading: 'We are at war with:' },
-            'Black Hand (BH)',
-            { heading: 'Guilds that we have declared war on:' },
-            'No current invitations received for war.',
-            { heading: 'Guilds that have declared war on us:' },
-            'The Grey Wolves (GW)',
-          ],
-          0,
-        ),
-      leads: toTheMenu,
-    },
+    candidates: { draw: () => guildNames('candidates', MEMBERS.slice(6, 8)), leads: toTheMenu },
   },
   {
-    description: "The guild's roster, candidates, charter and wars, from the guildstone's menu.",
+    description: "The guild's roster and its candidates, from the guildstone's menu.",
     file: import.meta.url,
   },
 );
-const members = MEMBERS.map((name, i) => ({ value: i, label: name }));
+previews(
+  'guild charter',
+  {
+    'a charter': {
+      draw: () => guildCharter('To keep the roads safe.', 'www.example.com'),
+      leads: toTheMenu,
+    },
+    'none yet': { draw: () => guildCharter('', ''), leads: toTheMenu },
+  },
+  {
+    description: "The guild's charter and website, from the guildstone's menu.",
+    file: import.meta.url,
+  },
+);
+previews(
+  'guild wars',
+  {
+    'at war': {
+      draw: () =>
+        guildWars({ enemies: ['Black Hand'], declared: [], invitations: ['The Grey Wolves'] }),
+      leads: toTheMenu,
+    },
+  },
+  { description: "The guild's wars, from the guildstone's menu.", file: import.meta.url },
+);
 previews(
   'guildstone pick',
   {
-    fealty: () => guildPick('Declare your fealty', members.slice(0, 4), 0),
-    dismiss: () => guildPick('Whom do you wish to dismiss?', members, 0),
-    'two pages': () =>
-      guildPick(
-        'Whom do you wish to dismiss?',
-        Array.from({ length: 14 }, (_, i) => ({ value: i, label: `${sample.name(i)} ${i + 1}` })),
-        0,
-      ),
-    candidates: {
-      draw: () => guildPick('Candidates', members.slice(6, 8), 0),
-      leads: (pressed) =>
-        typeof pressed === 'object' && pressed !== null && 'pick' in pressed
-          ? { window: 'guild candidate', preview: 'sponsored' }
-          : undefined,
-    },
-    'no candidates': () => guildPick('Candidates', [], 0),
+    fealty: () => guildPick('fealty', MEMBERS.slice(0, 4)),
+    dismiss: () => guildPick('dismiss', MEMBERS),
+    'two pages': () => guildPick('dismiss', MANY),
+    candidates: () => guildPick('candidates', MEMBERS.slice(6, 8)),
     dub: {
-      draw: () => guildPick('I dub thee...', members.slice(0, 4), 0),
-      leads: (pressed) =>
-        typeof pressed === 'object' && pressed !== null && 'pick' in pressed
-          ? { window: 'guildstone question', preview: 'title' }
-          : undefined,
+      draw: () => guildPick('grant', MEMBERS.slice(0, 4)),
+      leads: { ok: { window: 'guildstone question', preview: 'title' } },
     },
-    guilds: () =>
-      guildPick(
-        'Send the challenge!',
-        [
-          { value: 'a', label: 'Black Hand (BH)' },
-          { value: 'b', label: 'The Most Honourable Company of Britain (MHC)' },
-        ],
-        0,
-      ),
+    declare: () => guildPick('declare', ['Black Hand', 'The Most Honourable Company of Britain']),
+    peace: () => guildPick('peace', ['Black Hand']),
+    accept: () => guildPick('accept', ['The Grey Wolves']),
+    reject: () => guildPick('reject', ['The Grey Wolves']),
+    rescind: () => guildPick('rescind', ['Black Hand']),
   },
   {
     description: 'A member or a guild to choose, from the guildstone and its guildmaster.',
@@ -556,17 +609,9 @@ previews(
 );
 previews(
   'guild type',
-  { standard: () => guildTypeWindow('standard'), order: () => guildTypeWindow('order') },
+  { 'the choice': () => guildTypeWindow() },
   {
     description: "The guild's type, Standard, Order or Chaos, chosen by its guildmaster.",
-    file: import.meta.url,
-  },
-);
-previews(
-  'guild candidate',
-  { sponsored: () => candidateWindow(sample.name(6)) },
-  {
-    description: 'A candidate sponsored to the guild, accepted or refused by its guildmaster.',
     file: import.meta.url,
   },
 );
@@ -587,7 +632,7 @@ previews(
 
 export default system(
   'guilds',
-  ({ engine, shard, store, provide, every, nameAs }) => {
+  ({ engine, shard, store, provide, every, on, nameAs }) => {
     const guild = (id: string | undefined): Guild | undefined =>
       id ? store.get<Guild>(`guild:${id}`) : undefined;
     const save = (id: string, g: Guild): void => store.set(`guild:${id}`, g);
@@ -607,6 +652,20 @@ export default system(
           ?.tellCliloc(cliloc, undefined, args !== undefined ? { args } : undefined);
     };
     const nameOf = (serial: number): string => shard.nameOf(serial) ?? 'someone';
+    /** To whom a member is loyal: as the guild keeps it, else as they carry it (a guild from before), else its guildmaster. */
+    const fealtyOf = (g: Guild, serial: number): number => {
+      const kept = g.fealty?.[serial];
+      if (kept !== undefined) return kept;
+      const carried = shard.being(serial)?.saved['guildFealty'];
+      return typeof carried === 'number' ? carried : g.leader;
+    };
+    /** A member's fealty declared: kept with the guild, and with them for what reads it there. */
+    function declareFealty(id: string, who: Being, to: number): void {
+      const g = guild(id);
+      if (!g) return;
+      save(id, { ...g, fealty: { ...g.fealty, [who.serial]: to } });
+      who.save('guildFealty', to);
+    }
 
     // ---- founding ---------------------------------------------------------
 
@@ -671,6 +730,7 @@ export default system(
       if (!g.members.includes(who.serial)) g.members.push(who.serial);
       g.candidates = g.candidates.filter((one) => one !== who.serial);
       g.accepted = g.accepted.filter((one) => one !== who.serial);
+      g.fealty = { ...g.fealty, [who.serial]: g.leader };
       save(id, g);
       who.save('guild', id);
       who.save('guildTitle', title || undefined);
@@ -682,6 +742,10 @@ export default system(
       const g = guild(id);
       if (!g) return;
       g.members = g.members.filter((one) => one !== serial);
+      if (g.fealty) {
+        g.fealty = { ...g.fealty };
+        delete g.fealty[serial];
+      }
       save(id, g);
       const who = shard.being(serial);
       if (who) {
@@ -730,8 +794,7 @@ export default system(
       if (!g || g.members.length === 0) return;
       const votes = new Map<number, number>();
       for (const serial of g.members) {
-        const who = shard.being(serial);
-        let vote = Number(who?.saved['guildFealty'] ?? g.leader);
+        let vote = fealtyOf(g, serial);
         if (!g.members.includes(vote)) vote = g.members.includes(g.leader) ? g.leader : serial;
         votes.set(vote, (votes.get(vote) ?? 0) + 1);
       }
@@ -745,6 +808,12 @@ export default system(
         tellMembers(g, 1018015, nameOf(winner)); // Guildmaster changed to:
       } else save(id, g);
     }
+
+    // A character deleted leaves its guild, which counts its guildmaster again if it was theirs.
+    on('character.deleted', (data) => {
+      const serial = Number(data['serial']);
+      for (const id of ids()) if (guild(id)?.members.includes(serial)) leave(serial, id);
+    });
 
     every(3600, () => {
       for (const id of ids()) if (Date.now() - (guild(id)?.lastFealty ?? 0) > DAY) elect(id);
@@ -774,11 +843,19 @@ export default system(
       const g = guild(id);
       if (!g) return;
       const leader = g.leader === by.serial || by.isStaff;
-      const loyal = Number(by.saved['guildFealty'] ?? g.leader);
+      const loyal = fealtyOf(g, by.serial);
       const shown = by.saved['displayGuildTitle'] !== false;
+      const title = shard.being(g.leader)?.saved['guildTitle'];
       const view: GuildstoneView = {
         name: g.name,
-        ...(g.members.includes(g.leader) ? { guildmaster: nameOf(g.leader) } : {}),
+        ...(g.members.includes(g.leader)
+          ? {
+              guildmaster:
+                typeof title === 'string' && title.trim()
+                  ? `${title.trim()}: ${nameOf(g.leader)}`
+                  : nameOf(g.leader),
+            }
+          : {}),
         ...(loyal !== by.serial ? { loyalTo: nameOf(loyal) } : {}),
         showsAbbreviation: shown,
         hasCandidates: g.candidates.length > 0,
@@ -788,88 +865,85 @@ export default system(
         if (!answer || !near(stone, by) || !guild(id)) return;
         const now = guild(id)!;
         if (!now.members.includes(by.serial) && !by.isStaff) return;
+        const back = (): void => mainMenu(stone, by, id);
         switch (answer.pressed) {
           case 'fealty':
-            return pickMember(by, now, 'Declare your fealty', (serial) => {
-              by.save('guildFealty', serial);
-              mainMenu(stone, by, id);
+            return pickMember(by, now, 'fealty', (serial) => {
+              declareFealty(id, by, serial);
+              back();
             });
           case 'display':
             by.save('displayGuildTitle', shown ? false : undefined);
             by.showAfresh();
-            return mainMenu(stone, by, id);
+            return back();
           case 'roster':
-            return showLines(by, 'Roster', now.members.map(nameOf), () => mainMenu(stone, by, id));
+            return void guildNames({ guild: now.name }, now.members.map(nameOf)).showThen(
+              by,
+              (pressed) => pressed && back(),
+            );
           case 'recruit':
             return recruit(stone, by, id);
           case 'candidates':
-            return showLines(by, 'Candidates', now.candidates.map(nameOf), () =>
-              mainMenu(stone, by, id),
+            return void guildNames('candidates', now.candidates.map(nameOf)).showThen(
+              by,
+              (pressed) => pressed && back(),
             );
           case 'charter':
-            return showLines(
-              by,
-              'Charter',
-              [
-                now.charter || 'No charter has been defined.',
-                ...(now.website ? [`Website: ${now.website}`] : []),
-              ],
-              () => mainMenu(stone, by, id),
-            );
+            return void guildCharter(now.charter, now.website).showThen(by, (pressed) => {
+              if (!pressed) return;
+              const site = guild(id)?.website.trim();
+              if (pressed.pressed === 'website' && site)
+                by.openBrowser(/^https?:\/\//i.test(site) ? site : `http://${site}`);
+              back();
+            });
           case 'resign':
             return leave(by.serial, id);
-          case 'wars':
-            return warList(stone, by, id);
+          case 'wars': {
+            const names = (of: string[]): string[] => of.map((other) => guild(other)?.name ?? '?');
+            return void guildWars({
+              enemies: names(now.enemies),
+              declared: names(now.declarations),
+              invitations: names(now.invitations),
+            }).showThen(by, (pressed) => pressed && back());
+          }
           case 'master':
             if (leader) masterMenu(stone, by, id);
         }
       });
     }
 
-    /** Lines of the guild's over pages, and the way back. */
-    function showLines(by: Being, title: string, of: readonly ListLine[], back: () => void): void {
-      live<number, ListPress>(by, {
-        state: 0,
-        draw: (page) => guildLines(title, of, page),
-        answer: ({ pressed }) => {
-          if (pressed !== 'back') return pressed.page;
-          back();
-          return undefined;
-        },
-      });
-    }
-
-    /** One of a list chosen, over pages: nothing is done if they cancel or close it. */
+    /** One of a list chosen by its round button: nothing is done if they cancel, close it, or choose none. */
     function pickOne<V>(
       by: Being,
-      title: string,
-      of: readonly Pick<V>[],
-      then: (value: V) => void,
+      kind: PickKind,
+      of: readonly { value: V; label: string }[],
+      then: (value: V, pressed: PickPress) => void,
     ): void {
-      live<number, PickPress<V>>(by, {
-        state: 0,
-        draw: (page) => guildPick(title, of, page),
-        answer: ({ pressed }) => {
-          if (pressed === 'cancel') return undefined;
-          if ('page' in pressed) return pressed.page;
-          then(pressed.pick);
-          return undefined;
-        },
+      guildPick(
+        kind,
+        of.map((one) => one.label),
+      ).showThen(by, (answer) => {
+        if (!answer) return;
+        // The candidates' other button refuses the one chosen; every other list's cancels.
+        if (answer.pressed === 'cancel' && kind !== 'candidates') return;
+        const at = pickedOf(answer);
+        const one = at === undefined ? undefined : of[at];
+        if (one) then(one.value, answer.pressed);
       });
     }
 
     function pickMember(
       by: Being,
       g: Guild,
-      title: string,
-      then: (serial: number) => void,
+      kind: PickKind,
+      then: (serial: number, pressed: PickPress) => void,
       among: readonly number[] = g.members,
     ): void {
       pickOne(
         by,
-        title,
+        kind,
         among.map((serial) => ({ value: serial, label: nameOf(serial) })),
-        (serial) => among.includes(serial) && then(serial),
+        (serial, pressed) => among.includes(serial) && then(serial, pressed),
       );
     }
 
@@ -902,35 +976,10 @@ export default system(
       );
     }
 
-    function warList(stone: Thing, by: Being, id: string): void {
-      const g = guild(id);
-      if (!g) return;
-      const named = (of: string[], none: string): string[] =>
-        of.length > 0
-          ? of.map((other) => {
-              const o = guild(other);
-              return o ? `${o.name} (${o.abbreviation})` : '?';
-            })
-          : [none];
-      showLines(
-        by,
-        'Wars',
-        [
-          { heading: 'We are at war with:' },
-          ...named(g.enemies, 'No current wars'),
-          { heading: 'Guilds that we have declared war on:' },
-          ...named(g.declarations, 'No current invitations received for war.'),
-          { heading: 'Guilds that have declared war on us:' },
-          ...named(g.invitations, 'No current war declarations'),
-        ],
-        () => mainMenu(stone, by, id),
-      );
-    }
-
     function masterMenu(stone: Thing, by: Being, id: string): void {
       const g = guild(id);
       if (!g) return;
-      guildmasterMenu(g.type).showThen(by, async (answer) => {
+      guildmasterMenu(g.type, g.candidates.length > 0).showThen(by, async (answer) => {
         const now = guild(id);
         if (!answer || !now || !near(stone, by) || (now.leader !== by.serial && !by.isStaff))
           return;
@@ -958,7 +1007,7 @@ export default system(
             return masterMenu(stone, by, id);
           }
           case 'type':
-            return void guildTypeWindow(now.type).showThen(by, (picked) => {
+            return void guildTypeWindow().showThen(by, (picked) => {
               const g2 = guild(id);
               const type = picked?.pressed;
               if (!g2 || !type || type === 'cancel' || type === g2.type) return;
@@ -976,24 +1025,20 @@ export default system(
             return masterMenu(stone, by, id);
           }
           case 'dismiss':
-            return pickMember(by, now, 'Whom do you wish to dismiss?', (serial) =>
-              leave(serial, id),
-            );
+            return pickMember(by, now, 'dismiss', (serial) => leave(serial, id));
           case 'war':
             return warMenu(stone, by, id);
           case 'candidates':
             return pickMember(
               by,
               now,
-              'Candidates',
-              (serial) => {
-                candidateWindow(nameOf(serial)).showThen(by, (choice) => {
-                  const g2 = guild(id);
-                  if (!g2 || !choice) return;
-                  g2.candidates = g2.candidates.filter((one) => one !== serial);
-                  if (choice.pressed) g2.accepted.push(serial);
-                  save(id, g2);
-                });
+              'candidates',
+              (serial, pressed) => {
+                const g2 = guild(id);
+                if (!g2 || !g2.candidates.includes(serial)) return;
+                g2.candidates = g2.candidates.filter((one) => one !== serial);
+                if (pressed === 'ok') g2.accepted.push(serial);
+                save(id, g2);
               },
               now.candidates,
             );
@@ -1004,7 +1049,7 @@ export default system(
             return masterMenu(stone, by, id);
           }
           case 'grant':
-            return pickMember(by, now, 'I dub thee...', async (serial) => {
+            return pickMember(by, now, 'grant', async (serial) => {
               const title = await ask(by, 'title');
               const member = shard.being(serial);
               if (title === undefined || !member) return;
@@ -1029,13 +1074,13 @@ export default system(
     function warMenu(stone: Thing, by: Being, id: string): void {
       const g = guild(id);
       if (!g) return;
-      const choose = (title: string, of: string[], then: (other: string) => void): void =>
+      const choose = (kind: PickKind, of: string[], then: (other: string) => void): void =>
         pickOne(
           by,
-          title,
+          kind,
           of.flatMap((other) => {
             const o = guild(other);
-            return o ? [{ value: other, label: `${o.name} (${o.abbreviation})` }] : [];
+            return o ? [{ value: other, label: o.name }] : [];
           }),
           (other) => of.includes(other) && then(other),
         );
@@ -1060,7 +1105,7 @@ export default system(
               words.every((word) => guild(other)?.name.toLowerCase().includes(word)),
             );
             if (found.length === 0) return by.tellCliloc(1018003); // No guilds found matching - try another name in the search
-            return choose('Send the challenge!', found, (other) => {
+            return choose('declare', found, (other) => {
               const ours = guild(id);
               if (!ours) return;
               if (other === id) return by.tellCliloc(501184); // You cannot declare war against yourself!
@@ -1081,14 +1126,14 @@ export default system(
             });
           }
           case 'peace':
-            return choose('Send the olive branch.', g.enemies, (other) => {
+            return choose('peace', g.enemies, (other) => {
               update(id, (o) => ({ ...o, enemies: o.enemies.filter((one) => one !== other) }));
               update(other, (o) => ({ ...o, enemies: o.enemies.filter((one) => one !== id) }));
               tellMembers(guild(id)!, 1018018, guild(other)?.name ?? ''); // Guild Message: You are now at peace with this guild:
               refreshAll(id, other);
             });
           case 'accept':
-            return choose('Accept war', g.invitations, (other) => {
+            return choose('accept', g.invitations, (other) => {
               update(id, (o) => ({
                 ...o,
                 invitations: o.invitations.filter((one) => one !== other),
@@ -1103,7 +1148,7 @@ export default system(
               refreshAll(id, other);
             });
           case 'reject':
-            return choose('Reject war', g.invitations, (other) => {
+            return choose('reject', g.invitations, (other) => {
               update(id, (o) => ({
                 ...o,
                 invitations: o.invitations.filter((one) => one !== other),
@@ -1114,7 +1159,7 @@ export default system(
               }));
             });
           case 'rescind':
-            return choose('Rescind war', g.declarations, (other) => {
+            return choose('rescind', g.declarations, (other) => {
               update(id, (o) => ({
                 ...o,
                 declarations: o.declarations.filter((one) => one !== other),
@@ -1243,8 +1288,7 @@ export default system(
                 title: typeof who?.saved['guildTitle'] === 'string' ? who.saved['guildTitle'] : '',
                 online: who?.connected === true,
                 lastOn: null,
-                votesFor:
-                  typeof who?.saved['guildFealty'] === 'number' ? who.saved['guildFealty'] : null,
+                votesFor: fealtyOf(g, serial),
               };
             }),
             candidates: g.candidates.map((serial) => ({ serial, name: nameOf(serial) })),

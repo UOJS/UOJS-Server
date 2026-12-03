@@ -54,6 +54,8 @@ interface Heritage {
   confirm: number;
   /** You have begun to walk the path... */
   incomplete: number;
+  /** The heading of the lessons still to do: "You yet must perform these services:". */
+  remaining: number;
   /** The lessons asked: each a quest, by key, with its title. */
   quests: readonly (readonly [key: string, title: number])[];
   /** What is said to one who has done none of them. */
@@ -62,7 +64,7 @@ interface Heritage {
   story: readonly number[];
 }
 
-/** The story both tell to one who has done every lesson. */
+/** Darius's words to one who has done every lesson. */
 const STORY = [1074004, 1074005, 1074006, 1074007];
 
 const HERITAGES: Readonly<Record<string, Heritage>> = {
@@ -70,6 +72,7 @@ const HERITAGES: Readonly<Record<string, Heritage>> = {
     race: 'elf',
     confirm: 1073642, // Are you sure you want to follow the elven ways?
     incomplete: 1074002, // You have begun to walk the path of reclaiming your heritage, but you have not learned all the lessons before you.
+    remaining: 1074003, // You yet must perform these services:
     quests: [
       ['the joys of life', 1072787],
       ['defending the herd', 1072785],
@@ -78,13 +81,15 @@ const HERITAGES: Readonly<Record<string, Heritage>> = {
       ['the balance of nature', 1072786],
       ['wisdom of the sphynx', 1072784],
     ],
-    intro: [1073998, 1073999, 1074000, 1074001],
+    // The client's words carry on past the great bear to the rest of his lessons, and the choice not to take them.
+    intro: [1073998, 1073999, 1074000, 1074001, 1074398, 1074399, 1074400],
     story: STORY,
   },
   nedrick: {
     race: 'human',
     confirm: 1073643, // Are you sure you wish to embrace your humanity?
     incomplete: 1074412, // You have made a good start but have more yet to do.
+    remaining: 1074413, // You must yet perform these deeds:
     quests: [
       ['ingenuity', 1074350],
       ['heave ho', 1074351],
@@ -92,7 +97,8 @@ const HERITAGES: Readonly<Record<string, Heritage>> = {
       ['all season adventurer', 1074353],
     ],
     intro: [1074403, 1074404, 1074405, 1074406, 1074407, 1074408, 1074409, 1074411],
-    story: STORY,
+    // His own words, not the elves' story of being born once more an elf.
+    story: [1074410], // You have proven yourself capable and commited and so I will grant you the transformation you seek.
   },
 };
 
@@ -261,7 +267,11 @@ export default system(
       tell(
         giver,
         who,
-        [h.incomplete, ...h.quests.filter((_, i) => !state[i]).map(([, title]) => title)],
+        [
+          h.incomplete,
+          h.remaining,
+          ...h.quests.filter((_, i) => !state[i]).map(([, title]) => title),
+        ],
         2,
       );
     }

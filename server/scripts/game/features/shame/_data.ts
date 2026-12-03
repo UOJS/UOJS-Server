@@ -24,6 +24,9 @@ export const CRYSTAL_DROPS: Readonly<Record<string, readonly [chance: number, am
   moltenearthelemental: [0.1, 1],
   lesserflameelemental: [0.1, 1],
   lesserwindelemental: [0.1, 1],
+  // The flame and wind elementals of the spawns (not called up at an altar): as their lesser kin.
+  flameelemental: [0.1, 1],
+  windelemental: [0.1, 1],
   eternalgazer: [0.15, 1],
   burningmage: [0.33, 4],
   crazedmage: [0.33, 5],

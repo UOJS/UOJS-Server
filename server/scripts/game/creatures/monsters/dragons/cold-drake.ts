@@ -42,4 +42,5 @@ export default creature('cold drake', {
   abilities: [fireBreath(), COLD.ability],
   onThink: (self) => COLD.think(self),
   loot: [...lootPack('filthy rich', 3), { item: REAGENTS, amount: 3 }],
+  since: 'hs',
 });

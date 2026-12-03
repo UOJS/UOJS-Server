@@ -1,4 +1,10 @@
-import { system, type Being, type Spot, type Thing } from '@uojs/server/scripting';
+import {
+  system,
+  type Being,
+  type Spot,
+  type Thing,
+  type TooltipLine,
+} from '@uojs/server/scripting';
 import {
   Sheet,
   accessWindow,
@@ -10,8 +16,6 @@ import {
   menu,
   noticeSheet,
   noticeThen,
-  pickPictureThen,
-  pictureSheet,
   previews,
   sample,
   text,
@@ -83,7 +87,11 @@ import {
  * and is shown its sign as a stranger is.
  *
  * A house left alone decays over five days, worse and worse, and falls
- * when it is gone: its things are left loose. A friend opening its door, or
+ * when it is gone: its things are left loose. From Mondain's Legacy it
+ * decays by stages of random length instead: like new for an hour, slightly,
+ * somewhat, fairly and greatly worn for a day to two each, in danger of
+ * collapsing for twelve hours to a day; its stage, and when the next comes
+ * by the game's clock, are kept over a restart. A friend opening its door, or
  * anyone using its sign (from Mondain's Legacy on, a friend), refreshes it.
  * From Age of Shadows on each account's newest house never decays while the
  * account is played: once none of its characters has been in the game for
@@ -393,6 +401,13 @@ interface HouseData {
   condemned?: boolean;
   /** From Age of Shadows on: when its owner's account was found to have gone unplayed, in milliseconds since 1970; it decays from then, until one of the account comes back. */
   lapsedAt?: number;
+  /**
+   * From Mondain's Legacy, while it decays: how worn it is, by the stage it has come to (0 like new, to 5 in danger
+   * of collapsing and 6 fallen, as `CONDITIONS` lists them), and when it comes to the next, by the game's clock
+   * (`engine.now()`, in seconds), which runs on over a restart.
+   */
+  stage?: number;
+  nextStageAt?: number;
 }
 
 const MAX_CO_OWNERS = 15;
@@ -402,6 +417,21 @@ const DECAY_MS = 5 * 24 * 3600 * 1000;
 /** How worn a house is when it is in danger of collapsing. */
 const DANGER = 0.95;
 const HOUR_MS = 3600 * 1000;
+/**
+ * From Mondain's Legacy a house decays by stages of random length: like new for an hour, each of slightly, somewhat,
+ * fairly and greatly worn a day to two, in danger of collapsing twelve hours to a day; then it falls. In hours, the
+ * least and most of each stage; and how worn each stage counts as, against `CONDITIONS`.
+ */
+const STAGE_HOURS: readonly (readonly [number, number])[] = [
+  [1, 1],
+  [24, 48],
+  [24, 48],
+  [24, 48],
+  [24, 48],
+  [12, 24],
+];
+const STAGE_WEAR: readonly number[] = [0, 0.005, 0.25, 0.5, 0.75, 0.95, 1];
+const FALLEN_STAGE = STAGE_WEAR.length - 1;
 const CONDITIONS: readonly [number, string][] = [
   [0.005, 'like new'],
   [0.25, 'slightly worn'],
@@ -435,10 +465,17 @@ export interface Houses {
   demolishNear(by: Being): string | undefined;
   /** Whether a door opens to someone; why not, if it does not. */
   doorProblem(door: Thing, by: Being): string | number | undefined;
+  /** Before Age of Shadows, the value of the key that locks and unlocks a house's door (game/items/keys.ts); nothing for a public house, from Age of Shadows, and for what is no house's door. */
+  doorKey(door: Thing): number | undefined;
+  /** Who secured a secure container in a house, by serial; nothing for what is not secure in a house. */
+  securedBy(thing: Thing): number | undefined;
   useDeed(deed: Thing, by: Being): void;
   usePlacementTool(tool: Thing, by: Being): void;
   useSign(sign: Thing, by: Being): void;
-  signLook(sign: Thing): string | undefined;
+  /** What a single click on the sign shows: its name, and before Age of Shadows its condition above it. */
+  signLook(sign: Thing): string | readonly string[] | undefined;
+  /** From Age of Shadows, the lines of a house sign's tooltip: the house's name, owner, publicity and condition. */
+  signTooltip(sign: Thing): TooltipLine[];
   /** What a house deed is worth to a real estate broker: four fifths of its price. */
   deedValue(deed: Thing): number | undefined;
   /** Whether someone stands inside a house they are a friend of, a co-owner of, or own. */
@@ -521,7 +558,6 @@ const PLACEMENT_WINDOW = windowKind(0x6f01, import.meta.url, 'the house placemen
 const HOUSE_CONFIRM = windowKind(0x6f02, import.meta.url, 'a house confirmation');
 const HOUSE_NOTICE = windowKind(0x6f03, import.meta.url, 'a house notice');
 const TRANSFER_OFFER = windowKind(0x6f04, import.meta.url, 'a house offered to another');
-const SIGN_TYPE_WINDOW = windowKind(0x6f05, import.meta.url, 'the sign types of a house');
 const REPLACE_WINDOW = windowKind(0x6f06, import.meta.url, 'Secure House Replacement');
 const SECURE_ACCESS_WINDOW = windowKind(0x6f07, import.meta.url, "a secure container's Set Access");
 const BOOK_ACCESS_WINDOW = windowKind(
@@ -534,8 +570,13 @@ const BOOK_ACCESS_WINDOW = windowKind(
 export type HouseList = 'co-owners' | 'friends' | 'bans' | 'access';
 /** Age of Shadows' sign window's five pages, chosen by the buttons down its top left. */
 export type SignTab = 'information' | 'security' | 'storage' | 'customize' | 'ownership';
-/** A page of the sign's window drawn by the server: a tab's, or one of the lists (to read, or to remove from). */
-export type SignPage = SignTab | { list: HouseList; remove?: true };
+/**
+ * A page of pictures of Age of Shadows' sign window, to choose one by: the sign types of a public house, and a
+ * customizable house's sign hanger, signpost and foundation style (house-design.ts).
+ */
+export type SignPicker = 'sign types' | 'hangers' | 'posts' | 'styles';
+/** A page of the sign's window drawn by the server: a tab's, one of the lists (to read, or to remove from), or one of pictures to choose from. */
+export type SignPage = SignTab | { list: HouseList; remove?: true } | { pick: SignPicker };
 
 /** Everything a house's sign window shows, as plain values. */
 export interface SignView {
@@ -549,8 +590,6 @@ export interface SignView {
   role: 'owner' | 'co-owner' | 'friend';
   public: boolean;
   visits: number;
-  /** How worn it is, in words ("This house is slightly worn."), or from Endless Journey how long it has. */
-  condition: string;
   /** Before Age of Shadows: what is locked down and secure, and the most of each. */
   lockdowns: number;
   maxLockdowns: number;
@@ -581,6 +620,10 @@ export interface SignView {
   crate: boolean;
   /** The design tool's buttons offered (house-design.ts), by their words. */
   designs: readonly string[];
+  /** From Age of Shadows: the sign types a public house's owner may choose from, as this expansion has them. */
+  signs: readonly number[];
+  /** The pictures of the design tool's choices offered (house-design.ts): the hangers, signposts and foundation styles. */
+  pictures: Readonly<Partial<Record<Exclude<SignPicker, 'sign types'>, readonly number[]>>>;
   /** Who is on each list, in order. */
   lists: Readonly<Record<HouseList, readonly string[]>>;
 }
@@ -596,6 +639,7 @@ export type SignPress =
   | 'make private'
   | 'make public'
   | 'sign type'
+  | 'sign chosen'
   | 'transfer'
   | 'demolish'
   | 'convert'
@@ -608,7 +652,8 @@ export type SignPress =
   | { clear: HouseList }
   | { remove: HouseList; at: number }
   | { removeTicked: HouseList }
-  | { design: string };
+  | { design: string }
+  | { chose: SignPicker; at: number };
 
 /** The design tool's buttons (house-design.ts) where the Customize page has them: its words, its place, its number. */
 const DESIGN_BUTTONS: readonly [label: string, y: number, id: number, cliloc: number][] = [
@@ -752,8 +797,6 @@ export function preAosSignSheet(view: SignView): Sheet<SignPress> {
     sheet
       .cliloc(20, 305, 275, 20, 1011241) // Number of visits this building has had:
       .html(320, 305, 50, 20, String(view.visits));
-  // How worn it is: the game says so when the sign is clicked; here, below the rest.
-  sheet.html(20, 330, 380, 20, escapeMarkup(view.condition));
 
   sheet.page(2);
   const friends: readonly [number, number, number, SignPress, number][] = [
@@ -787,14 +830,93 @@ export function preAosSignSheet(view: SignView): Sheet<SignPress> {
       .button(20, 210, 'locks', [2714, 2715], { id: 16 })
       .cliloc(45, 240, 350, 90, 1011253) // Declare this building to be public. This will make your front door unlockable.
       .button(20, 240, 'publicity', [2714, 2715], { id: 17 });
-  else
+  else {
     sheet
       .cliloc(45, 210, 350, 30, 1011250) // Change the sign type
-      .button(20, 210, 'sign type', [2714, 2715], { id: 19 })
+      .turn(20, 210, 4, [2714, 2715])
       .cliloc(45, 240, 350, 30, 1011252) // Declare this building to be private.
       .button(20, 240, 'publicity', [2714, 2715], { id: 17 });
+    // The sign types, a round button to each numbered from 1: the shop signs, then the guild signs a page on.
+    const signPage = (
+      page: number,
+      first: number,
+      count: number,
+      down: number,
+      words: number,
+      to: number,
+      art: [number, number],
+    ): void => {
+      sheet.page(page);
+      for (let i = 0; i < count; i++) {
+        const [x, y] = [Math.trunc(i / down) * 50, (i % down) * 35];
+        sheet
+          .radio(53 + x, 137 + y, `sign ${first + i}`, { art: [210, 211], id: first + i + 1 })
+          .item(60 + x, 130 + y, PRE_AOS_SIGNS[first + i]!);
+      }
+      sheet
+        .cliloc(200, 305, 129, 20, words)
+        .turn(350, 305, to, art)
+        .cliloc(200, 340, 355, 30, 1011277) // Okay that is fine.
+        .button(350, 340, 'sign chosen', [4005, 4007], { id: 18 });
+    };
+    signPage(4, 0, 24, 4, 1011254, 5, [252, 253]); // Guild sign choices
+    signPage(5, 24, 29, 5, 1011255, 4, [250, 251]); // Shop sign choices
+  }
   return sheet;
 }
+
+/** Before Age of Shadows, the sign types a public house's owner may choose from: 24 shop signs and 29 guild signs. */
+export const PRE_AOS_SIGNS: readonly number[] = Array.from({ length: 53 }, (_, i) => 2980 + i * 2);
+/** From Age of Shadows, the 54 sign types; from Mondain's Legacy the library's and the beekeeper's besides. */
+export const AOS_SIGNS: readonly number[] = Array.from({ length: 54 }, (_, i) => 2980 + i * 2);
+export const ML_SIGNS: readonly number[] = [...AOS_SIGNS, 2966, 3140];
+
+/**
+ * The pages of pictures of Age of Shadows' sign window, as the game lays each out: where its pictures stand, how many
+ * to a page and how many pages, its row of the game's button numbers, and where the picture sits from its button.
+ * The sign types are 18 to a page, or 24 from Mondain's Legacy, when there are 56 of them.
+ */
+const PICKER_PAGES: Readonly<
+  Record<
+    SignPicker,
+    {
+      row: number;
+      per: (count: number) => number;
+      pages: (count: number) => number;
+      at: (j: number) => [x: number, y: number];
+      dx: number;
+    }
+  >
+> = {
+  'sign types': {
+    row: 9,
+    per: (count) => (count > 54 ? 24 : 18),
+    pages: (count) => Math.ceil(count / (count > 54 ? 24 : 18)),
+    at: (j) => [30 + (j % 6) * 60, 130 + Math.trunc(j / 6) * 60],
+    dx: 20,
+  },
+  hangers: {
+    row: 7,
+    per: () => 6,
+    pages: () => 0,
+    at: (j) => [50 + (j % 3) * 100, 180 + Math.trunc(j / 3) * 80],
+    dx: 20,
+  },
+  styles: {
+    row: 8,
+    per: () => 15,
+    pages: () => 2,
+    at: (j) => [15 + (j % 5) * 80, 150 + Math.trunc(j / 5) * 80],
+    dx: 25,
+  },
+  posts: {
+    row: 14,
+    per: () => 16,
+    pages: () => 3,
+    at: (j) => [15 + (j % 8) * 50, 130 + Math.trunc(j / 8) * 110],
+    dx: 10,
+  },
+};
 
 /** Each list's titles in the window before Age of Shadows, to read it and to remove from it; and in Age of Shadows', its heading. */
 const LIST_TITLES: Readonly<Record<HouseList, { read: number; remove: number; aos: number }>> = {
@@ -927,8 +1049,6 @@ export function aosSignSheet(view: SignView, page: SignPage): Sheet<SignPress> {
       .cliloc(20, 230, 380, 20, view.public ? 1060678 : 1060679, SELECTED); // This house is (open to the public | private).
     const decay = { automatic: 1062209, grandfathered: 1062208, condemned: 1062207 }[view.decay];
     sheet.cliloc(20, 250, 380, 20, decay, view.decay === 'condemned' ? WARNING : SELECTED);
-    // How worn it is, or how long it has: the game says so on the sign itself; here, in the room below.
-    sheet.text(20, 270, view.condition, LABEL_HUE);
     line(290, 1060692, view.builtOn); // Built On:
     line(310, 1060693, view.lastTraded); // Last Traded:
     line(330, 1061793, view.value.toLocaleString('en-US')); // House Value
@@ -980,6 +1100,31 @@ export function aosSignSheet(view: SignView, page: SignPage): Sheet<SignPress> {
     labelled(10, 130, 'demolish', signId(6, 0), 1061794, owner && !view.crate); // Demolish House
     labelled(10, 150, 'transfer', signId(6, 1), 1061797, owner); // Trade House
     labelled(10, 190, 'transfer', signId(6, 2), 1061798, false); // Make Primary
+  } else if ('pick' in page) {
+    // Pictures to choose one of, a button to each, over the pages the game gives them (with a button to the next).
+    const which = page.pick;
+    const pictures = which === 'sign types' ? view.signs : (view.pictures[which] ?? []);
+    const lay = PICKER_PAGES[which];
+    const per = lay.per(pictures.length);
+    const pages = lay.pages(pictures.length);
+    const draw = (from: number): void => {
+      for (let j = 0; j < per && from + j < pictures.length; j++) {
+        const [x, y] = lay.at(j);
+        sheet
+          .button(x, y, { chose: which, at: from + j }, [4005, 4007], {
+            id: signId(lay.row, from + j),
+          })
+          .item(x + lay.dx, y, pictures[from + j]!);
+      }
+    };
+    if (pages === 0) draw(0);
+    for (let i = 0; i < pages; i++) {
+      sheet.page(i + 1);
+      // The styles' two pages turn back with the game's other arrow; the rest go round to the first.
+      if (which === 'styles' && i === 1) sheet.turn(10, 360, 1, [4014, 4016]);
+      else sheet.turn(10, 360, ((i + 1) % pages) + 1);
+      draw(i * per);
+    }
   } else {
     // A list: its names two columns of ten to a page the client turns, each with a button where they may be removed.
     const which = page.list;
@@ -1008,7 +1153,7 @@ export function aosSignSheet(view: SignView, page: SignPage): Sheet<SignPress> {
 export const signSheet = (view: SignView, page: SignPage = 'information'): Sheet<SignPress> =>
   view.aos
     ? aosSignSheet(view, page)
-    : typeof page === 'object'
+    : typeof page === 'object' && 'list' in page
       ? preAosListSheet(view, page.list, page.remove === true)
       : preAosSignSheet(view);
 
@@ -1080,19 +1225,6 @@ export function offersSheet(options: {
     button<OfferPress>('back', { look: 'back', label: options.foot }),
   );
 }
-
-/** The sign types a public house's owner may choose from, 0x0BA4 to 0x0C0E. */
-export const SIGN_TYPES: readonly number[] = Array.from({ length: 54 }, (_, i) => 0x0ba4 + i * 2);
-
-/** The sign types to choose one of, six across over pages. */
-export const signTypeOptions = (now: number) => ({
-  title: 'Change the sign type',
-  items: SIGN_TYPES,
-  picture: (graphic: number) => ({ item: graphic }),
-  now,
-  columns: 6,
-  kind: SIGN_TYPE_WINDOW,
-});
 
 /** The game's words for each level of who may use what is secured in a house. */
 const ACCESS_WORDS: Readonly<Record<SecureLevel, number>> = {
@@ -1170,7 +1302,6 @@ const sampleSign = (changes: Partial<SignView> = {}): SignView => {
     role: 'owner',
     public: false,
     visits: 0,
-    condition: 'This house is slightly worn.',
     lockdowns: 12,
     maxLockdowns: 425,
     secures: 1,
@@ -1194,6 +1325,8 @@ const sampleSign = (changes: Partial<SignView> = {}): SignView => {
     convert: true,
     crate: false,
     designs: [],
+    signs: AOS_SIGNS,
+    pictures: {},
     lists: {
       'co-owners': names.slice(1, 2),
       friends: names.slice(2, 5),
@@ -1204,6 +1337,17 @@ const sampleSign = (changes: Partial<SignView> = {}): SignView => {
   };
 };
 const PRE_AOS: Partial<SignView> = { aos: false };
+/** A customizable house's choices on the sign, as Time of Legends offers them (house-design.ts has them by expansion). */
+const SAMPLE_HANGERS = [2968, 2970, 2972, 2974, 2976, 2978];
+const SAMPLE_POSTS = [
+  9, 29, 54, 90, 147, 169, 177, 204, 251, 257, 263, 298, 347, 353, 424, 441, 466, 514, 553, 600,
+  601, 602, 603, 660, 666, 672, 898, 970, 974, 982, 11212, 11720, 11186, 13788, 13849, 17190, 16796,
+  16733, 16663, 20758, 19214, 39603, 39809,
+];
+const SAMPLE_STYLES = [
+  20, 189, 765, 65, 101, 11767, 11771, 11207, 11715, 11181, 13938, 13942, 16806, 16732, 19208,
+  39614, 39888,
+];
 const MANY = sample.names(30);
 
 previews(
@@ -1230,7 +1374,7 @@ previews(
   },
   {
     description:
-      "A house's sign before Age of Shadows, double-clicked: INFO, FRIENDS and OPTIONS, which the client turns; to one who is no friend of the house, the sign alone.",
+      "A house's sign before Age of Shadows, double-clicked: INFO, FRIENDS and OPTIONS, which the client turns, and a public house's sign types; to one who is no friend of the house, the sign alone.",
     file: import.meta.url,
   },
 );
@@ -1290,7 +1434,7 @@ previews(
         (pressed === 'convert'
           ? { window: 'house confirmations', preview: 'convert' }
           : pressed === 'sign type'
-            ? { window: 'house sign types', preview: 'first page' }
+            ? 'sign types'
             : undefined),
     },
     ownership: {
@@ -1309,7 +1453,6 @@ previews(
           role: 'friend',
           public: true,
           decay: 'condemned',
-          condition: 'This house will collapse in about 3 hours.',
           lastTraded: '2026-11-20 09:12:00',
           value: 29_643_750,
         }),
@@ -1339,10 +1482,25 @@ previews(
         list: 'bans',
         remove: true,
       }),
+    'sign types': () => aosSignSheet(sampleSign({ public: true }), { pick: 'sign types' }),
+    "sign types, Mondain's Legacy": () =>
+      aosSignSheet(sampleSign({ public: true, signs: ML_SIGNS }), { pick: 'sign types' }),
+    'sign hangers': () =>
+      aosSignSheet(sampleSign({ custom: true, pictures: { hangers: SAMPLE_HANGERS } }), {
+        pick: 'hangers',
+      }),
+    signposts: () =>
+      aosSignSheet(sampleSign({ custom: true, pictures: { posts: SAMPLE_POSTS } }), {
+        pick: 'posts',
+      }),
+    'foundation styles': () =>
+      aosSignSheet(sampleSign({ custom: true, pictures: { styles: SAMPLE_STYLES } }), {
+        pick: 'styles',
+      }),
   },
   {
     description:
-      "A house's sign from Age of Shadows on: INFORMATION, SECURITY, STORAGE, CUSTOMIZE and OWNERSHIP, and its lists, each a page the server draws.",
+      "A house's sign from Age of Shadows on: INFORMATION, SECURITY, STORAGE, CUSTOMIZE and OWNERSHIP, its lists, and the pictures of sign types, hangers, signposts and foundation styles to choose from, each a page the server draws.",
     file: import.meta.url,
   },
 );
@@ -1420,14 +1578,6 @@ previews(
       "What a house's sign asks before it is placed, pulled down, made customizable or replaced; the offer of a house to another; and what it tells after.",
     file: import.meta.url,
   },
-);
-previews(
-  'house sign types',
-  {
-    'first page': () => pictureSheet(signTypeOptions(0x0bd2), 0),
-    'last page': () => pictureSheet(signTypeOptions(0x0c0e), 9),
-  },
-  { description: "A public house's sign types, from its sign.", file: import.meta.url },
 );
 previews(
   'house set access',
@@ -1636,6 +1786,7 @@ export default system(
         use<{
           letsBuild(by: Being, map: number, tiles: readonly { x: number; y: number }[]): boolean;
         }>('new-magincia')?.letsBuild(by, centre.map, plan.tiles) === true;
+      const stepTiles = new Set(steps.map(({ x, y }) => `${x},${y}`));
       for (const tile of plan.tiles) {
         const at = { map: centre.map, x: tile.x, y: tile.y };
         if (centre.map === 0 && tile.x >= 5120 && tile.y >= 2304) return 501265; // the lost lands
@@ -1647,11 +1798,47 @@ export default system(
         // Nor within a champion spawn (game/features/champion-spawns/index.ts).
         if (use<{ within(spot: Spot): boolean }>('champion-spawns')?.within(at)) return 501265;
         if (engine.houseAt(at)) return 1043287;
+        // The house rests flat on the ground: under its walls the ground is at its height exactly; under a foundation's
+        // steps it is no higher than that.
         const ground = engine.standableZ(at);
-        if (ground === undefined || Math.abs(ground - centre.z) > MAX_SLOPE) return 1043287;
+        if (ground === undefined) return 1043287;
+        if (stepTiles.has(`${tile.x},${tile.y}`) ? ground > centre.z : ground !== centre.z)
+          return 1043287;
         const land = engine.groundAt(at);
         if (land && (isRoad(land.land) || land.fixtures.length > 0)) return 1043287;
         if (shard.thingsAt({ ...at, z: ground }).some((thing) => !thing.movable)) return 1043287;
+      }
+      // Its border, every tile about it: no ground that cannot be crossed, no road, nothing of the map's nor fixed in
+      // place that cannot be walked through, nor anything to stand on rising more than two above the house's floor.
+      const covered = new Set(plan.tiles.map(({ x, y }) => `${x},${y}`));
+      const border = new Map<string, { x: number; y: number }>();
+      for (const tile of plan.tiles)
+        for (let dx = -1; dx <= 1; dx++)
+          for (let dy = -1; dy <= 1; dy++) {
+            const key = `${tile.x + dx},${tile.y + dy}`;
+            if (!covered.has(key)) border.set(key, { x: tile.x + dx, y: tile.y + dy });
+          }
+      for (const { x, y } of border.values()) {
+        const at = { map: centre.map, x, y };
+        const land = engine.groundAt(at);
+        if (!land) continue;
+        if (engine.landInfo(land.land).impassable || isRoad(land.land)) return 1043287;
+        if (land.fixtures.some((graphic) => engine.tileInfo(graphic).impassable)) return 1043287;
+        const surfaces = land.fixtures.filter((graphic) => engine.tileInfo(graphic).surface);
+        const floor =
+          surfaces.length > 0 ? engine.floorBelow({ ...at, z: centre.z + 127 }) : undefined;
+        if (
+          floor !== undefined &&
+          floor + Math.max(...surfaces.map((graphic) => engine.tileInfo(graphic).height)) >
+            centre.z + 2
+        )
+          return 1043287;
+        for (const thing of shard.thingsAt(at)) {
+          if (thing.movable) continue;
+          const info = engine.tileInfo(thing.graphic);
+          if (info.impassable) return 1043287;
+          if (info.surface && (thing.spot?.z ?? 0) + info.height > centre.z + 2) return 1043287;
+        }
       }
       // A yard: nothing of another house within five tiles north or south, and one east or west.
       for (const tile of plan.tiles) {
@@ -1713,9 +1900,18 @@ export default system(
       // A foundation's bare plot, sign and post (house-design.ts).
       if (foundationOf(type.multi))
         use<{ founded(house: number, by: Being): void }>('house-design')?.founded(made.serial, by);
-      for (const tile of plan?.tiles ?? [])
+      // Whatever lay loose where it now stands is put out of doors, below the sign, as anyone standing there is: not
+      // the house's own doors, sign and the like.
+      const spot = banSpot(made.serial);
+      const fittings = new Set(engine.fittingsOf(made.serial).map((one) => one.serial));
+      for (const tile of plan?.tiles ?? []) {
         for (const who of shard.at({ map: centre.map, x: tile.x, y: tile.y, z: centre.z }))
           if (!who.is(by)) putOut(who, made.serial);
+        if (spot)
+          for (const thing of shard.thingsAt({ map: centre.map, x: tile.x, y: tile.y }))
+            if (thing.movable && !thing.fixed && !thing.hidden && !fittings.has(thing.serial))
+              thing.place(spot);
+      }
       // A writ of lease used for a New Magincia plot is spent with it (game/features/new-magincia/index.ts).
       use<{ built(by: Being, map: number, tiles: readonly { x: number; y: number }[]): void }>(
         'new-magincia',
@@ -1895,7 +2091,8 @@ export default system(
       if (by.isStaff) return undefined;
       if (isFriend(by, house, data)) refresh(house.serial, by);
       if (!aos()) {
-        if (data.keyValue === undefined) return undefined;
+        // Unlocked with its key, it opens to anyone until it is locked again (game/items/keys.ts).
+        if (data.keyValue === undefined || door.data['unlocked'] === true) return undefined;
         if (hasKey(by, data.keyValue)) {
           by.tellCliloc(501282); // You quickly unlock, open, and relock the door
           return undefined;
@@ -1921,6 +2118,21 @@ export default system(
       return look(by.pack);
     };
 
+    /**
+     * Before Age of Shadows, the value of a house's door's key: every door of a private house is locked by it from the
+     * first, and the key turns it either way (game/items/keys.ts). Changing the locks gives the doors the new value and
+     * leaves each as it was, locked or not, as the game does.
+     */
+    function doorKey(door: Thing): number | undefined {
+      if (aos() || engine.doorIsOpen(door) === undefined) return undefined;
+      const found = houseOf(engine.houseOf(door)?.serial);
+      return found && !found.data.public ? found.data.keyValue : undefined;
+    }
+
+    /** A house's doors: what of its fittings is a door. */
+    const doorsOf = (houseSerial: number): Thing[] =>
+      engine.fittingsOf(houseSerial).filter((one) => engine.doorIsOpen(one) !== undefined);
+
     // ---- decay ----------------------------------------------------------------
 
     /**
@@ -1941,8 +2153,62 @@ export default system(
       return seen !== undefined && Date.now() - seen > mine.inactiveDays * 24 * HOUR_MS;
     }
 
-    /** How worn a house is, from 0 (new) to 1 (fallen); nothing for one that never decays. */
+    /**
+     * How worn a house is, from 0 (new) to 1 (fallen); nothing for one that never decays. Before Mondain's Legacy by
+     * how long since it was last refreshed, from it by the stage it has come to.
+     */
     function wear(houseSerial: number): number | undefined {
+      const worn = wornByTime(houseSerial);
+      if (worn === undefined || !ml()) return worn;
+      return STAGE_WEAR[stageOf(houseSerial, worn)];
+    }
+
+    /** The stage a decaying house has come to, from Mondain's Legacy: as kept, or, before it has one, as its time since it was refreshed would have it. */
+    function stageOf(houseSerial: number, worn: number): number {
+      const kept = dataOf(houseSerial)?.stage;
+      if (kept !== undefined) return Math.min(FALLEN_STAGE, Math.max(0, kept));
+      const at = CONDITIONS.findIndex(([below]) => worn < below);
+      return at < 0 ? FALLEN_STAGE : at;
+    }
+
+    /** How long a stage lasts this time, in seconds: at random between its least and most. */
+    const stageSeconds = (stage: number): number => {
+      const [least, most] = STAGE_HOURS[stage] ?? [0, 0];
+      return (least + Math.random() * (most - least)) * 3600;
+    };
+
+    /**
+     * From Mondain's Legacy, a house decaying comes to its next stage once the time of the one it is at is up (one
+     * stage at a time, as the minute's round comes); one that no longer decays forgets its stages, to start again like
+     * new when it does.
+     */
+    function advanceStage(houseSerial: number): void {
+      const data = dataOf(houseSerial);
+      if (!data) return;
+      const worn = wornByTime(houseSerial);
+      if (worn === undefined || !ml()) {
+        if (data.stage === undefined && data.nextStageAt === undefined) return;
+        const { stage: _stage, nextStageAt: _next, ...kept } = data;
+        void _stage;
+        void _next;
+        return save(houseSerial, kept);
+      }
+      const now = engine.now();
+      const at = stageOf(houseSerial, worn);
+      const due = data.nextStageAt === undefined || now >= data.nextStageAt;
+      if (data.stage !== undefined && (!due || at >= FALLEN_STAGE)) return;
+      const stage = data.stage === undefined ? at : at + 1;
+      const { nextStageAt: _next, ...rest } = data;
+      void _next;
+      save(houseSerial, {
+        ...rest,
+        stage,
+        ...(stage < FALLEN_STAGE ? { nextStageAt: now + stageSeconds(stage) } : {}),
+      });
+    }
+
+    /** How worn a house is by its time since it was last refreshed (the five days before Mondain's Legacy); nothing for one that never decays. */
+    function wornByTime(houseSerial: number): number | undefined {
       const found = houseOf(houseSerial);
       if (!found) return undefined;
       const owner = shard.being(found.house.owner);
@@ -1968,14 +2234,6 @@ export default system(
       }
       return (Date.now() - found.data.lastRefreshed) / DECAY_MS;
     }
-    /** From Endless Journey, for a house in danger of collapsing: about how long it has, in words. */
-    const collapseIn = (houseSerial: number): string | undefined => {
-      if (!engine.era.atLeast('ej')) return undefined;
-      const worn = wear(houseSerial);
-      if (worn === undefined || worn < DANGER) return undefined;
-      const minutes = Math.max(1, Math.ceil(((1 - worn) * DECAY_MS) / 60000));
-      return minutes >= 120 ? `${Math.round(minutes / 60)} hours` : `${minutes} minutes`;
-    };
     const conditionOf = (houseSerial: number): string => {
       const worn = wear(houseSerial);
       if (worn === undefined) return 'ageless';
@@ -1988,10 +2246,19 @@ export default system(
       // A house condemned for its owner's account going unplayed is refreshed by nobody but that account coming back.
       const record = houseRecord(houseSerial);
       if (record && lapsed(record.owner)) return;
-      const worn = (Date.now() - data.lastRefreshed) / DECAY_MS;
-      const { condemned: _condemned, lapsedAt: _lapsedAt, ...kept } = data;
+      // From Mondain's Legacy, worn past like new by its stage.
+      const worn = ml() ? (wear(houseSerial) ?? 0) : (Date.now() - data.lastRefreshed) / DECAY_MS;
+      const {
+        condemned: _condemned,
+        lapsedAt: _lapsedAt,
+        stage: _stage,
+        nextStageAt: _next,
+        ...kept
+      } = data;
       void _condemned;
       void _lapsedAt;
+      void _stage;
+      void _next;
       save(houseSerial, { ...kept, lastRefreshed: Date.now() });
       if (by && worn >= 0.005) by.tellCliloc(1043293); // Your house's age and contents have been refreshed.
     }
@@ -2008,6 +2275,8 @@ export default system(
             `the house "${house.name}" is condemned: its owner's account has gone unplayed`,
           );
         } else if (kept && !away && kept.lapsedAt !== undefined) refresh(house.serial);
+        advanceStage(house.serial);
+        markSign(house.serial);
         const worn = wear(house.serial);
         // From Endless Journey (Publish 108) a condemned house is private, its lists cleared: one whose owner's account has gone unplayed, or one in danger of collapsing.
         if (
@@ -2039,7 +2308,17 @@ export default system(
               }>('house-collapse')
             : undefined;
           const plot = collapse ? engine.footprint(house.multi, house) : undefined;
+          const crate = crateOf(house.serial);
           pullDown(house.serial);
+          // Its moving crate, left below the sign outside the house's ground, is packed with the rest.
+          const inside = plot?.tiles
+            .map((tile) => ({
+              map: house.map,
+              ...tile,
+              z: engine.standableZ({ map: house.map, ...tile }),
+            }))
+            .find((tile): tile is Required<Spot> => tile.z !== undefined);
+          if (collapse && crate?.exists && inside) crate.place(inside);
           if (collapse && plot)
             collapse.fallen({
               map: house.map,
@@ -2055,9 +2334,10 @@ export default system(
     /**
      * Endless Journey's condemning (Publish 108: "When a house is condemned,
      * the house will become private, all access will be removed, and the
-     * Friend and Co-owner lists will be cleared"). Here, with no lapsed
-     * accounts, a house is condemned as it comes into danger of collapsing,
-     * once; refreshed, it is no longer, but its lists stay cleared.
+     * Friend and Co-owner lists will be cleared"). A house is condemned once,
+     * when its owner's account is found to have gone unplayed, or as it comes
+     * into danger of collapsing; refreshed, it is no longer, but its lists
+     * stay cleared.
      */
     function condemn(houseSerial: number): void {
       const found = houseOf(houseSerial);
@@ -2154,16 +2434,62 @@ export default system(
 
     // ---- the sign -------------------------------------------------------------
 
+    // The sign before a house, and the sign types it may be changed for (the library's and the beekeeper's among them).
     const SIGN_GRAPHICS = new Set([
       0x0bd1,
       0x0bd2,
       ...Array.from({ length: 108 }, (_, i) => 0x0ba3 + i),
+      2966,
+      3140,
     ]);
 
-    function signLook(sign: Thing): string | undefined {
+    /**
+     * What a single click on the sign shows: the house's name, and before Age of Shadows, above it, how worn the
+     * house is ("This house is slightly worn."), unless it never decays.
+     */
+    function signLook(sign: Thing): string | readonly string[] | undefined {
       const owned = engine.houseOf(sign);
       if (!owned) return undefined;
-      return owned.name;
+      if (aos() || wear(owned.serial) === undefined) return owned.name;
+      return [`This house is ${conditionOf(owned.serial)}.`, owned.name];
+    }
+
+    /** The sign's tooltip, from Age of Shadows: the house's name and owner, open to the public or not, and its condition. */
+    function signTooltip(sign: Thing): TooltipLine[] {
+      const found = houseOf(engine.houseOf(sign)?.serial);
+      if (!found) return [];
+      const { house, data } = found;
+      const lines: TooltipLine[] = [
+        { cliloc: 1061639, args: house.name }, // Name: ~1_NAME~
+        { cliloc: 1061640, args: shard.nameOf(house.owner) ?? 'nobody' }, // Owner: ~1_OWNER~
+        { cliloc: data.public ? 1061641 : 1061642 }, // This House is Open to the Public / This is a Private Home
+      ];
+      if (demolitionPending(house.serial))
+        lines.push({ cliloc: 1062497 }); // Demolition Pending
+      else {
+        const worn = wear(house.serial);
+        // Condition: This structure is like new (1043010) ... in danger of collapsing (1043015); nothing while it is ageless.
+        if (worn !== undefined) {
+          const at = CONDITIONS.findIndex(([below]) => worn < below);
+          lines.push({
+            cliloc: 1062028,
+            args: `#${1043010 + (at < 0 ? CONDITIONS.length - 1 : at)}`,
+          });
+        }
+      }
+      return lines;
+    }
+
+    /** What the sign's tooltip shows of a house, kept on the sign, so that a change shows: its name, owner, publicity and condition. */
+    function markSign(houseSerial: number): void {
+      if (!aos()) return;
+      for (const sign of engine.fittingsOf(houseSerial)) {
+        if (!SIGN_GRAPHICS.has(sign.graphic)) continue;
+        const shows = signTooltip(sign)
+          .map((line) => `${line.cliloc}:${line.args ?? ''}`)
+          .join('|');
+        if (sign.data['shows'] !== shows) sign.set('shows', shows);
+      }
     }
 
     function useSign(sign: Thing, by: Being): void {
@@ -2192,11 +2518,24 @@ export default system(
       access: 'access',
     } as const satisfies Record<HouseList, keyof HouseData>;
 
-    /** The design tool's buttons for the sign's Customize page (house-design.ts). */
-    const designButtons = (by: Being, houseSerial: number): { label: string; run: () => void }[] =>
-      use<{ signButtons(by: Being, house: number): { label: string; run: () => void }[] }>(
-        'house-design',
-      )?.signButtons(by, houseSerial) ?? [];
+    /**
+     * The design tool's buttons for the sign's Customize page (house-design.ts): Customize This House runs, the others
+     * turn the sign to a page of their pictures, each choice made by its place there.
+     */
+    type DesignButton = {
+      label: string;
+      run?: () => void;
+      pick?: {
+        which: Exclude<SignPicker, 'sign types'>;
+        pictures: readonly number[];
+        choose(index: number): boolean;
+      };
+    };
+    const designButtons = (by: Being, houseSerial: number): DesignButton[] =>
+      use<{ signButtons(by: Being, house: number): DesignButton[] }>('house-design')?.signButtons(
+        by,
+        houseSerial,
+      ) ?? [];
 
     /** When something was, as the sign's Age of Shadows window says it: the year, month and day, and the time. */
     const when = (at: number | undefined): string =>
@@ -2209,7 +2548,6 @@ export default system(
       const { house, data } = found;
       const type = typeOf(house.multi);
       const counts = storageOf(houseSerial, data);
-      const collapse = collapseIn(houseSerial);
       const names = (serials: readonly number[]): string[] =>
         serials.map((serial) => shard.nameOf(serial) ?? '?');
       const owner = isOwner(by, house);
@@ -2226,10 +2564,6 @@ export default system(
         role: owner ? 'owner' : isCoOwner(by, house, data) ? 'co-owner' : 'friend',
         public: data.public,
         visits: data.visits,
-        condition:
-          collapse !== undefined
-            ? `This house will collapse in about ${collapse}.`
-            : `This house is ${conditionOf(houseSerial)}.`,
         lockdowns: counts.lockdowns,
         maxLockdowns: type?.lockdowns ?? 0,
         secures: counts.secures,
@@ -2263,6 +2597,12 @@ export default system(
           : {}),
         crate: owner && aos() && crateOf(houseSerial) !== undefined,
         designs: designButtons(by, houseSerial).map((one) => one.label),
+        signs: ml() ? ML_SIGNS : AOS_SIGNS,
+        pictures: Object.fromEntries(
+          designButtons(by, houseSerial).flatMap((one) =>
+            one.pick ? [[one.pick.which, one.pick.pictures]] : [],
+          ),
+        ),
         lists: {
           'co-owners': names(data.coOwners),
           friends: names(data.friends),
@@ -2322,10 +2662,24 @@ export default system(
       const pressed = answer.pressed;
       if (typeof pressed === 'object') {
         if ('page' in pressed) return aos() ? back(pressed.page) : undefined;
-        if ('design' in pressed)
-          return designButtons(by, houseSerial)
-            .find((one) => one.label === pressed.design)
-            ?.run();
+        if ('design' in pressed) {
+          const found = designButtons(by, houseSerial).find((one) => one.label === pressed.design);
+          if (found?.pick) return back({ pick: found.pick.which });
+          return found?.run?.();
+        }
+        if ('chose' in pressed) {
+          if (pressed.chose === 'sign types') {
+            const graphic = (ml() ? ML_SIGNS : AOS_SIGNS)[pressed.at];
+            if (!aos() || !owner || !data.public || graphic === undefined) return;
+            engine.setGraphic(sign, graphic);
+            return back('customize');
+          }
+          const found = designButtons(by, houseSerial).find(
+            (one) => one.pick?.which === pressed.chose,
+          );
+          if (found?.pick?.choose(pressed.at)) back('customize');
+          return;
+        }
         if ('view' in pressed) {
           if (!mayList(by, houseSerial, pressed.view, 'view')) return;
           return back({ list: pressed.view });
@@ -2371,6 +2725,7 @@ export default system(
                 : isFriend(by, again.house, again.data))
             ) {
               engine.setHouse(houseSerial, { name: name.slice(0, 60) });
+              markSign(houseSerial);
               by.tell('Sign changed.');
             }
             back();
@@ -2400,15 +2755,18 @@ export default system(
           return back('security');
         }
         case 'sign type':
+          // From Age of Shadows, the sign types are a page of the sign's own.
+          if (!aos() || !owner || !data.public) return;
+          return back({ pick: 'sign types' });
+        case 'sign chosen': {
+          // Before Age of Shadows, Okay that is fine. with the round button of a sign type on.
+          if (aos()) return;
           if (!owner) return refused(501307); // Only the house owner may do this.
           if (!data.public) return;
-          return void pickPictureThen(by, signTypeOptions(sign.graphic), (graphic) => {
-            const again = houseOf(houseSerial);
-            if (graphic === undefined || !again || !isOwner(by, again.house) || !again.data.public)
-              return;
-            engine.setGraphic(sign, graphic);
-            if (aos()) back('customize');
-          });
+          const graphic = PRE_AOS_SIGNS.find((_, i) => answer.on(`sign ${i}`));
+          if (graphic !== undefined) engine.setGraphic(sign, graphic);
+          return;
+        }
         case 'transfer':
           if (!owner) return refused(501310); // Only the house owner may do this.
           return void transfer(sign, by, houseSerial);
@@ -2603,13 +2961,19 @@ export default system(
     }
 
     function setPublic(by: Being, houseSerial: number, made: boolean): void {
+      setPublicity(by, houseSerial, made);
+      markSign(houseSerial);
+    }
+
+    function setPublicity(by: Being, houseSerial: number, made: boolean): void {
       const found = houseOf(houseSerial);
       if (!found || !isOwner(by, found.house)) return;
       const data = { ...found.data, public: made };
       if (made) {
-        // Public: no keys, the doors open.
+        // Public: no keys, and the doors' locks taken off, so that they stand unlocked should it be made private again.
         takeKeys(shard.being(found.house.owner), data.keyValue);
         delete data.keyValue;
+        for (const door of doorsOf(houseSerial)) door.set('unlocked', true);
         save(houseSerial, data);
         by.tellCliloc(501886); // This house is now public. Friends of the house may now have vendors working out of this building.
         for (const who of shard.players())
@@ -2655,7 +3019,24 @@ export default system(
       by.tellCliloc(501306); // The locks on your front door have been changed, and new master keys have been placed in your bank and your backpack.
     }
 
-    /** To another player, who agrees: the lists are cleared, the locks changed. */
+    /** Whether a house has an auction safe with something on show, an auction running, or a win unclaimed (auction-safe.ts): it is neither traded nor pulled down. */
+    const auctionRunning = (houseSerial: number): boolean =>
+      use<{ activeIn?(house: number): boolean }>('auction-safe')?.activeIn?.(houseSerial) ?? false;
+
+    /** Whether a house has worn away but stands, waiting to be pulled down, for vendors rented out in it or a vendor's goods unclaimed. */
+    function demolitionPending(houseSerial: number): boolean {
+      const worn = wear(houseSerial);
+      if (worn === undefined || worn < 1) return false;
+      const vendors = use<{
+        rentedIn(house: number): boolean;
+        inventoriesIn(house: number): number;
+      }>('player-vendors');
+      return (
+        (vendors?.rentedIn(houseSerial) ?? false) || (vendors?.inventoriesIn(houseSerial) ?? 0) > 0
+      );
+    }
+
+    /** To another player, who agrees: the lists are cleared (co-owners, friends, bans and access), the locks changed. */
     async function transfer(sign: Thing, by: Being, houseSerial: number): Promise<void> {
       /** From Age of Shadows on, a house with its owner's own vendors in it (those not rented) is not traded. */
       const ownVendors = (): boolean =>
@@ -2664,6 +3045,8 @@ export default system(
           'player-vendors',
         )?.vendorsIn?.(houseSerial, 'personal').length ?? 0) > 0;
       if (ownVendors()) return by.tellCliloc(1062467); // You cannot trade this house while you still have personal vendors inside.
+      if (auctionRunning(houseSerial)) return by.tellCliloc(1156453); // You cannot currently take this action because you have auction safes locked down in your home. You must remove them first.
+      if (demolitionPending(houseSerial)) return by.tellCliloc(1005321); // This house has been marked for demolition, and it cannot be transferred.
       by.tellCliloc(501309); // Target the person to whom you wish to give this house.
       by.pickThen(
         async (picked) => {
@@ -2681,6 +3064,10 @@ export default system(
           const agreed = await transferOffer(by.name, found.house.name).show(target);
           const again = houseOf(houseSerial);
           if (agreed?.pressed === true && again && ownVendors()) return by.tellCliloc(1062467);
+          if (agreed?.pressed === true && again && auctionRunning(houseSerial))
+            return by.tellCliloc(1156453);
+          if (agreed?.pressed === true && again && demolitionPending(houseSerial))
+            return by.tellCliloc(1005321);
           if (
             agreed?.pressed !== true ||
             !again ||
@@ -2700,12 +3087,14 @@ export default system(
             bans: [],
             friends: [],
             coOwners: [],
+            access: [],
             lastTraded: Date.now(),
           };
           delete data.keyValue;
           save(houseSerial, data);
           dropStrongboxes(houseSerial);
           if (!aos() && !data.public) changeLocks(target, houseSerial);
+          markSign(houseSerial);
           by.tellCliloc(501338); // You have transferred ownership of the house.
           target.tellCliloc(501339); // You are now the owner of this house.
         },
@@ -2727,6 +3116,7 @@ export default system(
       if (rented && unclaimed) return by.tellCliloc(1062679); // You cannot do that that while you still have contract vendors or unclaimed contract vendor inventory in your house.
       if (rented) return by.tellCliloc(1062680); // You cannot do that that while you still have contract vendors in your house.
       if (unclaimed) return by.tellCliloc(1062681); // You cannot do that that while you still have unclaimed contract vendor inventory in your house.
+      if (auctionRunning(houseSerial)) return by.tellCliloc(1156453); // You cannot currently take this action because you have auction safes locked down in your home. You must remove them first.
       if (use<{ stoneIn?(house: number): boolean }>('guilds')?.stoneIn?.(houseSerial))
         return by.tellCliloc(501389); // You cannot redeed a house with a guildstone inside.
       // From Mondain's Legacy on a house cannot be pulled down in the first hour after it is built.
@@ -2735,6 +3125,7 @@ export default system(
       const sure = await houseConfirm('Demolish house', SAID.demolish).show(by);
       const again = houseOf(houseSerial);
       if (sure?.pressed !== true || !again || !isOwner(by, again.house)) return;
+      if (auctionRunning(houseSerial)) return by.tellCliloc(1156453);
       if (!by.isStaff) {
         const bank = engine.showBankBox(by);
         const type = typeOf(again.house.multi);
@@ -3263,11 +3654,18 @@ export default system(
         lockdowns += 1;
         storage += 1;
       }
-      // What the secure containers take, they and what is in them.
+      // What the secure containers take, they and what is in them; one that is gone takes nothing. Before Age of Shadows
+      // a secure container takes 125 lockdowns and one of the house's secures, but a co-owner's strongbox one lockdown and no secure.
       let secured = 0;
+      let secures = 0;
+      const boxes = new Set(Object.values(data.strongboxes));
       for (const serial of Object.keys(data.secures)) {
-        secured += 1 + itemsIn(shard.thing(Number(serial)));
-        lockdowns += aos() ? 1 : 125;
+        const thing = shard.thing(Number(serial));
+        if (!thing?.exists) continue;
+        secured += 1 + itemsIn(thing);
+        const strongbox = boxes.has(Number(serial));
+        lockdowns += aos() || strongbox ? 1 : 125;
+        if (!strongbox) secures += 1;
       }
       storage += secured;
       // What commission vendors hold counts against storage.
@@ -3285,7 +3683,7 @@ export default system(
           packed.contents().filter((one) => one.data['packingBox'] === true).length
         : 0;
       storage += crate;
-      return { lockdowns, secures: Object.keys(data.secures).length, storage, secured, crate };
+      return { lockdowns, secures, storage, secured, crate };
     }
 
     const thingHouse = (thing: Thing): number | undefined => {
@@ -4016,7 +4414,13 @@ export default system(
       'moonstone crystal': 'owner',
       // The mahjong game's Set Security (game/items/mahjong.ts).
       'mahjong game': 'co-owner',
+      // A book to write in, its owner's alone at first (game/items/books.ts).
+      book: 'owner',
     };
+    /** A thing's Set Access at first, if it has one: by its kind, and any book its owner's alone. */
+    const accessAtFirst = (thing: Thing): SecureLevel | undefined =>
+      (thing.kind !== undefined ? SET_ACCESS[thing.kind] : undefined) ??
+      (use<{ isBook(thing: Thing): boolean }>('books')?.isBook(thing) ? 'owner' : undefined);
 
     /**
      * Whether someone may use a thing locked down in a house, by the level
@@ -4035,7 +4439,7 @@ export default system(
       const level =
         (thing.data['access'] as SecureLevel | undefined) ??
         atFirst ??
-        (thing.kind !== undefined ? SET_ACCESS[thing.kind] : undefined) ??
+        accessAtFirst(thing) ??
         'co-owner';
       return mayEnter(by, found.house, found.data) && secureAccess(by, houseSerial, level);
     }
@@ -4095,7 +4499,7 @@ export default system(
     ): { cliloc: number; range: number; run: () => void }[] {
       const relocating = relocateMenu(viewer, thing);
       const retrieving = [...relocating, ...retrieveMenu(viewer, thing)];
-      const atFirst = thing.kind !== undefined ? SET_ACCESS[thing.kind] : undefined;
+      const atFirst = accessAtFirst(thing);
       if (!aos() || atFirst === undefined) return retrieving;
       const houseSerial = thingHouse(thing);
       const found = houseOf(houseSerial);
@@ -4140,10 +4544,15 @@ export default system(
       build,
       demolishNear,
       doorProblem,
+      doorKey,
+      securedBy(thing: Thing): number | undefined {
+        return houseOf(thingHouse(thing))?.data.secures[String(thing.serial)]?.by;
+      },
       useDeed,
       usePlacementTool,
       useSign,
       signLook,
+      signTooltip,
       deedValue,
       isFriendIn,
       owns,

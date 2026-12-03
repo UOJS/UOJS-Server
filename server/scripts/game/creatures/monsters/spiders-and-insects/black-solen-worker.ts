@@ -36,4 +36,5 @@ export default creature('black solen worker', {
   gold: [100, 279],
   loot: [...lootPack('gems', [1, 2])],
   onDeath: solenSpoils(1),
+  since: 'lbr',
 });

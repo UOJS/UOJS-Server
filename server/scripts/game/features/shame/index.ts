@@ -37,8 +37,9 @@ import {
  *   when anyone may. Slain, it leaves three to five crystals, and on Felucca
  *   always (elsewhere half the time) its part of the Whetstone of
  *   Enervation: quartz grit, corrosive ash or a cursed oilstone. The flame
- *   and wind elementals the spawns raise are not guardians, and leave none
- *   of that.
+ *   and wind elementals the spawns raise are not guardians, and leave no
+ *   part: only a crystal now and then, as "all the monsters within the
+ *   dungeon" may.
  * - **The cave troll walls** ("You've got to pay the Troll Toll"): three
  *   walls, each kept by a cave troll on its far side. While the troll lives
  *   the wall stands, and only one who comes to it from the deeper side is let

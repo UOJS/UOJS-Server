@@ -84,7 +84,7 @@ function send(
   const points = by.skill('Herding');
   if (max <= points) by.tellCliloc(502471, animal); // That wasn't even challenging.
   // The chance as it comes out: below nothing is too hard to try, and teaches nothing.
-  if (!by.checkSkill('Herding', (points - min) / (max - min))) return by.tellCliloc(502472); // You don't seem to be able to persuade that to move.
+  if (!by.checkSkill('Herding', (points - min) / (max - min), animal)) return by.tellCliloc(502472); // You don't seem to be able to persuade that to move.
   by.engine
     .service<{ herd(self: Being, to: { x: number; y: number } | Being): void }>('creatures')
     ?.herd(animal, follow ? by : { x: spot.x, y: spot.y });

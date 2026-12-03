@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Lurg, from Mondain's Legacy on. Goes for people on sight.
@@ -30,5 +31,5 @@ export default creature('lurg', {
   },
   aggroRange: 10,
   sound: 1439,
-  loot: [...lootPack('ultra rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2)],
 });

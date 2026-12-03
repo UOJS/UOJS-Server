@@ -10,8 +10,9 @@
  * statuette engraving tool is of later years, and left out.
  *
  * The gargish versions of the human weapons came with Publish 66 (May 2010),
- * within Stygian Abyss's years. Left out, as this server has nothing of them:
- * the gem mining book the smith sells and the taxidermy kit the tanner sells.
+ * within Stygian Abyss's years. The tanner sells the taxidermy kit on Ter Mur
+ * too. Left out, as this server has nothing of it: the gem mining book the
+ * smith sells (mining has no gem mining to teach).
  *
  * Not a script itself (files that begin with an underscore are not read as
  * scripts): the shopkeepers beside it add these.
@@ -132,5 +133,6 @@ export const STYGIAN_WARES = {
     termur(0x310, 92, 46), // female gargish leather kilt
     termur(0x311, 85, 48), // gargish leather kilt
     termur(0x305, 67, 34), // gargish leather legs
+    { ...termurKind('taxidermy kit', 100000), stock: 20 }, // a taxidermy kit (game/items/)
   ],
 };

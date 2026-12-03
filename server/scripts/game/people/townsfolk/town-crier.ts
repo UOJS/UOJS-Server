@@ -34,7 +34,13 @@ export default creature('town crier', {
     wear(self, 'featheredHat', hue.green());
     wear(self, oneOf(['boots', 'thighBoots'] as const));
   },
+  // Put back after a restart, or standing as the era moves on to Endless Journey: it stands still from then on.
+  onRestore(self) {
+    if (self.engine.era.atLeast('ej')) self.data['cantWalk'] = true;
+  },
   onThink(self) {
+    if (self.data['cantWalk'] !== true && self.engine.era.atLeast('ej'))
+      self.data['cantWalk'] = true;
     self.engine.service<TownCriers>('town-criers')?.think(self);
   },
   onUse(self, by) {

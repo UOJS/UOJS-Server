@@ -1,5 +1,5 @@
 import { system, type Being, type Spot } from '@uojs/server/scripting';
-import { confirmDialog, noticeSheet, previews, windowKind } from '../_ui/index.ts';
+import { Sheet, previews, windowKind } from '../_ui/index.ts';
 
 /**
  * Young players, in every era.
@@ -25,6 +25,11 @@ import { confirmDialog, noticeSheet, previews, windowKind } from '../_ui/index.t
  * one that mends the young as one, `healsYoung`: Mondain's Legacy's
  * escortable healer) mends a young player's wounds, once every five minutes. They are called
  * so after their name: "(Young)".
+ *
+ * As they come into the world they are told how many hours of it they have
+ * left. Coming into a dungeon, or a champion's spawn, where monsters do not
+ * spare them, they are warned so in the game's own window (1018030). Grown
+ * up, they are told they are no longer young (1019039).
  *
  * Kept in the system's store: each account's time played, and whose
  * characters are whose. Offered as "young".
@@ -132,29 +137,68 @@ const DUNGEON_ENTRANCES: Readonly<Record<string, readonly [number, number]>> = {
 
 const DIED_WINDOW = windowKind(0x6f83, import.meta.url, 'a young player died');
 const RENOUNCE_WINDOW = windowKind(0x6f84, import.meta.url, 'young status renounced');
+const DUNGEON_WINDOW = windowKind(0x6f87, import.meta.url, 'young dungeon warning');
+/** The client's square OKAY and CANCEL buttons' art. */
+const SQUARE = [0xfa5, 0xfa7] as const;
 
-/** What a young ghost is told, carried to a healer. */
+/** What a young ghost is told, carried to a healer: the game's own notice, in the client's words. */
 export const youngDied = () =>
-  noticeSheet({
-    title: 'You have died.',
-    text: 'As a young player you keep all that you carried, and you have been brought to the nearest healer, who can bring you back to life. Ask them, and they will.',
-    width: 360,
+  new Sheet<'okay'>({
+    width: 450,
+    height: 454,
+    frame: 0,
     kind: DIED_WINDOW,
-  });
+    at: [100, 15],
+    closable: false,
+  })
+    .panel(25, 10, 425, 444, 0x13be)
+    .tiled(33, 20, 407, 425, 0xa40)
+    .alpha(33, 20, 407, 425)
+    .cliloc(190, 24, 120, 20, 1046287, 0x7d00) // You have died.
+    .cliloc(50, 50, 380, 40, 1046288, 0xffffff) // As a ghost you cannot interact with the world. ...
+    .cliloc(50, 100, 380, 45, 1046289, 0xffffff) // You can pass through doors as though they do not exist. ...
+    .cliloc(50, 140, 380, 60, 1046291, 0xffffff) // Since you are a new player, any items you had on your person ...
+    .cliloc(50, 204, 380, 65, 1046292, 0xffffff) // To be resurrected you must find a healer ...
+    .cliloc(50, 269, 380, 65, 1046293, 0xffffff) // While you are still in young status, you will be transported to the nearest healer ...
+    .cliloc(50, 334, 380, 70, 1046294, 0xffffff) // To rejoin the world of the living simply walk near one of the NPC healers ...
+    .button(195, 410, 'okay', [0xf8, 0xf9]);
 
-/** "I renounce my young player status", asked if they mean it: OKAY renounces it. */
+/** "I renounce my young player status", asked if they mean it: OKAY renounces it. The game's own window. */
 export const renounceYoung = () =>
-  confirmDialog({
-    title: "Renouncing 'Young Player' Status",
-    text: "As a young player you are spared by monsters in Trammel's lands and cannot be poisoned, and you keep what you carry when you die. Renouncing it is for good.",
+  new Sheet<boolean>({
+    width: 450,
+    height: 400,
+    frame: 0xa28,
     kind: RENOUNCE_WINDOW,
-  });
+    at: [150, 50],
+  })
+    .cliloc(0, 30, 450, 35, 1013004) // <center> Renouncing 'Young Player' Status</center>
+    .cliloc(30, 70, 390, 210, 1013005, { back: true, scroll: true }) // As a 'Young' player, you are currently under a system of protection ...
+    .button(45, 298, true, SQUARE)
+    .cliloc(78, 300, 100, 35, 1011036) // OKAY
+    .button(178, 298, false, SQUARE)
+    .cliloc(211, 300, 100, 35, 1011012); // CANCEL
+
+/** A young player come into a dungeon, or a champion's spawn, where monsters do not spare them: the game's warning. */
+export const youngDungeonWarning = () =>
+  new Sheet<'okay'>({ width: 250, height: 170, frame: 0xa28, kind: DUNGEON_WINDOW, at: [150, 200] })
+    .cliloc(20, 43, 215, 70, 1018030, { back: true, scroll: true }) // Warning: monsters may attack you on site down here in the dungeons!
+    .button(70, 123, 'okay', SQUARE)
+    .cliloc(105, 125, 100, 35, 1011036); // OKAY
 
 previews(
   'young player died',
   { told: () => youngDied() },
   {
     description: 'A young player dead, carried as a ghost to the nearest healer.',
+    file: import.meta.url,
+  },
+);
+previews(
+  'young dungeon warning',
+  { warned: () => youngDungeonWarning() },
+  {
+    description: 'A young player comes into a dungeon, where monsters may attack them.',
     file: import.meta.url,
   },
 );
@@ -190,6 +234,7 @@ export default system(
     on,
     onLogin,
     onLogout,
+    onPlaced,
     onDeath,
     onSpeech,
     every,
@@ -213,10 +258,13 @@ export default system(
     const healed = new Map<number, number>();
     /** When each was last told a monster held back, so as to say it once a minute. */
     const spared = new Map<number, number>();
+    /** Where each young player last stood where monsters do not spare them: a dungeon's name, or a champion's spawn. */
+    const unsparedAt = new Map<number, string>();
 
     // Neither is kept for one who has left, but a healing still to be waited for.
     onLogout(({ serial }) => {
       spared.delete(serial);
+      unsparedAt.delete(serial);
       if (engine.now() - (healed.get(serial) ?? -Infinity) >= HEAL_EVERY) healed.delete(serial);
     });
 
@@ -239,6 +287,32 @@ export default system(
         store.delete(`pending:${who.serial}`);
         who.save('young', true);
       }
+      // How long they have left, told once they are in the world: the client hears nothing before it has entered.
+      const name = accountOf(who.serial);
+      if (!isYoung(who) || !name || account(name).done) return;
+      const hours = Math.max(0, Math.trunc((ADULT_SECONDS - account(name).seconds) / 3600));
+      engine.later(0, () =>
+        who.tell(
+          `You will enjoy the benefits and relatively safe status of a young player for ${hours} more hour${hours !== 1 ? 's' : ''}.`,
+        ),
+      );
+    });
+
+    // Come into a dungeon, or a champion's spawn, a young player is warned that monsters may attack them there.
+    onPlaced((who) => {
+      if (!isYoung(who)) return void unsparedAt.delete(who.serial);
+      const place = engine.placeAt(who);
+      const where =
+        place?.kind === 'dungeon'
+          ? `dungeon:${place.name}`
+          : use<{ within(spot: Spot): boolean }>('champion-spawns')?.within(who)
+            ? 'champion spawn'
+            : undefined;
+      const was = unsparedAt.get(who.serial);
+      if (where === was) return;
+      if (where === undefined) return void unsparedAt.delete(who.serial);
+      unsparedAt.set(who.serial, where);
+      youngDungeonWarning().showThen(who, () => undefined);
     });
 
     function grownUp(who: Being, cliloc?: number): void {
@@ -257,6 +331,7 @@ export default system(
         if (!one || !isYoung(one)) continue;
         one.save('young', undefined);
         if (cliloc !== undefined) one.tellCliloc(cliloc);
+        one.tellCliloc(1019039); // You are no longer considered a young player of Ultima Online, ...
         one.showAfresh();
       }
       if (isYoung(who)) {

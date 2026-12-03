@@ -29,4 +29,5 @@ export default creature('gibberling', {
   aggroRange: 10,
   sound: 422,
   loot: [...lootPack('meager')],
+  since: 'aos',
 });

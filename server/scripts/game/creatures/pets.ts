@@ -4,12 +4,14 @@ import {
   type Being,
   type Creature,
   type Spot,
+  type ResistKind,
   type Thing,
 } from '@uojs/server/scripting';
 import {
   confirmSheet,
   confirmThen,
   escapeMarkup,
+  Sheet,
   previews,
   windowKind,
   type ConfirmOptions,
@@ -171,6 +173,13 @@ interface Numbers {
   masters?: number;
   /** From Time of Legends, what animal training has made of it (pet-training.ts), kept as that system keeps it. */
   training?: unknown;
+  /** Its own resistances, as it was born with them: the one creature all along, it keeps them however often it is made again. */
+  resists?: Record<ResistKind, number>;
+  /** Its stamina and mana as they stood: getting off it, or a stable, refills neither. */
+  stam?: number;
+  mana?: number;
+  /** How far its skills may rise, where training has raised that past a hundred. */
+  caps?: Record<string, number>;
 }
 
 /** A pet that is being ridden, kept here while it is out of the world. */
@@ -270,10 +279,27 @@ const UNDISPELLABLE = new Set([
   'mirrorimage',
 ]);
 
-/** Kinds that never bond with their master: Stygian Abyss's mechanical clockwork scorpion and vollem (game/features/mad-scientist/index.ts). */
-const NEVER_BONDS = new Set(['clockworkscorpion', 'vollem']);
+/**
+ * Kinds that never bond with their master, being made and not born, and mended rather than raised: golems, Stygian
+ * Abyss's clockwork scorpion and vollem (game/features/mad-scientist/index.ts), the leather wolf, and a veteran's
+ * gadgetry table golem. The kotl automaton is held as bonded only so that its fall goes the way a bonded pet's does,
+ * where it leaves no ghost but its broken head (game/features/kotl-city/automatons.ts): it is never raised.
+ */
+const NEVER_BONDS = new Set([
+  'golem',
+  'clockworkscorpion',
+  'vollem',
+  'leatherwolf',
+  'gadgetrytablegolem',
+]);
 
 const MAX_LOYALTY = 100;
+/** Gold, which some eat. */
+const GOLD = 0x0eed;
+/** The wolves a dark wolf familiar holds to heel for its necromancer: dire, grey, timber and white wolves, and the bake kitsune. */
+const WOLVES = new Set(['direwolf', 'greywolf', 'timberwolf', 'whitewolf', 'bakekitsune']);
+/** Where a pet keeps its own resistances, as it came into service (its `data`). */
+const OWN_RESISTS = 'own resists';
 /** What a pet whose kind does not say what it eats will take, by graphic: meat, fish, fruit, vegetables, bread, cheese, hay. */
 const FOODS = new Set([
   0x09f1, 0x09f2, 0x09b7, 0x09b8, 0x09c0, 0x09c1, 0x09d0, 0x09d1, 0x09d2, 0x09d3, 0x097b, 0x097c,
@@ -400,8 +426,8 @@ export interface Pets {
   board(pet: Creature, master: { readonly serial: number }): number;
   /** Takes a pet out of the stable, to stand where it is said. */
   claim(id: number, at: Spot): Creature | undefined;
-  /** What someone has in the stables: each by its number, name and how many hands it takes. */
-  stalled(master: Being): { id: number; name: string; slots: number }[];
+  /** What someone has in the stables: each by its number, name, kind and how many hands it takes. */
+  stalled(master: Being): { id: number; name: string; kind: string; slots: number }[];
   /**
    * Puts a pet in a chicken coop (game/features/battle-chickens/index.ts): out of the world, and
    * off its master's hands and stalls, until it is claimed from it. The number
@@ -447,7 +473,7 @@ interface Combat {
 }
 
 const OFFER_WINDOW = windowKind(0x7dc2, import.meta.url, 'a pet offered');
-const RELEASE_WINDOW = windowKind(0x7dc3, import.meta.url, 'a bonded pet released');
+const RELEASE_WINDOW = windowKind(0x7dc3, import.meta.url, 'a pet released');
 
 /** The question to one a pet is given to: OKAY takes it. */
 const offerOf = (from: string, pet: string): ConfirmOptions => ({
@@ -456,22 +482,52 @@ const offerOf = (from: string, pet: string): ConfirmOptions => ({
   kind: OFFER_WINDOW,
 });
 
-/** The question before a bonded pet is released: OKAY lets it go. */
-const releaseOf = (pet: string): ConfirmOptions => ({
-  title: 'Release',
-  text: `Are you sure you want to release ${escapeMarkup(pet)}? It is bonded to you.`,
-  kind: RELEASE_WINDOW,
-});
+/**
+ * The game's question before a pet is released, as the client draws it: CONTINUE lets it go. A ghost's says that
+ * releasing it destroys it.
+ */
+const releaseSheet = (ghost: boolean): Sheet<'continue' | 'cancel'> =>
+  ghost
+    ? new Sheet<'continue' | 'cancel'>({
+        width: 270,
+        height: 120,
+        frame: 0,
+        kind: RELEASE_WINDOW,
+        at: [50, 50],
+      })
+        .panel(0, 0, 270, 120, 0x13be)
+        // <div align=center>Releasing a ghost pet will destroy it, with no chance of recovery.  Do you wish to continue?</div>
+        .cliloc(10, 10, 250, 75, 1049669, { back: true })
+        .cliloc(55, 90, 75, 20, 1011011) // CONTINUE
+        .button(20, 90, 'continue', [0xfa5, 0xfa7])
+        .cliloc(170, 90, 75, 20, 1011012) // CANCEL
+        .button(135, 90, 'cancel', [0xfa5, 0xfa7])
+    : new Sheet<'continue' | 'cancel'>({
+        width: 270,
+        height: 120,
+        frame: 0,
+        kind: RELEASE_WINDOW,
+        at: [50, 50],
+      })
+        .panel(0, 0, 270, 120, 5054)
+        .panel(10, 10, 250, 100, 3000)
+        // Are you sure you want to release your pet? Summoned Pets will vanish permanently!
+        .cliloc(20, 15, 230, 60, 1046257, { back: true, scroll: true })
+        .button(20, 80, 'continue', [4005, 4007])
+        .cliloc(55, 80, 75, 20, 1011011) // CONTINUE
+        .button(135, 80, 'cancel', [4005, 4007])
+        .cliloc(170, 80, 75, 20, 1011012); // CANCEL
 
 previews(
   'pets',
   {
     'a pet offered': () => confirmSheet(offerOf('Lord Blackthorn', 'Shadowmane')),
-    'a bonded pet released': () => confirmSheet(releaseOf('Shadowmane')),
+    'a pet released': () => releaseSheet(false),
+    'a ghost pet released': () => releaseSheet(true),
     'a long name': () => confirmSheet(offerOf('Abernathy Quillfeather', 'a great hart of Yew')),
   },
   {
-    description: 'Pets: the question to one a pet is given to, and before a bonded pet is let go.',
+    description: 'Pets: the question to one a pet is given to, and before a pet is let go.',
     file: import.meta.url,
   },
 );
@@ -560,10 +616,20 @@ export default system(
      * Makes a creature that is kept and made again, or called up: what is born with a creature of the wild (a paragon's
      * gold) is not for it. What is called up is `passing`: gone at a restart, with all it carries.
      */
-    function remake(kind: string, at: Spot, passing = false): Creature | undefined {
+    function remake(
+      kind: string,
+      at: Spot,
+      passing = false,
+      resists?: Record<ResistKind, number>,
+    ): Creature | undefined {
       making++;
       try {
-        return engine.makeCreature(kind, at, 0, undefined, { passing });
+        // Made with the resistances it had, where it had its own (engines/npcs.ts), rather than rolled afresh.
+        const options: { passing: boolean; resists?: Record<ResistKind, number> } = {
+          passing,
+          ...(resists ? { resists } : {}),
+        };
+        return engine.makeCreature(kind, at, 0, undefined, options);
       } finally {
         making--;
       }
@@ -578,7 +644,24 @@ export default system(
     const enlist = (creature: Being, service: Service): void => {
       creature.data['service'] = service;
       inService.add(creature.serial);
+      // Its own resistances, as it comes into service: what it is made with again, should it be.
+      if (!creature.summoned && creature.data[OWN_RESISTS] === undefined)
+        creature.data[OWN_RESISTS] = ownResists(creature);
     };
+    /**
+     * A pet's own resistances: as it came into service, or else what it has less what its training and barding lay on
+     * it (the lasting changes a pet carries).
+     */
+    function ownResists(pet: Being): Record<ResistKind, number> {
+      const kept = pet.data[OWN_RESISTS] as Record<ResistKind, number> | undefined;
+      if (kept) return { ...kept };
+      const own = { ...pet.resists };
+      for (const source of ['pet training', 'barding']) {
+        const change = pet.resistMod(source);
+        for (const kind of Object.keys(own) as ResistKind[]) own[kind] -= change?.[kind] ?? 0;
+      }
+      return own;
+    }
     /** Every creature in the world that serves, or was summoned. */
     const serving = (): Creature[] => {
       const found: Creature[] = [];
@@ -629,7 +712,7 @@ export default system(
       if (who?.isPlayer && !who.gone) who.refreshStatus();
     };
     const mood = (loyalty: number): string =>
-      MOODS[Math.max(0, Math.min(MOODS.length - 1, Math.ceil(loyalty / 10)))] ?? 'content';
+      MOODS[Math.max(0, Math.min(MOODS.length - 1, Math.floor(loyalty / 10)))] ?? 'content';
 
     // ---- keeping pets between restarts ----------------------------------------
 
@@ -651,12 +734,21 @@ export default system(
       }
       const masters = pet.data['masters'];
       const training = pet.data['training'];
+      const caps: Record<string, number> = {};
+      for (const name of Object.keys(skills)) {
+        const cap = pet.skillCap(name);
+        if (cap > 100) caps[name] = cap;
+      }
       return {
         ...pet.rawStats,
         hitsMax: pet.hitsMax,
         skills,
         ...(typeof masters === 'number' ? { masters } : {}),
         ...(training !== undefined ? { training } : {}),
+        resists: ownResists(pet),
+        stam: pet.stam,
+        mana: pet.mana,
+        ...(Object.keys(caps).length > 0 ? { caps } : {}),
       };
     }
     /** Gives a pet made again the numbers it had: its stats, most hit points and skills. */
@@ -664,13 +756,21 @@ export default system(
       if (!numbers) return;
       for (const stat of ['str', 'dex', 'int'] as const) pet.setRawStat(stat, numbers[stat]);
       pet.setHitsMax(numbers.hitsMax);
+      for (const [name, cap] of Object.entries(numbers.caps ?? {})) pet.setSkillCap(name, cap);
       for (const name of client.skills)
         if (pet.skill(name) > 0 || numbers.skills[name] !== undefined)
           pet.setSkill(name, numbers.skills[name] ?? 0);
       if (numbers.masters !== undefined) pet.data['masters'] = numbers.masters;
       if (numbers.training !== undefined) pet.data['training'] = numbers.training;
+      if (numbers.resists) pet.data[OWN_RESISTS] = { ...numbers.resists };
       // What else is made of it again (its training's abilities, resistances and the rest: pet-training.ts).
       for (const hook of restoredHooks) engine.attempt('pets, a pet made again', () => hook(pet));
+      // As spent as it was: what it had, no more than it may have now.
+      if (numbers.stam !== undefined || numbers.mana !== undefined)
+        pet.setVitalsQuietly({
+          ...(numbers.stam !== undefined ? { stam: Math.min(pet.stamMax, numbers.stam) } : {}),
+          ...(numbers.mana !== undefined ? { mana: Math.min(pet.manaMax, numbers.mana) } : {}),
+        });
     }
     const restoredHooks: ((pet: Creature) => void)[] = [];
     /** Where a pet out of the world is kept: being ridden, or in a stable. */
@@ -728,7 +828,7 @@ export default system(
       const rest = { ...away(where) };
       delete rest[id];
       store.set(where, rest);
-      const made = remake(kept.kind, at);
+      const made = remake(kept.kind, at, false, kept.numbers?.resists);
       if (!made) {
         shard.warn(`a kept creature of the kind "${kept.kind}" has no such kind now; it is gone`);
         return undefined;
@@ -879,11 +979,16 @@ export default system(
         claim(Number(id), { map: player.map, x: player.x, y: player.y, z: player.z });
       }
     }
-    /** What someone has in the stables: each by its number, name and how many hands it takes. */
-    const stalled = (master: Being): { id: number; name: string; slots: number }[] =>
+    /** What someone has in the stables: each by its number, name, kind and how many hands it takes. */
+    const stalled = (master: Being): { id: number; name: string; kind: string; slots: number }[] =>
       Object.entries(away('stalls'))
         .filter(([, kept]) => kept.owner === master.serial)
-        .map(([id, kept]) => ({ id: Number(id), name: kept.name, slots: kept.slots }));
+        .map(([id, kept]) => ({
+          id: Number(id),
+          name: kept.name,
+          kind: kept.kind,
+          slots: kept.slots,
+        }));
 
     /** Puts a pet's own pack back on it, in place of the empty one it was born with. */
     function givePack(pet: Creature, serial: number | undefined): void {
@@ -981,11 +1086,22 @@ export default system(
      * master's Animal Taming (four parts) and Animal Lore (one) against how hard
      * it was to tame, less a hundredth for every point it is short of happy.
      */
+    /** Whether someone has a dark wolf familiar out (game/magic/necromancy.ts). */
+    const hasDarkWolf = (master: Being): boolean =>
+      serving().some(
+        (one) =>
+          one.kind === 'darkwolffamiliar' &&
+          one.data['familiar'] === true &&
+          !one.dead &&
+          (one.masterSerial === master.serial || serviceOf(one)?.summoner === master.serial),
+      );
     function obedience(pet: Creature, master: Being): number {
       const service = serviceOf(pet);
-      const least = tamingOf(pet);
+      let least = tamingOf(pet);
       if (pet.summoned || !service || least === undefined || least <= 29.1 || master.isStaff)
         return 1;
+      // A necromancer's dark wolf familiar holds their wolves to heel: obeyed as one that takes no taming at all.
+      if (least > -24.9 && WOLVES.has(keyOf(pet.kind)) && hasDarkWolf(master)) least = -24.9;
       if (engine.era.atLeast('ml')) {
         // From Mondain's Legacy on Taming and Lore each count on their own against what the pet
         // takes: six for each tenth over, 28 (Taming) or 14 (Lore) for each tenth short, and
@@ -1165,8 +1281,9 @@ export default system(
     /**
      * A new name typed on a creature's paperdoll (packet 0x75), taken from
      * the master of a creature that serves them (tamed, summoned or hired),
-     * not in jail, or staff of a higher rank than whoever it is, if they can
-     * see it within 12 tiles. The name is 1 to 16 letters, with up to five spaces
+     * not in jail, staff of a higher rank than whoever it is, or whoever the
+     * creature's kind lets (a perched parrot, a co-owner of its house), if they
+     * can see it within 12 tiles. The name is 1 to 16 letters, with up to five spaces
      * between them (none for a person, whom only staff rename), and may not
      * begin "seer", "counselor", "gm", "admin", "lady" or "lord". A list of
      * rude words, and a word on what the pet is now called, come only with
@@ -1175,12 +1292,9 @@ export default system(
     function renameRequest(by: Being, request: { of: number; name: string }): void {
       const target = shard.being(request.of);
       if (!target || !by.canSee(target) || by.distanceTo(target) > 12) return;
+      // Staff one of lower standing, a master their own creature (not from jail), or whoever the creature's kind lets.
+      if (!by.mayRename(target)) return;
       const staff = by.isStaff && by.staffRank > target.staffRank;
-      const master =
-        !target.isPlayer &&
-        target.masterSerial === by.serial &&
-        !by.regions.some((region) => region.toLowerCase().includes('jail'));
-      if (!staff && !master) return;
       const name = request.name.trim();
       if (!acceptableName(name, !target.isPlayer)) return by.tell('That name is unacceptable.');
       const was = target.name;
@@ -1189,7 +1303,7 @@ export default system(
         pet: engine.describe(target),
         from: was,
         by: engine.describe(by),
-        staff: !master,
+        staff,
       });
     }
 
@@ -1273,20 +1387,8 @@ export default system(
           { ground: false, mood: 'harmful' },
         );
       } else if (!all && said === 'release') {
-        for (const pet of told) {
-          const go = (): void => {
-            speaker.tell(
-              pet.summoned
-                ? `${pet.name} is dismissed.`
-                : `${pet.name} is released, and is its own again.`,
-            );
-            release(pet, 'released');
-          };
-          // A bonded pet is not let go without asking.
-          if (serviceOf(pet)?.bonded)
-            confirmThen(speaker, releaseOf(pet.name), (agreed) => agreed && !pet.gone && go());
-          else go();
-        }
+        // Only a pet that heeds its master this time takes the word.
+        for (const pet of willing()) releaseAsked(speaker, pet);
       } else if (!all && said === 'transfer') {
         const [pet] = told;
         if (!pet) return;
@@ -1374,7 +1476,8 @@ export default system(
           { cliloc: 3006108, range: RANGE, run: told('follow') }, // Command: Follow
           { cliloc: 3006107, range: RANGE, run: told('guard') }, // Command: Guard
         ];
-        if (service.bonded)
+        // A ghost drops nothing.
+        if (service.bonded && !pet.dead)
           entries.push({ cliloc: 3006109, range: RANGE, run: () => dropPack(pet) }); // Command: Drop
         entries.push(
           { cliloc: 3006112, range: RANGE, run: told('stop') },
@@ -1401,9 +1504,14 @@ export default system(
       }
       if (isFriend(target, viewer)) {
         return [
-          { cliloc: 3006108, range: RANGE, run: () => order(pet, 'follow', viewer) }, // Command: Follow
-          { cliloc: 3006112, range: RANGE, run: () => order(pet, 'stop') }, // Command: Stop
-          { cliloc: 3006114, range: RANGE, run: () => order(pet, 'stay') }, // Command: Stay
+          // A friend is heeded no more surely than by the spoken word.
+          {
+            cliloc: 3006108,
+            range: RANGE,
+            run: () => void (heeds(pet, viewer) && order(pet, 'follow', viewer)),
+          }, // Command: Follow
+          { cliloc: 3006112, range: RANGE, run: told('stop') }, // Command: Stop
+          { cliloc: 3006114, range: RANGE, run: told('stay') }, // Command: Stay
         ];
       }
       return [];
@@ -1415,7 +1523,10 @@ export default system(
         thing.place({ map: pet.map, x: pet.x, y: pet.y, z: pet.z });
     }
 
-    /** Release, from the menu: a bonded pet only once its master says so again. */
+    /**
+     * Release, spoken or from the menu: what was summoned goes at once; any other pet only once its master says so again
+     * (CONTINUE), still its master, alive, and within fourteen tiles of it.
+     */
     function releaseAsked(master: Being, pet: Creature): void {
       const go = (): void => {
         master.tell(
@@ -1425,9 +1536,13 @@ export default system(
         );
         release(pet, 'released');
       };
-      if (serviceOf(pet)?.bonded)
-        confirmThen(master, releaseOf(pet.name), (agreed) => agreed && !pet.gone && go());
-      else go();
+      if (pet.summoned) return go();
+      releaseSheet(pet.dead).showThen(master, (answer) => {
+        if (answer?.pressed !== 'continue' || pet.gone || master.dead) return;
+        if (pet.masterSerial !== master.serial || pet.map !== master.map) return;
+        if (pet.distanceTo(master) > 14) return;
+        go();
+      });
     }
 
     // ---- feeding and going wild -----------------------------------------------
@@ -1456,14 +1571,27 @@ export default system(
       bondByFeeding(receiver as Creature, giver, service);
       for (const hook of fedHooks)
         hook(receiver as Creature, giver, !wasBonded && service.bonded === true);
-      // Half the time a mouthful makes it a step happier; from Samurai Empire on, wonderfully happy every time.
-      if (service.loyalty < MAX_LOYALTY && (engine.era.atLeast('se') || Math.random() < 0.5)) {
-        service.loyalty = engine.era.atLeast('se')
-          ? MAX_LOYALTY
-          : Math.min(MAX_LOYALTY, service.loyalty + 10);
+      // It eats all it is given. Half the time each mouthful makes it a step happier; from Samurai Empire on, the meal
+      // makes it wonderfully happy.
+      const amount = Math.max(1, thing.amount);
+      let happier = false;
+      if (engine.era.atLeast('se')) {
+        happier = service.loyalty < MAX_LOYALTY;
+        service.loyalty = MAX_LOYALTY;
+      } else
+        for (let mouthful = 0; mouthful < amount; mouthful++)
+          if (service.loyalty < MAX_LOYALTY && Math.random() < 0.5) {
+            service.loyalty = Math.min(MAX_LOYALTY, service.loyalty + 10);
+            happier = true;
+          }
+      if (happier) {
         service.hungry = 0;
         giver.tellCliloc(502060, receiver); // Your pet looks happier.
       }
+      // A meal of more than three mouthfuls puts wind back in it: fifteen for each, less fifty (gold, one for each).
+      const wind = (thing.graphic === GOLD ? amount : amount * 15) - 50;
+      if (wind > 0) receiver.setStam(Math.min(receiver.stamMax, receiver.stam + wind));
+      thing.remove();
       return true;
     });
 
@@ -1910,7 +2038,12 @@ export default system(
       for (const [key, pet] of Object.entries(former)) {
         const id = Number(key);
         if (alive.has(id)) continue;
-        const made = remake(pet.kind, { map: pet.map, x: pet.x, y: pet.y, z: pet.z });
+        const made = remake(
+          pet.kind,
+          { map: pet.map, x: pet.x, y: pet.y, z: pet.z },
+          false,
+          pet.numbers?.resists,
+        );
         if (!made) {
           shard.warn(
             `a pet of the kind "${pet.kind}" is saved, and there is no such kind of creature now; it is left out`,

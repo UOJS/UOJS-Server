@@ -1,5 +1,6 @@
 import { creature, item, lootPack, type Being, type Thing } from '@uojs/server/scripting';
 import { earthquake } from './_champions.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Meraktus, from Mondain's Legacy on. Goes for people on sight.
@@ -69,6 +70,7 @@ const meraktus = creature('meraktus', {
   sound: 680,
   sounds: { idle: 0x596, anger: 0x597, attack: 0x599, hurt: 0x59a, death: 0x59c },
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('super boss', 5),
     { item: ['blight', 'scourge', 'taint', 'putrefaction', 'corruption', 'muculent'] },
     { item: ['blight', 'scourge', 'taint', 'putrefaction', 'corruption', 'muculent'] },

@@ -383,7 +383,7 @@ describe('a runebook', () => {
       'the marked rune is kept',
     );
     me.pack!.add('recall rune', 1, { apart: true });
-    const plain = withLuck(0.5, () => w.make(scribe, pen, 'Inscription', 'runebook')).made;
+    const plain = withLuck(0.6, () => w.make(scribe, pen, 'Inscription', 'runebook')).made;
     assert.equal(plain?.data['maxCharges'], 9);
   });
 });

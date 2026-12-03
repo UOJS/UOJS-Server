@@ -38,4 +38,5 @@ export default creature('enslaved gargoyle', {
     ...lootPack('gems'),
     { item: "gargoyle's pickaxe", chance: 0.2 },
   ],
+  since: 'td',
 });

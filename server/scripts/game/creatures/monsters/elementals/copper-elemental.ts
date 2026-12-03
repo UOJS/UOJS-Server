@@ -6,7 +6,7 @@ import { giveBack, noteHurt } from './_ore-elementals.ts';
  * A copper elemental. Goes for people on sight, sends back what is summoned against it.
  * It carries two copper ore.
  * Every spell cast at it is turned back on its caster, and half of every blow
- * struck at it is given back to the striker as energy (_ore-elementals.ts).
+ * struck at it is given back to the striker, as harm nothing resists (_ore-elementals.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -40,4 +40,5 @@ export default creature('copper elemental', {
   onOrder(self, what, about) {
     if (what === 'got melee attack') giveBack(self, about, true);
   },
+  since: 'uor',
 });

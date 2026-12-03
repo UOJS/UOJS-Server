@@ -1,4 +1,4 @@
-import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
+import { creature, fireBreath, lootPack, type CreatureScript } from '@uojs/server/scripting';
 
 /**
  * A sea serpent. Goes for people on sight, breathes fire.
@@ -7,7 +7,7 @@ import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
-export default creature('sea serpent', {
+export const SEA_SERPENT: CreatureScript = {
   name: 'a sea serpent',
   bodies: [150],
   hits: [110, 127],
@@ -41,4 +41,6 @@ export default creature('sea serpent', {
   onSpawn(self) {
     self.setHue(0x530 + Math.floor(Math.random() * 9));
   },
-});
+};
+
+export default creature('sea serpent', SEA_SERPENT);

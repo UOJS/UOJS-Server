@@ -10,6 +10,8 @@ import { earthquake } from './_champions.ts';
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 export default creature('rikktor', {
+  // A champion, of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'Rikktor',
   bodies: [172],
   hits: [15000, 15000],

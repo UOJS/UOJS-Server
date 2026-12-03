@@ -141,6 +141,17 @@ export function skillPoints(mobile: Mobile, id: number): number {
   return (mobile.skills[id] ?? 0) / 10;
 }
 
+/**
+ * A skill as the skill window shows it beside the base, in tenths: the base and what raises or
+ * lowers it for now (a spell, what they wear), but not the least a race is held to.
+ */
+export function modifiedSkillTenths(mobile: Mobile, id: number): number {
+  let tenths = mobile.skills[id] ?? 0;
+  for (const mod of mobile.skillMods.values())
+    if (mod.skill === id) tenths += Math.round(mod.points * 10);
+  return Math.max(0, Math.min(0xffff, tenths));
+}
+
 /** What the "guaranteed-gains" system says: whether they are on, and the wait after a rise to `points` with `total` in all. */
 interface GuaranteedGains {
   on(): boolean;
@@ -171,6 +182,75 @@ export function guaranteedGainAt(mobile: Mobile, id: number): number | undefined
 }
 
 /**
+ * The skills the anti-macro rule watches, by number: those a player could train standing in one place on one
+ * thing (Hiding, Tracking, Lumberjacking, Anatomy on one target…). Not the trades, the weapons, Parrying, Tactics,
+ * Archery, Focus nor Throwing, which are trained on many things, or by fighting.
+ */
+const ANTI_MACRO_SKILLS: ReadonlySet<number> = new Set([
+  1, 2, 3, 4, 6, 9, 10, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 28, 29, 30, 32, 33, 35, 36,
+  38, 39, 44, 45, 46, 47, 48, 49, 51, 52, 53, 54, 55, 56,
+]);
+/** How many gains the same target or spot gives in a row before it gives no more; how long it is remembered (ms); how many tiles across a spot is. */
+const ANTI_MACRO_ALLOWANCE = 3;
+const ANTI_MACRO_MS = 5 * 60 * 1000;
+const ANTI_MACRO_SPOT = 5;
+/** Each player's uses toward a gain, by skill and then by target or spot: how many in a row, and the last. Not saved. */
+const antiMacroTables = new WeakMap<
+  Mobile,
+  Map<number, Map<string, { count: number; at: number }>>
+>();
+
+/** What the "anti-macro" system says, where a shard has it: whether the rule is on (the era's default otherwise). */
+interface AntiMacro {
+  on(): boolean;
+}
+
+/**
+ * Whether the anti-macro rule is on: as the shard's "anti-macro" system says, where it has one; otherwise, as the
+ * game had it, before Mondain's Legacy and not from it.
+ */
+export function antiMacroOn(world: World): boolean {
+  const rule = world.services.get('anti-macro') as Partial<AntiMacro> | undefined;
+  return typeof rule?.on === 'function' ? rule.on() === true : !atLeast(world.era, 'ml');
+}
+
+/**
+ * The anti-macro rule, asked as a gain is about to be made: false if the player has had their gains from this
+ * target (a creature, a thing, by serial) or, with none, from this spot (where they stand, by blocks of five tiles
+ * across) already. Each use toward a gain counts, and keeps the count alive for five minutes from it: the first
+ * three in a row teach, the rest do not, until five minutes pass with none. Only players, not staff, and only the
+ * skills it watches.
+ */
+function antiMacroAllows(
+  world: World,
+  mobile: Mobile,
+  id: number,
+  about: { serial: number } | undefined,
+): boolean {
+  if (mobile.npc || mobile.accessLevel > 0 || !ANTI_MACRO_SKILLS.has(id) || !antiMacroOn(world))
+    return true;
+  const key = about
+    ? `#${about.serial}`
+    : `${Math.floor(mobile.x / ANTI_MACRO_SPOT)},${Math.floor(mobile.y / ANTI_MACRO_SPOT)}`;
+  const now = world.gameClockMs?.() ?? Date.now();
+  let skills = antiMacroTables.get(mobile);
+  if (!skills) antiMacroTables.set(mobile, (skills = new Map()));
+  let uses = skills.get(id);
+  if (!uses) skills.set(id, (uses = new Map()));
+  const kept = uses.get(key);
+  if (!kept || kept.at + ANTI_MACRO_MS <= now) {
+    // What has been let be for five minutes is forgotten, so the table holds only what is being used.
+    if (!kept && uses.size >= 16)
+      for (const [other, use] of uses) if (use.at + ANTI_MACRO_MS <= now) uses.delete(other);
+    uses.set(key, { count: 1, at: now });
+    return true;
+  }
+  kept.count += 1;
+  kept.at = now;
+  return kept.count <= ANTI_MACRO_ALLOWANCE;
+}
+
+/**
  * Uses a skill with a given chance of success, and perhaps improves it.
  *
  * The gain rule is the one free shards have always used, kept on purpose so
@@ -196,8 +276,21 @@ export function guaranteedGainAt(mobile: Mobile, id: number): number | undefined
  * Nothing is learnt from what is no challenge at all (a chance of 1 or
  * more, which always comes off) nor from what is too hard to try (a chance
  * below nothing, which never does).
+ *
+ * Where the anti-macro rule is on (before Mondain's Legacy, or as the shard's
+ * "anti-macro" system says), a player gains in the skills it watches no more
+ * than three times running from the same target (`about`) or, with none,
+ * from the same spot, until five minutes pass without a use toward a gain
+ * there: a roll for a gain that comes off then teaches nothing, the skill
+ * nor its stats. Below 10.0 a skill rises whatever the rule.
  */
-export function checkSkill(world: World, mobile: Mobile, id: number, chance: number): boolean {
+export function checkSkill(
+  world: World,
+  mobile: Mobile,
+  id: number,
+  chance: number,
+  about?: { serial: number },
+): boolean {
   if (chance < 0) return false;
   if (chance >= 1) return true;
   const success = Math.random() < chance;
@@ -234,6 +327,8 @@ export function checkSkill(world: World, mobile: Mobile, id: number, chance: num
       )) &&
     !((guaranteedGainAt(mobile, id) ?? -Infinity) > Date.now() / 1000);
   if (!(now >= 1 || (now > 0 && (certain || now >= Math.random())))) return success;
+  // The same target or spot again and again teaches no more, but a beginner learns whatever they use.
+  if (base >= 100 && !antiMacroAllows(world, mobile, id, about)) return success;
   raise(world, mobile, id, base, cap, total, totalCap, gains);
   world.skillExercised?.(mobile, id);
   return success;

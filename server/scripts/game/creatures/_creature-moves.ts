@@ -183,15 +183,15 @@ export const CREATURE_MOVES: Readonly<Record<string, CreatureMoves>> = {
   risingcolossus: { moves: ['ArmorIgnore', 'CrushingBlow'], since: 'sa' },
   // High Seas': Clockwork Exodus's Bleed Attack (the Exodus Encounter, Publish 79).
   clockworkexodus: { moves: ['BleedAttack'], since: 'hs' },
-  // Despise's armies (Publish 78).
-  darkmane: { moves: ['ArmorIgnore'], since: 'hs' },
-  despiseunicorn: { moves: ['ArmorIgnore'], since: 'hs' },
-  hellion: { moves: ['CrushingBlow'], since: 'hs' },
-  ursadane: { moves: ['CrushingBlow'], since: 'hs' },
-  echidnite: { moves: ['ConcussionBlow'], since: 'hs' },
-  divineguardian: { moves: ['ConcussionBlow'], since: 'hs' },
-  birlingblades: { moves: ['DoubleStrike'], since: 'hs' },
-  dendrite: { moves: ['DoubleStrike'], since: 'hs' },
+  // Despise's armies (Publish 78), each ready with its move half the time.
+  darkmane: { moves: ['ArmorIgnore'], since: 'hs', chance: 0.5 },
+  despiseunicorn: { moves: ['ArmorIgnore'], since: 'hs', chance: 0.5 },
+  hellion: { moves: ['CrushingBlow'], since: 'hs', chance: 0.5 },
+  ursadane: { moves: ['CrushingBlow'], since: 'hs', chance: 0.5 },
+  echidnite: { moves: ['ConcussionBlow'], since: 'hs', chance: 0.5 },
+  divineguardian: { moves: ['ConcussionBlow'], since: 'hs', chance: 0.5 },
+  birlingblades: { moves: ['DoubleStrike'], since: 'hs', chance: 0.5 },
+  dendrite: { moves: ['DoubleStrike'], since: 'hs', chance: 0.5 },
   // The giant turkey, and Paralithode of Gravewater Lake, with the creature.
   giantturkey: { moves: ['ParalyzingBlow', 'BleedAttack', 'Dismount'], since: 'hs' },
   paralithode: { moves: ['DualWield', 'ForceOfNature'], since: 'hs' },

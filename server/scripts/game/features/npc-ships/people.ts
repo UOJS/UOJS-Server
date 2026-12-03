@@ -1,4 +1,4 @@
-import { castsSpells, creature, lootPack, type Creature } from '@uojs/server/scripting';
+import { castsSpells, creature, lootPack, type Creature, type Thing } from '@uojs/server/scripting';
 import { between, harm } from '../../creatures/named/_sa-bosses.ts';
 import { LAYER, bePerson, clothesToCorpse, hue, oneOf, wear } from '../../people/_people.ts';
 
@@ -19,12 +19,13 @@ import { LAYER, bePerson, clothesToCorpse, hue, oneOf, wear } from '../../people
  *   within twelve tiles every five to fifteen seconds (three, one time in
  *   two of its throws, three times in four), ten to twenty of fire a second
  *   after; an archer shoots with a composite bow, a crossbow, a bow or a
- *   heavy crossbow. Each leaves twenty-five arrows and twenty-five bolts.
- *   Their bodies are "a glowing orc corpse".
+ *   heavy crossbow, and packs twenty-five arrows or bolts to match. The mages
+ *   resist poison and energy better (30 to 40) than the others (15 to 25,
+ *   20 to 30). Their bodies are "a glowing orc corpse".
  * - **A merchant captain**, "the merchant captain", and **his crew**, "the
  *   merchant": of good standing (innocent) though setting on them is no
  *   crime, fighting only those who set on them; the captain with a dagger, the crew with the same four bows and
- *   the same arrows and bolts, a third of them mages.
+ *   twenty-five arrows or bolts to match, a third of them mages.
  *
  * None of them is put anywhere by the world's spawns.
  */
@@ -36,17 +37,22 @@ const BOWS = [0x26c2, 0x0f50, 0x13b2, 0x13fd] as const;
 /** The crossbows among them, which shoot bolts. */
 const CROSSBOWS = new Set<number>([0x0f50, 0x13fd]);
 const BOLT = 0x1bfe;
-/** A crewman takes up one of the four bows; one who shoots, shoots what it takes. */
+/**
+ * A crewman takes up one of the four bows, and packs twenty-five of what it shoots: arrows for a bow or composite
+ * bow, bolts for a crossbow or heavy crossbow. One who shoots, shoots what it takes.
+ */
+/** The twenty-five arrows or bolts a crewman with a bow leaves on its corpse. */
+function leaveAmmunition(self: Creature, corpse: Thing | undefined): void {
+  const ammunition = self.data['ammunition'];
+  if (ammunition === 'arrow' || ammunition === 'bolt') corpse?.add(ammunition, 25);
+}
 function takeBow(self: Creature, shoots: boolean): void {
   const bow = oneOf(BOWS);
   self.dress(bow, LAYER.twoHanded);
-  if (shoots) self.setRanged({ range: 10, effect: CROSSBOWS.has(bow) ? BOLT : ARROW });
+  const crossbow = CROSSBOWS.has(bow);
+  self.data['ammunition'] = crossbow ? 'bolt' : 'arrow';
+  if (shoots) self.setRanged({ range: 10, effect: crossbow ? BOLT : ARROW });
 }
-/** What every crewman leaves besides: twenty-five arrows and twenty-five bolts. */
-const AMMUNITION = [
-  { item: 'arrow', amount: 25 },
-  { item: 'bolt', amount: 25 },
-] as const;
 
 /** A pirate's shirt: one of the dark reds and browns the game gives (2498 to 2644). */
 const pirateShirt = (): number => between(2498, 2644);
@@ -117,7 +123,14 @@ function orcishCrew(
     wrestling: number;
     tactics: number;
     skills: Record<string, number>;
-    resists: { physical: [number, number]; fire: [number, number]; cold: [number, number] };
+    resists: {
+      physical: [number, number];
+      fire: [number, number];
+      cold: [number, number];
+      /** The mage's own; the others' are 15-25 and 20-30. */
+      poison?: [number, number];
+      energy?: [number, number];
+    };
     damageTypes?: { physical: number; fire: number };
   },
   extra: Partial<Parameters<typeof creature>[1]> = {},
@@ -136,8 +149,8 @@ function orcishCrew(
     skills: { ...numbers.skills, 'Detecting Hidden': 42.5 },
     resists: {
       ...numbers.resists,
-      poison: [15, 25],
-      energy: [20, 30],
+      poison: numbers.resists.poison ?? [15, 25],
+      energy: numbers.resists.energy ?? [20, 30],
     },
     ...(numbers.damageTypes ? { damageTypes: numbers.damageTypes } : {}),
     aggroRange: 10,
@@ -145,10 +158,11 @@ function orcishCrew(
     fame: 8000,
     karma: -8000,
     sound: 1114,
-    loot: [...lootPack('ultra rich', 2), ...AMMUNITION],
+    loot: lootPack('ultra rich', 2),
     since: 'hs',
-    onDeath(_self, _killer, corpse) {
+    onDeath(self, _killer, corpse) {
       corpse?.rename('a glowing orc corpse');
+      leaveAmmunition(self, corpse);
     },
     ...extra,
   });
@@ -171,7 +185,13 @@ const crewMage = orcishCrew(
       Focus: 90,
       'Resisting Spells': 70,
     },
-    resists: { physical: [30, 40], fire: [30, 40], cold: [20, 30] },
+    resists: {
+      physical: [30, 40],
+      fire: [30, 40],
+      cold: [20, 30],
+      poison: [30, 40],
+      energy: [30, 40],
+    },
   },
   { abilities: [castsSpells()] },
 );
@@ -320,7 +340,7 @@ function merchantCrew(key: string, mage: boolean) {
     initialInnocent: true,
     fame: 8000,
     karma: 8000,
-    loot: [...lootPack('ultra rich', 2), ...AMMUNITION],
+    loot: lootPack('ultra rich', 2),
     since: 'hs',
     ...(mage ? { abilities: [castsSpells()] } : { ranged: { range: 10, effect: ARROW } }),
     onSpawn(self) {
@@ -334,6 +354,7 @@ function merchantCrew(key: string, mage: boolean) {
     },
     onDeath(self, _killer, corpse) {
       clothesToCorpse(self, corpse);
+      leaveAmmunition(self, corpse);
     },
   });
 }

@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { Being, Creature, Thing } from '../src/scripting/index.ts';
 import type { EraKey } from '../src/world/eras.ts';
+import { HouseSystem } from '../src/world/houses.ts';
 import { answerGump } from '../src/world/interaction.ts';
 import type { Mobile } from '../src/world/mobile.ts';
+import { MultiData } from '../src/world/multis.ts';
 import type { MlQuests } from '../scripts/game/quests/_ml-quests.ts';
 import {
   OUTFITS,
@@ -29,6 +31,7 @@ import { UNIQUE_TREASURES, tigerRugFor } from '../scripts/game/features/valley-o
 import { ADDONS } from '../scripts/game/housing/addons.ts';
 import { bestiary } from './support/game.ts';
 import { scene, withLuck, type Scene } from './support/scene.ts';
+import { buildMultiFiles, testTerrain } from './support/terrain.ts';
 
 /**
  * Time of Legends' part 5: the tribes of Eodon (their warriors, shamans and
@@ -795,11 +798,26 @@ describe("Time of Legends: the Valley of One's rewards", () => {
     assert.equal(w.being(m).saved['rewardTitle'], 'Dinosaur Hunter');
   });
 
-  test('the pet tiger cub statuette, used locked down, gives a bonded tiger cub once', async () => {
-    const w = await world();
-    const m = w.person(1, { map: TER_MUR, x: 100, y: 1500 });
+  test("the pet tiger cub statuette, locked down in its user's house, gives a bonded tiger cub once", async () => {
+    // Locked down, the cub is the house owner's to claim (a guest's use is
+    // in fix-features-d-houses); so the statuette stands in the user's house.
+    const s = scene();
+    const terrain = testTerrain();
+    s.world.tileData = terrain.data;
+    const { index, data } = buildMultiFiles();
+    s.world.multis = MultiData.parse(index, data);
+    s.scripts.attach({ houses: new HouseSystem(s.world, s.loop) });
+    const w = await world('tol', [], s);
+    s.world.map(0).tiles = terrain.tiles;
+    const m = w.person(1, { map: 0, x: 40, y: 46 });
+    const deed = w.being(m).give('stone-and-plaster house deed', 1)!;
+    s.scripts.use(m, s.world.items.get(deed.serial)!);
+    s.pick(m, { x: 40, y: 44 });
+    assert.ok([...s.world.houses.values()][0], 'the house stands');
+    const floor = (x: number, y: number): number => w.engine.standableZ({ map: 0, x, y }) ?? 0;
+    s.world.relocate(m, { x: 40, y: 40, z: floor(40, 40) });
     const made = w.being(m).give('pet tiger cub statuette')!;
-    made.place({ map: TER_MUR, x: 101, y: 1500, z: 0 });
+    made.place({ map: 0, x: 41, y: 40, z: floor(41, 40) });
     made.set('lockedDown', 1);
     w.valley().useCubStatuette(made, w.being(m));
     const cub = w.engine.creatures().find((one) => one.kind === 'tigercub');

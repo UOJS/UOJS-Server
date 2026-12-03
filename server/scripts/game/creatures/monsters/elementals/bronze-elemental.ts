@@ -35,4 +35,5 @@ export default creature('bronze elemental', {
   dispels: true,
   abilities: [fromEra('tol', library('PoisonBreath'))],
   loot: [...lootPack('average'), ...lootPack('gems', 2), { item: 'bronze ore', amount: 2 }],
+  since: 'uor',
 });

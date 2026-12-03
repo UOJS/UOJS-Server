@@ -1,10 +1,12 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { ORC_NAMES, namedFrom } from './_tribal-names.ts';
 
 /**
  * An orc. Goes for people on sight.
  * Its body yields 1 meat. It rummages through corpses.
  * It carries thigh boots, ribs, a shaft or a candle, and three times in ten a weapon.
  * From Age of Shadows one in five carries a bola ball, and from High Seas one in two yeast.
+ * Each is called by a name of its people's (_tribal-names.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -40,4 +42,5 @@ export default creature('orc', {
     { item: 'bola ball', chance: 0.2, since: 'aos' },
     { item: 'yeast', chance: 0.5, since: 'hs' },
   ],
+  onSpawn: namedFrom(ORC_NAMES),
 });

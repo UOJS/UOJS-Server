@@ -47,6 +47,8 @@ export default creature('skelemental knight', {
     { item: 'wooden shield' },
   ],
   onSpawn: (self) => makeElement(self, ELEMENTS),
+  // Its weakness is not saved with it: given again from the element it keeps.
+  onRestore: (self) => makeElement(self, ELEMENTS),
   onThink: (self) => keepElement(self, ELEMENTS),
   since: 'ej',
 });

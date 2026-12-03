@@ -13,6 +13,7 @@ import type { Connection } from '../src/network/connection.ts';
 import { system, type Being } from '../src/scripting/index.ts';
 import { DEFAULT_MAPS } from '../src/world/definitions.ts';
 import { eraChangeProblem, eraOf, type EraKey } from '../src/world/eras.ts';
+import { answerGump } from '../src/world/interaction.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { SKILL_NAMES } from '../src/world/skills.ts';
@@ -184,14 +185,15 @@ describe('Samurai Empire: the era and Tokuno', () => {
         .at(4, 1169, 998)
         .some((item) => s.scripts.thing(item).kind === 'public moongate'),
     );
-    // From Felucca's Britain gate: Felucca's nine, Malas's two, then Tokuno's three; Isamu-Jima is the twelfth.
+    // From Felucca's Britain gate: a page for each facet (Felucca 0, Malas 1, Tokuno 2), a town's radio its page's
+    // hundred and its place; Isamu-Jima is Tokuno's first, 200, chosen with OKAY (1).
     const m = s.person(1, 'M', 1336, 1998);
     const gate = s.world.items.create(0x0f6c, { kind: 'world', map: 0, x: 1336, y: 1997, z: 0 });
     s.world.items.setData(gate, { kind: 'public moongate' });
     s.scripts.use(m, gate);
     const [serial, open] = [...m.gumps.entries()].at(-1) ?? [];
     assert.ok(serial !== undefined && open);
-    s.answer(m, serial, open.typeId, 12);
+    answerGump(m, serial, open.typeId, { button: 1, switches: [200], text: new Map() });
     assert.deepEqual([m.map, m.x, m.y], [4, 1169, 998]);
   });
 });

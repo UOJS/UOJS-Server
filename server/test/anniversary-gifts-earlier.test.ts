@@ -262,9 +262,10 @@ describe('the earlier anniversary gifts', () => {
       .contents()
       .map((one) => one.kind ?? `0x${one.graphic.toString(16)}`)
       .sort();
+    // The broadsword (0xF5E) is of the blade kind, as every sword is, so that it carves.
     assert.deepEqual(kinds, [
-      '0xf5e',
       'bar sign',
+      'blade',
       'marble bar countertop',
       'marble bar countertop',
       'marble bar countertop cabinet',

@@ -974,7 +974,20 @@ export interface NewGuilds {
 
 export default system(
   'guilds',
-  ({ engine, shard, store, provide, use, every, after, nameAs, onDeath, onLogin, onLogout }) => {
+  ({
+    engine,
+    shard,
+    store,
+    provide,
+    use,
+    every,
+    after,
+    on,
+    nameAs,
+    onDeath,
+    onLogin,
+    onLogout,
+  }) => {
     // ---- what is kept ---------------------------------------------------------
 
     const guild = (id: string | undefined): Guild | undefined =>
@@ -1300,6 +1313,12 @@ export default system(
       if ((guild(id)?.members.length ?? 0) === 0) return disband(id);
       refreshRelations(id);
     }
+
+    // A character deleted leaves its guild: a leader deleted calls a vote, as a leader leaving does.
+    on('character.deleted', (data) => {
+      const serial = Number(data['serial']);
+      for (const id of ids()) if (guild(id)?.members.includes(serial)) removeMember(serial, id, 0);
+    });
 
     function disband(id: string): void {
       const g = guild(id);

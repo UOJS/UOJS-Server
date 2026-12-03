@@ -870,7 +870,9 @@ export default system(
       !(target.masterSerial !== undefined && target.data['allured'] !== true) &&
       !target.summoned &&
       !ALLURE_IMMUNE.has(target.kind) &&
-      slays('repond', target.kind);
+      slays('repond', target.kind.replace(/[^a-z0-9]/gi, '').toLowerCase(), (era) =>
+        engine.era.atLeast(era),
+      );
     function allureProblem(caster: Being, target: Being): string | undefined {
       if (!charmable(target)) return 'You cannot charm that!'; // 1074379
       if ((pets()?.handsFull(caster) ?? 0) + 3 > (pets()?.hands ?? 5))
@@ -968,10 +970,15 @@ export default system(
         if (!who?.dead) return;
         if (who.isPlayer) {
           const healer = shard.being(kept.caster) ?? who;
-          engine.offerResurrection(healer, who, () => {
-            if (!engine.resurrect(who)) return;
-            if (kept.scalar > 0) who.setHits(Math.max(1, Math.trunc(who.hitsMax * kept.scalar)));
-          });
+          engine.offerResurrection(
+            healer,
+            who,
+            () => {
+              if (!engine.resurrect(who)) return;
+              if (kept.scalar > 0) who.setHits(Math.max(1, Math.trunc(who.hitsMax * kept.scalar)));
+            },
+            { message: 'generic' },
+          );
           return;
         }
         const master = who.master;

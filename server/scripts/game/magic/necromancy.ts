@@ -102,6 +102,16 @@ const FORMS = {
   },
 } as const;
 export type Form = keyof typeof FORMS;
+/** The skill each school's spells are cast with. */
+const SCHOOL_SKILLS: Readonly<Record<string, string>> = {
+  magery: 'Magery',
+  necromancy: 'Necromancy',
+  chivalry: 'Chivalry',
+  bushido: 'Bushido',
+  ninjitsu: 'Ninjitsu',
+  spellweaving: 'Spellweaving',
+  mysticism: 'Mysticism',
+};
 /** The spells a Horrific Beast may still cast: the forms. */
 const FORM_SPELLS = new Set(['horrific beast', 'lich form', 'vampiric embrace', 'wraith form']);
 
@@ -129,6 +139,16 @@ const RAISED_GROUPS: readonly {
       'frostspider',
       'giantspider',
       'giantblackwidow',
+      'blacksoleninfiltratorqueen',
+      'blacksoleninfiltratorwarrior',
+      'blacksolenqueen',
+      'blacksolenwarrior',
+      'blacksolenworker',
+      'redsoleninfiltratorqueen',
+      'redsoleninfiltratorwarrior',
+      'redsolenqueen',
+      'redsolenwarrior',
+      'redsolenworker',
       'terathanavenger',
       'terathandrone',
       'terathanmatriarch',
@@ -181,6 +201,8 @@ const RAISED_GROUPS: readonly {
       'whitewyrm',
       'drake',
       'wyvern',
+      'lesserhiryu',
+      'hiryu',
     ],
     raised: RAISED_DRAGONS,
   },
@@ -262,11 +284,15 @@ export default system(
     const revenants = new Map<number, { prey: number; until: number }>();
 
     const spiritSpeak = (who: Being): number => who.skill('Spirit Speak');
+    /** What an Evil Omen takes off someone's Resisting Spells against every school's spells, while it lasts: nothing without one. */
+    function resistMalus(target: Being): number {
+      const omen = omens.get(target.serial);
+      return omen && omen.until > now() ? omen.malus : 0;
+    }
     /** Resisting Spells, less what an Evil Omen takes off it, trained by being tested. */
     function resistOf(target: Being): number {
       target.checkSkill('Resisting Spells', target.skill('Resisting Spells') / 120);
-      const omen = omens.get(target.serial);
-      return target.skill('Resisting Spells') - (omen && omen.until > now() ? omen.malus : 0);
+      return target.skill('Resisting Spells') - resistMalus(target);
     }
     const disturb = (who: Being): void => use<Magic>('magic')?.disturb(who);
     /** Any harmful spell uses up an Evil Omen. */
@@ -282,20 +308,19 @@ export default system(
 
     /**
      * In the form of a Horrific Beast, nothing but the forms may be cast;
-     * from Time of Legends a necromancer who keeps to Necromancy may cast its
-     * spells ("Focused Spec players can now cast spells in Horrific Beast
-     * Form", Publish 90).
+     * from Time of Legends one who keeps to a single school may cast that
+     * school's spells ("Focused Spec players can now cast spells in Horrific
+     * Beast Form", Publish 90): a spell is freed when its caster is focused on
+     * the skill it is cast with.
      */
-    const castProblem = (caster: Being, spell: string, school?: string): string | undefined =>
-      formOf(caster) === 'horrific beast' &&
-      !FORM_SPELLS.has(spell.toLowerCase()) &&
-      !(
-        engine.era.atLeast('tol') &&
-        school === 'necromancy' &&
-        focusedOn(caster, 'Necromancy', engine.era)
-      )
-        ? 'You cannot cast that spell in this form.'
-        : undefined;
+    const castProblem = (caster: Being, spell: string, school?: string): string | undefined => {
+      if (formOf(caster) !== 'horrific beast' || FORM_SPELLS.has(spell.toLowerCase()))
+        return undefined;
+      const skill = school ? SCHOOL_SKILLS[school] : undefined;
+      if (engine.era.atLeast('tol') && skill && focusedOn(caster, skill, engine.era))
+        return undefined;
+      return 'You cannot cast that spell in this form.';
+    };
 
     /**
      * Harm about to land on someone: an Evil Omen makes it a quarter worse
@@ -313,7 +338,8 @@ export default system(
       if (from && oath && oath.target === from.serial && oath.until > now()) {
         const original = harm;
         harm = Math.trunc(harm * 1.2);
-        if (from.isPlayer) harm = Math.min(harm, 35);
+        // A player's turned-back harm is held to 35 until Time of Legends, which lifted the cap.
+        if (from.isPlayer && !engine.era.atLeast('tol')) harm = Math.min(harm, 35);
         combat()?.damage(from, original);
       }
       if (from && !from.is(target)) {
@@ -375,6 +401,29 @@ export default system(
       if (corpseSkin.delete(target.serial)) liftCorpseSkin(target);
       if (mindRot.delete(target.serial)) target.tellCliloc(1060872); // Your mind feels normal again.
       icons()?.hide(target, 'corpse skin', 'mind rot');
+    }
+
+    /**
+     * What Noble Sacrifice lifts: an Evil Omen, Strangle and Corpse Skin, and
+     * nothing else (Mind Rot stays). How many of them it lifted.
+     */
+    function liftSacrificed(target: Being): number {
+      let lifted = 0;
+      if (omens.delete(target.serial)) {
+        icons()?.hide(target, 'evil omen');
+        lifted++;
+      }
+      const strangle = strangled.get(target.serial);
+      if (strangle) {
+        strangle();
+        lifted++;
+      }
+      if (corpseSkin.delete(target.serial)) {
+        liftCorpseSkin(target);
+        icons()?.hide(target, 'corpse skin');
+        lifted++;
+      }
+      return lifted;
     }
 
     /** Breaks the Blood Oath someone is bound by, as Remove Curse does from Mondain's Legacy on: both are told. False if none held them. */
@@ -445,11 +494,14 @@ export default system(
       if (target.is(caster)) return "You can't curse that.";
       if ((oaths.get(caster.serial)?.until ?? 0) > now())
         return 'You are already bonded in a Blood Oath.';
-      for (const oath of oaths.values())
-        if (oath.target === target.serial && oath.until > now())
-          return target.isPlayer
-            ? 'That player is already bonded in a Blood Oath.'
-            : 'That creature is already bonded in a Blood Oath.';
+      // Nor on one already bound by an oath, or who has sworn one of their own.
+      const bound =
+        (oaths.get(target.serial)?.until ?? 0) > now() ||
+        [...oaths.values()].some((oath) => oath.target === target.serial && oath.until > now());
+      if (bound)
+        return target.isPlayer
+          ? 'That player is already bonded in a Blood Oath.'
+          : 'That creature is already bonded in a Blood Oath.';
       const seconds = (spiritSpeak(caster) - resistOf(target)) / 8 + 8;
       oaths.set(caster.serial, { target: target.serial, until: now() + seconds });
       disturb(target);
@@ -478,11 +530,16 @@ export default system(
       );
       target.setResistMod('corpse skin', { fire: -malus, poison: -malus, cold: 10, physical: 10 });
       const until = now() + seconds;
-      // Publish 94 introduced the cap penalty, and Publish 96 removed the focus requirement.
+      // Publish 94 introduced the cap penalty, and Publish 96 removed the focus requirement. Publish 96 also has it
+      // scale on a 120 skill average where it had scaled on 100: the full fifteen at 120 Necromancy and Spirit Speak,
+      // twelve and a half at 100.
+      const capMalus = Math.trunc(
+        Math.min(15, ((caster.skill('Necromancy') + spiritSpeak(caster)) * 15) / 240) * strength,
+      );
       if (target.isPlayer && engine.era.atLeast('tol'))
         target.data['laid corpse skin'] = {
-          fireResistCap: -malus,
-          poisonResistCap: -malus,
+          fireResistCap: -capMalus,
+          poisonResistCap: -capMalus,
           ends: until,
         };
       corpseSkin.set(target.serial, until);
@@ -516,6 +573,8 @@ export default system(
     /** Evil Omen: false if one is on them already (the spell comes to nothing, at no cost). */
     function evilOmen(caster: Being, target: Being, strength = 1): boolean {
       if ((omens.get(target.serial)?.until ?? 0) > now()) return false;
+      // As any curse, it breaks a spell in the making.
+      disturb(target);
       target.sound(0xfc);
       engine.glow(target, 0x3728, 1, 13, 0);
       const base = target.skill('Resisting Spells');
@@ -536,7 +595,7 @@ export default system(
         ((spiritSpeak(caster) - resistOf(target)) / 5 + 20) * (target.isPlayer ? 1 : 2) * strength;
       const until = now() + seconds;
       mindRot.set(target.serial, { scalar: target.isPlayer ? 1.25 : 2, until });
-      target.tell('Your mind is rotting.');
+      target.tellCliloc(1074384); // Your mind is attacked by psychic force!
       icons()?.show(target, 'mind rot', { seconds });
       engine.later(seconds, () => {
         if (mindRot.get(target.serial)?.until !== until) return;
@@ -864,10 +923,13 @@ export default system(
         kept.fame < 100
       )
         return "There's not enough life force there to animate.";
-      // The undead (what a silver weapon slays) cannot be raised again.
-      if (slays('silver', kept.kind)) return 'You cannot animate undead remains.';
-      const group =
-        RAISED_GROUPS.find((one) => one.kinds.includes(kept.kind))?.raised ?? RAISED_DEFAULT;
+      // The kind as the lists name it, run together.
+      const bare = kept.kind.replace(/[^a-z0-9]/gi, '').toLowerCase();
+      // The undead (what a silver weapon slays) cannot be raised again, nor a demon knight.
+      if (bare === 'demonknight') return 'You cannot animate undead remains.';
+      if (slays('silver', bare, (era) => engine.era.atLeast(era)))
+        return 'You cannot animate undead remains.';
+      const group = RAISED_GROUPS.find((one) => one.kinds.includes(bare))?.raised ?? RAISED_DEFAULT;
       const ability = Math.max(
         0,
         Math.min(
@@ -890,6 +952,11 @@ export default system(
         const made = pets()?.summon(caster, kind, 86400, { at });
         if (!made) return;
         made.data['animated'] = true;
+        // A raised skeletal dragon is half the dragon it was: half its strength and its hit points.
+        if (kind === 'skeletal dragon') {
+          made.setRawStat('str', Math.trunc(made.rawStats.str / 2));
+          made.setHitsMax(Math.trunc(made.hitsMax / 2));
+        }
         made.sound(0x28);
         const list = (raised.get(caster.serial) ?? []).filter((one) => !one.gone && !one.dead);
         list.push(made);
@@ -937,6 +1004,8 @@ export default system(
       return undefined;
     }
 
+    /** Every other second the raised waste away. */
+    let wasting = false;
     // A revenant hunts its prey alone, follows it anywhere, and is gone with it.
     every(1, () => {
       for (const [serial, hunt] of revenants) {
@@ -959,9 +1028,10 @@ export default system(
         if (!revenant.fighting?.is(prey)) revenant.attack(prey);
       }
       // The raised waste away, two hit points every two seconds, and the familiars keep to their gifts.
-      for (const list of raised.values())
-        for (const one of list)
-          if (!one.dead && !one.gone && Math.random() < 0.5) combat()?.damage(one, 2);
+      wasting = !wasting;
+      if (wasting)
+        for (const list of raised.values())
+          for (const one of list) if (!one.dead && !one.gone) combat()?.damage(one, 2);
       for (const [master, familiar] of familiars) familiarTick(master, familiar);
     });
 
@@ -1039,12 +1109,14 @@ export default system(
       manaScalar,
       castProblem,
       resistOf,
+      resistMalus,
       dealt,
       blowLanded,
       poisonLevel,
       unhealable,
       bleedImmune,
       liftCurses,
+      liftSacrificed,
       cleanse,
       breakOath,
       shrugsPoison,
@@ -1063,6 +1135,12 @@ export default system(
         return done;
       },
       omened: (target: Being) => (omens.get(target.serial)?.until ?? 0) > now(),
+      /** Spends an Evil Omen on someone, as a statue's shrug-off does: true if one was there. */
+      spendOmen: (target: Being) => {
+        const had = (omens.get(target.serial)?.until ?? 0) > now();
+        harmed(target);
+        return had;
+      },
       mindRot: (caster: Being, target: Being) => {
         const why = mindRotOn(caster, target);
         if (!why)

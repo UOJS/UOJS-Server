@@ -115,7 +115,10 @@ const MINUTE = 60_000,
   DAY = 86_400_000;
 const LEAVE_PERIOD = 3 * DAY;
 const CREDIT_PERIOD = 3 * HOUR;
-const SKILL_LOSS_SECONDS = 20 * 60;
+/** How long an item imbued at a town's forge or loom stays a faction item. */
+const IMBUE_LASTS = 21 * DAY;
+/** How long a faction death's skill loss lasts: twenty minutes, five from Stygian Abyss. */
+const SKILL_LOSS_SECONDS = { before: 20 * 60, sa: 5 * 60 };
 /** How long a stolen sigil keeps its corruption, and how long corrupting takes: shorter from SE on. */
 const SIGIL_GRACE = { before: 15 * MINUTE, se: 30 * MINUTE },
   CORRUPTION = { before: 24 * HOUR, se: 10 * HOUR },
@@ -275,11 +278,20 @@ export interface Factions {
   /** Whether a creature is one of the factions' war horses, living or dead. */
   isWarHorse(who: Being): boolean;
   stealSigil(by: Being, sigil: Thing): void;
+  /** A town sigil's tooltip: who has corrupted it, and whether it is being corrupted or purified. */
+  sigilTooltip(sigil: Thing): { cliloc: number }[];
   generate(): number;
   remove(): number;
 }
 
 const random = (n: number): number => Math.floor(Math.random() * n);
+/** "This sigil has been corrupted by ...", by the faction that corrupted it. */
+const SIGIL_CONTROL: Readonly<Record<string, number>> = {
+  minax: 1042252,
+  council: 1042253,
+  true: 1042254,
+  shadow: 1042255,
+};
 const defOf = (key: string | undefined): FactionDefinition | undefined =>
   FACTIONS.find((f) => f.key === key);
 const townDef = (key: string | undefined): TownDefinition | undefined =>
@@ -977,7 +989,8 @@ export default system(
     const fstate = (key: string): FactionState =>
       store.get<FactionState>(`faction:${key}`) ?? {
         treasury: 0,
-        tithe: 0,
+        // Half of all silver earned goes to the treasury until a commander says otherwise.
+        tithe: 50,
         election: { state: 'pending', since: Date.now(), candidates: [] },
         lastAtrophy: Date.now(),
         broadcasts: [],
@@ -996,11 +1009,20 @@ export default system(
       return who && !who.isPlayer && sameKind(who.kind, hired.kind) ? who : undefined;
     };
 
-    const factionOf = (who: Being | number): string | undefined => {
-      const serial = typeof who === 'number' ? who : who.serial;
-      const m = member(serial);
+    /** A member's faction; a member's pet or summoned creature is of its master's. */
+    const memberFaction = (who: Being | number): string | undefined => {
+      const m = member(typeof who === 'number' ? who : who.serial);
       if (m) return m.faction;
-      // A town's guard serves whoever holds the town.
+      const being = typeof who === 'number' ? shard.being(who) : who;
+      return being && !being.isPlayer && being.masterSerial !== undefined
+        ? member(being.masterSerial)?.faction
+        : undefined;
+    };
+    /** Whose side someone is on: a member's faction, their creatures' too, and a town's guard's, whoever holds the town. */
+    const factionOf = (who: Being | number): string | undefined =>
+      memberFaction(who) ?? guardFaction(typeof who === 'number' ? who : who.serial);
+    /** A town's guard serves whoever holds the town. */
+    const guardFaction = (serial: number): string | undefined => {
       for (const town of TOWNS) {
         const t = tstate(town.key);
         if (t.owner && t.guards.some((g) => g.serial === serial)) return t.owner;
@@ -1041,8 +1063,12 @@ export default system(
           : Math.trunc(((positive.length - index) * 1000) / positive.length);
       return RANKS.find(([, above]) => permille >= above)?.[0] ?? 1;
     }
-    const wearableOf = (serial: number): number =>
-      RANKS.find(([rank]) => rank === rankOf(serial))?.[2] ?? 4;
+    /** How many faction items one may wear: their rank's number, and nine for the commander. */
+    const wearableOf = (serial: number): number => {
+      const m = member(serial);
+      if (m && fstate(m.faction).commander === serial) return 9;
+      return RANKS.find(([rank]) => rank === rankOf(serial))?.[2] ?? 4;
+    };
     const titleOf = (serial: number): string => {
       const f = defOf(member(serial)?.faction);
       if (!f) return '';
@@ -1058,7 +1084,7 @@ export default system(
       if (!m || !f || !who.isPlayer || who.map !== FACET) return undefined;
       const town = TOWNS.find((t) => tstate(t.key).sheriff === who.serial);
       const finance = TOWNS.find((t) => tstate(t.key).finance === who.serial);
-      const female = who.body === 401;
+      const female = who.female;
       if (fstate(f.key).commander === who.serial)
         return { above: `(Commanding ${female ? 'Lady' : 'Lord'} of the ${f.name})` };
       if (town) return { above: `(The Sheriff of ${town.name}, ${f.name})` };
@@ -1074,23 +1100,24 @@ export default system(
       return a !== undefined && b !== undefined && a !== b;
     }
 
-    // Before Mondain's Legacy nobody helps another faction's member, anywhere.
+    // Nobody but a member of the same faction helps a faction's member, or a member's creature:
+    // anywhere before Mondain's Legacy, and on Felucca from it on.
     forbid('help', (by, target) => {
-      if (by.isStaff || by.is(target) || !target.isPlayer) return undefined;
-      const [a, b] = [factionOf(by), factionOf(target)];
-      return a !== undefined && b !== undefined && a !== b && !engine.era.atLeast('ml')
-        ? { cliloc: 1001017 } // You cannot perform beneficial acts on your target.
-        : undefined;
+      if (by.isStaff || target.isStaff || by.is(target)) return undefined;
+      if (engine.era.atLeast('ml') && by.map !== FACET) return undefined;
+      const theirs = memberFaction(target);
+      if (theirs === undefined || memberFaction(by) === theirs) return undefined;
+      return { cliloc: 1001017 }; // You cannot perform beneficial acts on your target.
     });
 
     const inStronghold = (spot: Spot): boolean =>
       (spot.map ?? 0) === FACET &&
       FACTIONS.some((f) => within(strongholdOf(f).area, spot.x, spot.y));
-    // Only members of a faction, and staff, may go into a stronghold.
+    // Only members of a faction (and their creatures), and staff, may go into a stronghold.
     forbid('step', (who, to) => {
-      if (!who.isPlayer || who.isStaff || factionOf(who) || who.map !== FACET) return undefined;
+      if (who.isStaff || factionOf(who) || who.map !== FACET) return undefined;
       if (!inStronghold({ ...to, map: who.map }) || inStronghold(who)) return undefined;
-      who.tellCliloc(1061637); // You are not allowed to access this.
+      if (who.isPlayer) who.tellCliloc(1061637); // You are not allowed to access this.
       return true;
     });
 
@@ -1159,6 +1186,12 @@ export default system(
 
     /** A guild's member brought into the faction its leader joined, or put out of the guild if they may not be. */
     function joinGuilded(who: Being, f: FactionDefinition, guild: string): void {
+      // One already of a faction is not switched to another: they leave the guild.
+      const already = member(who.serial);
+      if (already) {
+        if (already.faction !== f.key) guilds()?.dismiss(who.serial, guild, 1005281); // You have been kicked out of your guild due to factional overlap
+        return;
+      }
       if (isYoung(who)) return void guilds()?.dismiss(who.serial, guild, 1042283); // You have been kicked out of your guild!  Young players may not remain in a guild which is allied with a faction.
       if (accountHasFaction(who)) return void guilds()?.dismiss(who.serial, guild, 1005281); // You have been kicked out of your guild due to factional overlap
       if (banned(who.account)) return void guilds()?.dismiss(who.serial, guild, 1005052); // You are currently banned from the faction system
@@ -1168,7 +1201,8 @@ export default system(
 
     /** A guild's member who was away when its leader brought it into a faction is brought in as they come back. */
     function joinWithGuild(who: Being): void {
-      if (member(who.serial)) return;
+      // Not one put out of the faction (by staff, or the guild's quitting): only joining again brings them back.
+      if (member(who.serial) || store.get(`removed:${who.serial}`) !== undefined) return;
       const g = guilds();
       const mine = g?.guildOf(who);
       const guild = mine ? g?.details(mine.id) : undefined;
@@ -1188,6 +1222,7 @@ export default system(
     }
 
     function join(who: Being, f: FactionDefinition): void {
+      store.delete(`removed:${who.serial}`);
       saveMember(who.serial, {
         faction: f.key,
         name: who.name,
@@ -1259,18 +1294,24 @@ export default system(
           });
       }
       store.delete(`member:${serial}`);
-      // Their kill points go to those still in, one at a time.
+      // Not brought back in with their guild as they next come into the game (joinWithGuild).
+      store.set(`removed:${serial}`, true);
+      // Their kill points go one at a time to the active members of every faction who have any.
       if (m.points > 0)
         distribute(
           m.points,
-          memberSerials(m.faction).filter((s) => (member(s)?.points ?? 0) > 0),
+          memberSerials().filter((s) => {
+            const one = member(s);
+            return one?.active === true && one.points > 0;
+          }),
         );
       const who = shard.being(serial);
       if (who) {
-        // Faction items are only for members.
-        for (const { thing } of who.worn()) if (thing.data['faction'] !== undefined) thing.remove();
-        for (const thing of deepContents(who.pack))
-          if (thing.data['faction'] !== undefined) thing.remove();
+        // Faction items are only for members to wear: what they wear of them goes into the pack, kept.
+        const pack = who.pack;
+        if (pack)
+          for (const { thing } of who.worn())
+            if (factionTag(thing) !== undefined) thing.putIn(pack);
         who.showAfresh();
       }
       engine.announce('faction.left', {
@@ -1335,7 +1376,8 @@ export default system(
       const killerState = member(killer.serial);
       if (!killerState) return;
       if (!victim.isPlayer) {
-        const theirs = factionOf(victim);
+        // A creature sworn to a faction (a town's guard), not a member's pet.
+        const theirs = guardFaction(victim.serial);
         if (
           victim.map === FACET &&
           theirs &&
@@ -1410,28 +1452,42 @@ export default system(
       );
     });
 
-    const inSkillLoss = new Set<number>();
-    /** A third of every skill taken: laid afresh, on what they have without it. */
+    // Skill loss: until when each is in it, by the game's clock, kept in the store so that it holds
+    // over a restart (the game's clock runs on across one); what it takes off is put on again as
+    // they come back into the game, and its end is looked for every few seconds.
+    const lossKey = (serial: number): string => `skillLoss:${serial}`;
+    const lossUntil = (serial: number): number | undefined => store.get<number>(lossKey(serial));
+    const inSkillLoss = (who: Being | number): boolean =>
+      (lossUntil(typeof who === 'number' ? who : who.serial) ?? 0) > engine.now();
+    /** A third of every skill's base taken (what is trained, not what items and spells add). */
     function loseSkills(who: Being): void {
-      for (const name of engine.skillNames())
-        who.setSkillMod(`faction loss: ${name}`, name, undefined);
       for (const name of engine.skillNames()) {
-        const points = who.skill(name);
+        const points = who.baseSkill(name);
         if (points > 0) who.setSkillMod(`faction loss: ${name}`, name, -points / 3);
       }
     }
-    function skillLoss(who: Being): void {
-      if (inSkillLoss.has(who.serial)) return;
-      inSkillLoss.add(who.serial);
-      loseSkills(who);
-      after(SKILL_LOSS_SECONDS, () => {
-        inSkillLoss.delete(who.serial);
-        const now = shard.being(who.serial);
-        if (now)
-          for (const name of engine.skillNames())
-            now.setSkillMod(`faction loss: ${name}`, name, undefined);
-      });
+    function endSkillLoss(serial: number): void {
+      store.delete(lossKey(serial));
+      const now = shard.being(serial);
+      if (now)
+        for (const name of engine.skillNames())
+          now.setSkillMod(`faction loss: ${name}`, name, undefined);
     }
+    function skillLoss(who: Being): void {
+      if (inSkillLoss(who)) return;
+      const seconds = engine.era.atLeast('sa') ? SKILL_LOSS_SECONDS.sa : SKILL_LOSS_SECONDS.before;
+      store.set(lossKey(who.serial), engine.now() + seconds);
+      loseSkills(who);
+    }
+    every(5, () => {
+      for (const key of store.keys())
+        if (key.startsWith('skillLoss:') && !inSkillLoss(Number(key.slice(10))))
+          endSkillLoss(Number(key.slice(10)));
+    });
+    // From Age of Shadows, one in skill loss learns nothing until it is over.
+    adjust('skillGain', (who) =>
+      engine.era.atLeast('aos') && who.isPlayer && inSkillLoss(who) ? 0 : undefined,
+    );
 
     // ---- kill points wither ----------------------------------------------------------
 
@@ -1492,11 +1548,30 @@ export default system(
       const def = townDef(town);
       const thing = shard.thing(s?.serial ?? 0);
       if (!s || !def || !thing) return;
+      // Still called corrupted while it is being purified.
       thing.rename(
-        s.corrupted
+        s.corrupted !== undefined || s.purificationStart !== undefined
           ? `Corrupted Faction Town Sigil of ${def.name}`
           : `Faction Town Sigil of ${def.name}`,
       );
+    }
+
+    function sigilTooltip(sigil: Thing): { cliloc: number }[] {
+      const town = sigilTown(sigil);
+      const s = town ? sstate(town) : undefined;
+      if (!s) return [];
+      const corruptedBy = s.corrupted !== undefined ? SIGIL_CONTROL[s.corrupted] : undefined;
+      return [
+        { cliloc: corruptedBy ?? 1042256 }, // This sigil is not corrupted.
+        {
+          cliloc:
+            s.corrupting !== undefined && s.corrupting !== s.corrupted
+              ? 1042257 // This sigil is in the process of being corrupted.
+              : s.purificationStart !== undefined
+                ? 1042258 // This sigil has recently been corrupted, and is undergoing purification.
+                : 1042259, // This sigil is not in the process of being corrupted.
+        },
+      ];
     }
 
     function clearCarrier(s: SigilState): void {
@@ -1507,8 +1582,20 @@ export default system(
 
     function returnHome(town: string): void {
       const s = sstate(town);
-      const sigil = shard.thing(s?.serial ?? 0);
-      if (!s || !sigil) return;
+      if (!s) return;
+      let sigil = shard.thing(s.serial);
+      // Carried by one not in the world (the server stopped while they had it, and they have not
+      // come back): it is made afresh at home, and the one they carry is gone as they come back.
+      if (!sigil && s.carrier !== undefined && !shard.being(s.carrier)) {
+        sigil = shard.create('faction sigil', { map: FACET, x: 0, y: 0, z: 0 });
+        if (sigil) {
+          sigil.set('town', town);
+          const def = townDef(town);
+          if (def && sigil.graphic !== def.sigil) engine.setGraphic(sigil, def.sigil);
+          saveS(town, { ...s, serial: sigil.serial });
+        }
+      }
+      if (!sigil) return;
       const home = shard.thing(s.last) ?? monolithAt(`town:${town}`);
       if (home) setOn(town, sigil, home);
       engine.announce('faction.sigil', {
@@ -1527,10 +1614,16 @@ export default system(
         return by.tellCliloc(502703); // You must be standing next to an item to steal it.
       if (!s.placed) return by.tellCliloc(502710);
       if (!f) return by.tellCliloc(1005588); // You must join a faction to do that
-      if (use<{ kind(who: Being): string | undefined }>('disguises')?.kind(by) === 'kit')
-        return by.tellCliloc(1010583); // You cannot steal the sigil while disguised
-      if (by.name !== shard.nameOf(by.serial)) return by.tellCliloc(1010581); // You cannot steal the sigil when you are incognito
-      if (by.body !== 400 && by.body !== 401) return by.tellCliloc(1010582); // You cannot steal the sigil while polymorphed
+      // Not in any guise: by what they are under, not by their body, which an elf's or a gargoyle's is not a human's.
+      const guise = use<{ kind(who: Being): string | undefined }>('disguises')?.kind(by);
+      const formOf = (name: string): string | undefined =>
+        use<{ formOf(who: Being): string | undefined }>(name)?.formOf(by);
+      if (guise === 'incognito' || (guise === undefined && by.name !== shard.nameOf(by.serial)))
+        return by.tellCliloc(1010581); // You cannot steal the sigil when you are incognito
+      if (guise === 'kit') return by.tellCliloc(1010583); // You cannot steal the sigil while disguised
+      if (guise === 'polymorph') return by.tellCliloc(1010582); // You cannot steal the sigil while polymorphed
+      if (formOf('transformations') !== undefined) return by.tellCliloc(1061622); // You cannot steal the sigil while in that form.
+      if (formOf('moves') !== undefined) return by.tellCliloc(1063222); // You cannot steal the sigil while mimicking an animal.
       if (member(by.serial)?.leaving) return by.tellCliloc(1005589); // You are currently quitting a faction and cannot steal the town sigil
       if (isBeingCorrupted(s) && monolithKey(s.last)?.startsWith(`${f}:`))
         return by.tellCliloc(1005590); // You cannot steal your own sigil
@@ -1641,6 +1734,7 @@ export default system(
             else if (s2.graceStart === undefined) s2.graceStart = Date.now();
             delete s2.purificationStart;
             saveS(town, s2);
+            nameSigil(town);
             return engine.announce('faction.sigil', {
               town: townDef(town)?.name ?? town,
               what: 'corrupting',
@@ -1743,11 +1837,27 @@ export default system(
     on('player.disconnect', (data) => carrierGone(Number(data['serial'])));
     onLogout(({ serial }) => carrierGone(serial));
 
+    // A sigil carried by one who is not in the world as the server starts goes home.
+    after(0, () => {
+      for (const town of TOWNS) {
+        const carrier = sstate(town.key)?.carrier;
+        if (carrier !== undefined && !shard.being(carrier)) returnHome(town.key);
+      }
+    });
+
     onLogin((who) => {
+      // A sigil they still carry that is no longer any town's (made afresh at home while they were away) is gone.
+      for (const thing of deepContents(who.pack))
+        if (
+          thing.kind === 'faction sigil' &&
+          !TOWNS.some((t) => sstate(t.key)?.serial === thing.serial)
+        )
+          thing.remove();
       checkLeaving(who);
       joinWithGuild(who);
-      // Skill loss is not shed by leaving the game and coming back.
-      if (inSkillLoss.has(who.serial)) loseSkills(who);
+      // Skill loss is not shed by leaving the game and coming back, nor by a restart.
+      if (inSkillLoss(who)) loseSkills(who);
+      else if (lossUntil(who.serial) !== undefined) endSkillLoss(who.serial);
       // A carrier who left with one is never still carrying it, but put their colour right.
       if (!TOWNS.some((t) => sstate(t.key)?.carrier === who.serial) && who.hue === SIGIL_HUE)
         who.setHue();
@@ -1768,17 +1878,33 @@ export default system(
       return true;
     };
 
-    forbid('equip', (by, thing) => {
+    /**
+     * The faction a thing is an item of, if it is one: an item imbued at a
+     * town's forge or loom is its faction's for three weeks, and then is a
+     * plain item again in its colours (the robe given on joining, a trap's
+     * deed and the like never lapse).
+     */
+    function factionTag(thing: Thing): string | undefined {
       const of = thing.data['faction'];
-      if (typeof of !== 'string' || by.isStaff) return undefined;
+      if (typeof of !== 'string') return undefined;
+      const lapses = thing.data['factionExpires'];
+      if (typeof lapses === 'number' && Date.now() >= lapses) {
+        thing.set('faction', undefined);
+        thing.set('factionExpires', undefined);
+        return undefined;
+      }
+      return of;
+    }
+
+    forbid('equip', (by, thing) => {
+      const of = factionTag(thing);
+      if (of === undefined || by.isStaff) return undefined;
       const mine = member(by.serial)?.faction;
       if (!mine) return refuse(by, 1010371); // You cannot equip a faction item!
       if (mine !== of) return refuse(by, 1010372); // You cannot equip an opposing faction's item!
       const worn = by
         .worn()
-        .filter(
-          ({ thing: t }) => t.data['faction'] !== undefined && t.serial !== thing.serial,
-        ).length;
+        .filter(({ thing: t }) => factionTag(t) !== undefined && t.serial !== thing.serial).length;
       if (worn + 1 > wearableOf(by.serial)) return refuse(by, 1010373); // You do not have enough rank to equip more faction items!
       return undefined;
     });
@@ -1786,7 +1912,7 @@ export default system(
     function offerImbue(thing: Thing, by: Being, fine: boolean, skill: string): void {
       const mine = member(by.serial)?.faction;
       const f = defOf(mine);
-      if (!f || thing.data['faction'] !== undefined) return;
+      if (!f || factionTag(thing) !== undefined) return;
       // A trap's deed is its maker's faction's, in its colour.
       if (
         thing.kind &&
@@ -1816,11 +1942,12 @@ export default system(
           !answer ||
           answer.pressed === 'cancel' ||
           !thing.exists ||
-          thing.data['faction'] !== undefined
+          factionTag(thing) !== undefined
         )
           return;
         if (!paySilver(by, cost.silver)) return by.tellCliloc(1042204); // You do not have enough silver.
         thing.set('faction', f.key);
+        thing.set('factionExpires', Date.now() + IMBUE_LASTS);
         thing.setHue(answer.pressed === 'secondary' ? f.secondary : f.primary);
       });
     }
@@ -2761,6 +2888,7 @@ export default system(
             !by.checkSkill(
               'Detecting Hidden',
               Math.min(1, Math.max(0, (by.skill('Detecting Hidden') - 80) / 20)),
+              trap,
             )
           )
             continue;
@@ -2774,28 +2902,41 @@ export default system(
     }
 
     /** Remove Trap aimed at a faction's trap: true if it was one, whatever came of it. */
+    /**
+     * Remove Trap on a faction trap: a member of another faction with a
+     * removal kit, for silver; or the one who placed it, or their faction's
+     * commander, who need no kit and earn nothing, and from Mondain's Legacy
+     * on take it up without a check of their skills.
+     */
     function disarmTrap(by: Being, thing: Thing): boolean {
       const found = trapOf(thing);
       if (!found) return false;
       const mine = member(by.serial)?.faction;
+      const owner =
+        found.trap.placer === by.serial || fstate(found.faction).commander === by.serial;
       if (!mine) return (void by.tellCliloc(1010538), true); // You may not disarm faction traps unless you are in an opposing faction
-      if (mine === found.faction) return (void by.tellCliloc(1010537), true); // You may not disarm traps set by your own faction!
+      if (mine === found.faction && !owner) return (void by.tellCliloc(1010537), true); // You may not disarm traps set by your own faction!
       const kit = by.pack?.contents().find((t) => t.kind === 'faction trap removal kit');
-      if (!kit) return (void by.tellCliloc(1042530), true); // You must have a trap removal kit at the base level of your pack to disarm a faction trap.
+      if (!owner && !kit) return (void by.tellCliloc(1042530), true); // You must have a trap removal kit at the base level of your pack to disarm a faction trap.
       const odds = (skill: string): number => Math.min(1, Math.max(0, (by.skill(skill) - 80) / 20));
       if (
-        by.checkSkill('Remove Trap', odds('Remove Trap')) &&
-        by.checkSkill('Tinkering', odds('Tinkering'))
+        (owner && engine.era.atLeast('ml')) ||
+        (by.checkSkill('Remove Trap', odds('Remove Trap'), thing) &&
+          by.checkSkill('Tinkering', odds('Tinkering'), thing))
       ) {
         by.tellCliloc(TRAP_KINDS[found.trap.kind]!.disarm);
-        const silver = awardSilver(by, mine, 100);
-        if (silver > 0) by.tellCliloc(1008113, undefined, { args: silver.toLocaleString('en-US') }); // You have been granted faction silver for removing the enemy trap :
+        if (!owner) {
+          const silver = awardSilver(by, mine, 100);
+          if (silver > 0)
+            by.tellCliloc(1008113, undefined, { args: silver.toLocaleString('en-US') }); // You have been granted faction silver for removing the enemy trap :
+        }
         thing.remove();
         saveF(found.faction, {
           ...fstate(found.faction),
           traps: (fstate(found.faction).traps ?? []).filter((t) => t.serial !== thing.serial),
         });
       } else by.tellCliloc(502372); // You fail to disarm the trap... but you don't set it off
+      if (owner || !kit) return true;
       const charges = Number(kit.data['charges'] ?? 25) - 1;
       if (charges <= 0) {
         kit.remove();
@@ -3063,6 +3204,7 @@ export default system(
       useFactionStone,
       useTownStone,
       useSigil,
+      sigilTooltip,
       sellWarHorse,
       guardThink,
       guardHeard,

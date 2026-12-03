@@ -287,6 +287,8 @@ export default item('runic atlas', {
   everyOne: true,
   onCreate(atlas) {
     atlas.set('cliloc', 1156443); // a runic atlas
+    // Blessed, as every runebook is: its owner keeps it through death.
+    atlas.set('blessed', true);
     atlas.set('maxCharges', MAX_CHARGES);
     atlas.set('selected', -1);
   },

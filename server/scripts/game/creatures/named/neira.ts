@@ -22,6 +22,8 @@ import { LAYER, wear } from '../../people/_people.ts';
 const BONE = 0x0f7e;
 
 export default creature('neira', {
+  // A champion, of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'Neira',
   bodies: [401],
   hue: 0x83ec,

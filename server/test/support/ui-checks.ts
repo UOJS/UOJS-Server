@@ -50,6 +50,12 @@ export const KNOWN: readonly ({
     why: "the game's own selection grid: each name's box, 250 wide from 84 right of its button, reaches past the right-hand column's edge; the names do not",
   },
   {
+    component: 'selectList',
+    rule: 'outside',
+    art: 'client',
+    why: "the game's own Select Enchant: its corner items 6880 at -8,170 and 6881 at 192,170 (45 by 24) stand past its 260 by 187 edge, as the game places them",
+  },
+  {
     component: 'optionMenu',
     rule: 'outside',
     why: "the game's own menu of options (a veteran reward's choices, Dawn's Music Box): the boxes of CANCEL (1060051), 450 wide from 45, and of the title, 273 wide from 14, reach past its 273 width; the words do not",
@@ -106,6 +112,92 @@ export const KNOWN: readonly ({
     window: 'hair colour',
     rule: 'overlap',
     why: "the game's own Hair Color Selection: its boxes to tick (210) are 17 apart down each column of shades",
+  },
+  {
+    window: 'hair colour',
+    rule: 'outside',
+    why: "the game's own hair dye windows: the title's box (1011013), 400 wide from 70, and the special dyes' Dye my hair / beard this color! (1011014, 1013007), 300 wide from 235, reach past their edges; the words do not",
+  },
+  {
+    window: 'trade menu',
+    rule: 'outside',
+    why: "the game's own crafting windows: ALTER ITEM (1094726), 250 wide from 304, reaches past the 530 width, and MAKE NOW (1044151), 150 wide from 445 (440 greyed), past the item window's 530; the words do not",
+  },
+  {
+    window: 'trade menu',
+    rule: 'turn-page',
+    why: "the game's own crafting item window: MAKE NOW, greyed for a thing not learnt, is a page button to page 0, which does nothing",
+  },
+  {
+    window: 'trade menu',
+    rule: 'overlap',
+    art: 'client',
+    why: "the game's own crafting window: its round buttons (4005, 22 tall) and item-detail buttons (4011) are 20 apart down each column, the ones at its foot too",
+  },
+  {
+    window: 'bulk order',
+    rule: 'cut-off',
+    art: 'client',
+    why: "the game's own bulk order deed from Time of Legends: Worth ... turn in points and ... bank points (1157301) takes two lines in its box one line tall (300 by 20)",
+  },
+  {
+    window: 'doom ferry',
+    rule: 'cut-off',
+    art: 'client',
+    why: "the game's own Chyloth invitation: Another player has paid Chyloth for your passage (1050047) takes two lines in its box 35 tall (360 by 35)",
+  },
+  {
+    window: 'bazaar stall sign',
+    rule: 'cut-off',
+    art: 'client',
+    why: "the game's own bazaar stall sign: Next Available Stall (1150538, 100 by 18), HIRE COMMODITY BROKER (1150687, 150 by 18) and the recall rune's charge (1150458) take two lines in boxes one line tall",
+  },
+  {
+    window: 'bazaar broker',
+    rule: 'overlap',
+    art: 'client',
+    why: "the game's own commodity broker: each stock row's SELECT (4014), DOWN (252) and UP (250) buttons are 20 apart",
+  },
+  {
+    window: 'bazaar broker',
+    rule: 'contrast',
+    art: 'client',
+    why: "the game's own commodity broker: the picked row and its figures in yellow (0xFFE0) on the light 9300 backing",
+  },
+  {
+    window: 'public moongates',
+    rule: 'overlap',
+    why: "the game's own Pick your destination: each facet's page draws that facet's button (2117) again over page 0's, at the same place",
+  },
+  {
+    window: 'insurance menu',
+    rule: 'outside',
+    why: "the game's own insurance confirmation: the boxes of CANCEL (1060051) and ACCEPT (1073996), 450 wide from 40 and 148, reach past its 240 width; the words do not",
+  },
+  {
+    window: 'ship security',
+    rule: 'overlap',
+    why: "the game's own High Seas security and grant-access windows: their round buttons (0xFA5, 22 tall) are 18 apart",
+  },
+  {
+    window: 'ship security',
+    rule: 'outside',
+    why: "the game's own ship access list: its page arrows at 270,390 and 310,390 reach past the foot of its 320 by 385 frame",
+  },
+  {
+    window: 'house sign',
+    rule: 'outside',
+    why: "the game's own house sign: Okay that is fine (1011277), 355 wide from 200, reaches past its 420 width; the words do not",
+  },
+  {
+    window: 'house sign',
+    rule: 'duplicate-id',
+    why: "the game's own house sign: its sign type pages (4 and 5) each have Okay that is fine as button 18, both standing for the same",
+  },
+  {
+    window: 'murder report',
+    rule: 'outside',
+    why: "the game's own murder report: the box of No (1046363), 300 wide from 400, reaches past its edge; the word does not",
   },
   {
     window: 'cannon',

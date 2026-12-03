@@ -1,4 +1,5 @@
 import { creature, lootPack, poisonBite } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Silk, from Mondain's Legacy on. Goes for people on sight, poisons with its blows (deadly).
@@ -33,5 +34,5 @@ export default creature('silk', {
   poisonImmune: 3,
   sound: 904,
   abilities: [poisonBite({ level: 3, chance: 0.5 })],
-  loot: [...lootPack('ultra rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2)],
 });

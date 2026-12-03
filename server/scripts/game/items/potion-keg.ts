@@ -23,8 +23,12 @@ const BOTTLE = 0x0f0e;
 const MOST = 100;
 
 const potions = (thing: Thing): Potions | undefined => thing.engine.service<Potions>('potions');
-const heldIn = (keg: Thing): number =>
+/** How many potions a keg holds. */
+export const heldIn = (keg: Thing): number =>
   typeof keg.data['held'] === 'number' ? keg.data['held'] : 0;
+/** The kind of potion a keg holds, if it holds any. */
+export const potionIn = (keg: Thing): string | undefined =>
+  heldIn(keg) > 0 && typeof keg.data['potion'] === 'string' ? keg.data['potion'] : undefined;
 
 /** The words for how full a keg is. */
 export function fullness(held: number): number {
@@ -49,13 +53,24 @@ const nameOf = (keg: Thing): string => {
     : 'a specially lined keg for potions';
 };
 
-/** Sets what a keg holds, and so its name and weight. */
-function setHeld(keg: Thing, kind: string | undefined, held: number, by?: Being): void {
+/**
+ * Sets what a keg holds, and so its name and weight: the one way a keg's contents change, for the
+ * keg itself and for whatever else draws on it (a plant watered from one, game/features/plants).
+ */
+export function setHeld(keg: Thing, kind: string | undefined, held: number, by?: Being): void {
   keg.set('held', held > 0 ? held : undefined);
   keg.set('potion', held > 0 ? kind : undefined);
   keg.set('weight', 20 + Math.floor((Math.max(0, Math.min(held, MOST)) * 80) / MOST));
   keg.rename(nameOf(keg));
   by?.refreshStatus();
+}
+
+/** Takes so many potions out of a keg, its name and weight with them. False, and nothing taken, if it holds fewer. */
+export function draw(keg: Thing, amount: number, by?: Being): boolean {
+  const held = heldIn(keg);
+  if (amount <= 0 || held < amount) return false;
+  setHeld(keg, potionIn(keg), held - amount, by);
+  return true;
 }
 
 /** All the empty bottles in a pack, however deep. */

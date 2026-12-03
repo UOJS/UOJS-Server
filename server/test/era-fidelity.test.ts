@@ -623,7 +623,8 @@ describe("the smith's hammer and the sledge hammer: tools always, and from Age o
       });
       s.scripts.use(smith, hammer);
       const words = (s.packets(smith, 0xb0).at(-1)?.toString('latin1') ?? '').replace(/\0/g, '');
-      assert.match(words, /Smelt something/, era);
+      // The game's crafting window, with its SMELT ITEM button (1044259).
+      assert.match(words, / 1044259 /, era);
       const dagger = crafting.recipes('Blacksmithy').find((one) => one.label === 'dagger')!;
       withLuck(0.1, () =>
         crafting.make(being(smith), s.scripts.thing(hammer), 'Blacksmithy', dagger),

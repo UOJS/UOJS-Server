@@ -14,9 +14,10 @@
  * cypresses bark fragments, and brought the sugar canes, which give sacks
  * of sugar ("New Gardening Resources"). Flax, sugar canes and the cocoa tree
  * bear seeds of their own kind; the rest none. Peculiar plants are of no
- * colour but plain. Left out: the bonsai (Samurai Empire's, not built yet),
- * the vanilla plant (Publish 76, High Seas'), the wild tigers' seeds (Time
- * of Legends') and the peculiar poppies' poppy dust (no date found).
+ * colour but plain. The bonsai are Samurai Empire's (BONSAI_KINDS below),
+ * and from Time of Legends the wild tigers carry peculiar seeds too. Left
+ * out: the vanilla plant (Publish 76, High Seas') and the peculiar poppies'
+ * poppy dust (no date found).
  *
  * A plant and its seed keep their kind by its name (`plantType`, "campion
  * flowers") and their colour by its name (`plantHue`, "bright red").

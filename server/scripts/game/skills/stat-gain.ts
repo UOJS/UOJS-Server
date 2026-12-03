@@ -1,7 +1,7 @@
 import { client, system, type Being } from '@uojs/server/scripting';
 
 /**
- * Stats grow with use. Whenever a player's use of a skill set to rise passes
+ * Stats grow with use. Whenever a player's or a pet's use of a skill set to rise passes
  * its roll for a gain, the stats that skill trains may rise, whether or not
  * the skill itself could (a grandmaster's, or one with every point spent, is
  * exercised as any other is). Before Mondain's Legacy, by the old rule: the
@@ -20,6 +20,13 @@ import { client, system, type Being } from '@uojs/server/scripting';
  * stat rises only if another, set to fall, gives a point for it. Each stat
  * waits a moment between gains, half a second by default (a shard may set
  * the fifteen minutes the original rule had).
+ *
+ * A tamed pet's stats grow by the same rules (a summoned creature's do
+ * not): each stat to the same most, with no cap on the three together and
+ * nothing given up for it; its own wait between gains (half a second by
+ * default; the original rule had five minutes). Strength raises its most hit
+ * points with it, a point a point while they are below that most; its
+ * stamina and mana follow its dexterity and intelligence.
  */
 
 /** Each skill's strength, dexterity and intelligence weights, by the skill's number. */
@@ -140,13 +147,14 @@ const ML_STAT_CHANCE = 0.05;
 
 export default system(
   'stat-gain',
-  ({ engine, settings, onSkillExercised, onLogout }) => {
+  ({ engine, settings, onSkillExercised, onLogout, onDeath }) => {
     const mine = settings({
       statMost: {
         label: 'Highest a single stat may rise by use',
         type: 'number',
-        help: '125 in every era, as the game has it.',
-        default: 125,
+        help: "A hundred before Mondain's Legacy, each stat's classic cap, and 125 from it on.",
+        default: 100,
+        byEra: { ml: 125 },
         min: 10,
         max: 250,
       },
@@ -160,7 +168,33 @@ export default system(
         step: 0.5,
         unit: 'seconds',
       },
+      petWaitSeconds: {
+        label: "Wait between gains in one of a pet's stats",
+        help: 'Half a second by default; the original rule was five minutes.',
+        type: 'number',
+        default: 0.5,
+        min: 0,
+        max: 3600,
+        step: 0.5,
+        unit: 'seconds',
+      },
     });
+    /** A tamed pet, whose stats grow by use too: not a summoned creature. */
+    const isPet = (who: Being): boolean =>
+      !who.isPlayer && who.masterSerial !== undefined && !who.summoned;
+
+    /** A pet's stat rises by one: no cap on the three together, nothing given up; strength brings a most hit point with it. */
+    function raisePet(who: Being, stat: Stat): void {
+      const key = `${who.serial}:${stat}`;
+      const now = engine.now();
+      if (now - (last.get(key) ?? -Infinity) < mine.petWaitSeconds) return;
+      const raw = who.rawStats[stat];
+      if (raw >= mine.statMost) return;
+      last.set(key, now);
+      who.setRawStat(stat, raw + 1);
+      if (stat === 'str' && who.hitsMax < mine.statMost) who.setHitsMax(who.hitsMax + 1);
+    }
+
     /** When each player last rose in each stat, by the game clock in seconds. */
     const last = new Map<string, number>();
 
@@ -191,7 +225,9 @@ export default system(
     }
 
     onSkillExercised((who, name) => {
-      if (!who.isPlayer) return;
+      if (!who.isPlayer && !isPet(who)) return;
+      const grow = (target: Being, stat: Stat): void =>
+        target.isPlayer ? raise(target, stat) : raisePet(target, stat);
       const skill = (client.skills as readonly string[]).indexOf(name);
       if (engine.era.atLeast('ml')) {
         const stats = PRIMARY_SECONDARY[skill];
@@ -199,22 +235,26 @@ export default system(
         const [primary, secondary] = stats;
         const up = (stat: Stat): boolean => who.statLocks[stat] === 'up';
         if (up(primary) && up(secondary))
-          return raise(who, Math.floor(Math.random() * 4) === 0 ? secondary : primary);
-        if (up(primary)) return raise(who, primary);
-        if (up(secondary)) return raise(who, secondary);
+          return grow(who, Math.floor(Math.random() * 4) === 0 ? secondary : primary);
+        if (up(primary)) return grow(who, primary);
+        if (up(secondary)) return grow(who, secondary);
         return;
       }
       const weights = WEIGHTS[skill];
       if (!weights) return;
       for (const [i, stat] of STATS.entries()) {
         if (who.statLocks[stat] === 'up' && weights[i]! / 33.3 > Math.random())
-          return raise(who, stat);
+          return grow(who, stat);
       }
     });
-    // Nobody's waits are kept once they have left.
-    onLogout(({ serial }) => {
+    // Nobody's waits are kept once they have left, or a pet once it has died.
+    const forget = ({ serial }: { serial: number }): void => {
       for (const stat of STATS) last.delete(`${serial}:${stat}`);
+    };
+    onLogout(forget);
+    onDeath((victim) => {
+      if (!victim.isPlayer) forget(victim);
     });
   },
-  "Stats grow with use: each use of a skill that passes its roll for a gain, even at the skill's cap, may raise strength, dexterity or intelligence (by the skill's weights before Mondain's Legacy, and from it on now and then the skill's own primary or secondary stat), within the caps and as the stat locks say.",
+  "Stats grow with use, a player's and a tamed pet's: each use of a skill that passes its roll for a gain, even at the skill's cap, may raise strength, dexterity or intelligence (by the skill's weights before Mondain's Legacy, and from it on now and then the skill's own primary or secondary stat), within the caps and as the stat locks say.",
 );

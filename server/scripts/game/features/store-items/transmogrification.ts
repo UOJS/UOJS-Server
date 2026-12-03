@@ -19,8 +19,9 @@ import { Sheet, previews, windowKind } from '../../_ui/index.ts';
  * not the source itself (1159518), nor of another people's wear (1159560);
  * a shield only for a shield, and a light or other thing of that hand only
  * for one (1159558). Convert! (1159497) asks once more (1159502): then the
- * source is gone, the destination has its properties, its name and its
- * resistances added (keeping its own look, colour and blessing), and it may
+ * source is gone, the destination has all that made it what it was (its
+ * properties, name, resistances added, durability and an artifact's own
+ * powers), keeping its own look, colour, blessing and insurance, and it may
  * never again be imbued, reforged or enhanced; the potion is spent.
  *
  * Not followed: the reference's way round (the source taking the
@@ -44,8 +45,20 @@ const SLOTS: Readonly<
   head: { layer: 6, label: 1159569, invalid: 1159559, about: 1159568, hue: 2736 },
   shield: { layer: 2, label: 1159562, invalid: 1159558, about: 1159567, hue: 2732 },
 };
-/** What is moved from the source: its magic, and what names it. */
+/** What makes a thing magical, for the destination that must be free of it. */
 const MAGIC = ['properties', 'skillBonuses', 'slayer', 'slayer2', 'damageKinds'] as const;
+/** What the destination keeps of its own: its blessing, insurance, weight and where it is. */
+const KEPT: ReadonlySet<string> = new Set([
+  'blessed',
+  'cursed',
+  'insured',
+  'weight',
+  'layer',
+  'lockedDown',
+  'secure',
+  'stealable',
+  'stealSlot',
+]);
 const WINDOW = windowKind(0x7e70, import.meta.url, 'the transmogrification potion'),
   CONFIRM = windowKind(0x7e71, import.meta.url, 'a transmogrification confirmed');
 
@@ -252,15 +265,15 @@ const transmogrification = system(
       });
     }
 
-    /** The destination takes the source's magic, name and added resistances. */
+    /**
+     * The destination takes all that makes the source what it is (its magic, name, added
+     * resistances, durability, an artifact's own powers), keeping its own look, blessing,
+     * insurance and place.
+     */
     function transmogrify(source: Thing, destination: Thing): void {
-      for (const key of MAGIC)
-        if (source.data[key] !== undefined) destination.set(key, structuredClone(source.data[key]));
-      if (source.data['resists'] !== undefined)
-        destination.set('resists', { ...(source.data['resists'] as Record<string, number>) });
-      if (source.data['cliloc'] !== undefined) destination.set('cliloc', source.data['cliloc']);
+      for (const [key, value] of Object.entries(source.data))
+        if (!KEPT.has(key) && value !== undefined) destination.set(key, structuredClone(value));
       if (source.givenName) destination.rename(source.givenName);
-      if (source.data['artifact'] === true) destination.set('artifact', true);
       destination.set('transmogrified', true);
     }
 

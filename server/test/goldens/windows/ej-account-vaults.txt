@@ -67,8 +67,8 @@
 {"type":51760,"at":[500,100],"lines":["0","0","19,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158041 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
 
 === Endless Journey's account vaults > a token: redeemed to three, and spent before gold
 { noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158064 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
@@ -101,14 +101,14 @@
 {"type":51760,"at":[500,100],"lines":["0","0","9,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158041 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158053 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
 { resizepic 0 0 9270 420 360 }{ xmfhtmltok 10 10 400 18 0 0 32767 1114513 @#1158005@ }{ page 1 }{ tilepic 20 40 4234 }{ itemproperty #2 }{ tilepic 85 40 7154 }{ itemproperty #3 }
 {"type":51766,"at":[100,100],"lines":[]}
-{ resizepic 0 0 5054 420 162 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmltok 18 44 384 72 1 1 0 1158078 @#1023650	0	1,000@ }{ button 272 124 4023 4025 1 0 1 }{ text 305 128 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
 
 === Endless Journey's account vaults > a winner who cannot carry it: kept three hours, into the pack as room is made, else lost
 { noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
@@ -117,12 +117,12 @@
 {"type":51760,"at":[500,100],"lines":["0","0","9,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158041 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158053 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
-{ resizepic 0 0 5054 420 162 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmltok 18 44 384 72 1 1 0 1158078 @#1023650	0	1,000@ }{ button 272 124 4023 4025 1 0 1 }{ text 305 128 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
 
 === Endless Journey's account vaults > nobody bids: lost; no auction vault free: it waits, and cannot be claimed
 { noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
@@ -131,18 +131,18 @@
 {"type":51760,"at":[500,100],"lines":["0","0","9,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158041 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158053 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
 { noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
 {"type":51763,"at":[120,50],"lines":[]}
 { resizepic 0 0 9300 440 270 }{ xmfhtmltok 10 10 420 18 0 0 0 1114513 @#1157978@ }{ xmfhtmlgumpcolor 10 33 165 18 1157990 0 0 2317 }{ text 185 33 0 0 }{ xmfhtmlgumpcolor 10 51 165 18 1157985 0 0 2317 }{ text 185 51 0 1 }{ xmfhtmlgumpcolor 10 69 165 18 1156044 0 0 2317 }{ text 185 69 0 2 }{ xmfhtmlgumpcolor 10 87 165 18 1156045 0 0 2317 }{ text 185 87 0 3 }{ xmfhtmltok 10 105 420 18 0 0 2317 1158648 @2/14/2026@ }{ button 15 141 4005 4006 1 0 1 }{ tooltip 1157981 }{ xmfhtmlgumpcolor 55 141 360 22 1157979 0 0 2317 }{ button 15 174 4005 4006 1 0 2 }{ tooltip 1157982 }{ xmfhtmlgumpcolor 55 174 360 22 1157980 0 0 2317 }{ button 15 207 4005 4006 1 0 3 }{ xmfhtmlgumpcolor 55 207 360 22 1158143 0 0 2317 }
 {"type":51760,"at":[500,100],"lines":["0","0","8,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}
-{ resizepic 0 0 5054 420 286 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158053 @#1011028@ }{ xmfhtmlgump 18 146 384 18 1158081 0 0 }{ xmfhtmltok 18 168 384 72 1 1 0 1158041 @#1011028@ }{ button 272 248 4023 4025 1 0 1 }{ text 305 252 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @2@ }
+{"type":40264,"at":[490,30],"lines":[]}
 
 === Endless Journey's account vaults > a free vault double-clicked offers it; staff look in any
 { noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
@@ -163,8 +163,8 @@
 {"type":51760,"at":[500,100],"lines":["0","0","4,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}
-{ resizepic 0 0 5054 420 184 }{ htmlgump 18 18 384 18 0 0 0 }{ xmfhtmlgump 18 44 384 18 1158081 0 0 }{ xmfhtmltok 18 66 384 72 1 1 0 1158041 @#1011028@ }{ button 272 146 4023 4025 1 0 1 }{ text 305 150 0 1 }
-{"type":40264,"at":[120,120],"lines":["<CENTER>New Magincia</CENTER>","Mark these read"]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
 
 === Endless Journey's account vaults > an amount answered after stepping away moves nothing; leaving the game ends the moving
 { noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
@@ -190,4 +190,26 @@
 { resizepic 0 0 9300 440 270 }{ xmfhtmltok 10 10 420 18 0 0 0 1114513 @#1157978@ }{ xmfhtmlgumpcolor 10 33 165 18 1157990 0 0 2317 }{ text 185 33 0 0 }{ xmfhtmlgumpcolor 10 51 165 18 1157985 0 0 2317 }{ text 185 51 0 1 }{ xmfhtmlgumpcolor 10 69 165 18 1156044 0 0 2317 }{ text 185 69 0 2 }{ xmfhtmlgumpcolor 10 87 165 18 1156045 0 0 2317 }{ text 185 87 0 3 }{ xmfhtmltok 10 105 420 18 0 0 2317 1158648 @2/14/2026@ }{ button 15 141 4005 4006 1 0 1 }{ tooltip 1157981 }{ xmfhtmlgumpcolor 55 141 360 22 1157979 0 0 2317 }{ button 15 174 4005 4006 1 0 2 }{ tooltip 1157982 }{ xmfhtmlgumpcolor 55 174 360 22 1157980 0 0 2317 }{ button 15 207 4005 4006 1 0 3 }{ xmfhtmlgumpcolor 55 207 360 22 1158143 0 0 2317 }
 {"type":51760,"at":[500,100],"lines":["0","0","4,000","0"]}
 { gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #2 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @2@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
+{"type":51762,"at":[50,100],"lines":[]}
+
+=== Endless Journey's account vaults > a token redeemed, or given by staff, pays a past-due vault before it lapses
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
+{"type":51763,"at":[120,50],"lines":[]}
+{ resizepic 0 0 9300 440 270 }{ xmfhtmltok 10 10 420 18 0 0 0 1114513 @#1157978@ }{ xmfhtmlgumpcolor 10 33 165 18 1157990 0 0 2317 }{ text 185 33 0 0 }{ xmfhtmlgumpcolor 10 51 165 18 1157985 0 0 2317 }{ text 185 51 0 1 }{ xmfhtmlgumpcolor 10 69 165 18 1156044 0 0 2317 }{ text 185 69 0 2 }{ xmfhtmlgumpcolor 10 87 165 18 1156045 0 0 2317 }{ text 185 87 0 3 }{ xmfhtmltok 10 105 420 18 0 0 2317 1158648 @2/14/2026@ }{ button 15 141 4005 4006 1 0 1 }{ tooltip 1157981 }{ xmfhtmlgumpcolor 55 141 360 22 1157979 0 0 2317 }{ button 15 174 4005 4006 1 0 2 }{ tooltip 1157982 }{ xmfhtmlgumpcolor 55 174 360 22 1157980 0 0 2317 }{ button 15 207 4005 4006 1 0 3 }{ xmfhtmlgumpcolor 55 207 360 22 1158143 0 0 2317 }
+{"type":51760,"at":[500,100],"lines":["0","0","0","0"]}
+{ gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
+{"type":51762,"at":[50,100],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+{ resizepic 0 0 9400 164 32 }{ button 7 7 5411 5411 1 0 1 }{ xmfhtmltok 37 7 120 18 0 0 19383 1150425 @1@ }
+{"type":40264,"at":[490,30],"lines":[]}
+
+=== Endless Journey's account vaults > a double-click opens a vault from three tiles, not four
+{ noclose }{ gumppictiled 0 0 348 262 2702 }{ checkertrans 0 0 348 262 }{ xmfhtmlgumpcolor 25 25 200 20 1074974 0 0 32000 }{ xmfhtmlgumpcolor 25 55 300 120 1158063 0 0 32767 }{ radio 25 175 9720 9723 1 1 }{ radio 25 210 9720 9723 0 2 }{ xmfhtmlgumpcolor 60 180 280 20 1074976 0 0 32767 }{ xmfhtmlgumpcolor 60 215 280 20 1074977 0 0 32767 }{ button 265 220 247 248 1 0 2 }
+{"type":51763,"at":[120,50],"lines":[]}
+{ resizepic 0 0 9300 440 270 }{ xmfhtmltok 10 10 420 18 0 0 0 1114513 @#1157978@ }{ xmfhtmlgumpcolor 10 33 165 18 1157990 0 0 2317 }{ text 185 33 0 0 }{ xmfhtmlgumpcolor 10 51 165 18 1157985 0 0 2317 }{ text 185 51 0 1 }{ xmfhtmlgumpcolor 10 69 165 18 1156044 0 0 2317 }{ text 185 69 0 2 }{ xmfhtmlgumpcolor 10 87 165 18 1156045 0 0 2317 }{ text 185 87 0 3 }{ xmfhtmltok 10 105 420 18 0 0 2317 1158648 @2/14/2026@ }{ button 15 141 4005 4006 1 0 1 }{ tooltip 1157981 }{ xmfhtmlgumpcolor 55 141 360 22 1157979 0 0 2317 }{ button 15 174 4005 4006 1 0 2 }{ tooltip 1157982 }{ xmfhtmlgumpcolor 55 174 360 22 1157980 0 0 2317 }{ button 15 207 4005 4006 1 0 3 }{ xmfhtmlgumpcolor 55 207 360 22 1158143 0 0 2317 }
+{"type":51760,"at":[500,100],"lines":["0","0","4,000","0"]}
+{ gumppic 0 0 39922 }{ button 12 15 2352 2352 1 0 1 }{ tilepic 12 15 3650 }{ itemproperty #1 }{ xmfhtmlgump 70 15 200 18 1158649 0 0 }{ xmfhtmltok 70 35 200 18 0 0 0 1157999 @1@ }{ xmfhtmltok 70 55 200 18 0 0 0 1114514 @#1011028@ }{ xmfhtmltok 70 75 200 18 0 0 0 1158647 @1/15/2026@ }{ xmfhtmltok 70 95 200 18 0 0 0 1158648 @2/14/2026@ }
 {"type":51762,"at":[50,100],"lines":[]}

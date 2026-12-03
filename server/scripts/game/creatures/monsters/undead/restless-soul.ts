@@ -24,4 +24,5 @@ export default creature('restless soul', {
   sounds: { idle: 0x107, anger: 0x1bf, death: 0xfd },
   bleedImmune: true,
   loot: [...lootPack('poor')],
+  since: 'aos',
 });

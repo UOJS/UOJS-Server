@@ -56,7 +56,7 @@ export default skill('Inscription', {
             if (!now || empty(now.pages)) return by.tellCliloc(501611);
             if (into.serial === source.serial) return by.tellCliloc(501616); // Cannot copy a book onto itself.
             if (!to.writable) return by.tellCliloc(501614); // Cannot write into that book.
-            if (!by.checkSkill('Inscription', by.skill('Inscription') / 50))
+            if (!by.checkSkill('Inscription', by.skill('Inscription') / 50, source))
               return by.tellCliloc(501617); // You fail to make a copy of the book.
             library.write(into, {
               title: now.title,

@@ -638,6 +638,10 @@ describe('the Void Plague', () => {
     const group = [make(KORPRE, 100), make(KORPRE, 102), make(KORPRE, 104)];
     const alone = make(KORPRE, 200);
     w.s.clock.advance(121 * 60 * 1000);
+    // Away from the killing path they evolve only with a player near: one comes to each.
+    w.s.person(2, 'Watcher', 102, 90);
+    w.s.person(3, 'Wanderer', 200, 90);
+    withLuck(0.5, () => w.s.clock.advance(20_000));
     const evolved = w.s.events.filter((e) => e.type === 'void-plague.evolved');
     assert.equal(evolved.filter((e) => e.data['to'] === 'anlorzen').length, 3);
     assert.ok(evolved.some((e) => e.data['to'] === 'anzuanord' && e.data['x'] === 200));
@@ -664,6 +668,9 @@ describe('the Void Plague', () => {
     assert.equal(back?.kind, KORPRE, 'it is back');
     assert.equal(back.data['voidDue'], due, 'with the same time');
     again.clock.advance(101 * 60 * 1000);
+    // It evolves only with a player near: one comes.
+    again.person(2, 'Wanderer', 200, 90);
+    withLuck(0.5, () => again.clock.advance(20_000));
     assert.ok(
       again.events.some(
         (e) =>

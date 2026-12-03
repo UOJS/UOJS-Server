@@ -47,6 +47,8 @@ function lasting(seconds: number): Pick<ItemScript, 'onCreate' | 'tooltip'> {
   return {
     onCreate(thing) {
       if (typeof thing.data['expires'] !== 'number') thing.set('expires', wallSeconds() + seconds);
+      // Its time runs out wherever it is: on the ground, in a house, on a pack animal.
+      service(thing)?.lasting(thing);
     },
     tooltip(thing) {
       const expires = thing.data['expires'];
@@ -262,12 +264,19 @@ const nexus = [
   named('mechanical component', 1153865, 0x2dd7, {
     hue: 2500,
     lifespan: COMPONENT_LIFESPAN,
-    more: { onUse: (thing, by) => service(thing)?.useComponent(thing, by) },
+    more: {
+      onUse: (thing, by) => service(thing)?.useComponent(thing, by),
+      // Blessed, as every thing that lasts only so long is, but the keys and the punch card.
+      onCreate: (thing) => void thing.set('blessed', true),
+    },
   }),
   named('exotic toolkit', 1153866, 0x1eb9, {
     hue: 2500,
     lifespan: TOOLKIT_LIFESPAN,
-    more: { onUse: (thing, by) => service(thing)?.useToolkit(thing, by) },
+    more: {
+      onUse: (thing, by) => service(thing)?.useToolkit(thing, by),
+      onCreate: (thing) => void thing.set('blessed', true),
+    },
   }),
   named('exodus nexus', 1152442, 19326, {
     more: { onUse: (thing, by) => service(thing)?.useNexus(thing, by) },

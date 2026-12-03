@@ -122,6 +122,23 @@ describe('Britain Commons', () => {
     assert.deepEqual(commons!.staff('dance'), { error: 'There is no "dance": place or remove.' });
   });
 
+  test('taken away by staff, its people stay away over a restart until staff place them again', async () => {
+    const { s, commons } = await world();
+    s.clock.advance(1100);
+    assert.equal(commons!.status().placed, true);
+    commons!.staff('remove');
+    assert.equal(commons!.status().removed, true);
+    const again = s.restart();
+    await again.scripts.load(null);
+    again.clock.advance(61_000);
+    const after = again.world.services.get('britain-commons') as unknown as Commons;
+    assert.equal(after.status().placed, false, 'not placed again of itself');
+    assert.ok(after.status().people.every((p) => !p.standing));
+    assert.match(String(after.staff('place')), /Placed/);
+    assert.equal(after.status().removed, false);
+    assert.equal(after.status().placed, true);
+  });
+
   test('the decoration its hall was built over is gone on Trammel and kept on Felucca, and taken away on coming to the era', async () => {
     const gone = DECORATION_GONE.map(({ x, y }) => [x, y, 0] as [number, number, number]);
     const kept: [number, number, number] = [1466, 1691, 0];

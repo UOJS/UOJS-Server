@@ -101,8 +101,8 @@
 {"type":20563,"at":[3,30],"lines":[]}
 
 === Dark Tides > Mardoth offers life to a ghost who comes near
-{ resizepic 0 0 5054 300 150 }{ htmlgump 20 20 260 60 0 0 0 }{ button 40 100 4005 4007 1 0 1 }{ text 75 101 0 1 }{ button 170 100 4017 4019 1 0 0 }{ text 205 101 0 2 }
-{"type":4097,"at":[120,120],"lines":["Mardoth the Ancient Necromancer can return you to life. Do you wish to be resurrected?","Yes","No"]}
+{ page 0 }{ resizepic 0 0 2600 400 350 }{ xmfhtmlgump 0 20 400 35 1011022 0 0 }{ xmfhtmlgump 50 55 300 140 1011025 1 1 }{ button 200 227 4005 4007 1 0 0 }{ xmfhtmlgump 235 230 110 35 1011012 0 0 }{ button 65 227 4005 4007 1 0 1 }{ xmfhtmlgump 100 230 110 35 1011011 0 0 }
+{"type":4097,"at":[100,0],"lines":[]}
 
 === Dark Tides > cancelled, it may never be taken again; staff take the things away
 { noclose }{ gumppictiled 50 20 400 400 2624 }{ checkertrans 50 20 400 400 }{ gumppic 90 33 9005 }{ xmfhtmlgumpcolor 130 45 270 20 1049010 0 0 32767 }{ gumppictiled 130 65 175 1 9101 }{ gumppic 140 110 1209 }{ xmfhtmlgumpcolor 160 108 250 20 1060095 0 0 10000 }{ xmfhtmlgumpcolor 98 140 312 200 1060094 0 1 24464 }{ radio 85 350 9720 9723 1 1 }{ xmfhtmlgumpcolor 120 356 280 20 1049011 0 0 32767 }{ radio 85 385 9720 9723 0 2 }{ xmfhtmlgumpcolor 120 391 280 20 1049012 0 0 32767 }{ button 340 390 247 248 1 0 1 }{ gumppictiled 50 29 30 390 10460 }{ gumppictiled 34 140 17 279 9263 }{ gumppic 48 135 10411 }{ gumppic -16 285 10402 }{ gumppic 0 10 10421 }{ gumppic 25 0 10420 }{ gumppictiled 83 15 350 15 10250 }{ gumppic 34 419 10306 }{ gumppic 442 419 10304 }{ gumppictiled 51 419 392 17 10101 }{ gumppictiled 415 29 44 390 2605 }{ gumppictiled 415 29 30 390 10460 }{ gumppic 425 0 10441 }{ gumppic 370 50 1417 }{ gumppic 379 60 5557 }

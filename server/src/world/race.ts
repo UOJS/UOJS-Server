@@ -36,7 +36,7 @@ export function hairHueOfRace(hue: number, race: Race): number {
 export function hairFits(itemId: number, race: Race, female: boolean): boolean {
   if (race === 'human')
     return (
-      (female ? itemId !== 0x2046 : itemId !== 0x2048) &&
+      (female ? itemId !== 0x2048 : itemId !== 0x2046) &&
       ((itemId >= 0x203b && itemId <= 0x203d) || (itemId >= 0x2044 && itemId <= 0x204a))
     );
   if (race === 'elf')

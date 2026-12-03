@@ -32,9 +32,8 @@ import {
  *   blows a tenth harder too), the vial takes a tenth off the harm it takes
  *   for ten minutes; either makes it content (1113050). Another may not be
  *   given until the time and the wait after are up (1113051 or 1113049 for a
- *   treat, 1113075 or 1113076 for the vial). Kept while the shard runs: no
- *   creature lives through a restart, so what was fed before one is
- *   forgotten at it.
+ *   treat, 1113075 or 1113076 for the vial). Kept through a restart, as the
+ *   pets themselves are.
  * - The infused alchemist's gem: a point of Alchemy, never past its cap.
  * - The exploding tar potion, thrown up to twelve tiles: a second later every
  *   other one within twenty tiles of where it lands may only walk for a
@@ -403,7 +402,7 @@ export default system(
         if (Math.max(Math.abs(who.x - at.x), Math.abs(who.y - at.y)) > TAR_RADIUS) continue;
         if (!who.isPlayer) continue;
         if (!who.isStaff) {
-          who.tellCliloc(1095151); // You are covered in sticky tar and can only walk!
+          who.tellCliloc(1095151); // Movement slowed.
           const until = engine.now() + TAR_SLOWED;
           slowed.set(who.serial, until);
           if (who.speed !== 'walk') who.setSpeed('walk');
@@ -562,12 +561,12 @@ export default system(
       if (!sa() || at.map !== TER_MUR || engine.placeAt(at)?.name !== 'Underworld') return false;
       if (holds(by, 'something fishy') && Math.random() < 0.1) {
         by.give('red herring', 1) ?? by.drop('red herring', 1);
-        by.tellCliloc(1095047, undefined, { hue: 0x23 }); // You pull a shellfish out of the water, but it doesn't have a rainbow pearl.
+        by.tellCliloc(1095047, undefined, { hue: 0x23 }); // You take the Red Herring and put it into your pack. ...
         return true;
       }
       if (holds(by, 'scraping the bottom') && Math.random() < 0.1) {
         by.give('mud puppy', 1) ?? by.drop('mud puppy', 1);
-        by.tellCliloc(1095064, undefined, { hue: 0x23 });
+        by.tellCliloc(1095064, undefined, { hue: 0x23 }); // You take the Mud Puppy and put it into your pack. ...
         return true;
       }
       return false;

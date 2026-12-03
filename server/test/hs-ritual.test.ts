@@ -322,6 +322,16 @@ describe('The Ritual (High Seas)', () => {
     assert.ok(s.clilocs(hero).includes(1151302));
     const lotus = w.carried(hero, 'pristine crystal lotus');
     assert.ok(lotus?.questItem, 'the lotus, marked for the quest');
+    // One at a time: asked again while carrying it, nothing more.
+    s.say(hero, 'give me the lotus');
+    assert.equal(s.clilocs(hero).filter((n) => n === 1151302).length, 1);
+    // Lost, another is to be had, as the pedestal says.
+    lotus!.remove();
+    s.say(hero, 'I seek the lotus');
+    assert.equal(s.clilocs(hero).at(-1), 1151306, 'You may now retrieve a Pristine Crystal Lotus.');
+    s.say(hero, 'give me the lotus');
+    assert.equal(s.clilocs(hero).filter((n) => n === 1151302).length, 2, 'given again');
+    assert.ok(w.carried(hero, 'pristine crystal lotus')?.questItem);
     handIn(hero, prugyilonus);
     assert.ok(w.carried(hero, 'chronicle of the gargoyle queen ii'));
     assert.ok(w.carried(hero, 'ter mur snowglobe'));

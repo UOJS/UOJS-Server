@@ -35,4 +35,5 @@ export default creature('red solen infiltrator warrior', {
   sounds: { idle: 0xb5, anger: 0xb5, attack: 0x289, hurt: 0xbc, death: 0xe4 },
   loot: [...lootPack('average', 2), ...lootPack('gems', [1, 4])],
   onDeath: solenSpoils(3, 13),
+  since: 'lbr',
 });

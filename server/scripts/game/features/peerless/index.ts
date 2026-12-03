@@ -562,6 +562,9 @@ export default system(
     const inBounds = (def: AltarDef, map: number, who: { map: number; x: number; y: number }) =>
       who.map === map && inRect(def.bounds, who);
     const pets = (): Pets | undefined => use<Pets>('pets');
+    /** Makes what a master calls up, or the master itself, never born a paragon: none of these ever is. */
+    const unborn = <T>(make: () => T): T =>
+      use<{ notBorn<U>(make: () => U): U }>('paragons')?.notBorn(make) ?? make();
     const party = (who: Being): Being[] =>
       use<{ membersOf(who: Being): Being[] }>('parties')?.membersOf(who) ?? [who];
     const sameParty = (a: Being, b: number): boolean =>
@@ -770,14 +773,7 @@ export default system(
       const s = stateOf(id);
       if (bossOf(s)) return undefined;
       const spot = at(def.bossAt, map);
-      // No paragon is ever a peerless master: one made so is made again.
-      let boss: Creature | undefined;
-      for (let i = 0; i < 10; i++) {
-        boss = shard.spawn(def.boss, spot);
-        if (!boss || !boss.boost) break;
-        boss.remove();
-        boss = undefined;
-      }
+      const boss = unborn(() => shard.spawn(def.boss, spot));
       if (!boss) return undefined;
       boss.setHome(spot, 12);
       s.boss = boss.serial;
@@ -966,6 +962,7 @@ export default system(
 
     function slain(boss: Being, corpse: Thing | undefined): void {
       if (corpse) shared(boss, corpse);
+      primer(boss, corpse);
       const id = altarOfBoss(boss);
       if (!id) return;
       const s = stateOf(id);
@@ -1009,11 +1006,36 @@ export default system(
       if (Math.random() < 0.05) drop(SPECIALS[random(SPECIALS.length)]!);
     }
 
+    /**
+     * From Time of Legends (Publish 90) a peerless master gives one mastery primer, to one of those with a right
+     * to its loot, chosen at random: into their pack, or their bank if it is full (1156209). With nobody to give
+     * it to, it lies in the body.
+     */
+    function primer(boss: Being, corpse: Thing | undefined): void {
+      if (!engine.era.atLeast('tol')) return;
+      const masteries = use<{
+        givePrimer(to: Being): Thing | undefined;
+        primerInto?(container: Thing): Thing | undefined;
+      }>('masteries');
+      if (!masteries) return;
+      const rights = (
+        use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(boss) ?? []
+      )
+        .map((serial) => shard.being(serial))
+        .filter((one): one is Being => one !== undefined && one.isPlayer);
+      if (rights.length === 0) {
+        if (corpse) masteries.primerInto?.(corpse);
+        return;
+      }
+      const to = rights[random(rights.length)]!;
+      if (masteries.givePrimer(to)) to.tellCliloc(1156209); // You have received a mastery primer!
+    }
+
     // ---- helpers ---------------------------------------------------------------
 
     function helper(boss: Being, kind: string, spot: Spot, target?: Being): Creature | undefined {
       const where = { map: spot.map ?? boss.map, x: spot.x, y: spot.y, z: spot.z ?? boss.z };
-      const one = shard.spawn(kind, where);
+      const one = unborn(() => shard.spawn(kind, where));
       if (!one) return undefined;
       one.setHome(where, 4);
       if (target) one.attack(target);

@@ -37,11 +37,16 @@ import { poisonSortOf, poisonWith } from '../combat/_poison-sorts.ts';
  * features/holiday-gifts/items.ts): "a mug of coffee". Used, such a mug is sipped at
  * once (1155739), as a mouthful of anything else is drunk.
  *
- * Left out, as of later expansions: milking cows (Mondain's Legacy), wash
- * basins, and buckets, tubs and barrels of water, which no one sells or makes
- * in these eras. Water is
+ * From Endless Journey the Ultima Store's pieces are water too (game/features/store-items): a
+ * metal tub never runs dry, as a trough; a wash basin holds five of water poured into it (only
+ * water goes in, as much as there is room for; it looks full while any is in it) and gives it out
+ * without a word; a decorative wishing well fills an empty vessel to the brim once it is locked
+ * down in a house (1114298 till then). Water drawn from any of them carries no poison.
+ *
+ * Left out, as of later expansions: milking cows (Mondain's Legacy), and
+ * buckets and barrels of water, which no one sells or makes. Water is
  * not had from the sea or a lake or a trough that is part of the map: only
- * from a placed trough (houses' add-ons) or another vessel.
+ * from a placed trough (houses' add-ons), the store's pieces or another vessel.
  *
  * Offered as "beverages".
  */
@@ -178,6 +183,19 @@ export const BEVERAGE_GRAPHICS: ReadonlyMap<number, { vessel: Vessel; drink?: Dr
 
 /** A placed water trough: a source of water that never runs dry. */
 const TROUGHS = span(0x0b41, 0x0b44);
+/** The Ultima Store's metal tub, either way it faces: water that never runs dry, as a trough's. */
+const TUBS = [0xa4e0, 0xa4e2];
+/** The Ultima Store's wash basin, each way it faces: its basin empty, and with water in it. */
+const BASINS: readonly { empty: number; full: number }[] = [
+  { empty: 41645, full: 41647 },
+  { empty: 41652, full: 41654 },
+];
+/** How much water a wash basin holds. */
+const BASIN_MOST = 5;
+const basinOf = (thing: Thing): { empty: number; full: number } | undefined =>
+  BASINS.find((one) => one.empty === thing.graphic || one.full === thing.graphic);
+const basinHeld = (basin: Thing): number =>
+  typeof basin.data['quantity'] === 'number' ? basin.data['quantity'] : 0;
 const BAC: Partial<Record<Drink, number>> = { ale: 1, wine: 2, cider: 3, liquor: 4 };
 const MOST_DRUNK = 60;
 const MOST_QUENCHED = 20;
@@ -300,6 +318,24 @@ export default system(
       to.set('poisonSort', from.data['poisonSort']);
     };
 
+    /** Sets how much water a wash basin holds, and so its look: full while any is in it. */
+    function setBasin(basin: Thing, held: number): void {
+      const looks = basinOf(basin);
+      if (!looks) return;
+      const amount = Math.max(0, Math.min(BASIN_MOST, held));
+      basin.set('quantity', amount > 0 ? amount : undefined);
+      const graphic = amount > 0 ? looks.full : looks.empty;
+      if (basin.graphic !== graphic) basin.engine.setGraphic(basin, graphic);
+    }
+
+    /** Water drawn from a well, a trough, a tub or a basin: whatever poison the vessel had is gone. */
+    function fillWithWater(thing: Thing, amount: number): void {
+      fill(thing, 'water', amount);
+      thing.set('poison', undefined);
+      thing.set('poisoner', undefined);
+      thing.set('poisonSort', undefined);
+    }
+
     function drink(by: Being, thing: Thing, state: BeverageState): void {
       if (by.dead) return;
       const thirst = thirstOf(by);
@@ -336,6 +372,17 @@ export default system(
         const moved = Math.min(theirs.vessel.most, state.quantity);
         fill(into, state.drink, moved);
         carryPoison(thing, into);
+        fill(thing, state.drink, state.quantity - moved);
+        return by.sound(0x4e);
+      }
+      // Water poured into a wash basin, as much as it has room for; nothing else goes in it.
+      if (into && basinOf(into)) {
+        if (!reachable(by, into, true)) return;
+        const room = BASIN_MOST - basinHeld(into);
+        if (room <= 0) return by.tellCliloc(500848); // Couldn't pour it there.  It was already full.
+        if (state.drink !== 'water') return by.tellCliloc(500846); // Can't pour it there.
+        const moved = Math.min(room, state.quantity);
+        setBasin(into, basinHeld(into) + moved);
         fill(thing, state.drink, state.quantity - moved);
         return by.sound(0x4e);
       }
@@ -379,16 +426,32 @@ export default system(
         fill(from, theirs.drink, theirs.quantity - moved);
         return;
       }
-      if (!TROUGHS.includes(from.graphic)) return;
+      // A decorative wishing well (the Ultima Store's Farm Set) fills it to the brim, once locked down in a house.
+      if (from.kind === 'decorative wishing well') {
+        if (from.data['lockedDown'] === undefined || !from.engine.inHouse(from))
+          return by.tellCliloc(1114298); // This must be locked down in order to use it.
+        fillWithWater(thing, state.vessel.most);
+        return by.tellCliloc(1010089); // You fill the container with water.
+      }
+      const basin = basinOf(from);
+      const tub = TUBS.includes(from.graphic);
+      if (!TROUGHS.includes(from.graphic) && !tub && !basin) return;
+      // A wash basin with nothing in it gives nothing, and says nothing.
+      if (basin && basinHeld(from) <= 0) return;
       const at = from.spot;
       if (!at || from.map !== by.map || by.distanceTo(at) > 2 || !by.lineTo(from))
         return by.tellCliloc(1019045, by); // I can't reach that.
-      // A trough has five hundred in it, and never fewer.
-      fill(thing, 'water', state.vessel.most);
-      thing.set('poison', undefined);
-      thing.set('poisoner', undefined);
-      thing.set('poisonSort', undefined);
+      if (basin) {
+        // A basin gives what it holds, as much as the vessel takes, without a word.
+        const moved = Math.min(state.vessel.most, basinHeld(from));
+        fillWithWater(thing, moved);
+        setBasin(from, basinHeld(from) - moved);
+        return;
+      }
+      // A trough or a metal tub has five hundred in it, and never fewer.
+      fillWithWater(thing, state.vessel.most);
       by.tellCliloc(1010089); // You fill the container with water.
+      if (tub) return;
       // From Endless Journey, the troughs of the camp before Khaldun give Caddellite infused water while its event runs (game/features/treasures-of-khaldun/index.ts).
       service<{ troughFilled(by: Being, vessel: Thing, trough: Thing): void }>(
         'treasures-of-khaldun',

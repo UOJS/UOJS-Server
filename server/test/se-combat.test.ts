@@ -424,7 +424,11 @@ describe("Samurai Empire's weapon special moves", () => {
     const b = fighter(2, 31, undefined, {});
     const c = fighter(3, 32, undefined, {});
     const far = fighter(4, 35, undefined, {});
-    for (const m of [b, c, far]) m.hits = m.hitsMax = 500;
+    // Criminals, whom the whirl may strike (an innocent bystander is spared).
+    for (const m of [b, c, far]) {
+      m.hits = m.hitsMax = 500;
+      being(m).setCriminal(true);
+    }
     specials.choose(being(a), FRENZIED_WHIRLWIND);
     swing(a, b);
     // Fencing and Ninjitsu make two hundred: 30 - 5.

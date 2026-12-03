@@ -13,6 +13,7 @@ import {
   creepingDeath,
   fiendishCalling,
   howlOfTheLich,
+  lichStruck,
   markOfOne,
   meteors,
   primevalLich,
@@ -201,15 +202,29 @@ describe("Stygian Abyss's champion spawns of Felucca", () => {
     assert.equal(hero.hits, 800, 'three fifths of their health in cold, at most 200');
     hero.hits = 1000;
     assert.equal(creepingDeath(lich), 1);
-    const dwellers = being(hero)
-      .nearby(3)
-      .filter((one) => one.kind === 'shadowdweller');
-    assert.ok(dwellers.length > 0, 'a shadow dweller beside the one struck');
+    const dwellersNear = (): Creature[] =>
+      lich.nearby(4).filter((one) => one.kind === 'shadowdweller') as Creature[];
+    assert.equal(dwellersNear().length, 0, 'its lightning calls none');
+    // Struck by a blow or a spell, one time in twenty: two or three about it, after the one who struck.
+    withLuck(0.5, () => lichStruck(lich, 'got melee attack', being(hero)));
+    assert.equal(dwellersNear().length, 0, 'not every time');
+    withLuck(0, () => lichStruck(lich, 'damaged by spell', being(hero)));
+    const dwellers = dwellersNear();
+    assert.ok(dwellers.length >= 2 && dwellers.length <= 3, `${dwellers.length} dwellers`);
     assert.ok(
-      dwellers.every((one) => (one as Creature).passing),
+      dwellers.every((one) => one.passing),
       'of the fight: gone at a restart',
     );
     for (const one of dwellers) engine.remove(one);
+    // Its touch is tried as it thinks, though it lands no blow: within eight tiles.
+    const mage = person(2, 6009, 1000, 0, { [skillId('Magery')]: 100 });
+    const magery = (): number => being(mage).skill('Magery');
+    withLuck(0, () => primevalLich().think!(lich, being(mage)));
+    assert.equal(magery(), 100, 'not from nine tiles');
+    s.world.relocate(mage, { x: 6008, y: 1000, z: 0, map: 0 });
+    withLuck(0, () => primevalLich().think!(lich, being(mage)));
+    assert.ok(magery() < 100, 'drained as it thinks');
+    s.world.relocate(mage, { x: 6008, y: 1030, z: 0, map: 0 });
     // Struck from afar, it pulls them to its side.
     s.world.relocate(hero, { x: 6008, y: 1000, z: 0, map: 0 });
     assert.equal(teleportTaunt(lich, being(hero)), true);

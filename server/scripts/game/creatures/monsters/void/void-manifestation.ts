@@ -1,7 +1,9 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 
 /**
- * A void manifestation, from Stygian Abyss on. Goes for people on sight, casts spells.
+ * A void manifestation, from Stygian Abyss on. Goes for people on sight, casts spells: as a mage
+ * and as a mystic by turns, and in a fight, with more than forty mana, a Rising Colossus at its
+ * side every thirty seconds at most.
  * No poison harms it.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
@@ -45,4 +47,25 @@ export default creature('void manifestation', {
     ...lootPack('medium scrolls', 2),
     ...lootPack('high scrolls', 3),
   ],
+  onThink(self) {
+    if (!self.target || self.casting || self.mana <= 40) return;
+    if (!self.ready('rising colossus', 30)) return;
+    // At its side: the first open tile about it.
+    for (const [dx, dy] of [
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+      [0, -1],
+      [1, 1],
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+    ] as const) {
+      const spot = { map: self.map, x: self.x + dx, y: self.y + dy };
+      const z = self.engine.standableZ(spot);
+      if (z === undefined) continue;
+      self.cast('Rising Colossus', { at: { ...spot, z }, free: true });
+      return;
+    }
+  },
 });

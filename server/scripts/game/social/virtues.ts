@@ -26,7 +26,8 @@ import type { EndlessAccounts } from './endless-accounts.ts';
  * virtue is not active yet.", 1052066).
  *
  * Each virtue is a sum of points: from 4,000 one is a Seeker, from 10,000 a
- * Follower, and at the top (21,000; 22,000 for Sacrifice) a Knight. The
+ * Follower and from 20,000 a Knight; a sum goes no higher than 21,000
+ * (22,000 for Sacrifice, 20,000 for Honor). The
  * client's virtue window, from the paperdoll, shows them in their colours,
  * and a virtue is used by clicking its picture.
  *
@@ -40,11 +41,13 @@ import type { EndlessAccounts } from './endless-accounts.ts';
  *   player on Felucca who accepts; whenever the protected is dealt a scroll
  *   of power by a champion or the Harrower, the protector may be dealt one
  *   too: three in five for a Seeker, four in five a Follower, always a
- *   Knight.
+ *   Knight. The protection is kept with the protected, through logging out
+ *   and restarts, until they choose "Cancel Protection" on their own menu,
+ *   which tells both it has ended.
  * - Compassion: earned by bringing an escort safe to where it was bound
  *   (game/quests/escorts.ts): two hundred points, four hundred for a
- *   prisoner freed from a camp; at most five times a day (from the first of
- *   them), and not past a Knight's. It is not used from the virtue window
+ *   prisoner freed from a camp; at most five times, then not again until a
+ *   day after the last of them, and not past the top. It is not used from the virtue window
  *   ("This virtue is not activated through the virtue menu."): Compassion
  *   does nothing more before Mondain's Legacy.
  * - Sacrifice: a player of fame 2,500 or more may set free a lich, succubus,
@@ -95,7 +98,8 @@ import type { EndlessAccounts } from './endless-accounts.ts';
  *   a Seeker embraces a pet with Humility for 3,200 points: for twenty
  *   minutes it has 10, 20 or 30 Hit Point Regeneration by the path (the
  *   path's before the points are spent), glows now and then, and its master
- *   has the icon 0x469 with its name and bonus.
+ *   has the icon 0x469 with its name and bonus. It ends early when its
+ *   master leaves the game, as everyone does at a restart.
  * - Spirituality (from Time of Legends on, Publish 90): earned by healing
  *   another player (bandages, Heal, Greater Heal, Close Wounds, Gift of
  *   Renewal, Cleansing Winds), as much as was healed and fifty at most, and
@@ -113,7 +117,9 @@ import type { EndlessAccounts } from './endless-accounts.ts';
  * Honesty without a word as Compassion. The same publish raised "the total
  * virtue point cap" so that a Knight's path is easier to keep, and had
  * skills spend virtue; its notes give no numbers for either, and the caps
- * stand as they were. Murderers cannot invoke a virtue.
+ * stand as they were. Murderers cannot invoke a virtue. A virtue's cursor
+ * reaches only what is in sight, and so far: Valor and Justice fourteen
+ * tiles, Sacrifice eight, Humility and Spirituality ten (Honor twelve).
  *
  * From Endless Journey an Endless Journey account neither uses Justice, gains
  * it, nor protects or is protected by it (Publish 99; endless-accounts.ts):
@@ -342,6 +348,8 @@ export interface Virtues {
   ): boolean;
   /** Takes from a virtue; true if there was any. */
   spend(who: Being, virtue: Virtue, amount: number): boolean;
+  /** What one's own context menu offers of the virtues: "Cancel Protection" to one protected by Justice. */
+  menu(viewer: Being, target: Being): { cliloc: number; range: number; run: () => void }[];
   /** Those protecting someone by Justice who would be dealt a scroll beside them, by their chances; with `near` (the champion that fell), only a protector within a hundred tiles of it. */
   justiceBonus(recipient: Being, near?: Being): Being[];
   /** What the panel shows: each virtue's points and path; from Time of Legends the Humility Hunt, the Spirituality shield on them and the pets they embraced. */
@@ -497,6 +505,31 @@ export default system(
     onLogin(atrophy);
     every(3600, () => shard.players().forEach(atrophy));
 
+    /**
+     * Whether what a virtue's cursor picked is within its reach and in sight, as the client's
+     * cursors ask: "That is too far away." or "Target can not be seen." if not.
+     */
+    function inReach(by: Being, at: Being | Thing, range: number): boolean {
+      const spot =
+        'isPlayer' in at
+          ? { map: at.map, x: at.x, y: at.y, z: at.z }
+          : at.spot && at.map !== undefined
+            ? { map: at.map, ...at.spot }
+            : undefined;
+      if (!spot || spot.map !== by.map || by.distanceTo(spot) > range) {
+        by.tellCliloc(500446); // That is too far away.
+        return false;
+      }
+      const seen =
+        'isPlayer' in at
+          ? at.is(by) || by.canSee(at)
+          : engine.lineOfSight({ map: by.map, x: by.x, y: by.y, z: by.z }, spot);
+      if (!seen) by.tellCliloc(500237); // Target can not be seen.
+      return seen;
+    }
+    /** How far each virtue's cursor reaches. */
+    const REACH = { valor: 14, justice: 14, sacrifice: 8, humility: 10, spirituality: 10 } as const;
+
     // ---- Valor -----------------------------------------------------------------------
 
     function useValor(by: Being): void {
@@ -505,6 +538,7 @@ export default system(
       by.pickThen(
         (picked) => {
           const idol = picked?.thing;
+          if (idol && !inReach(by, idol, REACH.valor)) return;
           const spawns = use<{
             challenge(by: Being, idol: Thing, valor: number, knight: boolean): number | undefined;
           }>('champion-spawns');
@@ -525,13 +559,38 @@ export default system(
 
     // ---- Justice ---------------------------------------------------------------------
 
-    /** Who protects whom, by serial: the protected, then their protector. */
-    const protectedBy = new Map<number, number>();
+    /**
+     * Who protects someone: kept with the protected, through their logging out and restarts, until
+     * they cancel it from their own menu. A protector may protect more than one.
+     */
+    const PROTECTOR = 'justiceProtector';
+    const protectorOf = (who: Being): number | undefined => {
+      const serial = who.saved[PROTECTOR];
+      return typeof serial === 'number' ? serial : undefined;
+    };
     const offering = new Set<number>();
     const refusedUntil = new Map<number, number>();
     /** Until when one who has gained Justice for a murderer's death gains none for another. */
     const nextJustice = new Map<number, number>();
-    const protecting = (who: Being): boolean => [...protectedBy.values()].includes(who.serial);
+
+    /** "Cancel Protection" on one's own menu: the protection ends, and both are told. */
+    function cancelProtection(who: Being): void {
+      const protector = protectorOf(who);
+      if (protector === undefined) return;
+      who.save(PROTECTOR, undefined);
+      const args = `${who.name}\t${shard.nameOf(protector) ?? ''}`;
+      // The protective relationship between ~1_PLAYER1~ and ~2_PLAYER2~ has been ended.
+      shard.being(protector)?.tellCliloc(1049371, undefined, { args });
+      who.tellCliloc(1049371, undefined, { args });
+    }
+    /** What one's own menu offers of the virtues: Cancel Protection, to one protected. */
+    function menu(
+      viewer: Being,
+      target: Being,
+    ): { cliloc: number; range: number; run: () => void }[] {
+      if (!viewer.is(target) || protectorOf(viewer) === undefined) return [];
+      return [{ cliloc: 3006157, range: 0, run: () => cancelProtection(viewer) }]; // Cancel Protection
+    }
 
     function useJustice(by: Being): void {
       if (by.dead) return;
@@ -542,13 +601,14 @@ export default system(
       by.pickThen(
         (picked) => {
           const target = picked?.being;
+          if (target && !inReach(by, target, REACH.justice)) return;
           const again = justiceProblem(by);
           if (again) return by.tellCliloc(again);
           if (!target || !target.isPlayer) return by.tellCliloc(1049678); // Only players can be protected.
           if (endless(target)) return by.tellCliloc(1111861); // Endless Journey account players cannot be protected by another player.
           if (target.map !== 0) return by.tellCliloc(1049372); // You cannot use this ability here.
           if (target.is(by) || target.criminal || target.murderer) return by.tellCliloc(1049436); // That player cannot be protected.
-          if (protectedBy.has(target.serial) || offering.has(target.serial))
+          if (protectorOf(target) !== undefined || offering.has(target.serial))
             return by.tellCliloc(1049369); // You cannot protect that player right now.
           offering.add(target.serial);
           protectionOffer(by.name).showThen(target, (answer) => {
@@ -566,10 +626,10 @@ export default system(
               target.map !== 0 ||
               target.criminal ||
               target.murderer ||
-              protectedBy.has(target.serial)
+              protectorOf(target) !== undefined
             )
               return by.tellCliloc(1049369);
-            protectedBy.set(target.serial, by.serial);
+            target.save(PROTECTOR, by.serial);
             target.tellCliloc(1049451, undefined, { args }); // You are now being protected by ~1_NAME~.
             by.tellCliloc(1049452, undefined, { args }); // You are now protecting ~2_NAME~.
           });
@@ -581,20 +641,17 @@ export default system(
 
     function justiceProblem(by: Being): number | undefined {
       if (level(by, 'justice') < 1) return 1049610; // You must reach the first path in this virtue to invoke it.
-      if (engine.now() < (refusedUntil.get(by.serial) ?? 0) || protecting(by)) return 1049370; // You must wait a while before offering your protection again.
-      if (protectedBy.has(by.serial)) return 1049542; // You cannot protect someone while being protected.
+      if (engine.now() < (refusedUntil.get(by.serial) ?? 0)) return 1049370; // You must wait a while before offering your protection again.
+      if (protectorOf(by) !== undefined) return 1049542; // You cannot protect someone while being protected.
       if (by.map !== 0) return 1049372; // You cannot use this ability here.
       return undefined;
     }
 
-    // Protection ends when either leaves the game, and an offer they had not answered is no longer in the way of another.
+    // An offer they had not answered is no longer in the way of another once they leave; protection outlasts it.
     onLogout(({ serial }) => {
       offering.delete(serial);
       if ((refusedUntil.get(serial) ?? 0) <= engine.now()) refusedUntil.delete(serial);
       if ((nextJustice.get(serial) ?? 0) <= engine.now()) nextJustice.delete(serial);
-      protectedBy.delete(serial);
-      for (const [protectee, protector] of protectedBy)
-        if (protector === serial) protectedBy.delete(protectee);
     });
 
     /** The regions of the map for Justice: Felucca's mainland, its dungeons and the lost lands are each apart. */
@@ -602,7 +659,7 @@ export default system(
       who.map >= 2 ? 0 : who.x < 5120 ? 0 : who.y < 2304 ? 1 : 2;
     // A champion's scroll goes to a protector only within a hundred tiles of the champion; the Harrower's asks no such thing.
     function justiceBonus(recipient: Being, near?: Being): Being[] {
-      const protector = shard.being(protectedBy.get(recipient.serial) ?? 0);
+      const protector = shard.being(protectorOf(recipient) ?? 0);
       if (
         !protector ||
         endless(protector) ||
@@ -649,7 +706,7 @@ export default system(
       by.pickThen(
         (picked) => {
           const target = picked?.being as Creature | undefined;
-          if (!target) return;
+          if (!target || !inReach(by, target, REACH.sacrifice)) return;
           if (!SACRIFICEABLE.has(target.kind.replace(/ /g, '')) || target.master || target.summoned)
             return by.tellCliloc(1052014); // You cannot sacrifice your fame for that creature.
           if ((target.hits * 100) / Math.max(1, target.hitsMax) < 90) return by.tellCliloc(1052013); // You cannot sacrifice for this monster because it is too damaged.
@@ -661,7 +718,7 @@ export default system(
             return by.tellCliloc(1052016); // You must wait approximately one day before sacrificing again.
           const gain = mine < 5000 ? 500 : mine < 10000 ? 1000 : 2000;
           fame()?.awardFame(by, -mine, false);
-          by.tellCliloc(1052009, target); // I have seen the error of my ways!
+          target.sayCliloc(1052009, { hue: 0x3b2 }); // I have seen the error of my ways!
           by.tellCliloc(1052010); // You have set the creature free.
           after(1, () => shard.being(target.serial) && engine.remove(target));
           by.save('lastSacrifice', Date.now());
@@ -682,11 +739,23 @@ export default system(
           return;
         if (!engine.resurrect(by)) return;
         by.save('resurrections', Number(by.saved['resurrections'] ?? 0) - 1);
-        // What lies on one's corpse comes back to the pack.
-        const corpse = shard
-          .thingsAt({ map: by.map, x: by.x, y: by.y, z: by.z })
-          .find((thing) => engine.corpseOf(thing)?.owner === by.serial);
-        if (corpse && by.pack) for (const thing of corpse.contents()) thing.putIn(by.pack);
+        // What lies on one's last corpse, wherever it lies, comes back to the pack: all that can
+        // be moved, but the hair and beard laid on it.
+        let corpse: Thing | undefined;
+        let died = -Infinity;
+        for (const one of engine.corpses()) {
+          const kept = engine.corpseOf(one);
+          if (kept?.owner === by.serial && kept.died > died) [corpse, died] = [one, kept.died];
+        }
+        if (!corpse || !by.pack) return;
+        const HAIR = new Set<number>([client.layers.hair, client.layers.facialHair]);
+        const hair = new Set(
+          (engine.corpseOf(corpse)?.worn ?? [])
+            .filter((one) => HAIR.has(one.layer))
+            .map((one) => one.serial),
+        );
+        for (const thing of corpse.contents())
+          if (thing.movable && !hair.has(thing.serial)) thing.putIn(by.pack);
       });
     }
 
@@ -1176,6 +1245,14 @@ export default system(
       if (tell) user.tellCliloc(1155823, user); // *Your pet's power returns to normal*
     }
 
+    /**
+     * An embrace a pet carries that this server is not keeping (one from before a restart, whose
+     * embracer has left the game as everyone does at a restart): lifted, as a logout lifts it.
+     */
+    function staleEmbrace(pet: Being): void {
+      if (pet.data[EMBRACE] !== undefined && !embraced.has(pet.serial)) delete pet.data[EMBRACE];
+    }
+
     /** Embrace Humility: a pet's hit points come back faster for twenty minutes, by the path, for some of the virtue. */
     function useHumility(by: Being): void {
       if (level(by, 'humility') < 1) return by.tellCliloc(1155812); // You must be at least a Seeker of Humility to Invoke this ability.
@@ -1184,10 +1261,12 @@ export default system(
       by.pickThen(
         (picked) => {
           const pet = picked?.being;
+          if (pet && !inReach(by, pet, REACH.humility)) return;
           if (!pet || pet.isPlayer || pet.masterSerial === undefined) return by.tellCliloc(1155813); // You can only embrace your Humility on a pet.
           if (pet.dead) return by.tellCliloc(1155815); // You cannot embrace Humility on the dead!
           const path = level(by, 'humility');
           if (path < 1) return by.tellCliloc(1155812);
+          staleEmbrace(pet);
           if (embraced.has(pet.serial)) return by.tellCliloc(1156047); // That pet has already embraced Humility.
           // The bonus is the path's before the virtue is spent on it.
           const regen = HUMILITY.regen[path - 1]!;
@@ -1195,7 +1274,8 @@ export default system(
           by.tellCliloc(1155818); // You have lost some Humility.
           const until = engine.now() + HUMILITY.embraceSeconds;
           embraced.set(pet.serial, { by: by.serial, regen, until });
-          pet.data[EMBRACE] = { regenHits: regen };
+          // Its end goes with it, so a restart that loses the timer below does not leave it on for good.
+          pet.data[EMBRACE] = { regenHits: regen, ends: until, by: by.serial };
           by.tellCliloc(1155819, by, { hue: 1150 }); // *Your pet surges with the power of your Humility!*
           engine.glow(pet, 0x373a, 10, 16, 0);
           icons()?.show(by, 'humility', {
@@ -1215,6 +1295,34 @@ export default system(
         { ground: false },
       );
     }
+    // As the server starts or its scripts are read again, the embraces the pets carry are taken up
+    // again where their embracer is still in the game (a reload), with the time they have left, and
+    // lifted where not: everyone has left the game at a restart, and leaving ends an embrace.
+    after(0, () => {
+      const now = engine.now();
+      for (const pet of engine.creatures()) {
+        const laid = pet.data[EMBRACE] as
+          { regenHits?: unknown; ends?: unknown; by?: unknown } | undefined;
+        if (laid === undefined || embraced.has(pet.serial)) continue;
+        const user = typeof laid.by === 'number' ? shard.being(laid.by) : undefined;
+        const until = typeof laid.ends === 'number' ? laid.ends : 0;
+        if (!user?.isPlayer || until <= now || typeof laid.regenHits !== 'number') {
+          delete pet.data[EMBRACE];
+          continue;
+        }
+        embraced.set(pet.serial, { by: user.serial, regen: laid.regenHits, until });
+        after(until - now, () => {
+          if (embraced.get(pet.serial)?.until === until) unembrace(pet.serial, true);
+        });
+      }
+    });
+    // A pet away while its master was (in the stables, from Samurai Empire on) comes back with them,
+    // and with any embrace it carried from before a restart lifted.
+    onLogin((who) => {
+      after(0, () => {
+        for (const pet of pets()?.petsOf(who) ?? []) staleEmbrace(pet);
+      });
+    });
     // Pets embraced so are seen to be.
     every(3, () => {
       for (const serial of embraced.keys()) {
@@ -1252,6 +1360,7 @@ export default system(
       by.pickThen(
         (picked) => {
           const target = picked?.being;
+          if (target && !inReach(by, target, REACH.spirituality)) return;
           const path = level(by, 'spirituality');
           if (path < 1) return by.tellCliloc(1155829);
           if (!target) return by.tellCliloc(1155837); // You can only embrace players and pets with Spirituality.
@@ -1368,6 +1477,7 @@ export default system(
 
     provide('virtues', {
       of,
+      menu,
       setPoints,
       points,
       level,

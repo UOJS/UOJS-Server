@@ -31,4 +31,5 @@ export default creature('agapite elemental', {
   sound: 268,
   dispels: true,
   loot: [...lootPack('average'), ...lootPack('gems', 2), { item: 'agapite ore', amount: 2 }],
+  since: 'uor',
 });

@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Master Mikael, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -34,6 +35,7 @@ export default creature('master mikael', {
   sound: 451,
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 2),
     ...lootPack('medium scrolls', 2),
     ...lootPack('high scrolls', 2),

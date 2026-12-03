@@ -127,13 +127,12 @@ import { propertyOf } from '../items/_properties.ts';
  *   cook's, the powder charges a tailor's, the ammunition and the cannons'
  *   deeds a smith's, the ramrod, the swab and matches a tinker's.
  *
- * ServUO is not followed where its cannons err: its flame and frost shot
- * could not be loaded at all; its menu's Load skipped the ramrod and the
- * charge; what was unloaded fell to the ground in place of the pack; taking
- * the fuse out claimed the cannon must be unloaded first; a sea beast took
- * seventy-five times a ball's whole harm (375,000 from a light ball), where
- * here it takes what a hull would; and a mended cannon's percentage was told
- * with its share mended added to it.
+ * Some of it is easy to get wrong, and is done as the game does: flame and
+ * frost shot load as any other ammunition; the menu's Load takes the ramrod
+ * and the charge too; what is unloaded goes to the pack, not the ground;
+ * taking the fuse out does not ask for the cannon to be unloaded first; a
+ * sea beast takes what a hull would from a ball (not seventy-five times its
+ * whole harm); and a mended cannon's percentage is told as it now stands.
  *
  * **Endless Journey** (Publish 104, Rising Tide, 19 March 2019) reworked
  * them, and from it these are the rules:
@@ -150,7 +149,7 @@ import { propertyOf } from '../items/_properties.ts';
  * - **PREP and FIRE.** Opened by its crew from aboard and within two tiles,
  *   its window has PREP, or once it is ready UNLOAD and FIRE. PREP readies it
  *   with a ramrod from the pack (four seconds, 1149641), then charges, loads
- *   and primes it from the magazine, each in its step's time (1116014, 1158933
+ *   and primes it from the magazine, each in its step's time (1116014, 1158932
  *   and 1158939 where the magazine lacks one), on through every step while
  *   its worker is aboard: one who leaves the ship stops it (1149675 to
  *   1149678; the crew aboard are told, 1116052 to 1116054), and PREP resumes
@@ -1581,7 +1580,7 @@ export default system(
             step === 'charge'
               ? [1116014, 1149665] // The magazine does not have a powder charge to charge this cannon with. / Need powder charge.
               : step === 'load'
-                ? [1158933, 1158933] // The magazine does not have ammo to load this cannon with.
+                ? [1158932, 1158933] // The magazine does not have ammo to load this cannon with. / Need ammo.
                 : [1158939, 1149661]; // The magazine does not have a fuse to prime the cannon with. / You need fuse.
           act(cannon, by, logged);
           by.tellCliloc(said);
@@ -2072,8 +2071,10 @@ export default system(
     // ---- when the server starts ---------------------------------------------------------
 
     // What is kept of a ship's cannons that are gone, or of a ship that is, is let go.
+    // Ships are the boats system's to know: without it (turned off, or failed to start) no ship's cannons are let go.
+    const shipsKnown = boats();
     for (const ship of allShips()) {
-      if (!boats()?.shipInfo(ship)) {
+      if (shipsKnown && !shipsKnown.shipInfo(ship)) {
         for (const cannon of cannonsOf(ship)) cannon.remove();
         store.delete(`ship:${ship}`);
         continue;

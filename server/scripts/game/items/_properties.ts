@@ -344,6 +344,16 @@ export const PROPERTIES: readonly PropertyInfo[] = [
   of(
     'ml',
     p(
+      'lowerAmmoCost',
+      'Lower Ammo Cost',
+      1075208,
+      100,
+      "From Mondain's Legacy on, all worn together, while a quiver is worn: the chance in a hundred that a shot takes no arrow or bolt, so long as there is one to shoot (the Runed Driftwood Bow's 15, the Quiver of Infinity's 20).",
+    ),
+  ),
+  of(
+    'ml',
+    p(
       'increasedKarmaLoss',
       'Increased Karma Loss',
       1075210,
@@ -416,7 +426,7 @@ export const PROPERTIES: readonly PropertyInfo[] = [
       'Hit Curse',
       1113712,
       100,
-      "A weapon's: per cent chance a blow curses the target as the Curse spell does, a tenth off each stat for thirty seconds, and not again on them while it holds.",
+      "A weapon's: per cent chance a blow curses the target as the Curse spell does, ten points off each stat for thirty seconds, and not again on them while it holds.",
     ),
   ),
   of(

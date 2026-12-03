@@ -32,4 +32,5 @@ export default creature('verite elemental', {
   sound: 268,
   dispels: true,
   loot: [...lootPack('rich'), ...lootPack('gems', 2), { item: 'verite ore', amount: 25 }],
+  since: 'uor',
 });

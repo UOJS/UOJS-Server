@@ -8,8 +8,9 @@ import { SKILL_TITLES } from './fame.ts';
  *
  * Champion titles, wherever champion spawns are: each creature of a spawn
  * slain earns its killer (or a pet's master) its rank in points toward that
- * spawn's title (one for the first rank, four for the fourth), and a day
- * after a title's points last changed it loses ninety a day. Above 300 the
+ * spawn's title (one for the first rank, four for the fourth), and it loses
+ * ninety a day, counted from its last loss (or its first points), killing
+ * or not. Above 300 the
  * first title ("Foe of the Abyss"), above 600 the second, above 800 the
  * third. Those who fought the Harrower to his true death are given a title
  * of Evil, one for each spawn above 900 points and one besides ("Spite of
@@ -48,7 +49,7 @@ import { SKILL_TITLES } from './fame.ts';
  * toggle give way to the menu.
  *
  * Kept with each character: `championTitles` (points by spawn, when each
- * last changed, the Harrower's) and `titles` (what is chosen). Told:
+ * last lost or first earned, the Harrower's) and `titles` (what is chosen). Told:
  * `titles.chosen`, `titles.champion`. Read in a character's `titles`; set by
  * staff with POST /api/characters/title and /api/characters/champion-title.
  * Offered as "titles".
@@ -512,8 +513,15 @@ export default system(
       if (!by.isPlayer || !CHAMPIONS[type]) return;
       const k = kept(by);
       const before = titleOfType(type, k.points?.[type] ?? 0);
-      const points = { ...k.points, [type]: (k.points?.[type] ?? 0) + rank + 1 };
-      saveChampion(by, { ...k, points, changed: { ...k.changed, [type]: Date.now() } });
+      const had = k.points?.[type] ?? 0;
+      const points = { ...k.points, [type]: had + rank + 1 };
+      // Kills do not hold the decay off: the day is counted from the last loss,
+      // and starts afresh only for a spawn with nothing yet.
+      const changed =
+        had > 0 && k.changed?.[type] !== undefined
+          ? k.changed
+          : { ...k.changed, [type]: Date.now() };
+      saveChampion(by, { ...k, points, changed });
       const now = titleOfType(type, points[type]!);
       if (now !== before)
         engine.announce('titles.champion', { ...engine.describe(by), type, title: now ?? null });
@@ -532,7 +540,7 @@ export default system(
       });
     }
 
-    /** A day after a spawn's points last changed, ninety are lost, and a day on again. */
+    /** A day after a spawn's points were last lost (or first earned), ninety are lost, and a day on again. */
     function fade(who: Being): void {
       const k = kept(who);
       if (!k.points) return;

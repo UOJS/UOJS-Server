@@ -404,6 +404,8 @@ export interface TalismanFoe {
 export interface TalismanState {
   summoner?: number;
   totem?: true;
+  /** Calls up one of SUMMONS by chance each time (the Birds of Britannia library talisman): a thing given so, one of it. */
+  randomSummoner?: true;
   removal?: Removal;
   maxCharges: number;
   charges: number;
@@ -563,8 +565,9 @@ export function ownTalisman(key: string): TalismanState | undefined {
         summoner: SUMMONS.findIndex((one) => one.what === 'summoned orc brute'),
         maxChargeTime: 1800,
       });
+    // A random summoner: one of all the talismans' summons, by chance each time it is used.
     case 'birds of britannia talisman':
-      return library({ slayer: 'bird', maxChargeTime: 1800 });
+      return library({ slayer: 'bird', randomSummoner: true, maxChargeTime: 1800 });
     case 'life of a traveling minstrel talisman':
       return library({ ...maybeProtection(), removal: 'curse', maxChargeTime: 1200 });
   }

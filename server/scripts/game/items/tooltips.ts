@@ -105,6 +105,9 @@ const RESISTS = [
   ['energy', 1060446],
 ] as const;
 
+/** The spellbooks' graphics (magery, necromancy, chivalry, bushido, ninjitsu, spellweaving, mysticism): a spellbook says no weight. */
+const SPELLBOOKS = new Set([0x0efa, 0x2253, 0x2252, 0x238c, 0x23a0, 0x2d50, 0x2d9d]);
+
 /** The client's "Nth Year Veteran Reward" for a year: the first nine in a row, the tenth and eleventh and the twelfth to fifteenth further on, and the twentieth's of Time of Legends (Publish 98.2); none for the years between. */
 const rewardYearLine = (year: number): number | undefined =>
   year === 20
@@ -146,6 +149,15 @@ export default system(
         : { cliloc: thing.label };
     }
 
+    /** From Mondain's Legacy, "Weight: 3 stones", with all it holds; nothing for scenery a player could not pick up (unless locked down in a house), a spellbook or a corpse. */
+    function weightLine(thing: Thing): TooltipLine | undefined {
+      if (!engine.era.atLeast('ml') || SPELLBOOKS.has(thing.graphic)) return undefined;
+      if (!thing.movable && thing.data['lockedDown'] === undefined) return undefined;
+      const stones = thing.weight;
+      if (stones <= 0) return undefined;
+      return { cliloc: stones === 1 ? 1072788 : 1072789, args: String(stones) }; // Weight: ~1_WEIGHT~ stone(s)
+    }
+
     function item(thing: Thing): TooltipLine[] {
       const lines: TooltipLine[] = [name(thing)];
       // A piece of an item set says so, and while its set is whole the set's totals (item-sets.ts).
@@ -167,6 +179,15 @@ export default system(
       // Exceptional: armour and arms say it one way, clothing another.
       if (thing.data['quality'] === 'exceptional')
         lines.push({ cliloc: arms ? Says.exceptional : Says.exceptionalClothing });
+      // Blessed, cursed or (from Age of Shadows) insured, right after who made it: one of them, the first that holds.
+      if (thing.data['blessed'] === true)
+        lines.push({ cliloc: 1038021 }); // blessed
+      else if (thing.data['cursed'] === true)
+        lines.push({ cliloc: 1049643 }); // cursed
+      else if (thing.data['insured'] === true) lines.push({ cliloc: 1061682 }); // insured
+      // From Mondain's Legacy, what it weighs with all it holds: what a thing could be picked up, or is locked down in a house, says it; scenery, a spellbook and a corpse do not.
+      const weight = weightLine(thing);
+      if (weight) lines.push(weight);
       // Imbued, from Stygian Abyss on (game/crafting/imbuing.ts).
       const imbued = thing.data['timesImbued'];
       if (typeof imbued === 'number' && imbued > 0 && engine.era.atLeast('sa'))
@@ -199,7 +220,12 @@ export default system(
           .service<{ tooltip(thing: Thing): readonly TooltipLine[] }>('vvv')
           ?.tooltip(thing) ?? []),
       );
-      lines.push(...thing.ownTooltip);
+      // A script's own lines; a cursed line among them is said once, where the game says it, above.
+      lines.push(
+        ...thing.ownTooltip.filter(
+          (line) => !(line.cliloc === 1049643 && thing.data['cursed'] === true),
+        ),
+      );
       // A line a script has written on a thing of its own (a quest's special map: the Myrmidex Threat's).
       const lore = thing.data['loreLine'] as TooltipLine | undefined;
       if (lore && typeof lore.cliloc === 'number') lines.push(lore);
@@ -221,6 +247,25 @@ export default system(
             args: `#${Says.skillName + skills.indexOf(skill)}\t${amount}`,
           }),
         );
+      // Only an elf may wear one of the elves' own, from Mondain's Legacy on, and only a gargoyle the gargoyles' own from Stygian Abyss on (game/people/race-equipment.ts).
+      const only = thing.data['elfOnly'] === true ? 'elf' : thing.wearers.race;
+      if (only === 'elf' && engine.era.atLeast('ml')) lines.push({ cliloc: 1075086 }); // Elves Only
+      if (only === 'gargoyle' && engine.era.atLeast('sa')) lines.push({ cliloc: 1111709 }); // Gargoyles Only
+      // A poisoned weapon says its poison and how many doses are left: "greater poison charges: 14".
+      const poison = thing.data['poison'];
+      const doses = Number(thing.data['poisonCharges']);
+      // Mondain's Legacy's two poisons say their own names: "parasitic poison charges", "darkglow poison charges".
+      const sort = thing.data['poisonSort'];
+      if (arms?.weapon && typeof poison === 'number' && doses > 0)
+        lines.push({
+          cliloc: sort === 'parasitic' ? 1072852 : sort === 'darkglow' ? 1072853 : 1062412 + poison,
+          args: String(doses),
+        });
+      // A slayer says which: "orc slayer".
+      const slayer = SLAYERS.get(thing.data['slayer'] as string);
+      if (slayer) lines.push({ cliloc: slayer.slayer.title });
+      // A talisman's slayer, or a weapon's of the talismans' kinds: "mage slayer" (talismans.ts).
+      lines.push(...(engine.service<TalismanLines>('talismans')?.slayerLines(thing) ?? []));
       const own = propertiesOf(thing);
       for (const info of PROPERTIES) {
         const value = own[info.key];
@@ -231,9 +276,6 @@ export default system(
           info.flag ? { cliloc: info.cliloc } : { cliloc: info.cliloc, args: String(value) },
         );
       }
-      // Insured, from Age of Shadows on.
-      if (thing.data['insured'] === true) lines.push({ cliloc: 1061682 });
-      if (thing.data['blessed'] === true) lines.push({ cliloc: 1038021 }); // blessed
       // Gorgon lenses set into it against Medusa's gaze, from Stygian Abyss on (game/features/peerless/sa.ts).
       const lenses = Number(thing.data['gorgonCharges'] ?? 0);
       if (lenses > 0 && engine.era.atLeast('sa'))
@@ -245,29 +287,10 @@ export default system(
       // A talisman bound to its first wearer says whose it is.
       const owner = engine.service<TalismanLines>('talismans')?.ownerLine(thing);
       if (owner) lines.push(owner);
-      // Only an elf may wear one of the elves' own, from Mondain's Legacy on, and only a gargoyle the gargoyles' own from Stygian Abyss on (game/people/race-equipment.ts).
-      const only = thing.data['elfOnly'] === true ? 'elf' : thing.wearers.race;
-      if (only === 'elf' && engine.era.atLeast('ml')) lines.push({ cliloc: 1075086 }); // Elves Only
-      if (only === 'gargoyle' && engine.era.atLeast('sa')) lines.push({ cliloc: 1111709 }); // Gargoyles Only
       // A veteran reward says its year from Mondain's Legacy on: "2nd Year Veteran Reward".
       const year = thing.data['rewardYear'];
       const yearLine = typeof year === 'number' && year >= 1 ? rewardYearLine(year) : undefined;
       if (yearLine !== undefined && engine.era.atLeast('ml')) lines.push({ cliloc: yearLine });
-      // A slayer says which: "orc slayer".
-      const slayer = SLAYERS.get(thing.data['slayer'] as string);
-      if (slayer) lines.push({ cliloc: slayer.slayer.title });
-      // A talisman's slayer, or a weapon's of the talismans' kinds: "mage slayer" (talismans.ts).
-      lines.push(...(engine.service<TalismanLines>('talismans')?.slayerLines(thing) ?? []));
-      // A poisoned weapon says its poison and how many doses are left: "greater poison charges: 14".
-      const poison = thing.data['poison'];
-      const doses = Number(thing.data['poisonCharges']);
-      // Mondain's Legacy's two poisons say their own names: "parasitic poison charges", "darkglow poison charges".
-      const sort = thing.data['poisonSort'];
-      if (arms?.weapon && typeof poison === 'number' && doses > 0)
-        lines.push({
-          cliloc: sort === 'parasitic' ? 1072852 : sort === 'darkglow' ? 1072853 : 1062412 + poison,
-          args: String(doses),
-        });
       // A weapon under Immolating Weapon says so, from Mondain's Legacy on (game/magic/spellweaving.ts).
       if (
         arms?.weapon &&
@@ -337,7 +360,7 @@ export default system(
       const condition = arms ? conditionOf(thing) : undefined;
       if (condition)
         lines.push({ cliloc: Says.durability, args: `${condition.hits}\t${condition.most}` });
-      // From High Seas, near the end: Cursed, and how strong loot made it (loot-revamp.ts).
+      // From High Seas, near the end: how strong loot made it (loot-revamp.ts).
       lines.push(...(engine.service<LootLines>('loot-revamp')?.tailLines(thing) ?? []));
       // A piece of a set not whole: what the whole set would add.
       lines.push(...(sets?.tailLines(thing) ?? []));
@@ -374,6 +397,12 @@ export default system(
       // A bonded pet says so.
       if (engine.service<{ isBonded(creature: Being): boolean }>('pets')?.isBonded(who))
         lines.push({ cliloc: 1049608 }); // (bonded)
+      // A parrot on its perch says how many weeks old it is, from Mondain's Legacy (game/features/peerless/parrot-perch.ts).
+      lines.push(
+        ...(engine
+          .service<{ beingTooltip(who: Being): readonly TooltipLine[] }>('parrot-perches')
+          ?.beingTooltip(who) ?? []),
+      );
       // A player's reward title, and a collection's representative its tier and points (game/features/collections/index.ts).
       lines.push(
         ...(engine

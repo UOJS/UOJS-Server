@@ -209,7 +209,9 @@ describe("the creatures' abilities of the earlier eras", () => {
       withLuck(0, () => aura('cold').think(fiend));
       assert.equal(n.hits < nh, hurts, era);
       assert.equal(f.hits, fh);
-      assert.equal(s.clilocs(near).includes(1008111), hurts);
+      // Told with the fiend's name before it (0xCC, its cliloc at 14).
+      const told = s.packets(near, 0xcc).map((p) => p.readUInt32BE(14));
+      assert.equal(told.includes(1008111), hurts);
     }
   });
 
@@ -233,12 +235,11 @@ describe("the creatures' abilities of the earlier eras", () => {
     dancer.setMana(0);
     const attacker = person(1, 31, 30);
     const a = being(attacker);
-    const combat = s.world.services.get('combat') as unknown as {
-      harm(target: Being, amount: number, kinds: Record<string, number>, from?: Being): void;
-    };
     const before = { dancer: dancer.hits, attacker: a.hits };
-    withLuck(0, () => combat.harm(dancer, 40, { physical: 100 }, a));
-    // None to the dancer; half of what it would have taken, after its resistance, to the attacker.
+    // A blow (not direct harm, which Repel does not turn): none of it left for the dancer; half of what it
+    // would have taken, after its resistance, to the attacker.
+    const left = withLuck(0, () => a.engine.adjusted('damage', a, dancer, 40));
+    assert.equal(left, 0);
     assert.equal(dancer.hits, before.dancer);
     assert.ok(a.hits < before.attacker && a.hits >= before.attacker - 20, `${a.hits}`);
     assert.ok(s.clilocs(attacker).includes(1070844));

@@ -4,9 +4,8 @@ import { howlOfCacophony } from './named/_peerless.ts';
 
 /**
  * The abilities creatures had of their own in the eras before Time of
- * Legends, which the reference server keeps only in its pet training code,
- * with no era: each given here to the creatures that had it, from the era it
- * is known to be in the game. Where the library of creatures' abilities
+ * Legends, long before pets could be trained in them: each given here to the
+ * creatures that had it, from the era it is known to be in the game. Where the library of creatures' abilities
  * (_creature-abilities.ts, shared with Time of Legends' pet training) has
  * one, it is that one (`library`); the rest are written here, as small
  * abilities any creature's script may be given.
@@ -33,15 +32,15 @@ import { howlOfCacophony } from './named/_peerless.ts';
  * training's, so it is given from Time of Legends. The buff icons of Rage, Webbing, True Fear, the Aura of Nausea and the rest
  * (0x452 to 0x45C) put them all in the game by High Seas' years.
  *
- * Written here, each tried as the reference server tries a special ability
+ * Written here, each tried as the game tries a creature's special ability
  * (one time in ten, thirty seconds apart) unless said:
  *
  * - Rage: as its blow lands, two harm a second for five seconds (1070826; a
  *   fresh rage on one already raged at, 1070825), and 1070824 as it subsides.
  * - Flurry Force: as its blow lands, fifteen in a hundred of its foe's
  *   physical resistance gone for ten seconds (1070850, or 1070851 again);
- *   1070838 as it returns (the reference server tells the energy
- *   resistance's 1070829, a slip).
+ *   1070838 as it returns (the physical resistance's words, not the
+ *   energy resistance's 1070829).
  * - Poison Spit: struck, by a blow or a spell, from within ten tiles in its
  *   sight, it spits at whoever did it, who is poisoned a second later as its
  *   blows poison, or with regular poison (1070821).
@@ -58,8 +57,8 @@ import { howlOfCacophony } from './named/_peerless.ts';
  * - The auras of cold and heat: as it thinks, fight or no, four times in ten,
  *   five seconds apart, everyone it may harm about it in its sight takes
  *   cold (fifteen, within two tiles: 1008111) or heat (seven, within five:
- *   1008112). The reference server reckons every aura's reach at ten tiles,
- *   whatever its own says; each aura's own reach is kept here.
+ *   1008112). Each aura reaches as far as its own range says, not ten tiles
+ *   for every one.
  * - The Howl of Cacophony, as the peerless howl (game/creatures/named/_peerless.ts).
  *
  * Not a script itself: a file whose name begins with an underscore is a
@@ -390,7 +389,10 @@ export function aura(sort: keyof typeof AURAS): Aura {
           who.effect(0x374a, { speed: 10, duration: 30 });
           who.sound(0x5c6);
         }
-        who.tellCliloc(cliloc);
+        // The cold's words begin with the creature's name (" : The intense cold is damaging you!"); the heat's do not.
+        if (sort === 'cold')
+          who.tellCliloc(cliloc, undefined, { affix: { text: self.name, before: true } });
+        else who.tellCliloc(cliloc);
       }
     },
   };
@@ -422,10 +424,8 @@ export interface LifeDrainOptions {
  * it strikes or is struck, a second at least between, each foe within two
  * paces loses 10 to 40, which it gains ("You feel the life drain out of
  * you!"). A succubus spares women; Semidar drains men twice over (her
- * drain "does much more damage to male characters"). The reference server
- * draws from the one struck as many times as there are foes about, and asks
- * the sex of the one struck, not of each drained; here each foe once, by
- * their own.
+ * drain "does much more damage to male characters"). Each foe about is
+ * drained once, by their own sex.
  */
 export function lifeDrain(options: LifeDrainOptions = {}): Ability {
   const drain = (self: Creature): void => {

@@ -297,13 +297,15 @@ describe('heritage', () => {
   test('to one who has done none of the lessons, why one comes and where to go; to one who has done some, what is left', async () => {
     const { w, hero, darius } = await setup();
     w.talk(hero, darius);
-    w.s.clock.advance(41_000);
-    for (const line of [1073998, 1073999, 1074000, 1074001])
-      assert.ok(said(w, hero).includes(line));
+    // Seven opening lines, ten seconds apart: he is done talking before he is spoken to again.
+    w.s.clock.advance(71_000);
+    for (const line of [1073998, 1073999, 1074000, 1074001, 1074398, 1074399, 1074400])
+      assert.ok(said(w, hero).includes(line), String(line));
     remember(w, hero, LESSONS.slice(0, 4));
     w.talk(hero, darius);
     w.s.clock.advance(7000);
     assert.ok(said(w, hero).includes(1074002), 'more yet to learn');
+    assert.ok(said(w, hero).includes(1074003), 'You yet must perform these services:');
     assert.ok(said(w, hero).includes(1072786) && said(w, hero).includes(1072784), 'the two left');
     assert.ok(!said(w, hero).includes(1074004), 'no story yet');
   });

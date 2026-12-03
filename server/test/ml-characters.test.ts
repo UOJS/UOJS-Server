@@ -245,15 +245,19 @@ describe("stats, from Mondain's Legacy", () => {
     }
   });
 
-  test('a stat rises by use to 125 in every era, and with what raises it is held at 150 from ML', async () => {
+  test('a stat rises by use to 100 before ML and 125 from it, and with what raises it is held at 150 from ML', async () => {
     for (const era of ['se', 'ml'] as const) {
       const { s, being, player } = await world(era);
       const m = player(1, 30);
-      m.record.str = 110;
+      // Just under the era's most, a use raises it to the most, and no further.
+      const most = era === 'ml' ? 125 : 100;
+      m.record.str = most - 1;
       m.record.dex = 10;
       m.record.int = 10;
       withRolls([0.01, 0.5], () => s.world.skillExercised?.(m, skill('Blacksmithy')));
-      assert.equal(m.record.str, 111);
+      assert.equal(m.record.str, most);
+      withRolls([0.01, 0.5], () => s.world.skillExercised?.(m, skill('Blacksmithy')));
+      assert.equal(m.record.str, most);
       m.record.str = 125;
       being(m).setStatMod('str', 'buff', 50);
       being(m).recomputeStats();

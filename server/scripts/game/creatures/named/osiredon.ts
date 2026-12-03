@@ -13,8 +13,8 @@ import { seaBosses, damageShip, unseat } from './_sea-bosses.ts';
  * - Once a minute a water ball at whoever he fights within twelve: three
  *   tenths of their life, ten to forty, and off any mount for ten seconds.
  * - Struck from afar (a spell, an arrow), one time in four he calls a
- *   parasitic eel beside whoever did it, at most one each half minute and
- *   twenty-five at once; an eel lasts two minutes at most (Publish 70).
+ *   three parasitic eels beside whoever did it, at most once each half minute
+ *   and while fewer than twenty-five are about; an eel lasts two minutes at most (Publish 70).
  * - Every two minutes he rams the ship of whoever he fights, two tiles off,
  *   for three to eight of its hit points, and bursts.
  * - Tainted life: whoever leeches life from him is hurt instead (1116778).
@@ -51,14 +51,18 @@ function eel(self: Creature, near: Being): void {
     self.nearby(40).some((who) => who.serial === serial && !who.dead),
   );
   if (eels.length >= EELS_MOST) return void (self.data['eels'] = eels);
-  const at = { map: near.map, x: near.x - 1 + random(3), y: near.y - 1 + random(3), z: near.z };
-  const [made] = self.spawn('parasitic eel', { at, passing: true });
-  if (!made) return;
-  if (near.isPlayer) made.attack(near);
-  made.after(EEL_SECONDS, () => {
-    if (!made.dead && !made.gone) self.engine.remove(made);
-  });
-  self.data['eels'] = [...eels, made.serial];
+  // Three at once, about whoever struck him.
+  for (let i = 0; i < 3; i++) {
+    const at = { map: near.map, x: near.x - 1 + random(3), y: near.y - 1 + random(3), z: near.z };
+    const [made] = self.spawn('parasitic eel', { at, passing: true });
+    if (!made) continue;
+    if (near.isPlayer) made.attack(near);
+    made.after(EEL_SECONDS, () => {
+      if (!made.dead && !made.gone) self.engine.remove(made);
+    });
+    eels.push(made.serial);
+  }
+  self.data['eels'] = eels;
   putOff(self, 'eel', 30);
 }
 

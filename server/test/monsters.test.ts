@@ -134,8 +134,12 @@ describe('what creatures do beyond swinging', () => {
     // It fights back, as anything does, until it is hurt enough to think better of it.
     s.combat.attack(doe, hunter);
     s.combat.damage(doe, 50, hunter);
-    s.clock.advance(5000);
-    const away = Math.max(Math.abs(doe.x - hunter.x), Math.abs(doe.y - hunter.y));
+    // Driven off, it roams where it stopped for a while, so it is judged by how far it ran.
+    let away = 0;
+    for (let t = 0; t < 5000; t += 250) {
+      s.clock.advance(250);
+      away = Math.max(away, Math.abs(doe.x - hunter.x), Math.abs(doe.y - hunter.y));
+    }
     assert.ok(away > 8, `it stood its ground, ${away} away`);
     assert.equal(doe.combatant, undefined, 'out of reach, it is out of the fight');
     s.npcs.remove(doe);
@@ -288,9 +292,14 @@ describe('what creatures do beyond swinging', () => {
     const body = s.world.items.at(0, 31, 30).find((item) => item.itemId === CORPSE);
     assert.ok(body);
     const inside = s.world.items.childrenOf(body.serial);
-    assert.equal(inside.find((item) => item.itemId === 0x0eed)?.amount, 750);
-    // Reagents, a gem from the pack, a scroll of each kind, the two gems asked for besides, and before Age of Shadows the six magic arms of ServUO's old ultra rich pack.
-    assert.equal(inside.length, 13);
+    // The game's ultra rich gold before Age of Shadows is 5d100+500: at its least, 505.
+    assert.equal(inside.find((item) => item.itemId === 0x0eed)?.amount, 505);
+    // Reagents, a gem from the pack, a scroll of each kind, the two gems asked for besides, before Age of Shadows the six magic arms of the old ultra rich pack, and its instrument that slays (2%, so at the luckiest throw).
+    assert.equal(inside.length, 14);
+    assert.ok(
+      inside.some((item) => item.itemId === 0x0e9c && item.data?.props?.['slayer'] !== undefined),
+      'a slaying drum',
+    );
     assert.equal(
       inside.filter(
         (item) =>

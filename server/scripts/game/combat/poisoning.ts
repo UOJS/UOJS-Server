@@ -79,7 +79,7 @@ export default system(
         if (by.gone || !target.exists) return;
         const [least, most] = poison.skill;
         const chance = (by.skill('Poisoning') - least) / Math.max(1, most - least);
-        if (by.checkSkill('Poisoning', chance)) {
+        if (by.checkSkill('Poisoning', chance, target)) {
           if (target.arms?.weapon) {
             target.set('poison', poison.level);
             target.set('poisonCharges', 18 - poison.level * 2);

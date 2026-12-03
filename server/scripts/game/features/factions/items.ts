@@ -11,6 +11,7 @@ interface FactionThings {
   useFactionStone(stone: Thing, by: Being): void;
   useTownStone(stone: Thing, by: Being): void;
   useSigil(sigil: Thing, by: Being): void;
+  sigilTooltip(sigil: Thing): { cliloc: number }[];
   placeTrap(deed: Thing, by: Being): void;
   trapStepped(trap: Thing, who: Being): void;
 }
@@ -43,7 +44,13 @@ const monolith = item('faction monolith', {
 const sigil = item('faction sigil', {
   graphic: 0x1869,
   onUse: (thing, by) => factions(by)?.useSigil(thing, by),
-  onLook: (thing) => thing.givenName || 'a faction town sigil',
+  // Before Age of Shadows its state is told on a single click, under its name: the tooltip's lines.
+  onLook: (thing) => {
+    const name = thing.givenName || 'a faction town sigil';
+    if (thing.engine.era.atLeast('aos')) return name;
+    return [name, ...(thing.engine.service<FactionThings>('factions')?.sigilTooltip(thing) ?? [])];
+  },
+  tooltip: (thing) => thing.engine.service<FactionThings>('factions')?.sigilTooltip(thing) ?? [],
 });
 
 const silver = item('silver', { name: 'silver', graphic: 0x0ef0 });

@@ -167,6 +167,16 @@ describe('Clean Up Britannia in Endless Journey', () => {
       return made;
     });
     assert.equal(card, 30);
+    // A map of Publish 105's levels: Stash 50, Supply 100, Cache 250, Hoard 750, Trove 1,000.
+    const map = (level: number) => (me: Being) => {
+      const made = me.give('treasure map', 1);
+      made?.set('level', level);
+      made?.set('ej', true);
+      return made;
+    };
+    const maps: number[] = [];
+    for (const level of [1, 2, 3, 4, 5]) maps.push(await value('ej', map(level)));
+    assert.deepEqual(maps, [50, 100, 250, 750, 1000]);
     // Before Endless Journey none of these was worth so: a permit nothing, the reagents nothing.
     assert.equal(await value('tol', (me) => me.give('hunting permit', 1)), 0);
     assert.equal(await value('tol', (me) => me.give(0x0f7a, 100)), 0);

@@ -165,6 +165,8 @@ export interface ExploringTheDeep {
   stepOn(thing: Thing, who: Being): void;
   /** Its tooltip lines. */
   tooltip(thing: Thing): readonly { cliloc: number; args?: string }[];
+  /** A quest thing that lasts only so long has been made: its time is kept wherever it goes (items.ts). */
+  lasting(thing: Thing): void;
   /** A creature of the chain thinks: the diabolical seaweed's pull, the djinn's efreets, the shadowlord's reflection. */
   think(self: Creature): void;
   /** The Shadowlord has drained life: a dark wisp for each, and a chance of a throw. */
@@ -838,23 +840,37 @@ export default system(
       return lines;
     }
 
-    // Quest things last only so long.
+    /**
+     * Quest things last only so long, wherever they are: in the pack, worn,
+     * in the bank however deep, on the ground or in a house. Every such
+     * thing in the world, by serial: made afresh as the server starts and
+     * added to as each is made.
+     */
+    const lastingThings = new Set<number>();
+    after(0, () => {
+      for (const one of engine.madeAs(Object.keys(LIFESPANS))) lastingThings.add(one.serial);
+    });
     every(10, () => {
       const now = clock();
-      for (const who of shard.players())
-        for (const thing of [...carried(who), ...(who.bankIfAny?.contents() ?? [])]) {
-          const expires = thing.data['expires'];
-          const life = thing.kind ? LIFESPANS[thing.kind] : undefined;
-          if (typeof expires !== 'number' || !life) continue;
-          // One whose time was written by the game's own clock begins its while again.
-          if (expires < REAL) {
-            thing.set('expires', now + life);
-            continue;
-          }
-          if (expires > now) continue;
-          who.tellCliloc(1072515, undefined, { args: thing.name }); // The ~1_name~ expired...
-          thing.remove();
+      for (const serial of [...lastingThings]) {
+        const thing = shard.thing(serial);
+        if (!thing?.exists) {
+          lastingThings.delete(serial);
+          continue;
         }
+        const expires = thing.data['expires'];
+        const life = thing.kind ? LIFESPANS[thing.kind] : undefined;
+        if (typeof expires !== 'number' || !life) continue;
+        // One whose time was written by the game's own clock begins its while again.
+        if (expires < REAL) {
+          thing.set('expires', now + life);
+          continue;
+        }
+        if (expires > now) continue;
+        thing.holder?.tellCliloc(1072515, undefined, { args: thing.name }); // The ~1_name~ expired...
+        lastingThings.delete(serial);
+        thing.remove();
+      }
     });
 
     // Cousteau's house: its door opens to those Hepler has sent, and from inside.
@@ -1142,9 +1158,21 @@ export default system(
       one.restartAt = clock() + LOCKER_RESTART_MINUTES * 60;
       keep(kept);
     }
-    // A locker opened is stood about with barrels again ten minutes after.
+    /** Whether a locker's key is still to be had: in a barrel not yet broken, or made and not yet run out or lost. */
+    function keyLeft(one: Placed['lockers'][number]): boolean {
+      if (one.barrels.some((serial) => shard.thing(serial)?.data['key'] !== undefined)) return true;
+      return [...lastingThings].some((serial) => {
+        const key = shard.thing(serial);
+        return key?.exists === true && key.kind === 'locker key' && key.data['part'] === one.part;
+      });
+    }
+    // A locker opened is stood about with barrels again ten minutes after; so is one whose key has
+    // run out or been lost before it was opened, or none could ever be.
     every(30, () => {
       if (!hs()) return;
+      for (const one of placed().lockers)
+        if (one.restartAt === undefined && one.barrels.length > 0 && !keyLeft(one))
+          restartLocker(one.serial);
       const kept = placed();
       let changed = false;
       for (const one of kept.lockers) {
@@ -1561,6 +1589,7 @@ export default system(
       receive,
       stepOn,
       tooltip,
+      lasting: (thing: Thing) => void lastingThings.add(thing.serial),
       think,
       drained,
       travelForbidden,

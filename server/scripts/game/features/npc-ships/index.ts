@@ -658,12 +658,26 @@ export default system(
       const t = now();
       const captain = captainAlive(data);
       const crew = crewAlive(data);
-      // The ship is lost without its captain aboard.
-      if (!captain || service.shipOf(captain) !== ship) {
+      // The ship is lost without its captain.
+      if (!captain) {
         if (data.sinksAt === undefined) startSinking(ship, data, 'lost');
-        if (captain || crew.length > 0)
-          fireAll(ship, data, mind, foeOf(ship, data, mind, captain, crew), t);
+        if (crew.length > 0) fireAll(ship, data, mind, foeOf(ship, data, mind, captain, crew), t);
         return;
+      }
+      // With its captain off its deck (on a boarder's ship, or moved by a spell), it waits for him: stopped, and
+      // firing nothing, until he is back aboard or brought back at the next crew check.
+      if (service.shipOf(captain) !== ship) {
+        if (service.isMoving(ship)) service.stopShip(ship);
+        if (mind.nextCrewCheck <= t) {
+          keepAboard(ship);
+          mind.nextCrewCheck = t + CREW_CHECK_SECONDS * 1000;
+        }
+        return;
+      }
+      // Its captain aboard, a ship once given up as lost (by a start that gave up on it) is his again.
+      if (data.sinking === 'lost' && data.sinksAt !== undefined) {
+        const { sinksAt: _sinksAt, sinking: _sinking, ...rest } = data;
+        saveShip(ship, rest);
       }
       // Each keeps to the deck as it sails.
       for (const man of [captain, ...crew])
@@ -1022,7 +1036,12 @@ export default system(
         return;
       }
       const captive = isCaptive(victim);
-      if (!captive && data.sinksAt === undefined) startSinking(ship, shipOf(ship)!, 'killed');
+      // Killed, the ship sinks: from when it began to if it was already lost, and never crewed again after a restart.
+      if (!captive) {
+        const now = shipOf(ship)!;
+        if (now.sinksAt === undefined) startSinking(ship, now, 'killed');
+        else if (now.sinking !== 'killed') saveShip(ship, { ...now, sinking: 'killed' });
+      }
       emit('captainKilled', {
         ship,
         sort: data.sort,
@@ -1608,6 +1627,7 @@ export default system(
           null,
         moving: boats()?.isMoving(ship) ?? false,
         sinksAt: data.sinksAt !== undefined ? new Date(data.sinksAt).toISOString() : null,
+        sinking: data.sinking ?? null,
         since: new Date(data.since).toISOString(),
       };
     }

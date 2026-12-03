@@ -424,6 +424,31 @@ export function spellbookContentBits(
   return w.finish();
 }
 
+/**
+ * What the client shows over a piece of equipment as it is clicked before Age of Shadows (0xBF sub 0x10, the
+ * equipment info): its name by number, then "crafted by" its maker, "Unidentified", and each of its properties
+ * by number, with its charges where it counts any (a wand's; -1, none shown, otherwise). The client puts them together, with brackets.
+ */
+export interface EquipmentInfo {
+  name: number;
+  crafter?: string;
+  unidentified?: boolean;
+  attributes?: readonly { cliloc: number; charges?: number }[];
+}
+
+/** 0xBF sub 0x10: a piece of equipment's name and properties, shown over it (`EquipmentInfo`). */
+export function equipmentInfo(serial: number, info: EquipmentInfo): Buffer {
+  const w = new PacketWriter(0xbf).u16(0x10).u32(serial).u32(info.name);
+  if (info.crafter !== undefined) {
+    // An ASCII name, as long as it is: the client reads the length first.
+    const name = info.crafter.replace(/[^ -~]/g, '?').slice(0, 255);
+    w.i32(-3).u16(name.length).ascii(name, name.length);
+  }
+  if (info.unidentified) w.i32(-4);
+  for (const one of info.attributes ?? []) w.u32(one.cliloc).i16(one.charges ?? -1);
+  return w.i32(-1).finish();
+}
+
 /** 0xC1: a label whose text the client looks up by cliloc number, here used for item names. */
 export function clilocLabel(serial: number, graphic: number, cliloc: number): Buffer {
   const w = new PacketWriter(0xc1);

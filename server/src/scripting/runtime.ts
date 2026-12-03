@@ -8,7 +8,7 @@ import { ProtocolChange, supports, type ClientVersion } from '@uojs/protocol';
 import { who } from '../events.ts';
 import type { KernelKind } from '../core.ts';
 import type { Logger } from '../log.ts';
-import { manaUpdate, skillList, stamUpdate } from '../network/outgoing/combat.ts';
+import { manaUpdate, skillList, skillUpdate, stamUpdate } from '../network/outgoing/combat.ts';
 import { addBuff, removeBuff } from '../network/outgoing/buffs.ts';
 import {
   EffectBlend as BLENDS,
@@ -45,12 +45,30 @@ import { systemMessage } from '../network/outgoing/world.ts';
 import type { AfflictionSystem } from '../../scripts/game/engines/afflictions.ts';
 import type { CombatSystem } from '../../scripts/game/engines/combat.ts';
 import type { Content, WeaponDefinition } from '../world/content.ts';
-import type { WeaponNumbers } from './api.ts';
+import type { EquipmentLabel, ResistKind, TooltipLine, WeaponNumbers } from './api.ts';
 
 /**
  * A weapon's numbers from Age of Shadows on, in the world's era: from High
  * Seas on, what Publish 81 set them to (`hs`), where it changed them.
  */
+/** How many a line of loot gives: a number, a range, or the game's dice ("5d10+25"); one if not said. */
+/** How long a creature's body lies when its laying out does not say: the game's seven minutes. */
+const CARCASS_SECONDS = 420;
+
+export function rollAmount(amount: Loot['amount']): number {
+  if (amount === undefined) return 1;
+  if (typeof amount === 'number') return amount;
+  if (typeof amount === 'string') {
+    const dice = /^(\d+)d(\d+)(?:\+(\d+))?$/.exec(amount);
+    if (!dice) throw new Error(`"${amount}" is not dice`);
+    let total = Number(dice[3] ?? 0);
+    for (let i = 0; i < Number(dice[1]); i++)
+      total += 1 + Math.floor(Math.random() * Number(dice[2]));
+    return total;
+  }
+  return amount[0] + Math.floor(Math.random() * (amount[1] - amount[0] + 1));
+}
+
 function aosInEra(aos: NonNullable<WeaponNumbers['aos']>, era: EraKey): WeaponDefinition['aos'] {
   const { hs, ...before } = aos;
   if (!hs || !atLeast(era, 'hs')) return before;
@@ -99,7 +117,7 @@ function weaponFrom(
   };
 }
 import type { CreatureDefinition } from '../world/creatures.ts';
-import type { GameLoop } from '../world/game-loop.ts';
+import type { GameLoop, TimerHandle } from '../world/game-loop.ts';
 import { canSee, hide, reveal } from '../world/hiding.ts';
 import { armourRating } from '../world/armour.ts';
 import {
@@ -133,6 +151,8 @@ import {
   type ItemRecord,
 } from '../world/item.ts';
 import type { BuffShown, Mobile } from '../world/mobile.ts';
+import type { SavedCreature } from '../world/creature-save.ts';
+import { actionReadyAt, takeAction } from '../world/action-delay.ts';
 import type { NpcSystem } from '../../scripts/game/engines/npcs.ts';
 import type { SkillUseSystem } from '../world/skill-use.ts';
 import { announceArrival, announceDeparture, showMobile } from '../world/presence.ts';
@@ -146,7 +166,7 @@ import {
   skillPoints,
   totalSkillCapOf,
 } from '../world/skills.ts';
-import { ItemId, containerGump } from '../world/item-traits.ts';
+import { ItemId, containerGumpFor } from '../world/item-traits.ts';
 import { type World } from '../world/world.ts';
 import type { Canvas, Engine } from './api.ts';
 import type { HouseSystem } from '../world/houses.ts';
@@ -471,6 +491,69 @@ const WINDOW_GUMP = 0x2002;
 const RESURRECT_GUMP = 0x1003;
 /** The same offer from a healer who is a creature: a window of its own, so that one does not answer for the other. */
 const HEALER_GUMP = 0x1001;
+/** What the resurrection window says of why it is offered: the client's lines 1011023 to 1011026. */
+const RESURRECTION_MESSAGES = {
+  'chaos shrine': 1011023,
+  'virtue shrine': 1011024,
+  healer: 1011025,
+  generic: 1011026,
+} as const;
+
+/**
+ * The client's resurrection window, as it is drawn: "Resurrection" over why it is offered, and
+ * CONTINUE (1) or CANCEL (0).
+ */
+function resurrectionWindow(message: number): GumpLayout {
+  return new GumpLayout()
+    .page(0)
+    .background(0, 0, 400, 350, 2600)
+    .localized(0, 20, 400, 35, 1011022) // <center>Resurrection</center>
+    .localized(50, 55, 300, 140, message, { back: true, scroll: true })
+    .button(200, 227, 0, 4005, 4007)
+    .localized(235, 230, 110, 35, 1011012) // CANCEL
+    .button(65, 227, 1, 4005, 4007)
+    .localized(100, 230, 110, 35, 1011011); // CONTINUE
+}
+
+/**
+ * The window of a healer who asks a fee: "Wishing to rejoin the living, are you?", the price in
+ * gold, and a choice to pay (switch 1) or stay dead (switch 0), answered by its button (2). It
+ * cannot be closed but by its button.
+ */
+function pricedResurrectionWindow(price: number): GumpLayout {
+  return new GumpLayout()
+    .noClose()
+    .page(0)
+    .picture(0, 0, 3600)
+    .tiled(0, 14, 15, 200, 3603)
+    .tiled(380, 14, 14, 200, 3605)
+    .picture(0, 201, 3606)
+    .tiled(15, 201, 370, 16, 3607)
+    .tiled(15, 0, 370, 16, 3601)
+    .picture(380, 0, 3602)
+    .picture(380, 201, 3608)
+    .tiled(15, 15, 365, 190, 2624)
+    .radio(30, 140, 1, true, 9727, 9730)
+    .localized(65, 145, 300, 25, 1060015, { color: 0x7fff }) // Grudgingly pay the money
+    .radio(30, 175, 0, false, 9727, 9730)
+    .localized(65, 178, 300, 25, 1060016, { color: 0x7fff }) // I'd rather stay dead, you scoundrel!!!
+    .localized(30, 20, 360, 35, 1060017, { color: 0x7fff }) // Wishing to rejoin the living, are you? ...
+    .localized(30, 105, 345, 40, 1060018, { color: 0x5b2d }) // Do you accept the fee, which will be withdrawn from your bank?
+    .picture(65, 72, 5605)
+    .tiled(80, 90, 200, 1, 9107)
+    .tiled(95, 92, 200, 1, 9157)
+    .text(90, 70, String(price), 1645)
+    .localized(140, 70, 100, 25, 1023823, { color: 0x7fff }) // gold coins
+    .button(290, 175, 2, 247, 248)
+    .tiled(15, 14, 365, 1, 9107)
+    .tiled(380, 14, 1, 190, 9105)
+    .tiled(15, 205, 365, 1, 9107)
+    .tiled(15, 14, 1, 190, 9105)
+    .tiled(0, 0, 395, 1, 9157)
+    .tiled(394, 0, 1, 217, 9155)
+    .tiled(0, 216, 395, 1, 9157)
+    .tiled(0, 0, 1, 217, 9155);
+}
 /** The most windows one mobile with no client is answered for, as closed, in one tick of the game. */
 const UNSHOWN_ANSWERS = 100;
 /** The first number given to a spell that is not one of the book's. */
@@ -486,6 +569,7 @@ const CREATURE_HOOKS: readonly (keyof CreatureHooks)[] = [
   'onHurt',
   'onDeath',
   'onOrder',
+  'mayRename',
 ];
 const ITEM_HOOKS: readonly (keyof ItemHooks)[] = [
   'onUse',
@@ -499,6 +583,19 @@ const ITEM_HOOKS: readonly (keyof ItemHooks)[] = [
   'onDrop',
   'onDecay',
 ];
+
+/** A label as the core shows it over a thing clicked: words, the client's words by number, or equipment info. */
+export type ShownLabel =
+  | string
+  | { cliloc: number; args?: string }
+  | {
+      equipment: {
+        name: number;
+        crafter?: string;
+        unidentified?: boolean;
+        attributes?: { cliloc: number; charges?: number }[];
+      };
+    };
 
 const tiles = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
   Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
@@ -815,6 +912,12 @@ export class ScriptSystem {
   private loaded: Registered<AnyKind>[] = [];
   /** The settings each script offers, by "made:key" ("system:pets", "spell:fireball"). */
   private readonly offered = new Map<string, SettingSpecs>();
+  /** The timers set through a being's handle (`after`), still to run, with whose they are: stopped as the scripts are read again. */
+  readonly beingTimers = new Map<TimerHandle, Mobile>();
+  /** Creatures' bodies waiting to go, by serial, with the time each goes (`decaysAt`): set when laid out, and for saved ones at each load. */
+  private readonly carcasses = new Map<number, number>();
+  /** What each saved creature still waiting for its kind wore and carried, by its serial: out of the world, kept in the save. */
+  private readonly setAside = new Map<number, ItemRecord[]>();
   /** Scripts that were found and left out because they are switched off. */
   private switchedOff: { ref: string; made: string; key: string; file: string; game: boolean }[] =
     [];
@@ -840,6 +943,8 @@ export class ScriptSystem {
   private base: Content | undefined;
   private applied: Content | undefined;
   private generation = 0;
+  /** The latest reading of the scripts begun: one begun before it gives way to it (`load`). */
+  private latestLoad: Promise<ScriptCounts> | undefined;
   /** This start of the shard, as no other start is numbered: the world's clock when it began, or one more than the last. */
   private readonly runNumber = (lastRun = Math.max(Date.now(), lastRun + 1));
   private dir: string | null = null;
@@ -1040,9 +1145,13 @@ export class ScriptSystem {
           !(seconds > 0)
         )
           return undefined;
-        // Not on water or in a wall, and not on top of another field.
+        // Not on water or in a wall, nor where a field that bars the way stands (stone, energy). Those that do not (fire,
+        // poison, paralysis) do not keep another from being laid over them: both are there, and each does its work.
         const z = world.standableZ(mapId, at.x, at.y);
-        if (z === undefined || world.items.at(mapId, at.x, at.y).some((lying) => lying.data?.field))
+        if (
+          z === undefined ||
+          world.items.at(mapId, at.x, at.y).some((lying) => lying.data?.field?.blocks === true)
+        )
           return undefined;
         const piece = world.items.create(
           graphic,
@@ -1051,14 +1160,14 @@ export class ScriptSystem {
           0,
           true,
         );
-        piece.data = {
+        world.items.setData(piece, {
           field: {
             kind: field.kind,
             caster: maker.serial,
             magery: field.magery,
             blocks: field.blocks,
           },
-        };
+        });
         announceItem(world, piece);
         const spot = { x: at.x, y: at.y, z };
         const sparkle = graphicEffect({
@@ -1094,26 +1203,37 @@ export class ScriptSystem {
         const [offender, victim] = [this.mobileOf(by), this.mobileOf(whom)];
         if (offender && victim) world.law.harmful(offender, victim);
       },
-      offerResurrection: (healer, ghost, then) => {
+      offerResurrection: (healer, ghost, then, options = {}) => {
         const [raiser, dead] = [this.mobileOf(healer), this.mobileOf(ghost)];
         if (!raiser || !dead) return;
-        // Asked first, since where they stand may be no place to be alive.
-        const offer = new GumpLayout()
-          .background(0, 0, 300, 150)
-          .paragraph(
-            20,
-            20,
-            260,
-            60,
-            `${raiser.name} can return you to life. Do you wish to be resurrected?`,
-          )
-          .button(40, 100, 1)
-          .text(75, 101, 'Yes')
-          .button(170, 100, 0, 4017, 4019)
-          .text(205, 101, 'No');
-        showGump(dead, raiser.npc ? HEALER_GUMP : RESURRECT_GUMP, offer, (answer) => {
-          if (answer.button === 1) this.run('an offer of resurrection, accepted', then);
-        });
+        const kind = raiser.npc ? HEALER_GUMP : RESURRECT_GUMP;
+        // Asked first, since where they stand may be no place to be alive: in the client's own window.
+        if (options.price !== undefined && options.price > 0) {
+          const price = Math.round(options.price);
+          showGump(
+            dead,
+            kind,
+            pricedResurrectionWindow(price),
+            (answer) => {
+              if (answer.button !== 2) return;
+              if (!answer.switches.includes(1))
+                return void dead.client?.send(clilocMessage(1060019)); // You decide against paying the healer, and thus remain dead.
+              this.run('an offer of resurrection for a fee, accepted', then);
+            },
+            { x: 150, y: 50 },
+          );
+          return;
+        }
+        const message = options.message ?? (raiser.npc ? 'healer' : 'generic');
+        showGump(
+          dead,
+          kind,
+          resurrectionWindow(RESURRECTION_MESSAGES[message]),
+          (answer) => {
+            if (answer.button === 1) this.run('an offer of resurrection, accepted', then);
+          },
+          { x: 100, y: 0 },
+        );
       },
       now: () => deps.loop.now() / 1000,
       wallClock: () => Date.now() / 1000,
@@ -1394,7 +1514,7 @@ export class ScriptSystem {
           .filter((m) => m.client);
         for (const viewer of watching) viewer.client?.send(removeObject(corpse.serial));
         record.bones = true;
-        corpse.hue = 0;
+        world.items.setHue(corpse, 0);
         world.items.setItemId(corpse, graphic);
         world.changes.corpse(record);
         for (const viewer of watching) showGroundItem(world, viewer, corpse);
@@ -1538,21 +1658,32 @@ export class ScriptSystem {
         const container = world.items.get(into.serial);
         if (kind && container) this.fill(container, kind.script.loot ?? []);
       },
-      layCarcass: (victim, loot) => {
+      layCarcass: (victim, loot, lastsSeconds = CARCASS_SECONDS) => {
         const dead = this.mobileOf(victim);
         if (!dead) throw new Error('there is nobody to lay out');
-        // A corpse item's amount is the body it shows.
+        // A corpse item's amount is the body it shows. It is saved, with what is in it, and goes when its time is up,
+        // on the game's clock, restart or not.
         const corpse = world.items.create(
           ItemId.corpse,
           { kind: 'world', map: dead.map, x: dead.x, y: dead.y, z: dead.z },
           dead.body,
           dead.hue,
-          true,
         );
+        world.items.setData(corpse, {
+          ...corpse.data,
+          decaysAt: deps.loop.now() + Math.max(1, lastsSeconds) * 1000,
+        });
         for (const { graphic, amount, x, y } of loot)
           world.items.create(graphic, { kind: 'container', parent: corpse.serial, x, y }, amount);
+        this.carcassDecays(corpse);
         announceItem(world, corpse);
         return this.thing(corpse);
+      },
+      setCarcassDecay: (thing, seconds) => {
+        const corpse = itemOf(thing);
+        if (!corpse || corpse.data?.decaysAt === undefined || !(seconds >= 0)) return;
+        world.items.setData(corpse, { ...corpse.data, decaysAt: deps.loop.now() + seconds * 1000 });
+        this.carcassDecays(corpse);
       },
       tellHurt: (who, amount, by) => {
         const mobile = this.mobileOf(who);
@@ -1876,8 +2007,11 @@ export class ScriptSystem {
         return found === undefined || world.itemDecays?.(found) !== false;
       },
       putDownAfresh: (thing) => {
-        if (world.items.groundSince.has(thing.serial))
-          world.items.groundSince.set(thing.serial, deps.loop.now());
+        if (!world.items.groundSince.has(thing.serial)) return;
+        world.items.groundSince.set(thing.serial, deps.loop.now());
+        // The time it has lain is saved with it.
+        const lying = world.items.get(thing.serial);
+        if (lying && !lying.transient) world.changes.item(lying);
       },
       thingsNear: (who, range) => {
         const mobile = this.mobileOf(who);
@@ -1897,8 +2031,7 @@ export class ScriptSystem {
           y: at.y,
           z: at.z,
         });
-        made.fixed = true;
-        world.changes.item(made);
+        world.items.setFixed(made, true);
         announceItem(world, made);
         return this.thing(made);
       },
@@ -2145,11 +2278,7 @@ export class ScriptSystem {
           z: h.z,
         })),
       setHouse: (serial, change) => {
-        const house = world.houses.get(serial);
-        if (!house) return;
-        if (change.owner !== undefined) house.owner = change.owner;
-        if (change.name !== undefined) house.name = change.name.slice(0, 60);
-        world.changes.house(house);
+        world.changeHouse(serial, change);
       },
       charactersOf: (account) => [...(this.server?.accounts?.(account) ?? [])],
       duplicate: (thing, to) => {
@@ -2682,7 +2811,17 @@ export class ScriptSystem {
    * kinds there now are. A file that will not load is reported and left out;
    * the others are unaffected.
    */
-  async load(dir: string | null = this.dir): Promise<ScriptCounts> {
+  load(dir: string | null = this.dir): Promise<ScriptCounts> {
+    const reading = this.read(dir);
+    this.latestLoad = reading;
+    return reading;
+  }
+
+  /**
+   * One reading of the scripts. A reading begun while an earlier one is still reading files takes its place: the
+   * earlier stops at once and answers with the later's counts, so the creatures are put back, and told of it, once.
+   */
+  private async read(dir: string | null): Promise<ScriptCounts> {
     this.dir = dir;
     const found: Registered<AnyKind>[] = [];
     let failed = 0;
@@ -2713,7 +2852,7 @@ export class ScriptSystem {
           }))
         : []),
     ];
-    this.generation++;
+    const generation = ++this.generation;
     setGameFolder(gameDir && existsSync(gameDir) ? pathToFileURL(gameDir).href : undefined);
     if (gameDir && existsSync(gameDir)) this.followMoves(gameDir);
     const off = new Set(this.offRefs());
@@ -2729,8 +2868,9 @@ export class ScriptSystem {
         // The number makes Node read the file again; without it a changed script would never be seen. A shard's own are
         // marked, so that the helpers beside them are read again with them (fresh-helpers.ts).
         const module = (await import(
-          `${pathToFileURL(file).href}?v=${this.generation}${game ? '' : `&${OWN}`}`
+          `${pathToFileURL(file).href}?v=${generation}${game ? '' : `&${OWN}`}`
         )) as Record<string, unknown>;
+        if (generation !== this.generation) break;
         const kinds = exportedKinds(module);
         if (kinds.length === 0)
           throw new Error(
@@ -2760,10 +2900,13 @@ export class ScriptSystem {
             });
         }
       } catch (error) {
+        if (generation !== this.generation) break;
         failed++;
         this.fail(name, error);
       }
     }
+    // A later reading has begun since: it does all that follows, once.
+    if (generation !== this.generation && this.latestLoad) return this.latestLoad;
     found.push(...mixed);
     this.loaded = found;
     this.offered.clear();
@@ -2786,10 +2929,24 @@ export class ScriptSystem {
     forgetLists(this.deps.world);
     // The creatures that were saved come back now their kinds are known, before the systems start and look for them.
     const restored = this.restoreCreatures();
-    // Systems are taken down and set up afresh, so nothing from an older reading of their files is left running.
+    // Systems are taken down and set up afresh, so nothing from an older reading of their files is left running:
+    // nor what was set to run later through a being's handle.
+    // A creature in the world from before this reading that loses a timer so is told again that it was put back
+    // (`onRestore`), once, to set it afresh. One that lost none lost nothing: one just put back from the save is told
+    // once, as it comes back, and its timers are not set twice.
+    const live = new Set<Mobile>();
+    for (const [timer, mobile] of this.beingTimers) {
+      this.deps.loop.cancel(timer);
+      if (this.deps.npcs.npcs.has(mobile)) live.add(mobile);
+    }
+    this.beingTimers.clear();
+    // Creatures' bodies from the save go when their time is up, as they would have without the restart.
+    for (const item of this.deps.world.items.all())
+      if (item.data?.decaysAt !== undefined) this.carcassDecays(item);
     this.systems.reset();
     for (const { kind, file } of this.systemKinds) this.systems.start(kind, file);
     for (const mobile of restored) this.restored(mobile);
+    for (const mobile of live) this.restored(mobile, false);
     const counts: ScriptCounts = {
       creatures: this.creatures.size,
       items: this.items.size,
@@ -3592,6 +3749,14 @@ export class ScriptSystem {
     for (const mobile of this.deps.npcs.npcs) {
       const definition = mobile.npc?.kind.toLowerCase() === key ? mobile.npc.definition : undefined;
       if (!definition || mobile.dead) continue;
+      // A pet's numbers are its own by now (trained, bred), a paragon's are its kind's made greater, and what was
+      // summoned has what its caller's spell gave it: all are left be.
+      if (
+        mobile.npc?.master !== undefined ||
+        mobile.npc?.summoned ||
+        this.being(mobile).data['paragon'] === true
+      )
+        continue;
       mobile.skills[Skill.wrestling] = Math.round(definition.wrestling * 10);
       mobile.skills[Skill.tactics] = Math.round((definition.tactics ?? 50) * 10);
       mobile.skills[Skill.anatomy] = Math.round((definition.anatomy ?? 0) * 10);
@@ -3959,6 +4124,18 @@ export class ScriptSystem {
       const value = Math.max(1, mobile.record[stat] + mods.buff + mods.curse + mods.items);
       return !mobile.npc && atLeast(world.era, 'ml') ? Math.min(150, value) : value;
     };
+    /**
+     * A player's maximum hit points: half their strength and fifty. From Age of Shadows on that is
+     * of their strength as it stands; before it, of their own strength, with all that raises or
+     * lowers it (Bless, Strength, Weaken, Curse) counted in full.
+     */
+    const playerHitsMax = (mobile: Mobile): number => {
+      const own = mobile.record.str;
+      const hits = atLeast(world.era, 'aos')
+        ? 50 + Math.floor(mobile.str / 2)
+        : 50 + Math.floor(own / 2) + (mobile.str - own);
+      return Math.max(1, hits + mobile.vitalMods.hits);
+    };
     /** A player who has left the world: they say nothing and are not seen or heard where they last stood. */
     const absent = (mobile: Mobile): boolean => !mobile.npc && !here(mobile);
     const speak = (mobile: Mobile, text: string, type: number, hue: number): void => {
@@ -4070,13 +4247,23 @@ export class ScriptSystem {
         // Their sight in the dark is asked again: lit by what they wear unless a spell lights it more.
         checkLight(world, mobile);
       },
+      get actionReadyAt() {
+        const mobile = mobileBehind(this);
+        return mobile.npc ? 0 : actionReadyAt(mobile) / 1000;
+      },
+      takeAction() {
+        const mobile = mobileBehind(this);
+        if (mobile.npc) return true;
+        return takeAction(mobile, loop.now(), (cliloc) =>
+          mobile.client?.send(clilocMessage(cliloc)),
+        );
+      },
       recomputeStats() {
         const mobile = mobileBehind(this);
         for (const stat of ['str', 'dex', 'int'] as const)
           mobile[stat] = effectiveStat(mobile, stat);
         // A creature's hit points are its kind's, not a matter of strength.
-        if (!mobile.npc)
-          mobile.hitsMax = Math.max(1, 50 + Math.floor(mobile.str / 2) + mobile.vitalMods.hits);
+        if (!mobile.npc) mobile.hitsMax = playerHitsMax(mobile);
         mobile.stamMax = Math.max(1, mobile.dex + mobile.vitalMods.stam);
         mobile.manaMax = Math.max(0, mobile.int + mobile.vitalMods.mana);
         if (mobile.hits > mobile.hitsMax) combat.setHits(mobile, mobile.hitsMax);
@@ -4340,10 +4527,9 @@ export class ScriptSystem {
         return mobile.npc?.definition.notoriety;
       },
       setBaseStat(stat, value) {
-        const mobile = mobileBehind(this);
-        mobile[stat] = Math.max(1, Math.floor(value));
-        if (!mobile.npc) mobile.record[stat] = mobile[stat];
-        world.changes.character(mobile.serial);
+        // Its own stat, a creature's as a player's: what is raised or lowered for now goes on it again, it is saved
+        // (a creature's with it), and the pools it makes follow.
+        this.setRawStat(stat, Math.floor(value));
       },
       showAfresh() {
         const mobile = mobileBehind(this);
@@ -4674,6 +4860,12 @@ export class ScriptSystem {
               taming: definition.taming,
               damageTypes: mobile.npc?.damageTypes ?? definition.damageTypes,
               hits: definition.hits,
+              resists: Object.fromEntries(
+                Object.entries(definition.resists ?? {}).map(([kind, range]) => [
+                  kind,
+                  typeof range === 'number' ? [range, range] : range,
+                ]),
+              ) as Partial<Record<ResistKind, readonly [number, number]>>,
               stats: {
                 str: definition.str ?? definition.hits[1],
                 dex: definition.dex ?? 10,
@@ -4841,7 +5033,9 @@ export class ScriptSystem {
         const item = world.items.get(container.serial);
         const client = mobile.client;
         if (!item || !client) return;
-        client.send(containerOpen(item.serial, containerGump(item.itemId), client.version));
+        client.send(
+          containerOpen(item.serial, containerGumpFor(item.itemId, client.version), client.version),
+        );
         // What is kept for others in it is not shown (seesItem).
         const seen = world.items.childrenOf(item.serial).filter((one) => seesItem(mobile, one));
         client.send(containerContents(seen, client.version));
@@ -5227,8 +5421,14 @@ export class ScriptSystem {
         const mobile = mobileBehind(this);
         const id = system.skillId(name);
         if (typeof id !== 'number') return;
+        const was = mobile.skillMods.get(source);
         if (amount === undefined) mobile.skillMods.delete(source);
         else mobile.skillMods.set(source, { skill: id, points: amount });
+        // The skill window shows the skill with what modifies it: it is told of the change, and of the skill it left.
+        if (was?.skill !== id || was.points !== amount) {
+          mobile.client?.send(skillUpdate(mobile, id));
+          if (was && was.skill !== id) mobile.client?.send(skillUpdate(mobile, was.skill));
+        }
       },
       get rawStats() {
         const mobile = mobileBehind(this);
@@ -5254,8 +5454,7 @@ export class ScriptSystem {
         mobile.changed?.(mobile);
         // Only what the stat makes: a rise in the middle of a fight changes nothing else about it.
         mobile[stat] = effectiveStat(mobile, stat);
-        if (stat === 'str' && !mobile.npc)
-          mobile.hitsMax = Math.max(1, 50 + Math.floor(mobile.str / 2) + mobile.vitalMods.hits);
+        if (stat === 'str' && !mobile.npc) mobile.hitsMax = playerHitsMax(mobile);
         if (stat === 'dex') mobile.stamMax = Math.max(1, mobile.dex + mobile.vitalMods.stam);
         if (stat === 'int') mobile.manaMax = Math.max(0, mobile.int + mobile.vitalMods.mana);
         sendStatus(world, mobile);
@@ -5271,13 +5470,13 @@ export class ScriptSystem {
         world.changes.character(mobile.serial);
         sendStatus(world, mobile);
       },
-      checkSkill(name, chance) {
+      checkSkill(name, chance, about) {
         const mobile = mobileBehind(this);
         const id = system.skillId(name);
         // A chance below nothing is too hard to try and one of 1 or more no challenge: neither teaches, so both are passed on as they are.
         const odds = Number.isNaN(chance) ? 0 : chance;
         return typeof id === 'number'
-          ? checkSkill(world, mobile, id, odds)
+          ? checkSkill(world, mobile, id, odds, about ? { serial: about.serial } : undefined)
           : system.checkOwnSkill(mobile, id, odds);
       },
       skillCap(name) {
@@ -5298,6 +5497,9 @@ export class ScriptSystem {
         else props['totalSkillCap'] = tenths;
         mobile.record.props = props;
         world.changes.character(mobile.serial);
+      },
+      mayRename(who) {
+        return system.mayRename(mobileBehind(this), mobileBehind(who));
       },
       waitBeforeSkill(seconds) {
         const mobile = mobileBehind(this);
@@ -6028,9 +6230,12 @@ export class ScriptSystem {
       after(seconds, then) {
         const mobile = mobileBehind(this);
         const kind = mobile.npc?.kind ?? 'someone';
-        loop.after(waitMs(seconds), () => {
+        // Kept, so that reading the scripts again stops it: what it would run is of the older reading.
+        const timer = loop.after(waitMs(seconds), () => {
+          system.beingTimers.delete(timer);
           if (here(mobile) && !mobile.dead) system.run(`creature ${kind}, a timer`, then);
         });
+        system.beingTimers.set(timer, mobile);
       },
       ready(name, seconds) {
         const mobile = mobileBehind(this);
@@ -6763,9 +6968,7 @@ export class ScriptSystem {
       setFixed(fixed) {
         const item = itemBehind(this);
         if (!exists(item)) return;
-        if (fixed) item.fixed = true;
-        else delete item.fixed;
-        if (!item.transient) world.changes.item(item);
+        world.items.setFixed(item, fixed);
       },
       place(at) {
         const item = itemBehind(this);
@@ -6780,6 +6983,9 @@ export class ScriptSystem {
         if (where)
           for (const viewer of world.watchersOf(where.map, where.x, where.y))
             viewer.client?.send(removeObject(item.serial));
+        // Taken off whoever wore it, who is told as when they take it off themselves (the move tells their gear).
+        const wearer =
+          item.place.kind === 'equipped' ? world.mobiles.get(item.place.parent) : undefined;
         world.items.move(item, {
           kind: 'world',
           map: at.map ?? where?.map ?? 0,
@@ -6788,6 +6994,7 @@ export class ScriptSystem {
           z: at.z ?? 0,
         });
         announceItem(world, item);
+        if (wearer) world.itemUnequipped?.(wearer, item);
         return true;
       },
       putIn(container, at) {
@@ -6810,8 +7017,11 @@ export class ScriptSystem {
           x: 44 + Math.floor(Math.random() * 100),
           y: 65 + Math.floor(Math.random() * 60),
         };
+        const wearer =
+          item.place.kind === 'equipped' ? world.mobiles.get(item.place.parent) : undefined;
         world.items.move(item, { kind: 'container', parent: into.serial, x: spot.x, y: spot.y });
         announceItem(world, item);
+        if (wearer) world.itemUnequipped?.(wearer, item);
         return true;
       },
       setHolds(stones) {
@@ -6895,31 +7105,62 @@ export class ScriptSystem {
   // ---- the moments the server tells scripts about ---------------------------------
 
   /**
-   * Puts back the creatures that were saved, once, as the scripts first load: each as it was, its
-   * scripts' notes about it with it, and nothing told of it being made (no `onSpawn`). One whose
-   * kind is no longer known, or not of this era, is not put back, and what it wore and carried goes.
+   * Puts back the creatures that were saved, as the scripts load: each as it was, its scripts'
+   * notes about it with it, and nothing told of it being made (no `onSpawn`). One whose kind is not
+   * loaded (its file failed to load, is switched off, is of another era or is gone) is not lost:
+   * it waits, its saved row and what it wore and carried kept as they were but out of the world,
+   * and is put back at a later reading of the scripts once its kind is there again.
    */
+  /**
+   * Removes a creature's body, with what is still in it, when its `decaysAt` comes: once for each
+   * time it is given, however often asked. A body given a new time goes at that one only.
+   */
+  private carcassDecays(corpse: ItemRecord): void {
+    const at = corpse.data?.decaysAt;
+    if (at === undefined || this.carcasses.get(corpse.serial) === at) return;
+    this.carcasses.set(corpse.serial, at);
+    const { world, loop } = this.deps;
+    loop.after(Math.max(0, at - loop.now()), () => {
+      if (this.carcasses.get(corpse.serial) === at) this.carcasses.delete(corpse.serial);
+      const still = world.items.get(corpse.serial);
+      if (still && still.data?.decaysAt === at) removeItem(world, still);
+    });
+  }
+
   private restoreCreatures(): Mobile[] {
     const { world, npcs, log } = this.deps;
     const saved = world.savedCreatures;
     if (!saved) return [];
-    world.savedCreatures = undefined;
     const back: Mobile[] = [];
-    const lost = new Map<string, number>();
+    const waiting: SavedCreature[] = [];
+    const missing = new Map<string, number>();
     for (const one of saved) {
+      // Its kind is not loaded: it waits for it, with what it wore and carried set aside.
+      if (!world.content.creatures[one.kind]) {
+        waiting.push(one);
+        missing.set(one.kind, (missing.get(one.kind) ?? 0) + 1);
+        continue;
+      }
+      // One whose serial is in the world already is a stale copy: the live one owns its row.
+      if (world.mobiles.has(one.serial)) {
+        this.setAside.delete(one.serial);
+        continue;
+      }
+      const aside = this.setAside.get(one.serial);
+      if (aside) world.items.putBack(aside);
       let mobile: Mobile | undefined;
       try {
         mobile = npcs.restore(one);
       } catch (error) {
         log.error(
-          `creature ${one.serial} (${one.kind}) could not be put back: ${error instanceof Error ? error.message : String(error)}`,
+          `creature ${one.serial} (${one.kind}) could not be put back, and is kept to try again: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
       if (!mobile) {
-        lost.set(one.kind, (lost.get(one.kind) ?? 0) + 1);
-        world.changes.creatureDeleted(one.serial);
+        waiting.push(one);
         continue;
       }
+      this.setAside.delete(one.serial);
       const memory = this.memoryOf(mobile);
       const data = one.data ?? {};
       // What a spell or a blow laid on it for a while ("laid …") was to be lifted by a timer, which is not saved: it goes,
@@ -6936,7 +7177,10 @@ export class ScriptSystem {
       npcs.settled(mobile);
       back.push(mobile);
     }
-    // What a creature not put back wore and carried is on nobody: it goes, with what is inside it.
+    world.savedCreatures = waiting.length > 0 ? waiting : undefined;
+    const waitingSerials = new Set(waiting.map((one) => one.serial));
+    // What a creature wears and carries is on nobody while it waits: it is set aside, kept in the save. What is on a
+    // creature that was not saved at all (a save cut short) goes, with what is inside it.
     const astray = [...world.items.all()].filter(
       (item) =>
         item.place.kind === 'equipped' &&
@@ -6944,22 +7188,36 @@ export class ScriptSystem {
         item.place.parent < ITEM_SERIAL_BASE &&
         !world.mobiles.has(item.place.parent),
     );
-    for (const item of astray) if (world.items.get(item.serial) === item) world.items.delete(item);
-    if (back.length > 0 || lost.size > 0)
-      log.info(
-        `creatures: ${back.length} put back as they were saved${lost.size > 0 ? `; not put back, their kinds unknown here: ${[...lost].map(([kind, n]) => `${n} ${kind}`).join(', ')}` : ''}`,
+    for (const item of astray) {
+      if (world.items.get(item.serial) !== item || item.place.kind !== 'equipped') continue;
+      const wearer = item.place.parent;
+      if (waitingSerials.has(wearer)) {
+        const aside = this.setAside.get(wearer) ?? [];
+        aside.push(...world.items.setAside(item));
+        this.setAside.set(wearer, aside);
+      } else world.items.delete(item);
+    }
+    if (back.length > 0) log.info(`creatures: ${back.length} put back as they were saved`);
+    if (missing.size > 0)
+      log.warn(
+        `creatures: ${waiting.length} saved ${waiting.length === 1 ? 'creature is' : 'creatures are'} kept out of the world until ${missing.size === 1 ? 'its kind loads' : 'their kinds load'} (a script that failed, is switched off, is of another era or is gone): ${[...missing].map(([kind, n]) => `${n} ${kind}`).join(', ')}. They stay in the save, with what they wear and carry, and come back when the scripts are read again with their kinds.`,
       );
     return back;
   }
 
-  /** A creature put back from the save: its kind's script is told (`onRestore`), once the systems are up. */
-  private restored(mobile: Mobile): void {
+  /**
+   * A creature put back from the save: its kind's script is told (`onRestore`), once the systems are up. So is
+   * one already in the world as the scripts are read again (not `fromSave`), whose timers that reading stopped;
+   * the systems, started afresh, are told only of those from the save.
+   */
+  private restored(mobile: Mobile, fromSave = true): void {
     if (!this.deps.npcs.npcs.has(mobile)) return;
     const kind = this.creatureKind(mobile);
     if (kind?.script.onRestore)
       this.run(`creature ${kind.key}, onRestore`, () =>
         kind.script.onRestore?.(this.being(mobile)),
       );
+    if (fromSave) this.systems.creatureRestored(mobile);
   }
 
   /** A creature has just been put into the world. */
@@ -7084,6 +7342,25 @@ export class ScriptSystem {
     return true;
   }
 
+  /**
+   * Whether `by` may give `other` a new name: staff one of lower standing; a creature's master their own, but not from
+   * jail; or anyone the creature's kind lets (`mayRename`: a perched parrot, a co-owner of its house). Never oneself.
+   */
+  mayRename(by: Mobile, other: Mobile): boolean {
+    if (other === by) return false;
+    if (by.accessLevel > 0 && by.accessLevel > other.accessLevel) return true;
+    if (!other.npc) return false;
+    if (other.npc.master === by.serial)
+      return !this.being(by).regions.some((region) => region.toLowerCase().includes('jail'));
+    const kind = this.creatureKind(other);
+    if (!kind?.script.mayRename) return false;
+    return (
+      this.run(`creature ${kind.key}, mayRename`, () =>
+        kind.script.mayRename?.(this.being(other), this.being(by)),
+      ) === true
+    );
+  }
+
   /** Tells a creature to do something, by a word its script knows. Returns false if its script does not take orders. */
   order(mobile: Mobile, what: string, about?: Mobile): boolean {
     const kind = this.creatureKind(mobile);
@@ -7115,14 +7392,50 @@ export class ScriptSystem {
     );
   }
 
-  looks(item: ItemRecord): string | { cliloc: number; args?: string } | undefined {
+  /**
+   * What an item's kind says it is called when looked at, by `viewer` where known: one label, several (shown one
+   * above the next, in order), or nothing to leave it to its name. Labels that are neither words, the client's
+   * words by number nor equipment info are dropped; several that come to one are that one.
+   */
+  looks(item: ItemRecord, viewer?: Mobile): ShownLabel | readonly ShownLabel[] | undefined {
     const kind = this.itemKind(item);
     if (!kind?.script.onLook) return undefined;
     const called = this.run(`item ${kind.key}, onLook`, () =>
-      kind.script.onLook?.(this.thing(item)),
+      kind.script.onLook?.(this.thing(item), viewer ? this.being(viewer) : undefined),
     );
-    if (called && typeof called === 'object' && typeof called.cliloc === 'number') return called;
-    return typeof called === 'string' && called !== '' ? called : undefined;
+    const number = (n: unknown): n is number =>
+      typeof n === 'number' && Number.isInteger(n) && n >= 0;
+    const label = (one: unknown): ShownLabel | undefined => {
+      if (typeof one === 'string') return one !== '' ? one : undefined;
+      if (!one || typeof one !== 'object') return undefined;
+      const equipment = (one as Partial<EquipmentLabel>).equipment;
+      if (equipment && typeof equipment === 'object') {
+        if (!number(equipment.name)) return undefined;
+        const attributes = (Array.isArray(equipment.attributes) ? equipment.attributes : [])
+          .filter((a) => a && number(a.cliloc))
+          .map((a) =>
+            typeof a.charges === 'number'
+              ? { cliloc: a.cliloc, charges: Math.trunc(a.charges) }
+              : { cliloc: a.cliloc },
+          );
+        return {
+          equipment: {
+            name: equipment.name,
+            ...(typeof equipment.crafter === 'string' ? { crafter: equipment.crafter } : {}),
+            ...(equipment.unidentified === true ? { unidentified: true } : {}),
+            ...(attributes.length > 0 ? { attributes } : {}),
+          },
+        };
+      }
+      const { cliloc, args } = one as Partial<TooltipLine>;
+      if (!number(cliloc)) return undefined;
+      return typeof args === 'string' ? { cliloc, args } : { cliloc };
+    };
+    if (!Array.isArray(called)) return label(called);
+    const labels = (called as readonly unknown[])
+      .map(label)
+      .filter((one): one is ShownLabel => one !== undefined);
+    return labels.length === 0 ? undefined : labels.length === 1 ? labels[0] : labels;
   }
 
   /** Something has been dropped onto an item. True if it took one, false if it refused, undefined if its kind has no say. */
@@ -7201,7 +7514,7 @@ export class ScriptSystem {
   }
 
   private died(victim: Mobile, by: Mobile | undefined, corpse: ItemRecord | undefined): void {
-    this.systems.died(victim, by);
+    this.systems.died(victim, by, corpse);
     const kind = this.creatureKind(victim);
     if (!kind) return;
     if (corpse) this.fill(corpse, kind.script.loot ?? [], by);
@@ -7240,13 +7553,15 @@ export class ScriptSystem {
         maker?.make?.(this.thing(corpse), entry.magic, killer ? this.being(killer) : undefined);
         continue;
       }
+      if (entry.instrument) {
+        // An instrument that slays: the era's script makes it, where it has one.
+        const maker = this.deps.world.services.get('magic-items') as
+          { instrument?(into: Thing, killer?: Being): void } | undefined;
+        maker?.instrument?.(this.thing(corpse), killer ? this.being(killer) : undefined);
+        continue;
+      }
       if (entry.item === undefined) continue;
-      const amount =
-        typeof entry.amount === 'number'
-          ? entry.amount
-          : entry.amount
-            ? entry.amount[0] + Math.floor(Math.random() * (entry.amount[1] - entry.amount[0] + 1))
-            : 1;
+      const amount = rollAmount(entry.amount);
       // Given several things it might be, it is one of them.
       const what =
         typeof entry.item === 'object'
@@ -7273,7 +7588,10 @@ export class ScriptSystem {
 
   /** An item has been double-clicked. Returns false if it is of no scripted kind that can be used. */
   use(by: Mobile, item: ItemRecord): boolean {
-    const kind = this.itemKind(item);
+    const named = this.itemKind(item);
+    // A kind of its own that says nothing of being used is used as the plain thing of its graphic is: an artifact
+    // sword carves as a sword does.
+    const kind = named?.script.onUse ? named : (this.everyOne.get(item.itemId) ?? named);
     if (!kind?.script.onUse) return false;
     // The dead use nothing, but what says it is for them (an ankh).
     if (by.dead && kind.script.ghosts !== true) return true;

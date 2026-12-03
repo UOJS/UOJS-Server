@@ -8,6 +8,8 @@ import { lifeDrain } from '../_monster-abilities.ts';
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 export default creature('semidar', {
+  // A champion, of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'Semidar',
   bodies: [174],
   hits: [10000, 10000],

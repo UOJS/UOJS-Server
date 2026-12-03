@@ -9,6 +9,8 @@ import { fromEra, library } from '../_monster-abilities.ts';
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 export default creature('mephitis', {
+  // A champion, of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'Mephitis',
   bodies: [173],
   hits: [12000, 12000],

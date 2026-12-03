@@ -19,8 +19,8 @@ const ADDED: Readonly<
   Record<string, readonly [since: EraKey | 'always', bodies: readonly number[]]>
 > = {
   nightmare: ['always', [116, 177, 178, 179]],
-  neira: ['always', [401]],
-  barracoon: ['always', [400]],
+  neira: ['lbr', [401]],
+  barracoon: ['lbr', [400]],
   'morg bergen': ['always', [400]],
   'tavara sewel': ['always', [401]],
   'grimmoch drummel': ['always', [400]],
@@ -188,11 +188,12 @@ describe('the creatures the extracted data could not make', () => {
   });
 
   test('before Age of Shadows the older ones can be spawned, and the later ones are not there', async () => {
-    const s = await world(undefined, [...Object.keys(ADDED), ...COMPANY]);
+    const s = await world('lbr', [...Object.keys(ADDED), ...COMPANY]);
     let x = 20;
     for (const [key, [since, bodies]] of Object.entries(ADDED)) {
       const kind = s.world.content.creatures[bare(key)];
-      if (since !== 'always') {
+      // The scene is of Lord Blackthorn's Revenge, before Age of Shadows: its champions are there.
+      if (since !== 'always' && since !== 'lbr') {
         assert.equal(kind, undefined, `${key} is of ${since}`);
         continue;
       }
@@ -254,7 +255,8 @@ describe('the creatures the extracted data could not make', () => {
     const random = Math.random;
     Math.random = () => 0;
     try {
-      s.combat.damage(barracoon, 5, hunter);
+      // He pipes as he is struck by a blow or a spell, not at any harm.
+      s.scripts.being(barracoon).order('got melee attack', s.scripts.being(hunter));
     } finally {
       Math.random = random;
     }

@@ -5,18 +5,7 @@ import {
   type Thing,
   type TooltipLine,
 } from '@uojs/server/scripting';
-import {
-  Sheet,
-  button,
-  item,
-  previews,
-  row,
-  text,
-  window,
-  windowKind,
-  type Child,
-  type Laid,
-} from '../../_ui/index.ts';
+import { Sheet, previews, windowKind } from '../../_ui/index.ts';
 import {
   ANCIENT_HAMMER_USES,
   ANVIL_HUES,
@@ -41,7 +30,6 @@ import {
   bribeWorth,
   fameOf,
   pointsOf,
-  sortOfMaterial,
   tableGold,
   tradeOfKind,
   type OrderFacts,
@@ -50,6 +38,7 @@ import {
 } from './_data.ts';
 import { payIntoBank } from '../../economy/_bank.ts';
 import type { EndlessAccounts } from '../../social/endless-accounts.ts';
+import type { Guards } from '../../law/guards.ts';
 
 /**
  * Bulk order deeds: for Blacksmithy and Tailoring in every era this server
@@ -516,7 +505,7 @@ const pickFrom = <T>(list: readonly T[]): T => list[random(list.length)]!;
 interface Crafting {
   recipes(trade: string): readonly Recipe[];
   chance(by: Being, trade: string, recipe: Recipe): number;
-  exceptionalChance?(by: Being, trade: string, recipe: Recipe): number;
+  exceptionalChance(by: Being, trade: string, recipe: Recipe): number;
 }
 
 export interface BulkOrders {
@@ -563,7 +552,8 @@ export interface BulkOrders {
 /** From Time of Legends: someone's points with each trade, and how they bank. */
 export interface BodStanding {
   mode: PointsMode;
-  trades: Record<string, { banked: number; owed: number }>;
+  /** By trade: points banked, the points of an order owed, and what banking that order would bank (a small order's fiftieth, a large one's fifth). */
+  trades: Record<string, { banked: number; owed: number; share?: number }>;
 }
 
 /** A vendor's dealings under the table. */
@@ -602,77 +592,180 @@ const DEED_WINDOW = windowKind(0x7fd1, import.meta.url, 'a bulk order deed');
 interface OrderView {
   large: boolean;
   amount: number;
-  entries: readonly { graphic: number; hue?: number; name: string; done: number }[];
-  /** What else it asks, in words: exceptional, of a material, set with a gem. */
-  requires: readonly string[];
+  /** Each thing asked for: its look, and the client's words for it (a jewel's with its gem). */
+  entries: readonly { graphic: number; hue?: number; cliloc: number; done: number }[];
+  exceptional: boolean;
+  /** The client's words for the material it must be made of: "All items must be made with dull copper ingots." and the rest. */
+  material?: number;
 }
 
-/** The lines of an order: how many, each thing asked for with how many are made, and what else it asks. */
-const orderLines = <T>(view: OrderView): Child<T>[] => [
-  text(`Amount to make: ${view.amount}`),
-  text(view.entries.length > 1 ? 'Items requested:' : 'Item requested:', { tone: 'heading' }),
-  view.entries.map((entry) =>
-    row<T>(
-      { gap: 'm', align: 'center', width: 'grow' },
-      item(entry.graphic, { box: [44, 44], ...(entry.hue ? { hue: entry.hue } : {}) }),
-      text(`${entry.name}: ${entry.done} of ${view.amount}`, { crop: true, width: 'grow' }),
-    ),
-  ),
-  view.requires.length > 0 && text('Special requirements to meet:', { tone: 'heading' }),
-  view.requires.map((words) => text(words, { wrap: true })),
-];
-/** The client's OKAY and CANCEL, as a button's words. */
-const OKAY = text({ cliloc: 1011036 }, { tone: 'label', width: 80 });
-const CANCEL = text({ cliloc: 1011012 }, { tone: 'label', width: 80 });
+/** The client's square button, up and pressed, that the bulk order windows use. */
+const BOD_BUTTON = [4005, 4007] as const;
+/** The words of the bulk order windows: white, as the client's 15-bit colour. */
+const WHITE = 0x7fff;
 
-/** A vendor's offer of an order: what it asks, and whether they will take it. */
-const offerSheet = (view: OrderView): Laid<'ok' | 'cancel'> =>
-  window<'ok' | 'cancel'>(
-    {
-      title: view.large ? 'A large bulk order' : 'A bulk order',
-      width: 420,
-      gap: 's',
+/** The frame, the dark see-through backing and the four corner jewels the bulk order windows are drawn in. */
+function bodFrame<T>(
+  sheet: Sheet<T>,
+  x: number,
+  width: number,
+  height: number,
+  backing = height - 19,
+): Sheet<T> {
+  return sheet
+    .panel(x, 10, width, height, 5054)
+    .tiled(x + 8, 20, width - 17, backing, 2624)
+    .alpha(x + 8, 20, width - 17, backing)
+    .picture(x - 5, 5, 10460)
+    .picture(x + width - 25, 5, 10460)
+    .picture(x - 5, height - 15, 10460)
+    .picture(x + width - 25, height - 15, 10460);
+}
+
+/** A vendor's offer of an order, as the game's own window has it (a small order's and a large one's). */
+function offerSheet(view: OrderView): Sheet<'ok' | 'cancel'> {
+  const n = view.entries.length;
+  const height = view.large ? 240 + n * 24 : 264;
+  const sheet = bodFrame(
+    new Sheet<'ok' | 'cancel'>({
       kind: OFFER_WINDOW,
-    },
-    text('Ah! Thanks for the goods! Would you help me out?', { wrap: true }),
-    orderLines<'ok' | 'cancel'>(view),
-    text('Do you want to accept this order?'),
-    row(
-      { justify: 'between', width: 'grow' },
-      button<'ok' | 'cancel'>('ok', { look: 'okay', label: OKAY }),
-      button<'ok' | 'cancel'>('cancel', { look: 'cancel', label: CANCEL }),
-    ),
-  );
+      width: 455,
+      height: height + 10,
+      frame: 0,
+      at: [50, 50],
+    }),
+    25,
+    430,
+    height,
+  )
+    .cliloc(view.large ? 180 : 190, 25, 120, 20, view.large ? 1045134 : 1045133, WHITE) // A (large) bulk order
+    .cliloc(40, 48, 350, 20, 1045135, WHITE) // Ah!  Thanks for the goods!  Would you help me out?
+    .cliloc(40, 72, 210, 20, 1045138, WHITE) // Amount to make:
+    .text(250, 72, String(view.amount), 1152);
+  let y: number;
+  if (view.large) {
+    sheet.cliloc(40, 96, 120, 20, 1045137, WHITE); // Items requested:
+    y = 120;
+    for (const entry of view.entries) {
+      sheet.cliloc(40, y, 210, 20, entry.cliloc, WHITE);
+      y += 24;
+    }
+  } else {
+    const entry = view.entries[0]!;
+    sheet
+      .cliloc(40, 96, 120, 20, 1045136, WHITE) // Item requested:
+      .item(385, 96, entry.graphic, { hue: entry.hue ?? 0 })
+      .cliloc(40, 120, 210, 20, entry.cliloc, 0xffffff);
+    y = 144;
+  }
+  if (view.exceptional || view.material !== undefined) {
+    sheet.cliloc(40, y, 210, 20, 1045140, WHITE); // Special requirements to meet:
+    y += 24;
+    if (view.exceptional) {
+      sheet.cliloc(40, y, 350, 20, 1045141, WHITE); // All items must be exceptional.
+      y += 24;
+    }
+    if (view.material !== undefined) sheet.cliloc(40, y, 350, 20, view.material, WHITE);
+  }
+  const ask = view.large ? 192 + n * 24 : 216;
+  return sheet
+    .cliloc(40, ask, 350, 20, 1045139, WHITE) // Do you want to accept this order?
+    .button(100, ask + 24, 'ok', BOD_BUTTON)
+    .cliloc(135, ask + 24, 120, 20, 1006044, WHITE) // OK
+    .button(275, ask + 24, 'cancel', BOD_BUTTON)
+    .cliloc(310, ask + 24, 120, 20, 1011012, WHITE); // CANCEL
+}
 
-/** What a deed's window offers besides: its worth and banking (from Time of Legends), and combining while it is not full. */
+/** What a deed's window offers besides, from Time of Legends: its worth and how its points are banked. */
 interface DeedChoices {
-  worth?: string;
-  mode?: string;
-  combine?: string;
-  contained?: boolean;
+  /** Its worth: turn in points, and bank points. */
+  worth?: { points: number; banked: number };
+  /** The way of banking, by the client's words (1157302, 1157303, 1157309). */
+  mode?: number;
 }
 type DeedPress = 'mode' | 'combine' | 'contained' | 'exit';
 
-/** An order's deed, used: what it asks and how much is made, and what may be done with it. */
-const deedSheet = (view: OrderView, choices: DeedChoices): Laid<DeedPress> =>
-  window<DeedPress>(
-    {
-      title: view.large ? 'A large bulk order' : 'A bulk order',
-      width: 420,
-      gap: 's',
+/** An order's deed, used, as the game's own window has it: what it asks and how much is made, and what may be done with it. */
+function deedSheet(view: OrderView, choices: DeedChoices): Sheet<DeedPress> {
+  const n = view.large ? view.entries.length : 0;
+  const newer = choices.worth !== undefined;
+  const extra = newer
+    ? (view.exceptional || view.material !== undefined ? 24 : 0) +
+      (view.exceptional ? 24 : 0) +
+      (view.material !== undefined ? 24 : 0)
+    : 0;
+  const height = (view.large ? 218 + n * 24 : 245) + extra;
+  const sheet = bodFrame(
+    new Sheet<DeedPress>({
       kind: DEED_WINDOW,
-    },
-    orderLines<DeedPress>(view),
-    choices.worth !== undefined && text(choices.worth, { wrap: true, tone: 'muted' }),
-    choices.mode !== undefined && button<DeedPress>('mode', { label: choices.mode }),
-    choices.combine !== undefined && button<DeedPress>('combine', { label: choices.combine }),
-    choices.contained &&
-      button<DeedPress>('contained', { label: 'Combine this deed with contained items.' }),
-    row(
-      { justify: 'end', width: 'grow' },
-      button<DeedPress>('exit', { look: 'cancel', label: 'EXIT' }),
-    ),
-  );
+      width: 505,
+      height: height + 10,
+      frame: 0,
+      at: [25, 25],
+    }),
+    50,
+    455,
+    height,
+    // A large deed's backing is a line taller than a small one's.
+    height - (view.large ? 18 : 19),
+  )
+    .cliloc(225, 25, 120, 20, view.large ? 1045134 : 1045133, WHITE) // A (large) bulk order
+    .cliloc(75, 48, 250, 20, 1045138, WHITE) // Amount to make:
+    .text(275, 48, String(view.amount), 1152);
+  let y: number;
+  if (view.large) {
+    sheet
+      .cliloc(75, 72, 120, 20, 1045137, WHITE) // Items requested:
+      .cliloc(275, 76, 200, 20, 1045153, WHITE); // Amount finished:
+    y = 96;
+    for (const entry of view.entries) {
+      sheet.cliloc(75, y, 210, 20, entry.cliloc, WHITE).text(275, y, String(entry.done), 0x480);
+      y += 24;
+    }
+  } else {
+    const entry = view.entries[0]!;
+    sheet
+      .cliloc(275, 76, 200, 20, 1045153, WHITE) // Amount finished:
+      .cliloc(75, 72, 120, 20, 1045136, WHITE) // Item requested:
+      .item(410, 72, entry.graphic, { hue: entry.hue ?? 0 })
+      .cliloc(75, 96, 210, 20, entry.cliloc, WHITE)
+      .text(275, 96, String(entry.done), 0x480);
+    y = 120;
+  }
+  if (view.exceptional || view.material !== undefined) {
+    sheet.cliloc(75, y, 200, 20, 1045140, WHITE); // Special requirements to meet:
+    y += 24;
+  }
+  if (view.exceptional) {
+    sheet.cliloc(75, y, 300, 20, 1045141, WHITE); // All items must be exceptional.
+    y += 24;
+  }
+  if (view.material !== undefined) {
+    sheet.cliloc(75, y, 300, 20, view.material, WHITE);
+    y += 24;
+  }
+  const choice = (press: DeedPress, cliloc: number, width = 300): void => {
+    sheet.button(125, y, press, BOD_BUTTON).cliloc(160, y, width, 20, cliloc, WHITE);
+    y += 24;
+  };
+  if (choices.worth) {
+    // Worth ~1_POINTS~ turn in points or ~2_POINTS~ bank points.
+    sheet.cliloc(75, y, 300, 20, 1157301, {
+      color: WHITE,
+      args: `${choices.worth.points}\t${choices.worth.banked.toFixed(6)}`,
+    });
+    y += 24;
+    choice('mode', choices.mode ?? 1157302);
+    choice('combine', 1045154); // Combine this deed with the item requested.
+    choice('contained', 1157304); // Combine this deed with contained items.
+  } else if (view.large) {
+    // Before Time of Legends a large deed's last two lines stand by its entries alone.
+    y = 168 + n * 24;
+    choice('combine', 1045155); // Combine this deed with another deed.
+  } else choice('combine', 1045154); // Combine this deed with the item requested.
+  choice('exit', 1011441, 120); // EXIT
+  return sheet;
+}
 
 /**
  * From Time of Legends, the question whether to bank an order's points
@@ -738,30 +831,25 @@ function shopSheet(rewards: readonly ShopRow[], using: number, owed: boolean): S
           [0x1413, 'plate gorget'],
         ]
       : [[0x0f51, 'dagger']]
-    ).map(([graphic, name], i) => ({
+    ).map(([graphic], i) => ({
       graphic: graphic as number,
-      name: name as string,
+      cliloc: 1020000 + (graphic as number),
       done: i === 0 ? done : 0,
     })),
-    requires: large
-      ? ['All items must be exceptional.', 'All items must be made with valorite ingots.']
-      : [],
+    exceptional: large,
+    ...(large ? { material: 1045149 } : {}), // All items must be made with valorite ingots.
   });
   previews(
     'bulk order',
     {
       'a small order offered': () => offerSheet(order(false, 0)),
       'a large order offered': () => offerSheet(order(true, 0)),
-      'a deed, before Time of Legends': () =>
-        deedSheet(order(false, 12), { combine: 'Combine this deed with the item requested.' }),
+      'a deed, before Time of Legends': () => deedSheet(order(false, 12), {}),
+      'a large deed, before Time of Legends': () => deedSheet(order(true, 12), {}),
       'a large deed, from Time of Legends': () =>
-        deedSheet(order(true, 20), {
-          worth: 'Worth 650 turn in points and 130.000000 bank points.',
-          mode: 'Banking Points Enabled',
-          combine: 'Combine this deed with another deed.',
-          contained: true,
-        }),
-      'a full deed': () => deedSheet(order(false, 20), {}),
+        deedSheet(order(true, 20), { worth: { points: 650, banked: 130 }, mode: 1157302 }),
+      'a deed, from Time of Legends': () =>
+        deedSheet(order(false, 20), { worth: { points: 100, banked: 2 }, mode: 1157309 }),
     },
     {
       description:
@@ -804,6 +892,16 @@ export default system(
     const tradeOfVendor = (vendor: Being): Trade | undefined => tradeOfKind(vendor.kind, tol());
     const trades = (): readonly Trade[] => (tol() ? TRADES : TRADES.slice(0, 2));
     const isNewTrade = (trade: Trade): boolean => trade !== 'Blacksmith' && trade !== 'Tailoring';
+    /**
+     * The skill an order is judged by: the points learnt, not what worn or held things add for a
+     * while; from Mondain's Legacy a human's twenty at anything (Jack of All Trades) counts.
+     */
+    const bodSkill = (who: Being, trade: Trade): number => {
+      const learnt = who.baseSkill(SKILL(trade));
+      return who.race === 'human' && who.isPlayer && engine.era.atLeast('ml')
+        ? Math.max(learnt, 20)
+        : learnt;
+    };
 
     // ---- the wait ---------------------------------------------------------------
 
@@ -885,7 +983,7 @@ export default system(
         takeCached(who, trade);
         return;
       }
-      const skill = who.skill(SKILL(trade));
+      const skill = bodSkill(who, trade);
       who.save(
         waitKey(trade),
         Date.now() + (skill >= 70.1 ? 6 : skill >= 50.1 ? 2 : 1) * 3_600_000,
@@ -975,7 +1073,7 @@ export default system(
 
     function orderFor(who: Being, trade: Trade): Order | undefined {
       if (isNewTrade(trade)) return tol() ? newOrderFor(who, trade) : undefined;
-      const skill = who.skill(SKILL(trade));
+      const skill = bodSkill(who, trade);
       const kept = lists(trade);
       if (!kept || skill <= 0) return undefined;
       const making = crafting();
@@ -1012,7 +1110,7 @@ export default system(
       const can = (kept.small[pool] ?? []).filter((one) => {
         const recipe = recipeFor(trade, one);
         const chance = recipe && making ? making.chance(who, CRAFT(trade), recipe) : 0;
-        return chance > 0 && (!exceptional || chance > 0.6);
+        return chance > 0 && (!exceptional || excels(who, trade, recipe!));
       });
       if (can.length === 0) return undefined;
       const one = pickFrom(can);
@@ -1030,9 +1128,18 @@ export default system(
     const takesNoMaterial = (trade: Trade, type: string): boolean =>
       plainThing(type) || (trade === 'Tinkering' && TINKER_NO_METAL.has(bare(type)));
 
+    /**
+     * Whether someone has any chance of making a thing exceptional, for an order that must be, as the
+     * trade itself works it out (game/crafting/crafting.ts): a smith's or a tailor's chance less an
+     * offset falling from sixty in a hundred at 95 skill to forty-five at 100, another trade's by its own rule.
+     */
+    function excels(who: Being, trade: Trade, recipe: Recipe): boolean {
+      return (crafting()?.exceptionalChance(who, CRAFT(trade), recipe) ?? 0) > 0;
+    }
+
     /** From Time of Legends: an order of one of the six newer trades. */
     function newOrderFor(who: Being, trade: Trade): Order | undefined {
-      const skill = who.skill(SKILL(trade));
+      const skill = bodSkill(who, trade);
       const kept = lists(trade);
       const making = crafting();
       if (!kept || skill <= 0 || !making) return undefined;
@@ -1078,8 +1185,7 @@ export default system(
         const chance = making.chance(who, CRAFT(trade), recipe);
         if (chance <= 0) return false;
         if (!exceptional || plainThing(one.type)) return true;
-        const excellent = making.exceptionalChance?.(who, CRAFT(trade), recipe) ?? chance - 0.6;
-        return excellent > 0;
+        return excels(who, trade, recipe);
       });
       if (can.length === 0) return undefined;
       const one = pickFrom(can);
@@ -1101,11 +1207,7 @@ export default system(
       const set = pickFrom(Object.keys(kept.large));
       const entries = (kept.large[set] ?? []).map(entryOf);
       if (entries.length === 0) return undefined;
-      // An alchemist's and a scribe's are never exceptional, nor a cook's magical fruits, nor a bowyer's ammunition.
-      const mayExcel =
-        TRADE_INFO[trade].exceptional &&
-        !(trade === 'Cooking' && set === 'fruits') &&
-        !(trade === 'Fletching' && set === 'ammunition');
+      const mayExcel = TRADE_INFO[trade].exceptional && setMayExcel(trade, set);
       // A bowyer's ammunition and a tinker's jewels and tools take no material.
       const takesMaterial =
         TRADE_INFO[trade].sort !== undefined &&
@@ -1152,14 +1254,6 @@ export default system(
       void vendor;
     }
 
-    /** What a thing is called, from its class: 'PlateChest' as 'plate chest'. */
-    const words = (type: string): string => type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
-    const MATERIAL_WORDS: Readonly<Record<string, string>> = {
-      metal: 'ingots',
-      leather: 'leather',
-      wood: 'wood',
-    };
-
     function orderView(order: Order): OrderView {
       return {
         large: order.set !== undefined,
@@ -1167,19 +1261,33 @@ export default system(
         entries: order.entries.map((entry) => ({
           graphic: entry.graphic,
           ...(entry.hue ? { hue: entry.hue } : {}),
-          name: `${order.gem ? `${order.gem} ` : ''}${words(entry.type)}`,
+          cliloc: wordFor(entry, order.gem),
           done: entry.done,
         })),
-        requires: [
-          ...(order.exceptional ? ['All items must be exceptional.'] : []),
-          ...(order.material
-            ? [
-                `All items must be made with ${order.material} ${MATERIAL_WORDS[sortOfMaterial(order.material) ?? 'metal']}.`,
-              ]
-            : []),
-          ...(order.gem ? [`All items must be set with ${order.gem}.`] : []),
-        ],
+        exceptional: order.exceptional,
+        ...(order.material && MATERIAL_LINES[order.material] !== undefined
+          ? { material: MATERIAL_LINES[order.material] }
+          : {}),
       };
+    }
+
+    /**
+     * The client's words for a thing an order asks for: a jewel by its gem (a star sapphire ring,
+     * 1044176, and on through the nine gems; bracelets from 1044221, earrings from 1044203), else
+     * its own, else its look's.
+     */
+    function wordFor(entry: Entry, gem?: string): number {
+      const at = gem ? GEMS.indexOf(gem as (typeof GEMS)[number]) : -1;
+      if (at >= 0 && JEWELS.has(bare(entry.type))) {
+        const type = bare(entry.type);
+        const first = type.endsWith('ring')
+          ? 1044176
+          : type.endsWith('bracelet')
+            ? 1044221
+            : 1044203;
+        return first + at;
+      }
+      return entry.cliloc ?? (entry.graphic < 0x4000 ? 1020000 : 1078872) + entry.graphic;
     }
 
     /** The client's words for a material an order asks for: "All items must be made with dull copper ingots." and the rest; a wood by its name. */
@@ -1203,9 +1311,8 @@ export default system(
         ...(material !== undefined ? [{ cliloc: material }] : []),
         { cliloc: 1060656, args: String(order.amount) }, // amount to make: ~1_val~
         ...order.entries.slice(0, 6).map((entry, at) => {
-          // The thing by the client's word for it: its own, or its look's.
-          const word = entry.cliloc ?? (entry.graphic < 0x4000 ? 1020000 : 1078872) + entry.graphic;
-          return { cliloc: 1060658 + at, args: `#${word}\t${entry.done}` }; // ~1_val~: ~2_val~
+          // The thing by the client's word for it: a jewel's with its gem, its own, or its look's.
+          return { cliloc: 1060658 + at, args: `#${wordFor(entry, order.gem)}\t${entry.done}` }; // ~1_val~: ~2_val~
         }),
       ];
     }
@@ -1221,7 +1328,7 @@ export default system(
         !seller ||
         !vendor ||
         !trade ||
-        seller.skill(SKILL(trade)) <= 0 ||
+        bodSkill(seller, trade) <= 0 ||
         waiting(seller, trade) ||
         Math.random() >= 0.2
       )
@@ -1229,20 +1336,26 @@ export default system(
       void offer(seller, vendor, trade);
     });
 
-    /** "Bulk Order Info" in a vendor's menu: the wait, and from Age of Shadows on an order when it is over. */
+    /**
+     * "Bulk Order Info" in a vendor's menu: the wait, and from Age of Shadows on an order when it is over.
+     * Its entries are greyed out for one the vendor will not deal with (a murderer where the guards keep
+     * the peace: game/law/guards.ts), as the vendor's buying and selling are.
+     */
     function menu(
       viewer: Being,
       target: Being,
-    ): { cliloc: number; range: number; run: () => void }[] {
+    ): { cliloc: number; range: number; enabled?: boolean; run: () => void }[] {
       const trade = target.isPlayer ? undefined : tradeOfVendor(target);
       if (!trade || viewer.dead) return [];
-      const skilled = viewer.skill(SKILL(trade)) > 0;
+      const skilled = bodSkill(viewer, trade) > 0;
+      const served = use<Guards>('guards')?.vendorAccess(viewer, target) !== false;
       return [
         ...(skilled
           ? [
               {
                 cliloc: 3006152,
                 range: 10,
+                enabled: served,
                 run: () => {
                   if (waiting(viewer, trade))
                     return engine.era.atLeast('se')
@@ -1260,7 +1373,14 @@ export default system(
           : []),
         // From High Seas: business under the table.
         ...(hs() && viewer.isPlayer && skilled
-          ? [{ cliloc: 1152294, range: BRIBE_RANGE, run: () => tryBribe(viewer, target, trade) }]
+          ? [
+              {
+                cliloc: 1152294,
+                range: BRIBE_RANGE,
+                enabled: served,
+                run: () => tryBribe(viewer, target, trade),
+              },
+            ]
           : []),
         // From Time of Legends: the rewards owed, or bought with points banked.
         ...(tol() && viewer.isPlayer && skilled
@@ -1268,6 +1388,7 @@ export default system(
               {
                 cliloc: 1155593,
                 range: CLAIM_RANGE,
+                enabled: served,
                 run: () => claimRewards(viewer, target, trade),
               },
             ]
@@ -1347,12 +1468,20 @@ export default system(
     function mayExcel(o: Order): boolean {
       if (!TRADE_INFO[o.trade].exceptional) return false;
       if (!isNewTrade(o.trade)) return true;
-      if (o.set)
-        return (
-          !(o.trade === 'Cooking' && o.set === 'fruits') &&
-          !(o.trade === 'Fletching' && o.set === 'ammunition')
-        );
+      if (o.set) return setMayExcel(o.trade, o.set);
       return !plainThing(o.entries[0]?.type ?? '');
+    }
+    /**
+     * Whether a large order's set of a newer trade may be exceptional. An alchemist's and a scribe's
+     * never are (their trade's own rule), nor a cook's barbeque or magical fruits, nor a bowyer's
+     * ammunition: their pieces' small orders are never exceptional, so an exceptional large one could
+     * never be filled.
+     */
+    function setMayExcel(trade: Trade, set: string): boolean {
+      return (
+        !(trade === 'Cooking' && (set === 'barbeque' || set === 'fruits')) &&
+        !(trade === 'Fletching' && set === 'ammunition')
+      );
     }
     const sortOf = (o: Order) =>
       o.trade === 'Blacksmith'
@@ -1554,7 +1683,10 @@ export default system(
 
     const STANDING_KEY = 'bodPoints';
     const MODES: readonly PointsMode[] = ['enabled', 'disabled', 'automatic'];
-    type Kept = { mode?: PointsMode; trades?: Record<string, { banked?: number; owed?: number }> };
+    type Kept = {
+      mode?: PointsMode;
+      trades?: Record<string, { banked?: number; owed?: number; share?: number }>;
+    };
     const keptOf = (saved: Readonly<Record<string, unknown>>): Kept => {
       const kept = saved[STANDING_KEY];
       return kept && typeof kept === 'object' ? (kept as Kept) : {};
@@ -1573,6 +1705,9 @@ export default system(
             {
               banked: Number(kept.trades?.[trade]?.banked ?? 0),
               owed: Number(kept.trades?.[trade]?.owed ?? 0),
+              ...(typeof kept.trades?.[trade]?.share === 'number'
+                ? { share: kept.trades[trade].share }
+                : {}),
             },
           ]),
         ),
@@ -1589,6 +1724,7 @@ export default system(
             {
               ...(one.banked > 0 ? { banked: one.banked } : {}),
               ...(one.owed > 0 ? { owed: one.owed } : {}),
+              ...(one.owed > 0 && one.share !== undefined ? { share: one.share } : {}),
             },
           ]),
       );
@@ -1614,10 +1750,16 @@ export default system(
         const one = now.trades[trade]!;
         one.banked = round6(Math.max(0, one.banked + points));
       });
-    const setOwed = (who: Being, trade: Trade, points: number): void =>
+    /** The order owed of a trade, and what banking it would bank (kept with it, so it holds over a restart). */
+    const setOwed = (who: Being, trade: Trade, points: number, share?: number): void =>
       keep(who, (now) => {
-        now.trades[trade]!.owed = Math.max(0, Math.trunc(points));
+        const one = now.trades[trade]!;
+        one.owed = Math.max(0, Math.trunc(points));
+        if (share !== undefined && one.owed > 0) one.share = round6(share);
+        else delete one.share;
       });
+    const shareFor = (who: Being, trade: Trade): number | undefined =>
+      standing(who).trades[trade]?.share;
 
     function setStanding(
       who: Being,
@@ -1638,7 +1780,11 @@ export default system(
         if (change.trade) {
           const one = now.trades[change.trade]!;
           if (change.banked !== undefined) one.banked = round6(change.banked);
-          if (change.owed !== undefined) one.owed = Math.trunc(change.owed);
+          if (change.owed !== undefined) {
+            // Staff setting what is owed say no order: banking it banks a small order's share.
+            one.owed = Math.trunc(change.owed);
+            delete one.share;
+          }
         }
       });
       return undefined;
@@ -1652,10 +1798,11 @@ export default system(
       const points = pointsOf(factsOf(order));
       return { points, banked: bankedOf(points, order.set !== undefined) };
     }
-    const MODE_WORDS: Readonly<Record<PointsMode, string>> = {
-      enabled: 'Banking Points Enabled',
-      disabled: 'Banking Points Disabled',
-      automatic: 'Banking Points Automatic',
+    /** The deed window's words for each way of banking: Banking Points Enabled, Disabled, and Bank Points Automatically. */
+    const MODE_WORDS: Readonly<Record<PointsMode, number>> = {
+      enabled: 1157302,
+      disabled: 1157303,
+      automatic: 1157309,
     };
 
     function useDeed(deed: Thing, by: Being): void {
@@ -1665,26 +1812,19 @@ export default system(
       const worth = worthOf(order);
       const newer = tol() && by.isPlayer;
       // From Time of Legends: its worth, and how its points are banked.
-      const choices: DeedChoices = {
-        ...(newer
-          ? {
-              worth: `Worth ${worth.points} turn in points and ${worth.banked.toFixed(6)} bank points.`,
-              mode: MODE_WORDS[standing(by).mode],
-            }
-          : {}),
-        ...(!full(order)
-          ? {
-              combine: order.set
-                ? 'Combine this deed with another deed.'
-                : 'Combine this deed with the item requested.',
-              contained: newer,
-            }
-          : {}),
-      };
+      const choices: DeedChoices = newer
+        ? {
+            worth: { points: worth.points, banked: worth.banked },
+            mode: MODE_WORDS[standing(by).mode],
+          }
+        : {};
       deedSheet(orderView(order), choices).showThen(by, (answer) => {
         if (!deed.exists || !deed.holder?.is(by)) return;
-        if (answer?.pressed === 'combine') combine(deed, by);
-        else if (answer?.pressed === 'contained') combineContained(deed, by);
+        if (answer?.pressed === 'combine') {
+          // The window stays up while the item is targeted.
+          useDeed(deed, by);
+          combine(deed, by);
+        } else if (answer?.pressed === 'contained') combineContained(deed, by);
         else if (answer?.pressed === 'mode') {
           const mode = standing(by).mode;
           keep(by, (now) => {
@@ -1696,8 +1836,8 @@ export default system(
     }
 
     function combine(deed: Thing, by: Being): void {
-      if (orderOf(deed)?.set) by.tell('Target the small order to combine with this one.');
-      else by.tellCliloc(1045154); // Combine this deed with the item requested.
+      const now = orderOf(deed);
+      if (now && full(now)) return by.tellCliloc(1045166); // The maximum amount of requested items have already been combined to this deed.
       by.pickThen(
         (picked) => {
           const order = orderOf(deed);
@@ -1708,8 +1848,9 @@ export default system(
           by.tellCliloc(said);
           if (said === 1045170 || said === 1045165) {
             deed.set('order', { ...order });
-            if (!full(order)) return combine(deed, by);
+            // The window shows the count afresh, and another is targeted until it is full.
             useDeed(deed, by);
+            if (!full(order)) combine(deed, by);
           }
         },
         undefined,
@@ -1981,14 +2122,13 @@ export default system(
 
     /** From Time of Legends: the window that offers to bank an order's points (1157076, 1157077). */
     function askToBank(who: Being, vendor: Being, trade: Trade, points: number): void {
-      const share = owedShare.get(`${who.serial}:${trade}`) ?? bankedOf(points, false);
+      const share = shareFor(who, trade) ?? bankedOf(points, false);
       bankSheet(share, points, TRADE_INFO[trade].hue).showThen(who, (answer) => {
         const owed = owedFor(who, trade);
         if (owed <= 0) return;
         if (answer?.pressed === 'bank') {
           addBanked(who, trade, share);
           setOwed(who, trade, 0);
-          owedShare.delete(`${who.serial}:${trade}`);
           engine.announce('bulk-orders.banked', {
             ...engine.describe(who),
             trade,
@@ -2000,9 +2140,6 @@ export default system(
         showRewards(who, vendor, trade, owed);
       });
     }
-    /** The share of an order owed that banking it would bank, by player and trade (a small one's fiftieth, a large one's fifth); not kept over a restart, when a fiftieth is assumed. */
-    const owedShare = new Map<string, number>();
-
     /** From Time of Legends: a trade's rewards, by the points of an order owed, or else by the points banked. */
     function showRewards(who: Being, vendor: Being, trade: Trade, owed?: number): void {
       const using = owed ?? bankedFor(who, trade);
@@ -2028,7 +2165,6 @@ export default system(
       who.sound(0x5a7);
       if (fromOwed) {
         setOwed(who, trade, 0);
-        owedShare.delete(`${who.serial}:${trade}`);
       } else addBanked(who, trade, -def.points);
       engine.announce('bulk-orders.reward', {
         ...engine.describe(who),
@@ -2127,8 +2263,7 @@ export default system(
             });
             return showRewards(giver, vendor, o.trade);
           }
-          setOwed(giver, o.trade, worth.points);
-          owedShare.set(`${giver.serial}:${o.trade}`, worth.banked);
+          setOwed(giver, o.trade, worth.points, worth.banked);
           if (mode === 'enabled') askToBank(giver, vendor, o.trade, worth.points);
           else showRewards(giver, vendor, o.trade, worth.points);
         });

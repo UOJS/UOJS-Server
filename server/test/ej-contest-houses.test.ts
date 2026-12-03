@@ -291,7 +291,7 @@ describe('Endless Journey: a fallen house fenced and its things in barrels (Publ
   }
   const DAY = 86_400_000;
 
-  test('in danger of collapsing it is condemned: private, its lists cleared, and its sign tells how long it has', async () => {
+  test('in danger of collapsing it is condemned: private, and its lists cleared', async () => {
     const { s, houseData, old, owner, useSign } = await twoHouses();
     const friend = s.person(2, 'Friend', 50, 50);
     houseData(old.serial).friends.push(friend.serial);
@@ -315,7 +315,7 @@ describe('Endless Journey: a fallen house fenced and its things in barrels (Publ
     const toldBefore = s.told(visitor).length;
     s.clock.advance(1_100);
     assert.equal(s.told(visitor).length, toldBefore, 'once as they come near');
-    // Its owner at the sign sees how long it has (the refresh of the owner's visit aside).
+    // Its owner at the sign is shown its pages; it stands.
     useSign(old.serial, owner);
     assert.ok(s.world.houses.has(old.serial));
   });

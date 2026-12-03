@@ -7,7 +7,10 @@ import { ITEM_SERIAL_BASE, seesItem, type ItemPlace, type ItemRecord } from '../
 import { canSee, disrupt, reveal } from '../../world/hiding.ts';
 import { notorietyHue } from '../../world/law.ts';
 import { systemMessage } from '../outgoing/world.ts';
-import { containerGump } from '../../world/item-traits.ts';
+import { Affix, clilocAffix } from '../outgoing/text.ts';
+import { acted, readyToAct } from '../../world/action-delay.ts';
+import { paperdollOpens } from '../../world/body-types.ts';
+import { containerGumpFor } from '../../world/item-traits.ts';
 import { sendStatus } from '../../world/status.ts';
 import type { Mobile } from '../../world/mobile.ts';
 import type { World } from '../../world/world.ts';
@@ -53,10 +56,25 @@ function itemInSight(world: World, mobile: Mobile, item: ItemRecord): boolean {
   return holder !== undefined && inSight(world, mobile, holder) && canSee(mobile, holder, world);
 }
 
-/** 0x06: use something. For now: open a paperdoll or a container. */
+/** The game's clock, for the action clock (action-delay.ts). */
+const clockOf = (world: World): number => world.gameClockMs?.() ?? Date.now();
+
+/** Tells someone a line of the client's own words, for the action clock's "You must wait". */
+const tellLine =
+  (conn: Connection) =>
+  (cliloc: number): void =>
+    conn.send(out.clilocMessage(cliloc));
+
+/**
+ * 0x06: use something. For now: open a paperdoll or a container. It waits on the action clock
+ * (action-delay.ts): one asked for within half a second of the last action is refused.
+ */
 function doubleClick(conn: Connection, reader: PacketReader): void {
   const mobile = player(conn);
   const { world } = conn.ctx;
+  const now = clockOf(world);
+  if (!readyToAct(mobile, now, tellLine(conn))) return;
+  acted(mobile, now);
   // The top bit is set when the client asks for its own paperdoll by shortcut.
   const raw = reader.u32();
   const serial = raw & 0x7fffffff;
@@ -73,7 +91,6 @@ function doubleClick(conn: Connection, reader: PacketReader): void {
       conn.ctx.scripts.usedBeing(mobile, target)
     )
       return;
-    // Only people have a paperdoll; double-clicking an animal does nothing yet.
     // A creature whose script has something to say about being used says it; otherwise people show their paperdoll.
     if (
       target?.npc &&
@@ -81,9 +98,10 @@ function doubleClick(conn: Connection, reader: PacketReader): void {
       conn.ctx.scripts.usedCreature(mobile, target)
     )
       return;
+    // A paperdoll is a person's, a ghost's or one whose body has been changed; anyone may open their own.
     if (
       target &&
-      target.body >= 400 &&
+      paperdollOpens(world.bodyTypes, target, target === mobile) &&
       inSight(conn.ctx.world, mobile, target) &&
       canSee(mobile, target, conn.ctx.world)
     ) {
@@ -133,7 +151,9 @@ function doubleClick(conn: Connection, reader: PacketReader): void {
   // Looking is allowed; they are told what taking would mean.
   if (corpse && conn.ctx.world.law.lootingIsCrime(mobile, corpse))
     conn.send(systemMessage('Looting this corpse will be a criminal act!'));
-  conn.send(out.containerOpen(item.serial, containerGump(item.itemId), conn.version));
+  conn.send(
+    out.containerOpen(item.serial, containerGumpFor(item.itemId, conn.version), conn.version),
+  );
   // What is kept for others in it (a creature's corpse's shares, corpses.ts) is not shown.
   const seen = world.items.childrenOf(item.serial).filter((child) => seesItem(mobile, child));
   conn.send(out.containerContents(seen, conn.version));
@@ -211,28 +231,39 @@ function singleClick(conn: Connection, reader: PacketReader): void {
       );
     else conn.send(out.clilocMessage(line.cliloc, 0x3b2, serial, line.args ?? ''));
   }
-  // Its kind may have its own way of saying what it is: a marked rune is known by where it leads.
-  const called = conn.ctx.scripts.looks(item);
-  if (typeof called === 'object')
-    return conn.send(out.clilocMessage(called.cliloc, 0x3b2, serial, called.args ?? ''));
+  // Its kind may have its own way of saying what it is: a marked rune is known by where it leads; a pre-AOS house
+  // sign says its condition and then its name, each a label of its own, one above the next.
+  const called = conn.ctx.scripts.looks(item, mobile);
   if (called !== undefined) {
-    conn.send(
-      out.unicodeMessage({
-        serial,
-        graphic: item.itemId,
-        type: out.MessageType.label,
-        hue: 0x3b2,
-        font: 3,
-        language: 'ENU',
-        name: '',
-        text: called,
-      }),
-    );
+    const said = typeof called === 'string' || !('length' in called) ? [called] : called;
+    for (const one of said) {
+      if (typeof one === 'object' && 'equipment' in one) {
+        conn.send(out.equipmentInfo(serial, one.equipment));
+        continue;
+      }
+      if (typeof one === 'object') {
+        conn.send(out.clilocMessage(one.cliloc, 0x3b2, serial, one.args ?? ''));
+        continue;
+      }
+      conn.send(
+        out.unicodeMessage({
+          serial,
+          graphic: item.itemId,
+          type: out.MessageType.label,
+          hue: 0x3b2,
+          font: 3,
+          language: 'ENU',
+          name: '',
+          text: one,
+        }),
+      );
+    }
     return;
   }
   // Something of a scripted kind, or with a name of its own, is called by that name and not by what its graphic is.
   if (item.data?.name) {
-    const text = item.amount > 1 ? `${item.data.name} (${item.amount})` : item.data.name;
+    // A pile says how many it is after its name, as the game labels one.
+    const text = item.amount > 1 ? `${item.data.name} : ${item.amount}` : item.data.name;
     conn.send(
       out.unicodeMessage({
         serial,
@@ -280,17 +311,29 @@ function singleClick(conn: Connection, reader: PacketReader): void {
     );
     return;
   }
-  // Item names are in the client's own string table, numbered from the graphic.
-  conn.send(
-    out.clilocLabel(serial, item.itemId, (item.itemId < 0x4000 ? 1020000 : 1078872) + item.itemId),
-  );
+  // Item names are in the client's own string table, numbered from the graphic; a pile says how many it is after it.
+  const label = (item.itemId < 0x4000 ? 1020000 : 1078872) + item.itemId;
+  if (item.amount > 1)
+    conn.send(
+      clilocAffix(label, ` : ${item.amount}`, Affix.append, {
+        serial,
+        graphic: item.itemId,
+        type: out.MessageType.label,
+      }),
+    );
+  else conn.send(out.clilocLabel(serial, item.itemId, label));
 }
 
-/** 0x07: pick an item up onto the cursor. */
+/** 0x07: pick an item up onto the cursor. A lift waits on the action clock, and sets it (action-delay.ts). */
 function liftRequest(conn: Connection, reader: PacketReader): void {
   const mobile = player(conn);
   const serial = reader.u32();
   const amount = reader.u16();
+  const now = clockOf(conn.ctx.world);
+  if (!readyToAct(mobile, now, tellLine(conn))) {
+    conn.send(out.liftRejected(out.LiftReject.inspecific));
+    return;
+  }
   disrupt(conn.ctx.world, mobile);
   // Under Trammel's rules, what would be a crime to take is not to be taken at all.
   const item = conn.ctx.world.items.get(serial);
@@ -307,6 +350,7 @@ function liftRequest(conn: Connection, reader: PacketReader): void {
   const reason = lift(conn.ctx.world, mobile, serial, amount);
   if (reason !== undefined) conn.send(out.liftRejected(reason));
   else {
+    acted(mobile, now);
     // What it was taken from, for the scripts that keep account (a corpse remembers who disturbed it).
     const origin = mobile.holding?.origin;
     const lifted = mobile.holding?.item;

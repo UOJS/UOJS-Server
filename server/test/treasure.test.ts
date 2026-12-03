@@ -224,7 +224,7 @@ describe('treasure maps', () => {
     const map = hunts.make(pack, 3, 0);
     assert.ok(map);
     assert.deepEqual(map.data['chest'], [40, 30]);
-    assert.equal(map.name, 'a tattered, adeptly drawn treasure map for Felucca');
+    assert.equal(map.name, 'a tattered, adeptly drawn treasure map');
     // Undecoded, its menu decodes it.
     assert.deepEqual(
       hunts.thingMenu(s.scripts.being(hunter), map).map((e) => e.cliloc),
@@ -247,8 +247,12 @@ describe('treasure maps', () => {
     const trade = service<Menus>('trade');
     trade.chooseMenu(s.scripts.being(hunter), map.serial, 1);
     assert.equal(s.clilocs(hunter).at(-1), 503033, 'Where do you wish to dig?');
-    // Too far: a hint.
+    // More than six tiles from the digger: too far to dig at all.
     s.pick(hunter, { x: 47, y: 30 });
+    assert.equal(s.clilocs(hunter).at(-1), 500446, 'That is too far away.');
+    // Near the digger but beyond a grandmaster miner's four tiles of the chest: a hint.
+    trade.chooseMenu(s.scripts.being(hunter), map.serial, 1);
+    s.pick(hunter, { x: 33, y: 30 });
     assert.equal(s.clilocs(hunter).at(-1), 503032);
     trade.chooseMenu(s.scripts.being(hunter), map.serial, 1);
     s.pick(hunter, { x: 38, y: 30 });
@@ -257,7 +261,7 @@ describe('treasure maps', () => {
     assert.ok(chest, 'the chest has risen');
     assert.equal(chest.place.kind === 'world' ? chest.place.z : -1, 0, 'risen to the ground');
     assert.equal(map.data['completed'], true);
-    assert.match(map.name, /completed by Hunter/);
+    assert.equal(map.data['completedBy'], 'Hunter');
     const props = chest.data?.props ?? {};
     assert.equal(props['locked'], true);
     assert.equal(props['lockStrength'], 55);

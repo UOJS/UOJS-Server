@@ -49,4 +49,5 @@ export default creature('sapixie', {
       chance: 0.02,
     },
   ],
+  since: 'sa',
 });

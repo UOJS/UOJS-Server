@@ -1,8 +1,11 @@
 import { creature, castsSpells, fireBreath, lootPack } from '@uojs/server/scripting';
+import { leviathanArtifacts, waterBall } from './_sea-creatures.ts';
 
 /**
  * A leviathan. Goes for people on sight, casts spells, breathes fire.
  * It carries two ropes and a message in a bottle.
+ * Once a minute it throws a ball of water at its foe; from Age of Shadows on those who slay it may
+ * be given one of its artifacts, and the fisher who raised it one time in four (_sea-creatures.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -44,4 +47,8 @@ export default creature('leviathan', {
     { item: 'rope' },
     { item: 'message in a bottle' },
   ],
+  onThink: waterBall,
+  onDeath(self, killer) {
+    leviathanArtifacts(self, killer);
+  },
 });

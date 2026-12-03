@@ -352,11 +352,14 @@ export default system(
     const phasing = (): { phased(who: Being): boolean; spendPhase(who: Being): void } | undefined =>
       use('treasure-artifacts');
 
-    /** A move's mana: Mind Rot's share on, Lower Mana Cost's off, doubled within three seconds of the last for one below fifty. */
+    /** A move's mana: Mind Rot's share and Purge Magic's curse on, Lower Mana Cost's off, doubled within three seconds of the last for one below fifty. */
     function manaFor(who: Being, id: number): number {
       const info = moveInfo(id);
       if (!info) return 0;
       let scalar = use<{ manaScalar(who: Being): number }>('necromancy')?.manaScalar(who) ?? 1;
+      // Purge Magic's curse makes it half again as dear.
+      if (use<{ purgeCursed?(who: Being): boolean }>('mysticism')?.purgeCursed?.(who))
+        scalar += 0.5;
       scalar -= (Math.min(40, propertyOf(who, 'lowerManaCost')) + armourLowerManaCost(who)) / 100;
       let total = Math.trunc(info.mana * scalar);
       if (who.skill(info.skill) < 50 && (contexts.get(who.serial) ?? 0) > now()) total *= 2;

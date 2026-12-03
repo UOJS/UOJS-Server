@@ -62,7 +62,7 @@ export default system(
         owner.tell(`You notice ${by.name} peeking into your belongings!`);
       if (!by.isStaff)
         use<{ awardKarma(who: Being, offset: number): void }>('fame')?.awardKarma(by, -4);
-      if (by.isStaff || by.checkSkill('Snooping', by.skill('Snooping') / 100))
+      if (by.isStaff || by.checkSkill('Snooping', by.skill('Snooping') / 100, container))
         return by.lookIn(container);
       by.tellCliloc(500210); // You failed to peek into the container.
       if (by.skill('Hiding') / 2 < random(100)) by.reveal();
@@ -131,23 +131,23 @@ export default system(
         return by.tellCliloc(1060025, undefined, { hue: 0x66d }); // You're not skilled enough to attempt the theft of this item.
       const pile = Math.ceil(Math.min(10, thing.weight)) * 10;
       // Too heavy for their skill is too hard to learn from: the chance is handed over as it is.
-      if (!by.checkSkill('Stealing', (skill - (pile - 22.5)) / 50)) return by.tellCliloc(502723); // You fail to steal the item.
+      if (!by.checkSkill('Stealing', (skill - (pile - 22.5)) / 50, thing))
+        return by.tellCliloc(502723); // You fail to steal the item.
       const given = use<{ stolen(thing: Thing, by: Being): boolean }>(keeper)?.stolen(thing, by);
       if (!given) return by.tellCliloc(1048147); // Your backpack can't hold anything else.
       by.tellCliloc(502724); // You succesfully steal the item.
     }
 
+    const inThievesGuild = (who: Being): boolean =>
+      who.isPlayer &&
+      use<{ guildOf(who: Being): string | undefined }>('npc-guilds')?.guildOf(who) ===
+        'thief guildmaster';
+
     function attempt(by: Being, thing: Thing): void {
       const keeper = thing.data['stealable'];
       if (typeof keeper === 'string' && !thing.container) return stealArtifact(by, thing, keeper);
       const owner = thing.holder;
-      if (
-        owner?.isPlayer &&
-        !owner.is(by) &&
-        use<{ guildOf(who: Being): string | undefined }>('npc-guilds')?.guildOf(by) !==
-          'thief guildmaster'
-      )
-        return by.tellCliloc(1005596); // You must be in the thieves guild to steal from other players.
+      if (owner?.isPlayer && !owner.is(by) && !inThievesGuild(by)) return by.tellCliloc(1005596); // You must be in the thieves guild to steal from other players.
       if (owner?.shop) return by.tellCliloc(1005598); // You can't steal from shopkeepers.
       const at = owner ?? thing.container?.spot;
       if (!at || by.distanceTo(at) > 1 || (owner && owner.map !== by.map))
@@ -166,7 +166,9 @@ export default system(
       if (engine.corpseOf(thing.container)) return by.tellCliloc(502710);
       if (owner && !mayHarm(by, owner)) return;
       const weight = thing.weight;
-      if (weight > 10) return by.tell('That is too heavy to steal.');
+      // What is weighed is one of a pile (with what it holds), not the whole pile: a thief may take part of it.
+      const one = thing.stacks && thing.amount > 1 ? weight / thing.amount : weight;
+      if (one > 10) return by.tell('That is too heavy to steal.');
       const skill = by.skill('Stealing');
       let amount = thing.amount;
       if (thing.stacks && thing.amount > 1) {
@@ -174,7 +176,7 @@ export default system(
         amount = 1 + random(Math.max(1, Math.min(thing.amount, Math.trunc(skill / 10 / each))));
       }
       const pile = Math.ceil((weight / thing.amount) * amount) * 10;
-      if (!by.checkSkill('Stealing', (skill - (pile - 22.5)) / 50)) {
+      if (!by.checkSkill('Stealing', (skill - (pile - 22.5)) / 50, thing)) {
         by.tellCliloc(502723); // You fail to steal the item.
         return caught(by, owner, skill);
       }
@@ -192,14 +194,24 @@ export default system(
       caught(by, owner, skill);
     }
 
-    /** As often as Stealing falls short of a roll to 150, the thief is seen. */
+    /**
+     * As often as Stealing falls short of a roll to 150, the thief is seen:
+     * a crime against an innocent who is not of the thieves' guild. Seen or
+     * not, a player who steals (or tries to) from such an innocent player
+     * may be attacked by them freely from then on.
+     */
     function caught(by: Being, owner: Being | undefined, skill: number): void {
-      if (skill >= random(150)) return;
       const law = use<{
         notoriety(viewer: Being, target: Being): number;
         criminalAction(who: Being, announce: boolean): void;
+        /** Lets one player attack another freely from now on (game/law). */
+        permaFlag?(aggressor: Being, victim: Being): void;
       }>('law');
-      if (!owner || law?.notoriety(by, owner) === 1) law?.criminalAction(by, false);
+      const innocentOutsider = (victim: Being): boolean =>
+        !inThievesGuild(victim) && law?.notoriety(by, victim) === 1;
+      if (owner?.isPlayer && by.isPlayer && innocentOutsider(owner)) law?.permaFlag?.(by, owner);
+      if (skill >= random(150)) return;
+      if (!owner || innocentOutsider(owner)) law?.criminalAction(by, false);
       if (!owner) return;
       for (const who of by.nearby(8))
         if (who.isPlayer && !who.is(by))

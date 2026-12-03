@@ -1,5 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
-import { primevalLich } from '../_sa-champions.ts';
+import { lichStruck, primevalLich } from '../_sa-champions.ts';
 
 /**
  * Primeval Lich, from Stygian Abyss on: the champion of the Infused, in the
@@ -46,4 +46,8 @@ export default creature('primeval lich', {
   abilities: [castsSpells(), primevalLich()],
   loot: [...lootPack('ultra rich', 3), ...lootPack('meager')],
   sounds: { idle: 0x621, attack: 0x61e, hurt: 0x620, death: 0x61f },
+  // Struck by a blow or a spell, it may call up shadow dwellers.
+  onOrder(self, what, about) {
+    lichStruck(self, what, about);
+  },
 });

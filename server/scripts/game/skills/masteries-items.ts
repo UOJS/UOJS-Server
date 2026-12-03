@@ -106,10 +106,8 @@ const masteryPrimer = item('mastery primer', {
   },
   tooltip: (primer) => {
     const volume = Number(primer.data['volume'] ?? 1);
-    return [
-      { cliloc: 1049643 }, // cursed
-      { cliloc: 1155883, args: VOLUME_NAMES[volume] ?? 'I' }, // Volume ~1_Level~
-    ];
+    // Cursed is said where the game says it, by the tooltips (game/items/tooltips.ts).
+    return [{ cliloc: 1155883, args: VOLUME_NAMES[volume] ?? 'I' }]; // Volume ~1_Level~
   },
 });
 

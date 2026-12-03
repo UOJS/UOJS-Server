@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Pyre, from Mondain's Legacy on. Fights only when it is attacked, casts spells.
@@ -37,5 +38,5 @@ export default creature('pyre', {
   carves: { meat: 1, feathers: 36, meatKind: 'bird' },
   sound: 143,
   abilities: [castsSpells()],
-  loot: [...lootPack('ultra rich', 3)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 3)],
 });

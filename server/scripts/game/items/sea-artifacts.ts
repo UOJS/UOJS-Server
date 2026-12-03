@@ -186,7 +186,13 @@ export default [
   }),
   artifact('runed driftwood bow', 0x13b2, 1149961, {
     hue: 2955,
-    properties: { hitLightning: 40, hitLowerDefend: 40, swingSpeed: 30, damageIncrease: 50 },
+    properties: {
+      hitLightning: 40,
+      hitLowerDefend: 40,
+      swingSpeed: 30,
+      damageIncrease: 50,
+      lowerAmmoCost: 15,
+    },
     durability: LASTING,
   }),
   artifact('valkyrie armor', 0x1c0a, 1149957, {

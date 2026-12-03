@@ -1,7 +1,9 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { changeling } from './_changelings.ts';
 
 /**
  * A renegade changeling, from Mondain's Legacy on. Goes for people on sight, casts spells.
+ * Fighting a player, it may take their shape and a likeness of what they wear (_changelings.ts).
  * It carries 35 arrows, 25 bolts and two gems.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
@@ -42,4 +44,5 @@ export default creature('renegade changeling', {
     { item: 'bolt', amount: 25 },
     ...lootPack('gems', 2),
   ],
+  ...changeling,
 });

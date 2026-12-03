@@ -347,14 +347,29 @@ export default system(
       for (const made of due) hand(who.serial, made);
     });
 
-    /** The wheels turning, by serial: any left turning when the server stopped come to rest again. */
-    const turning = (): number[] => store.get<number[]>('turning') ?? [];
-    for (const serial of turning()) {
-      const wheel = shard.thing(serial);
+    /**
+     * The wheels turning, each with who is spinning on it and what it owes
+     * them: saved as the spinning begins, so a spin cut short by a restart is
+     * not lost. Any left turning when the server stopped come to rest again,
+     * and what they owed is handed over (kept for the spinner's return, if
+     * they are not in the game). A wheel kept by its serial alone (as they
+     * were once kept) owes nothing.
+     */
+    interface Spinning {
+      wheel: number;
+      spinner: number;
+      made: { graphic: number; amount: number; hue: number; cliloc: number };
+    }
+    const turning = (): (Spinning | number)[] => store.get<(Spinning | number)[]>('turning') ?? [];
+    const wheelOf = (one: Spinning | number): number => (typeof one === 'number' ? one : one.wheel);
+    const stopped = turning();
+    store.set('turning', []);
+    for (const one of stopped) {
+      const wheel = shard.thing(wheelOf(one));
       if (wheel?.exists && TURNING_WHEELS.includes(wheel.graphic))
         engine.setGraphic(wheel, wheel.graphic - 1);
+      if (typeof one !== 'number') hand(one.spinner, one.made);
     }
-    store.set('turning', []);
 
     function spin(by: Being, fibre: Thing): void {
       if (!inPack(by, fibre)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
@@ -373,19 +388,34 @@ export default system(
           if (!near(by, wheel, 3)) return by.tellCliloc(500446); // That is too far away.
           if (!inPack(by, fibre)) return by.tellCliloc(1042001);
           if (TURNING_WHEELS.includes(wheel.graphic)) return by.tellCliloc(502656); // That spinning wheel is being used.
-          const hue = fibre.hue;
+          const spinning: Spinning = {
+            wheel: wheel.serial,
+            spinner: by.serial,
+            made: {
+              graphic: spun.graphic,
+              amount: spun.amount,
+              hue: fibre.hue,
+              cliloc: spun.cliloc,
+            },
+          };
           fibre.consume(1);
           engine.setGraphic(wheel, wheel.graphic + 1);
-          store.set('turning', [...turning(), wheel.serial]);
-          const spinner = by.serial;
+          store.set('turning', [...turning(), spinning]);
           engine.later(mine.spinSeconds, () => {
+            // Handed over once only: at a restart before now, it was handed over as the server started.
+            const left = turning();
+            const mineNow = (one: Spinning | number): boolean =>
+              typeof one !== 'number' &&
+              one.wheel === spinning.wheel &&
+              one.spinner === spinning.spinner;
+            if (!left.some(mineNow)) return;
             if (wheel.exists && TURNING_WHEELS.includes(wheel.graphic))
               engine.setGraphic(wheel, wheel.graphic - 1);
             store.set(
               'turning',
-              turning().filter((one) => one !== wheel.serial),
+              left.filter((one) => !mineNow(one)),
             );
-            hand(spinner, { graphic: spun.graphic, amount: spun.amount, hue, cliloc: spun.cliloc });
+            hand(spinning.spinner, spinning.made);
           });
         },
         undefined,
@@ -471,6 +501,17 @@ export default system(
           // From Age of Shadows on, aiming them at oneself has its own words.
           if (picked?.being?.is(by) && engine.era.atLeast('aos'))
             return by.tellCliloc(1062845 + Math.floor(Math.random() * 3));
+          // A plague beast lord and its innards: its organs and veins cut open, its mutation core cut free
+          // (game/creatures/monsters/slimes-and-worms/plague-beast-dissection.ts, which says and sounds it all).
+          const dissection = engine.service<{
+            scissor(
+              by: Being,
+              scissors: Thing,
+              target: { being?: Being; thing?: Thing },
+            ): boolean | undefined;
+          }>('plague-beast-dissection');
+          if (dissection?.scissor(by, scissors, { being: picked?.being, thing }) !== undefined)
+            return;
           const into = thing ? CUTS[thing.graphic] : undefined;
           if (thing && thing.movable && HIDES.includes(thing.graphic)) return cutHides(by, thing);
           if (thing && !into && thing.movable && isClothing(thing)) return cutClothing(by, thing);

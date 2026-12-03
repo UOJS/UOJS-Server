@@ -14,15 +14,19 @@ import { sayCliloc } from '../people/_people.ts';
  *   tiles takes three fifths of their health in cold, never less than 100
  *   nor more than 200.
  * - Creeping Death: lightning on up to six of the players' side within
- *   fifteen tiles, as hard as the howl (in energy), and a shadow dweller
- *   comes up beside each it strikes.
+ *   fifteen tiles, as hard as the howl (in energy).
  *   The howl and the lightning are tried one time in five as a blow of its
  *   lands, one or the other, 25 to 35 seconds apart.
  * - Unholy Touch: "temporarily draining some of his skills and attributes":
- *   nine times in ten as its blow lands, 5 to 27 seconds apart, the one
- *   touched loses for thirty seconds a share of every skill and resistance
- *   they have: a fifth, less a hundredth for each ten points of Resisting
- *   Spells (a tenth at grandmaster). Not again while it lasts.
+ *   as it thinks, 5 to 27 seconds apart, nine times in ten the one it fights,
+ *   if within eight tiles and its to harm, loses for thirty seconds a share of
+ *   every skill and resistance they have: a fifth, less a hundredth for each
+ *   ten points of Resisting Spells (a tenth at grandmaster). Not again while
+ *   it lasts. It is a caster and seldom lands a blow, so it is not kept to
+ *   its blows.
+ * - Shadow dwellers: one time in twenty as it is struck by a blow or a spell,
+ *   two or three come up about it and go for whoever struck it
+ *   (`lichStruck`, which its script calls as it hears so).
  * - Teleport Taunt: "taunt players out of attack range when they attack the
  *   lich with ranged weapons or magic": hurt from more than a tile away by a
  *   player (or a player's pet, whose master it takes), one time in four, no
@@ -91,13 +95,12 @@ function playersSide(self: Being, range: number): Being[] {
 /** Three fifths of their health, from 100 to 200: the Lich's howl and lightning. */
 const lichBlow = (who: Being): number => Math.min(200, Math.max(100, Math.floor(who.hits * 0.6)));
 
-/** When each creature may next try a timed ability, by name, on the game's clock. */
-const nextAt = new Map<string, number>();
+/** When a creature may next try a timed ability, by name, on the game's clock: kept with it, so it goes as it goes. */
 function due(self: Creature, name: string): boolean {
-  return self.engine.now() >= (nextAt.get(`${self.serial}:${name}`) ?? 0);
+  return self.engine.now() >= Number(self.data[`next ${name}`] ?? 0);
 }
 function wait(self: Creature, name: string, seconds: number): void {
-  nextAt.set(`${self.serial}:${name}`, self.engine.now() + seconds);
+  self.data[`next ${name}`] = self.engine.now() + seconds;
 }
 
 // ---- the Primeval Lich ----
@@ -118,12 +121,24 @@ export function creepingDeath(self: Creature): number {
     who.lightning();
     who.sound(0x51d);
     harm(self, who, lichBlow(who), { energy: 100 });
-    const at = { map: who.map, x: who.x, y: who.y, z: who.z };
-    // Of the fight, gone at a restart.
-    for (const dweller of self.spawn('shadow dweller', { at, passing: true }))
-      if (!who.dead) dweller.attack(who);
   }
   return struck.length;
+}
+
+/** Two or three shadow dwellers come up about the Lich and go for whoever struck it: how many. */
+export function shadowDwellers(self: Creature, by: Being): number {
+  const count = roll(2, 3);
+  const at = { map: self.map, x: self.x, y: self.y, z: self.z };
+  // Of the fight, gone at a restart.
+  const made = self.spawn('shadow dweller', { at, count, passing: true });
+  for (const dweller of made) if (!by.dead && !by.gone) dweller.attack(by);
+  return made.length;
+}
+
+/** The Lich hears it is struck, by a blow or a spell (its script's onOrder): one time in twenty, shadow dwellers. */
+export function lichStruck(self: Creature, what: string, by: Being | undefined): void {
+  if (!by || self.dead || (what !== 'got melee attack' && what !== 'damaged by spell')) return;
+  if (Math.random() < 0.05) shadowDwellers(self, by);
 }
 
 /** Those the Lich's touch has drained, and what was laid on them. */
@@ -185,11 +200,13 @@ export function teleportTaunt(self: Creature, by: Being): boolean {
 export function primevalLich(): Ability {
   return {
     name: 'primeval lich',
-    hit(self, target) {
-      if (due(self, 'touch') && !touched.has(target.serial)) {
-        wait(self, 'touch', 5 + Math.random() * 22);
-        if (Math.random() < 0.9) unholyTouch(self, target);
-      }
+    think(self, target) {
+      if (!due(self, 'touch') || target.dead || self.distanceTo(target) > 8) return;
+      if (self.engine.forbidden('harm', self, target) !== undefined) return;
+      wait(self, 'touch', 5 + Math.random() * 22);
+      if (Math.random() < 0.9) unholyTouch(self, target);
+    },
+    hit(self) {
       if (!due(self, 'blast') || Math.random() >= 0.2) return;
       wait(self, 'blast', roll(25, 35));
       if (Math.random() < 0.5) howlOfTheLich(self);
@@ -262,7 +279,8 @@ export function markOfOne(self: Creature, target: Being): number {
   return lost;
 }
 
-const callers = new Map<number, Creature[]>();
+/** The elementals each Abyssal Infernal last called, by its serial: forgotten as it dies or goes. */
+const callers = new Map<number, { by: Creature; made: Creature[] }>();
 const ELEMENTALS = [
   'summoned air elemental',
   'summoned earth elemental',
@@ -270,7 +288,9 @@ const ELEMENTALS = [
   'summoned water elemental',
 ];
 export function fiendishCalling(self: Creature, target: Being): Creature[] {
-  const standing = (callers.get(self.serial) ?? []).filter((one) => !one.gone && !one.dead);
+  // Any taken away without dying are forgotten here.
+  for (const [serial, { by }] of callers) if (by.gone || by.dead) callers.delete(serial);
+  const standing = (callers.get(self.serial)?.made ?? []).filter((one) => !one.gone && !one.dead);
   if (standing.length > 0) return [];
   const kind = ELEMENTALS[Math.floor(Math.random() * ELEMENTALS.length)]!;
   const made = self.spawn(kind, {
@@ -280,7 +300,7 @@ export function fiendishCalling(self: Creature, target: Being): Creature[] {
     passing: true,
   });
   for (const one of made) one.attack(target);
-  callers.set(self.serial, made);
+  callers.set(self.serial, { by: self, made });
   return made;
 }
 
@@ -298,6 +318,9 @@ export function abyssalInfernal(): Ability {
     },
     hit(self, target) {
       if (Math.random() < 0.05) fiendishCalling(self, target);
+    },
+    death(self) {
+      callers.delete(self.serial);
     },
   };
 }

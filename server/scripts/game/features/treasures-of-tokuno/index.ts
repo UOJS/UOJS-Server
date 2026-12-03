@@ -287,20 +287,7 @@ const bare = (kind: string | undefined): string => (kind ?? '').toLowerCase().re
 
 export default system(
   'treasures-of-tokuno',
-  ({
-    engine,
-    shard,
-    store,
-    settings,
-    provide,
-    use,
-    command,
-    every,
-    onHurt,
-    onDeath,
-    onArrive,
-    onLogout,
-  }) => {
+  ({ engine, shard, store, settings, provide, use, command, onDeath, onArrive, onLogout }) => {
     const mine = settings({
       drops: {
         label: "Tokuno's creatures give treasures",
@@ -323,44 +310,10 @@ export default system(
     const pointsOf = (who: Being): number => Number(who.saved['tokunoPoints'] ?? 0);
     const turnInsOf = (who: Being): number => Number(who.saved['tokunoTurnIns'] ?? 0);
 
-    // ---- who earned a share of a creature (looting rights) -------------
+    // ---- who earned a share of a creature (looting rights): the corpses' own reckoning ----------
 
-    const harmDone = new Map<number, { by: Map<number, number>; lastHits: number }>();
-    const responsible = (by: Being | undefined): Being | undefined =>
-      by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
-    function noteHarm(who: Being, by: Being | undefined, amount: number): void {
-      if (who.isPlayer || (who.map !== TOKUNO && who.map !== 3)) return;
-      const entry = harmDone.get(who.serial) ?? {
-        by: new Map<number, number>(),
-        lastHits: who.hitsMax,
-      };
-      harmDone.set(who.serial, entry);
-      const player = responsible(by);
-      if (player && amount > 0)
-        entry.by.set(player.serial, (entry.by.get(player.serial) ?? 0) + amount);
-    }
-    onHurt((who, by, amount) => {
-      noteHarm(who, by, amount);
-      const entry = harmDone.get(who.serial);
-      if (entry) entry.lastHits = who.hits;
-    });
-    every(60, () => {
-      for (const serial of harmDone.keys()) if (!shard.being(serial)) harmDone.delete(serial);
-    });
-    /** Those with a share, the most harmful first: the first to strike counts a quarter more. */
-    function rightsOf(victim: Being): number[] {
-      const entry = harmDone.get(victim.serial);
-      if (!entry || entry.by.size === 0) return [];
-      const rights = [...entry.by].map(([serial, harm], i) => ({
-        serial,
-        harm: i === 0 ? Math.trunc(harm * 1.25) : harm,
-      }));
-      rights.sort((a, b) => b.harm - a.harm);
-      const top = rights[0]!.harm;
-      const hits = victim.hitsMax;
-      const least = Math.trunc(top / (hits >= 3000 ? 16 : hits >= 1000 ? 8 : hits >= 200 ? 4 : 2));
-      return rights.filter((one) => one.harm >= least).map((one) => one.serial);
-    }
+    const rightsOf = (victim: Being): number[] =>
+      use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(victim) ?? [];
 
     // ---- where the treasures are to be had (CheckLocation) -------------------------
 
@@ -376,17 +329,13 @@ export default system(
       return who.map === TOKUNO;
     }
 
-    onDeath((victim, killer) => {
+    onDeath((victim) => {
       if (victim.isPlayer) return;
-      // The blow that killed it is harm done too: what it had left when last hurt.
-      noteHarm(victim, killer, harmDone.get(victim.serial)?.lastHits ?? victim.hitsMax);
-      const rights = rightsOf(victim);
-      harmDone.delete(victim.serial);
       if (!mine.drops || !engine.era.atLeast('se')) return;
       if (victim.summoned || victim.masterSerial !== undefined || victim.noKillAwards) return;
       const fame = victim.natural?.fame ?? 0;
       if (fame <= 0 || !counts(victim)) return;
-      for (const serial of rights) {
+      for (const serial of rightsOf(victim)) {
         const who = shard.being(serial);
         if (!who?.isPlayer || who.dead || who.map !== victim.map || who.distanceTo(victim) > 18)
           continue;
@@ -451,7 +400,8 @@ export default system(
         made.set('artifact', true);
         made.set('cliloc', 1070933);
         made.set('colour', pigment.cliloc);
-        made.set('uses', 50);
+        // Fifty uses for the first round's colours, ten for the second's metal ones.
+        made.set('uses', METAL_PIGMENTS.includes(pigment) ? 10 : 50);
         made.setHue(pigment.hue);
         made.set('tokuno', 'greater');
         return made;
@@ -870,5 +820,7 @@ export default system(
     about:
       "The Treasures of Tokuno, from Samurai Empire on: minor artifacts earned by fame on Tokuno's creatures, ten of them traded with Ihara Soko in Zento for a greater one; from Mondain's Legacy on, any of the three that were held.",
     since: 'se',
+    // Who earned a share of a kill is the corpses' reckoning, made as it dies: theirs is asked first.
+    after: ['corpses'],
   },
 );

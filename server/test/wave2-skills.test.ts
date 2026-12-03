@@ -137,10 +137,9 @@ describe('stats from a skill at its cap', () => {
     const miner = s.person(1, 'Miner', 30, 30, { [MINING]: 100 });
     assert.equal(miner.skills[MINING], 1000);
     const before = miner.record.str;
-    for (let i = 0; i < 3000 && miner.record.str === before; i++) {
-      s.clock.advance(1000);
-      checkSkill(s.world, miner, MINING, 0.5);
-    }
+    // One use at the luckiest throw (no loop: before Mondain's Legacy the anti-macro rule stops a fourth gain at one spot).
+    s.clock.advance(1000);
+    withLuck(0, () => checkSkill(s.world, miner, MINING, 0.5));
     assert.equal(miner.skills[MINING], 1000, 'the skill is where it was');
     assert.ok(miner.record.str > before, 'strength rose');
   });

@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack, poisonBite } from '@uojs/server/scripting';
 import { setPieceDrop } from '../../items/_item-sets.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Virulent, from Mondain's Legacy on. Goes for people on sight, casts spells, poisons with its blows (lethal).
@@ -40,6 +41,7 @@ export default creature('virulent', {
   sound: 1170,
   abilities: [castsSpells(), poisonBite({ level: 4, chance: 0.5 })],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 4),
     { item: 0x0f8d, amount: 8 },
     { item: 'pet parrot', chance: 0.1 },

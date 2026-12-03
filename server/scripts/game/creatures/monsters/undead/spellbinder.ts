@@ -1,8 +1,9 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { randomWeapon } from './_random-weapon.ts';
 
 /**
  * A spectral spellbinder. Fights only when it is attacked.
- * No poison up to regular harms it.
+ * No poison up to regular harms it. It carries a weapon.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -25,4 +26,7 @@ export default creature('spellbinder', {
   poisonImmune: 1,
   sound: 1154,
   loot: [...lootPack('meager')],
+  onDeath(self, _killer, corpse) {
+    randomWeapon(self, corpse);
+  },
 });

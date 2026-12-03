@@ -187,7 +187,8 @@ function executeMove(world: World, mobile: Mobile, request: MoveRequest): number
       const now = Date.now();
       if (now - mobile.fatigueToldAt > 3000) {
         mobile.fatigueToldAt = now;
-        mobile.client?.send(out.systemMessage(tired));
+        // In plain words, or the client's own ("#" and a number), as the weight rules tell it.
+        tellRefusal(mobile.client, tired);
       }
       return reject(mobile, sequence);
     }

@@ -174,9 +174,9 @@ describe('the trades', () => {
     };
     assert.equal(s.scripts.use(fletcher, tools), true);
     assert.equal(fletcher.gumps.size, 1);
-    // The first group is Materials, and the first thing in it a shaft.
+    // The first group is Materials (the window's first group button), and the first thing in it a shaft (its first make button).
     press(1);
-    press(1);
+    press(2);
     s.clock.advance(2600);
     assert.deepEqual(
       [count(fletcher, SHAFT), s.told(fletcher).at(-1)],
@@ -194,9 +194,10 @@ describe('the trades', () => {
       s.give(smith, INGOT, 10);
       s.world.items.create(stone, { kind: 'world', map: 0, x: 31, y: 30, z: 0 });
       s.world.items.create(FORGE, { kind: 'world', map: 0, x: 30, y: 32, z: 0 });
+      // A grandmaster's dagger, whose chance is well beyond certain, always comes out exceptional.
       assert.deepEqual(
         withLuck(0.99, () => make(smith, tongs, 'Blacksmithy', 'dagger')),
-        ['You create the item.'],
+        ["You create an exceptional quality item and affix your maker's mark."],
       );
     }
   });
@@ -235,10 +236,13 @@ describe('the trades', () => {
       'You must be near an anvil and a forge to smith items.',
     ]);
     s.world.items.create(FORGE, { kind: 'world', map: 0, x: 30, y: 32, z: 0 });
+    // Made at sixty, a plain one (about sixty in a hundred of it exceptional: a chance of 1.21 less sixty points).
+    smith.skills[SMITHING] = 600;
     assert.deepEqual(
       withLuck(0.99, () => make(smith, tongs, 'Blacksmithy', 'dagger')),
       ['You create the item.'],
     );
+    smith.skills[SMITHING] = 1000;
     const dagger = find(smith, DAGGER);
     assert.ok(dagger);
 
@@ -295,9 +299,10 @@ describe('the trades', () => {
       'You have no idea how to work this metal.',
     ]);
     smith.skills[SMITHING] = 1000;
+    // A buckler is far below a grandmaster: it always comes out exceptional.
     assert.deepEqual(
       withLuck(0.99, () => make(smith, tongs, 'Blacksmithy', 'buckler')),
-      ['You create the item.'],
+      ["You create an exceptional quality item and affix your maker's mark."],
     );
     const buckler = pack.contents().find((thing) => thing.graphic === BUCKLER);
     assert.ok(buckler);
@@ -312,13 +317,14 @@ describe('the trades', () => {
       [
         0x8a5,
         'golden',
-        10,
+        // Golden's ten, and eight more for an exceptional make.
+        18,
         // Golden's resistances before Publish 81 (2, 2, 3 and 3 from High Seas on).
         { physical: 1, fire: 1, cold: 2, energy: 2 },
         { luck: 40, lowerRequirements: 30 },
       ],
     );
-    assert.equal(s.world.armourOf(s.world.items.get(buckler.serial) as ItemRecord), 7 + 10);
+    assert.equal(s.world.armourOf(s.world.items.get(buckler.serial) as ItemRecord), 7 + 10 + 8);
     // Iron is plain ingots, which the smith has none of.
     s.scripts.being(smith).data['craft metal'] = undefined;
     assert.deepEqual(make(smith, tongs, 'Blacksmithy', 'dagger'), [
@@ -330,7 +336,7 @@ describe('the trades', () => {
     s.scripts.being(smith).data['craft metal'] = 'copper';
     assert.deepEqual(
       withLuck(0.99, () => make(smith, tongs, 'Blacksmithy', 'dagger')),
-      ['You create the item.'],
+      ["You create an exceptional quality item and affix your maker's mark."],
     );
     const dagger = pack.contents().find((thing) => thing.graphic === DAGGER);
     assert.deepEqual(dagger?.data['damageKinds'], { poison: 10, energy: 20 });
@@ -354,7 +360,7 @@ describe('the trades', () => {
         withLuck(0.99, () =>
           make(smith, s.world.items.get(hammer.serial) as ItemRecord, 'Blacksmithy', 'dagger'),
         ),
-        ['You create the item.'],
+        ["You create an exceptional quality item and affix your maker's mark."],
       );
       const dagger = pack.contents().find((thing) => thing.graphic === DAGGER);
       const properties = (dagger?.data['properties'] ?? {}) as Record<string, number>;
@@ -441,38 +447,39 @@ describe('the trades', () => {
 });
 
 describe('how often a thing comes out exceptional', () => {
-  test('a smith of a hundred by the chance less forty-five points, one of 95 less sixty; a bowyer by half the chance less ten', () => {
+  test('from the chance uncapped: a smith of a hundred less forty-five points, one below 95 less sixty; a bowyer half the chance less ten', () => {
     const { s, make } = workshop();
     s.world.items.create(ANVIL, { kind: 'world', map: 0, x: 31, y: 30, z: 0 });
     s.world.items.create(FORGE, { kind: 'world', map: 0, x: 30, y: 32, z: 0 });
     const [FINE, PLAIN] = ['You create an exceptional quality item.', 'You create the item.'];
     // A grandmaster's bears their mark.
     const MARKED = "You create an exceptional quality item and affix your maker's mark.";
-    // A buckler never fails either smith: fifty-five in a hundred for the grandmaster, forty for the other.
+    // A buckler (-25 to 25) is two and a half times certain to a grandmaster: always exceptional.
     const master = s.person(1, 'Hob', 30, 30, { [SMITHING]: 100 });
     const tongs = s.give(master, TONGS);
     s.give(master, INGOT, 40);
     assert.deepEqual(
-      [0.54, 0.56].map((luck) =>
+      [0.01, 0.99].map((luck) =>
         withLuck(luck, () => make(master, tongs, 'Blacksmithy', 'buckler')),
       ),
-      [[MARKED], [PLAIN]],
+      [[MARKED], [MARKED]],
     );
-    const adept = s.person(2, 'Jon', 30, 31, { [SMITHING]: 95 });
+    // A dagger (-0.4 to 49.6) at forty: a chance of 0.808, and 0.208 of it exceptional (a little more once a try has taught a point).
+    const adept = s.person(2, 'Jon', 30, 31, { [SMITHING]: 40 });
     const hammer = s.give(adept, TONGS);
     s.give(adept, INGOT, 40);
     assert.deepEqual(
-      [0.39, 0.41].map((luck) =>
-        withLuck(luck, () => make(adept, hammer, 'Blacksmithy', 'buckler')),
+      [0.19, 0.23].map((luck) =>
+        withLuck(luck, () => make(adept, hammer, 'Blacksmithy', 'dagger')),
       ),
       [[FINE], [PLAIN]],
     );
-    // A bow never fails a grandmaster bowyer: forty in a hundred.
+    // A bow (30 to 70, half a chance at the least) at a hundred: a chance of 1.375, half of it less ten points exceptional, 0.5875.
     const bowyer = s.person(3, 'Wat', 31, 31, { [FLETCHING]: 100 });
     const tools = s.give(bowyer, FLETCHERS_TOOLS);
     s.give(bowyer, BOARD, 14);
     assert.deepEqual(
-      [0.39, 0.41].map((luck) => withLuck(luck, () => make(bowyer, tools, 'BowFletching', 'bow'))),
+      [0.58, 0.59].map((luck) => withLuck(luck, () => make(bowyer, tools, 'BowFletching', 'bow'))),
       [[MARKED], [PLAIN]],
     );
   });

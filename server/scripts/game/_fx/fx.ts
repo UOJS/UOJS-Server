@@ -309,6 +309,117 @@ export interface PlanOptions {
   seed?: number;
   /** The most shots it may have (1,500 if not said): more are thinned evenly, step by step. */
   most?: number;
+  /**
+   * The most work it may come to before any of it is worked out (`MOST_WORK`
+   * if not said; see `workOf`): more, and it is refused with an
+   * `EffectTooBigError` rather than planned and thinned.
+   */
+  limit?: number;
+}
+
+/**
+ * The most work an effect may come to (`workOf`): far more than any of the
+ * game's own at their greatest, few enough that planning one takes a moment
+ * and little memory. The 1,500 shots a player is sent are thinned from this.
+ */
+export const MOST_WORK = 100_000;
+
+/** An effect that would come to more work than it may: refused before any of it is planned. */
+export class EffectTooBigError extends Error {
+  /** About how much work it would be, and the most it may be. */
+  readonly work: number;
+  readonly limit: number;
+  constructor(work: number, limit: number) {
+    super(
+      `it would make ${Number.isFinite(work) ? `about ${Math.round(work).toLocaleString('en')}` : 'endless'} effects and tiles when played, more than the most, ${limit.toLocaleString('en')}: repeat it fewer times, or make its shapes smaller`,
+    );
+    this.work = work;
+    this.limit = limit;
+  }
+}
+
+/**
+ * The most an effect's plan can come to, counted from its parts without
+ * planning it: every effect sent and tile reached, and every part and step
+ * walked, a repeat's work so many times over and the work at each tile of an
+ * `atEach` once for each tile. A choice counts its greatest. Each shape is
+ * laid once, for the ways given (the shapes turn alike every other way), so
+ * the count costs as much as the effect's parts, not as its plan would.
+ * Counting stops once past `most`.
+ */
+export function workOf(
+  fx: Fx,
+  options: {
+    most?: number;
+    facings?: readonly number[];
+    /** Work already counted, by part: shared by one who counts the parts as they are made. */
+    known?: WeakMap<Fx, number>;
+  } = {},
+): number {
+  const most = options.most ?? Infinity;
+  const facings = options.facings ?? [0, 1];
+  const known = options.known ?? new WeakMap<Fx, number>();
+  const random = seeded(1);
+  /** A shape's steps and tiles at its greatest over the ways given. */
+  const sizeOf = (shape: Shape): { steps: number; tiles: number } => {
+    let steps = 0;
+    let tiles = 0;
+    for (const facing of facings) {
+      const laid = shape({ facing: facing & 7, random });
+      steps = Math.max(steps, laid.length);
+      tiles = Math.max(
+        tiles,
+        laid.reduce((sum, step) => sum + step.length, 0),
+      );
+    }
+    return { steps, tiles };
+  };
+  const count = (part: Fx): number => {
+    const already = known.get(part);
+    if (already !== undefined) return already;
+    let work: number;
+    switch (part.kind) {
+      case 'wait':
+        work = 1;
+        break;
+      case 'lightning':
+        work = 3;
+        break;
+      case 'at':
+        work = 1 + count(part.fx);
+        break;
+      case 'sequence':
+      case 'together':
+        work = 1;
+        for (const one of part.parts) {
+          work += count(one);
+          if (work > most) break;
+        }
+        break;
+      case 'repeat':
+        work = 1 + part.times * count(part.fx);
+        break;
+      case 'choose':
+        work = 1 + Math.max(0, ...part.options.map((one) => count(one.fx)));
+        break;
+      case 'missile':
+        work = 3 + (part.then ? count(part.then) : 0);
+        break;
+      case 'each': {
+        const size = sizeOf(part.shape);
+        work = 1 + size.steps + size.tiles * count(part.fx);
+        break;
+      }
+      case 'pattern': {
+        const size = sizeOf(part.shape);
+        work = 1 + size.steps * (1 + part.looks.length) + size.tiles * (1 + part.looks.length);
+        break;
+      }
+    }
+    known.set(part, work);
+    return work;
+  };
+  return count(fx);
 }
 
 /** A small, quick, seeded random number (mulberry32): the same seed, the same numbers. */
@@ -361,6 +472,15 @@ const plus = (a: Required<Offset>, b: Offset): Required<Offset> => ({
 export function plan(fx: Fx, options: PlanOptions = {}): Plan {
   const random = seeded(options.seed ?? 1);
   const context: ShapeContext = { facing: (options.facing ?? 0) & 7, random };
+  // Counted before any of it is worked out: one too big is refused, not left to fill the memory.
+  const limit = Math.max(1, options.limit ?? MOST_WORK);
+  const work = workOf(fx, { most: limit, facings: [context.facing] });
+  if (work > limit) throw new EffectTooBigError(work, limit);
+  /** What has been made as it is walked, should the count above ever fall short. */
+  let made = 0;
+  const made1 = (): void => {
+    if (++made > limit) throw new EffectTooBigError(made, limit);
+  };
   const shots: Shot[] = [];
   const touches: Touch[] = [];
   const landings: { t: number; at: Required<Offset> }[] = [];
@@ -401,6 +521,7 @@ export function plan(fx: Fx, options: PlanOptions = {}): Plan {
         return last ? walk(last.fx, t, origin) : 0;
       }
       case 'lightning': {
+        made1();
         shots.push({
           t,
           kind: 'lightning',
@@ -413,6 +534,7 @@ export function plan(fx: Fx, options: PlanOptions = {}): Plan {
           step: steps,
           priority: 'high',
         });
+        made1();
         touches.push({ t, at: origin, step: steps++ });
         if (part.sound !== undefined) sounds.push({ t, at: origin, sound: part.sound });
         return 0;
@@ -442,6 +564,7 @@ export function plan(fx: Fx, options: PlanOptions = {}): Plan {
         };
         const speed = part.look.speed ?? 10;
         const lands = t + travelTime(from, to, speed);
+        made1();
         shots.push({
           t,
           kind: 'moving',
@@ -481,7 +604,10 @@ export function plan(fx: Fx, options: PlanOptions = {}): Plan {
                 });
           for (const offset of step) {
             const at = plus(origin, offset);
-            if (part.touch !== false) touches.push({ t: when, at, step: number });
+            if (part.touch !== false) {
+              made1();
+              touches.push({ t: when, at, step: number });
+            }
             const tile: TileInfo = {
               ...at,
               step: i,
@@ -492,6 +618,7 @@ export function plan(fx: Fx, options: PlanOptions = {}): Plan {
             };
             for (const one of part.looks) {
               const delay = Math.max(0, one.delay ?? 0);
+              made1();
               shots.push({
                 t: when + delay,
                 kind: 'at',

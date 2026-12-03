@@ -1,4 +1,5 @@
 import { creature, castsSpells, fireBreath, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Ilhenir, from Stygian Abyss on. Goes for people on sight, casts spells, breathes fire.
@@ -45,5 +46,5 @@ export default creature('ilhenir', {
     self.setTitle('the Stained');
   },
   abilities: [castsSpells(), fireBreath()],
-  loot: [...lootPack('ultra rich', 4), ...lootPack('filthy rich')],
+  loot: [arcanistScrolls(1, 3), ...lootPack('ultra rich', 4), ...lootPack('filthy rich')],
 });

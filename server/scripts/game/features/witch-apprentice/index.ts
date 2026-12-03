@@ -220,13 +220,14 @@ export default system(
         imp.data['called'] = true;
         if (facing) imp.face(directionTo(imp, facing));
       }
-      after(3, () => {
+      // Gone on the game's clock, that a reading of the scripts meanwhile does not leave him standing.
+      engine.later(3, () => {
         if (imp && !imp.gone) {
           engine.sparkle({ map: imp.map, x: imp.x, y: imp.y, z: imp.z }, 0x3728, 0x1fe);
           imp.remove();
         }
-        then?.();
       });
+      if (then) after(3, then);
     }
 
     // ---- the apprentice's corpse ----

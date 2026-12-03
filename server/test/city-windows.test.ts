@@ -512,29 +512,56 @@ async function magincia() {
     ].map((one) => Number(one[1]));
   const thingAt = (x: number, y: number, kind: string): ItemRecord =>
     s.world.items.at(0, x, y).find((one) => s.scripts.thing(one).kind === kind)!;
-  return { s, lottery, bazaar, replies, thingAt };
+  /** Presses a button of the window last opened, with words typed in its boxes (by their order) and switches on. */
+  const answer = async (
+    m: Mobile,
+    button: number,
+    typed: Record<number, string> = {},
+    switches: number[] = [],
+  ): Promise<void> => {
+    await settle();
+    const ids = [
+      ...readGump([...s.packets(m, 0xb0), ...s.packets(m, 0xdd)].at(-1)!).layout.matchAll(
+        /\{ textentry (?:\S+ ){5}(\d+) \d+ \}/g,
+      ),
+    ].map((one) => Number(one[1]));
+    const [serial, open] = [...m.gumps.entries()].at(-1)!;
+    answerGump(m, serial, open.typeId, {
+      button,
+      switches,
+      text: new Map(Object.entries(typed).map(([at, words]) => [ids[Number(at)]!, words])),
+    });
+    await settle();
+  };
+  return { s, lottery, bazaar, replies, thingAt, answer };
 }
 
 describe('New Magincia, its lottery and its bazaar', () => {
-  test("a lottery stone's tickets bought, and the town's messages over pages, marked read", async () => {
+  test("a lottery stone's tickets bought, and the town's messages: the button, the list over pages, one read and deleted", async () => {
     const { s, lottery, replies, thingAt } = await magincia();
     const pat = s.person(1, 'Pat', 3683, 2135);
     s.scripts.being(pat).bankBox.add(GOLD, 10_000);
     s.scripts.use(pat, thingAt(3683, 2134, 'magincia plot stone'));
     await type(pat, '2', replies(pat)[0]);
     assert.ok(s.clilocs(pat).includes(1150480), 'the tickets bought');
-    for (const stall of ['A-1', 'A-2', 'B-1', 'B-2'])
+    const town = lottery as unknown as { messages(serial: number): { body: number | string }[] };
+    // Eight: two pages of the list, six to a page.
+    for (const stall of ['A-1', 'A-2', 'B-1', 'B-2', 'C-1', 'C-2', 'D-1', 'D-2'])
       lottery.message(pat.serial, {
         title: `Stall ${stall}`,
         body: 1150430,
-        args: `${stall}\tFelucca`,
+        args: `${stall}	Felucca`,
       });
-    await pressed(pat, replies(pat).at(-1)!);
-    assert.equal(pat.gumps.size, 0, 'read');
+    await pressed(pat, 1); // the little button: the list
+    await pressed(pat, 1006); // the seventh, on the second page: read
+    await pressed(pat, 2); // DELETE NOW: back to the list
+    assert.equal(town.messages(pat.serial).length, 7);
+    await pressed(pat, 0); // closed: the little button again, while any wait
+    assert.equal(pat.gumps.size, 1, 'the button');
   });
 
   test("a stall's sign: a bid, won; the renter's stall and its giving up, asked; its broker to its renter and a customer, a trade asked first", async () => {
-    const { s, bazaar, replies, thingAt } = await magincia();
+    const { s, bazaar, thingAt, answer } = await magincia();
     const pat = s.person(1, 'Pat', 3717, 2197);
     const lee = s.person(3, 'Lee', 3718, 2197);
     const [patb, leeb] = [s.scripts.being(pat), s.scripts.being(lee)];
@@ -547,16 +574,21 @@ describe('New Magincia, its lottery and its bazaar', () => {
       const kept = s.world.scriptData.get('magincia-bazaar')?.get(key) as Record<string, unknown>;
       s.world.setScriptData('magincia-bazaar', key, { ...kept, endsAt: NOON + hours * 3_600_000 });
     };
-    // A bid of 2,000 on the stall, from its sign; won.
+    // A bid of 2,000 on the stall, from its sign: MY STALL BID, typed in its box; won.
     endsIn(12);
     s.scripts.use(pat, sign);
-    await type(pat, '2000', replies(pat)[0]);
+    await answer(pat, 4); // MY STALL BID
+    await answer(pat, 2, { 0: '2000' }); // BID ON THIS STALL
     bazaar.endAuction(0, 'A-1');
     // Its renter's sign: giving it up, asked, and not.
     endsIn(170);
     s.scripts.use(pat, sign);
-    await pressed(pat, replies(pat).at(-1)!);
-    await pressed(pat, 2);
+    await answer(pat, 3); // MY STALL LEASE
+    await answer(pat, 4); // ABANDON LEASE: asked
+    await answer(pat, 0); // not
+    const owner = () =>
+      (s.world.scriptData.get('magincia-bazaar')?.get('stall:0:A-1') as { owner?: number }).owner;
+    assert.equal(owner(), pat.serial, 'still leased');
     // A broker of commodities, stocked with ingots and priced.
     withLuck(0.5, () => bazaar.manage(patb, 0, 'A-1', { hire: 'commodity', style: 0 }));
     bazaar.stock(patb, 0, 'A-1', { add: patb.give(0x1bf2, 50)!, deposit: 2000 });
@@ -567,13 +599,13 @@ describe('New Magincia, its lottery and its bazaar', () => {
       .mobilesInRange(0, 3717, 2197, 8)
       .find((one) => one.npc && /broker/i.test(s.scripts.being(one).kind))!;
     assert.ok(broker, 'the broker stands');
-    // To its renter: 1,000 more into its account.
+    // To its renter: 1,000 more into its account (Deposit Funds, the third box).
     s.scripts.usedBeing(pat, broker);
-    await type(pat, '1000', replies(pat)[0]);
-    // To a customer: two ingots bought, the trade asked first.
+    await answer(pat, 4, { 2: '1000' });
+    // To a customer: two ingots bought (the first row picked), the trade asked first.
     s.scripts.usedBeing(lee, broker);
-    await type(lee, '2', replies(lee)[0]);
-    await pressed(lee, 1);
+    await answer(lee, 500, { 0: '2' }, [2]);
+    await answer(lee, 1);
     assert.equal(leeb.bankBox.gold, 10_000 - 20);
   });
 });

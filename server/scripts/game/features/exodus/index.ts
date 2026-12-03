@@ -194,6 +194,8 @@ interface Exodus {
   lowest?: number;
   slainAt?: number;
   warned?: boolean;
+  /** The players who have harmed him (or whose creatures have), by serial: kept over a restart for his artifact. */
+  fighters?: number[];
 }
 interface Ritual {
   rite?: boolean;
@@ -242,12 +244,16 @@ export interface ExodusEncounter {
   /** Clockwork Exodus's script: the death vortex at someone, and his death. */
   spawnVortices(boss: Being, target: Being): void;
   died(boss: Being, corpse: Thing | undefined, killer?: Being): void;
+  /** A thing that lasts only so long has been made: its time is kept wherever it goes (items.ts). */
+  lasting(thing: Thing): void;
   /** A creature of the Exodus Dungeon has died: the keys and components its killer or body may have. */
   slain(victim: Being, killer: Being | undefined, corpse: Thing | undefined): void;
   /** Whether a party may be carried to Exodus now. */
   mayJoin(): boolean;
   /** Supply caches found by Detecting Hidden (skills/detecting-hidden.ts): how many. */
   reveal(by: Being, at: Spot, range: number): number;
+  /** Passive Detecting Hidden: whether a hidden cache near a walker is sensed. */
+  sense(by: Being, range: number): boolean;
   travelForbidden(how: string, spot: Spot): string | undefined;
   thingMenu(
     viewer: Being,
@@ -464,21 +470,7 @@ previews(
 
 export default system(
   'exodus-encounter',
-  ({
-    engine,
-    shard,
-    store,
-    provide,
-    use,
-    every,
-    after,
-    region,
-    adjust,
-    onHurt,
-    onArrive,
-    onLogout,
-    onGive,
-  }) => {
+  ({ engine, shard, store, provide, use, every, after, region, adjust, onHurt, onGive }) => {
     const hs = (): boolean => engine.era.atLeast('hs');
     const combat = () => use<Combat>('combat');
     const harm = (
@@ -561,12 +553,17 @@ export default system(
       if (who.isPlayer || amount <= 0) return;
       if (who.kind === 'clockworkexodus') {
         const state = exodusState();
-        if (state.serial === who.serial)
+        const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
+        if (state.serial === who.serial) {
+          const fighters = state.fighters ?? [];
           saveExodus({
             ...state,
             lowest: lowestAfter(who.hits, who.hitsMax, state.lowest ?? who.hitsMax),
+            ...(player && !fighters.includes(player.serial)
+              ? { fighters: [...fighters, player.serial] }
+              : {}),
           });
-        const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
+        }
         if (player) {
           const done = harmDone.get(who.serial) ?? new Map<number, number>();
           done.set(player.serial, (done.get(player.serial) ?? 0) + amount);
@@ -578,6 +575,10 @@ export default system(
     function died(boss: Being, corpse: Thing | undefined, killer?: Being): void {
       if (!hs()) return;
       const done = harmDone.get(boss.serial) ?? new Map<number, number>();
+      // Those who fought him before a restart, which the harm kept here does not outlast.
+      const kept = exodusState();
+      if (kept.serial === boss.serial)
+        for (const serial of kept.fighters ?? []) if (!done.has(serial)) done.set(serial, 1);
       // The killing blow counts too.
       const slayer = killer?.isPlayer
         ? killer
@@ -949,12 +950,20 @@ export default system(
 
     function slain(victim: Being, killer: Being | undefined, corpse: Thing | undefined): void {
       if (!hs() || victim.noKillAwards) return;
-      const player = killer?.isPlayer
-        ? killer
-        : killer?.master?.isPlayer
-          ? killer.master
-          : undefined;
-      if (KILLER_KEYS.has(victim.kind) && player && Math.random() < KEY_CHANCE) giveKey(player);
+      const playerOf = (one: Being | undefined): Being | undefined =>
+        one?.isPlayer ? one : one?.master?.isPlayer ? one.master : undefined;
+      // Each who earned a share of it by the harm they did (and whoever struck the last blow) has
+      // their own chance of a Key, as each with looting rights is counted a killer.
+      if (KILLER_KEYS.has(victim.kind)) {
+        const rights =
+          use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(victim) ?? [];
+        const players = new Map<number, Being>();
+        for (const one of [...rights.map((serial) => shard.being(serial)), killer]) {
+          const player = playerOf(one);
+          if (player) players.set(player.serial, player);
+        }
+        for (const player of players.values()) if (Math.random() < KEY_CHANCE) giveKey(player);
+      }
       if (BODY_KEYS.has(victim.kind) && corpse && Math.random() < KEY_CHANCE)
         corpse.add(pick(KEYS), 1);
       if (victim.kind === 'exodusminion' && corpse && Math.random() < COMPONENT_CHANCE)
@@ -1036,13 +1045,13 @@ export default system(
       chest.setFixed(true);
       chest.setHidden(true);
       chest.add(0x0eed, between(1500, 3000));
-      for (const gem of GEMS) if (engine.named(gem)) chest.add(gem, between(1, 5));
+      for (const gem of GEMS) if (engine.named(gem)) chest.add(gem, between(1, 6));
       const maybe = (kind: string, amount: number): void =>
         void (engine.named(kind) && chest.add(kind, amount));
-      if (Math.random() < 0.25) maybe('smoke bomb', between(3, 5));
+      if (Math.random() < 0.25) maybe('smoke bomb', between(3, 8));
       if (Math.random() < 0.25)
-        maybe(pick(['parasitic potion', 'invisibility potion']), between(1, 2));
-      if (Math.random() < 0.2) maybe(pick(ESSENCES), between(3, 5));
+        maybe(pick(['parasitic potion', 'invisibility potion']), between(1, 3));
+      if (Math.random() < 0.2) maybe(pick(ESSENCES), between(3, 8));
       if (Math.random() < 0.1)
         maybe(pick(['taint', 'corruption', 'blight', 'luminescent fungi']), 1);
       locks()?.lock(chest, 90, 100);
@@ -1111,24 +1120,21 @@ export default system(
       }
       return count;
     }
-    // Passing near, the keen may notice one; at 98 they sense one is near.
-    const sensed = new Map<number, number>();
-    onLogout(({ serial }) => void sensed.delete(serial));
-    onArrive((who) => {
-      if (!who.isPlayer || !hs() || who.map !== ILSHENAR || !inExodusDungeon(who.map, who.x, who.y))
-        return;
-      const skill = who.skill('Detecting Hidden');
-      if (skill < 80) return;
-      for (const chest of hiddenChests()) {
+    /**
+     * Passive Detecting Hidden (skills/passive-detection.ts), as one walks: a hidden cache within four
+     * tiles may be sensed by one of 80 Detecting Hidden or more, a chance of the skill in 300. It is
+     * not found by it: only Detecting Hidden used (98) finds one.
+     */
+    function sense(who: Being, range: number): boolean {
+      if (!hs() || who.map !== ILSHENAR) return false;
+      const skill = Math.trunc(who.skill('Detecting Hidden'));
+      if (skill < 80) return false;
+      return hiddenChests().some((chest) => {
         const spot = chest.spot!;
         const apart = Math.max(Math.abs(spot.x - who.x), Math.abs(spot.y - who.y));
-        if (apart <= 2 && skill >= 98 && sensed.get(who.serial) !== chest.serial) {
-          sensed.set(who.serial, chest.serial);
-          who.tellCliloc(1153493); // Your keen senses detect something hidden in the area...
-        }
-        if (apart <= 4 && random(300) < Math.trunc(skill)) found(chest.serial, who);
-      }
-    });
+        return apart <= Math.min(4, range) && random(300) < skill;
+      });
+    }
 
     // ---- the zealots and the Arch Zealot -----------------------------------------------------
 
@@ -1159,30 +1165,37 @@ export default system(
       'mechanical component',
       'exotic toolkit',
     ]);
-    const within = (container: Thing | undefined): Thing[] =>
-      (container?.contents() ?? []).flatMap((one) => [
-        one,
-        ...(one.isContainer ? within(one) : []),
-      ]);
+    /**
+     * Every thing that lasts only so long, by serial, wherever it is: in a
+     * pack or a bank, worn, on the ground, in a house, on a pack animal. Its
+     * time runs out all the same. Made afresh as the server starts (from
+     * every such thing in the world) and added to as each is made.
+     */
+    const lastingThings = new Set<number>();
+    after(0, () => {
+      for (const one of engine.madeAs([...LASTING])) lastingThings.add(one.serial);
+    });
     every(10, () => {
       const now = engine.now();
-      for (const who of shard.players())
-        for (const one of [
-          ...within(who.pack),
-          // Put by in the bank, it runs out all the same.
-          ...within(who.bankBox),
-          ...who.worn().map(({ thing }) => thing),
-        ]) {
-          if (!one.kind || !LASTING.has(one.kind)) continue;
-          const expires = one.data['expires'];
-          if (typeof expires !== 'number') continue;
-          const due = expiryOf(expires, now);
-          if (due !== expires) one.set('expires', due);
-          if (due > wallSeconds()) continue;
+      for (const serial of [...lastingThings]) {
+        const one = shard.thing(serial);
+        if (!one || !one.exists) {
+          lastingThings.delete(serial);
+          continue;
+        }
+        const expires = one.data['expires'];
+        if (typeof expires !== 'number') continue;
+        const due = expiryOf(expires, now);
+        if (due !== expires) one.set('expires', due);
+        if (due > wallSeconds()) continue;
+        const who = one.holder;
+        if (who) {
           who.tellCliloc(1072515, undefined, { args: `#${Number(one.data['cliloc'] ?? 0)}` }); // The ~1_name~ expired...
           engine.sparkle({ map: who.map, x: who.x, y: who.y, z: who.z }, 0x3728, 0x201);
-          one.remove();
-        }
+        } else if (one.spot) engine.sparkle(one.spot, 0x3728, 0x201);
+        lastingThings.delete(serial);
+        one.remove();
+      }
     });
 
     // ---- the Scroll of Valiant Commendation -------------------------------------------------
@@ -1565,9 +1578,11 @@ export default system(
       vortex,
       spawnVortices,
       died,
+      lasting: (thing: Thing) => void lastingThings.add(thing.serial),
       slain,
       mayJoin,
       reveal,
+      sense,
       travelForbidden,
       thingMenu,
       menu,

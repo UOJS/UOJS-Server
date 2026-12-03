@@ -30,4 +30,5 @@ export default creature('moloch', {
   poisonImmune: 1,
   sound: 768,
   loot: [...lootPack('rich')],
+  since: 'aos',
 });

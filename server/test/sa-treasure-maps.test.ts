@@ -122,7 +122,8 @@ describe('treasure maps before Stygian Abyss', () => {
     assert.equal(map.data['facet'], 1, 'a map asked for Tokuno is for Trammel');
     assert.deepEqual(map.data['chest'], [40, 30]);
     assert.equal(map.data['afresh'], undefined);
-    assert.equal(map.name, 'a tattered, adeptly drawn treasure map for Trammel');
+    // The name no longer says the facet (the tooltip's own line does).
+    assert.equal(map.name, 'a tattered, adeptly drawn treasure map');
     const chest = s.scripts.thing(
       s.world.items.create(0x0e40, { kind: 'world', map: 0, x: 31, y: 30, z: 0 }),
     );
@@ -173,7 +174,7 @@ describe('treasure maps from Stygian Abyss on (Publish 67)', () => {
       .find((thing) => thing.kind === 'treasure map');
     assert.ok(map, 'with a map in it');
     assert.equal(map.data['facet'], TOKUNO);
-    assert.equal(map.name, 'a tattered, adeptly drawn treasure map for Tokuno');
+    assert.equal(map.name, 'a tattered, adeptly drawn treasure map');
     const [x, y] = map.data['chest'] as [number, number];
     // Within Tokuno's first stretch of open country, the one luck of nothing picks.
     assert.ok(x >= 155 && x < 185 && y >= 207 && y < 247, `${x},${y}`);
@@ -328,7 +329,8 @@ describe('treasure maps from Stygian Abyss on (Publish 67)', () => {
     assert.equal(map.data['afresh'], true);
     assert.equal(map.data['decoder'], undefined);
     assert.equal(map.data['blessed'], undefined);
-    assert.equal(map.name, 'a tattered, expertly drawn treasure map for Felucca');
+    assert.equal(map.name, 'a tattered, expertly drawn treasure map');
+    assert.equal(map.data['facet'], 0, 'for Felucca');
   });
 
   test('water is never open country', async () => {

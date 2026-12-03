@@ -64,7 +64,9 @@ export const runesIn = (book: Thing): Thing[] =>
     .filter((one) => book.engine.isRune(one))
     .sort((a, b) => a.serial - b.serial);
 export const charges = (book: Thing): number => Number(book.data['charges'] ?? 0);
-export const maxCharges = (book: Thing): number => Number(book.data['maxCharges'] ?? 6);
+/** The most charges a book holds: a scribe's book its own; any other six, and from Samurai Empire on twelve. */
+export const maxCharges = (book: Thing): number =>
+  Number(book.data['maxCharges'] ?? (book.engine.era.atLeast('se') ? 12 : 6));
 
 /** How long a runebook rests after it has been travelled by, before Stygian Abyss, in seconds. */
 const RECHARGE_SECONDS = 7;
@@ -409,6 +411,9 @@ export default item('runebook', {
   everyOne: true,
   onCreate(book) {
     if (!book.engine.era.atLeast('aos')) book.engine.setGraphic(book, OLD_RUNEBOOK);
+    // Every runebook is blessed, kept by its owner through death; it weighs three stones, and one from Samurai Empire on.
+    book.set('blessed', true);
+    book.set('weight', book.engine.era.atLeast('se') ? 1 : 3);
   },
   onUse: (book, by) => open(book, by),
   onReceive: (book, given, by) => receive(book, given, by, MAX_RUNES),

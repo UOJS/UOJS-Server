@@ -6,31 +6,77 @@ import type { BuffIcons } from '../../combat/_buff-icons.ts';
 import type { Pets } from '../../creatures/pets.ts';
 import type { LawScript } from '../../law/law.ts';
 import { quest, type Quest, type Quests } from '../../quests/_quests.ts';
-import { payFromBank } from '../../economy/_bank.ts';
-import { confirmDialog, previews, questCount, windowKind } from '../../_ui/index.ts';
+import { bankBalance, payFromBank } from '../../economy/_bank.ts';
+import { Sheet, previews, questCount, windowKind } from '../../_ui/index.ts';
 
 const FERRY_WINDOW = windowKind(0x7f8a, import.meta.url, "Chyloth's ferry");
 const EXIT_WINDOW = windowKind(0x7f8b, import.meta.url, "Doom's exit gate");
 
-/** A party's member asked, once its payer has paid the ferryman, whether to cross with them. */
+/**
+ * A party's member asked, once its payer has paid the ferryman, whether to
+ * cross with them: the game's own window, the payer's name under its
+ * heading, Yes or No to pick and OK to answer.
+ */
 const ferrySheet = (payer: string) =>
-  confirmDialog({
-    title: 'The ferry',
-    text: `${payer} has paid the ferryman. Will you cross Lake Mortis with them?`,
-    yes: "Yes, let's go!",
-    no: 'No thanks, I would rather stay here.',
-    // The game's words of both, one above the other, with room in every theme's frame (Mondain's Legacy's is the widest).
-    stack: true,
-    width: 360,
+  new Sheet<'ok'>({
+    width: 395,
+    height: 217,
+    frame: 0,
+    at: [150, 50],
+    closable: false,
     kind: FERRY_WINDOW,
-  });
-/** The Gauntlet's exit gate used: whether to leave Doom. */
-const exitSheet = () =>
-  confirmDialog({
-    title: 'Please verify',
-    text: 'You are about to exit Dungeon Doom.  Do you wish to continue?',
+  })
+    .picture(0, 0, 3600)
+    .tiled(0, 14, 15, 200, 3603)
+    .tiled(380, 14, 14, 200, 3605)
+    .picture(0, 201, 3606)
+    .tiled(15, 201, 370, 16, 3607)
+    .tiled(15, 0, 370, 16, 3601)
+    .picture(380, 0, 3602)
+    .picture(380, 201, 3608)
+    .tiled(15, 15, 365, 190, 2624)
+    .radio(30, 140, 'yes', { on: true, art: [9727, 9730], id: 1 })
+    .cliloc(65, 145, 300, 25, 1050050, 0x7fff) // Yes, let's go!
+    .radio(30, 175, 'no', { art: [9727, 9730], id: 0 })
+    .cliloc(65, 178, 300, 25, 1050049, 0x7fff) // No thanks, I'd rather stay here.
+    .cliloc(30, 20, 360, 35, 1050047, 0x7fff) // Another player has paid Chyloth for your passage across lake Mortis:
+    .cliloc(30, 105, 345, 40, 1050048, 0x5b2d) // Do you wish to accept their invitation at this time?
+    .picture(65, 72, 5605)
+    .tiled(80, 90, 200, 1, 9107)
+    .tiled(95, 92, 200, 1, 9157)
+    .text(90, 70, payer, 1645)
+    .button(290, 175, 'ok', [247, 248], { id: 2 })
+    .tiled(15, 14, 365, 1, 9107)
+    .tiled(380, 14, 1, 190, 9105)
+    .tiled(15, 205, 365, 1, 9107)
+    .tiled(15, 14, 1, 190, 9105)
+    .tiled(0, 0, 395, 1, 9157)
+    .tiled(394, 0, 1, 217, 9155)
+    .tiled(0, 216, 395, 1, 9157)
+    .tiled(0, 0, 1, 217, 9155);
+/** The Gauntlet's exit gate used: whether to leave Doom, in the game's warning window (420 by 280). */
+const exitSheet = () => {
+  const [width, height] = [420, 280];
+  return new Sheet<'okay' | 'cancel'>({
+    width,
+    height,
+    at: [(640 - width) / 2, (480 - height) / 2],
+    closable: false,
     kind: EXIT_WINDOW,
-  });
+  })
+    .tiled(10, 10, width - 20, 20, 2624)
+    .alpha(10, 10, width - 20, 20)
+    .cliloc(10, 10, width - 20, 20, 1062108, 0x7800) // Please verify...
+    .tiled(10, 40, width - 20, height - 80, 2624)
+    .alpha(10, 40, width - 20, height - 80)
+    .cliloc(10, 40, width - 20, height - 80, 1062109, { color: 0x7f00, scroll: true }) // You are about to exit Dungeon Doom.  Do you wish to continue?
+    .tiled(10, height - 30, width - 20, 20, 2624)
+    .alpha(10, height - 30, width - 20, 20)
+    .button(10, height - 30, 'okay', [4005, 4007], { id: 1 })
+    .cliloc(40, height - 30, 170, 20, 1011036, 0x7fff) // OKAY
+    .button(10 + (width - 20) / 2, height - 30, 'cancel', [4005, 4007], { id: 0 })
+    .cliloc(40 + (width - 20) / 2, height - 30, 170, 20, 1011012, 0x7fff); // CANCEL
+};
 
 previews(
   'doom ferry',
@@ -103,6 +149,8 @@ previews(
  */
 
 const MALAS = 3;
+/** What the Gauntlet's healers ask to raise the dead, from the bank. */
+const HEALER_PRICE = 5000;
 type Rect = readonly [x: number, y: number, width: number, height: number];
 const DOOM: Rect = [256, 0, 256, 304];
 const GAUNTLET: Rect = [256, 304, 256, 256];
@@ -211,6 +259,8 @@ const LAMP_PADS: readonly (readonly [number, number])[] = [
   [470, 92],
 ];
 const GAS_POISON = [1, 2, 3, 4, 5, 5]; // Lesser … Lethal, by the lamp room's level (the afflictions' levels count from one)
+/** The colour of the lamp room's gas, by its level. */
+const GAS_HUE = [0xa6, 0xaa, 0xac, 0xa8, 0xa4, 0xac];
 
 interface Built {
   things: number[];
@@ -577,12 +627,21 @@ export default system(
 
     // The Dark Father turns some of each blow back on whoever struck it, and one time in twenty,
     // a second later, one to three heaps of unholy bones lie about them.
+    // A Dark Father already turning a blow back turns no second one from it: two of them striking
+    // each other trade one blow each, not blows without end.
+    const reflecting = new Set<number>();
     onHurt((who, by) => {
       if (bare(who.kind) !== 'demonknight' || !by || by.is(who) || !inside(GAUNTLET, who)) return;
-      by.damage(between(8, 20), who);
-      engine.shoot(who, by, 0x0eca);
-      who.sound(0x491);
-      if (random(100) < 5) engine.later(1, () => by.gone || layBones(by));
+      if (reflecting.has(who.serial)) return;
+      reflecting.add(who.serial);
+      try {
+        by.damage(between(8, 20), who);
+        engine.shoot(who, by, 0x0eca);
+        who.sound(0x491);
+        if (random(100) < 5) engine.later(1, () => by.gone || layBones(by));
+      } finally {
+        reflecting.delete(who.serial);
+      }
     });
 
     /** One to three heaps of unholy bones within a tile of someone, in their own look: each rises as one of the undead five to ten seconds on, unless it is destroyed first (items.ts). */
@@ -690,8 +749,10 @@ export default system(
         for (const mate of party) {
           if (mate.is(payer) || !inside(DOOM, mate)) continue;
           ferrySheet(payer.name).showThen(mate, (answer) => {
-            if (answer?.pressed !== true)
+            if (answer?.pressed !== 'ok' || !answer.on('yes')) {
+              mate.tellCliloc(1050052); // You have declined their invitation.
               return payer.tellCliloc(1050053, undefined, { args: mate.name }); // ~1_NAME~ has declined your invitation.
+            }
             if (!inside(DOOM, mate)) return mate.tellCliloc(1050051); // The invitation has been revoked.
             payer.tellCliloc(1050054, undefined, { args: mate.name }); // ~1_NAME~ has accepted your invitation.
             carry(mate, FERRY_LANDING);
@@ -1020,7 +1081,8 @@ export default system(
         .filter((who) => inside(LAMP_ROOM, who) && !who.dead);
       const players = there.filter((who) => who.isPlayer);
       lamp.ticks++;
-      if (lamp.ticks > 71 || players.length === 0) {
+      // Seventy-one breaths of the gas (near six minutes), and the room takes whoever is left.
+      if (lamp.ticks >= 71 || players.length === 0) {
         for (const who of there) if (!who.isStaff) who.slay(who);
         lamp = undefined;
         puzzleBusy = false;
@@ -1029,17 +1091,21 @@ export default system(
       if (lamp.ticks % 12 === 0 && lamp.level < 5) {
         lamp.level++;
         const said = [1050001, 1050003, 1050056, 1050057, 1062091][lamp.level - 1]!;
-        for (const who of players) who.tellCliloc(said);
+        const hue = lamp.level === 5 ? 0x23f3 : 0x485;
+        for (const who of players) who.tellCliloc(said, undefined, { hue });
       }
+      const hue = GAS_HUE[lamp.level]!;
       for (let i = 0; i <= lamp.level; i++)
-        engine.sparkle(at(465 + random(10), 92 + random(10), -1), 0x36b0, 0x231);
+        engine.effect({ graphic: 0x36b0, hue, at: at(465 + random(10), 92 + random(10), -1) });
       for (const who of there) {
         if (who.isStaff) continue;
-        who.poison(GAS_POISON[lamp.level]!);
-        if (lamp.level === 5 && lamp.ticks % 2 === 0 && who.isPlayer) {
-          who.tellCliloc(1062092); // Your body reacts violently from the pain.
+        // At its worst the gas burns everyone in the room every other breath.
+        if (lamp.level === 5 && lamp.ticks % 2 === 0) {
+          if (who.isPlayer) who.tellCliloc(1062092); // Your body reacts violently from the pain.
           who.damage(between(15, 34));
         }
+        // The gas is thin in the first minute and poisons nobody; from then on, one breath in three.
+        if (lamp.level > 0 && random(3) === 0) who.poison(GAS_POISON[lamp.level]!);
       }
     });
 
@@ -1149,13 +1215,26 @@ export default system(
           continue;
         offered.set(ghost.serial, engine.now() + 15);
         ghost.sound(0x214);
-        engine.offerResurrection(healer, ghost, () => {
-          if (Math.abs(ghost.x - healer.x) > 6 || Math.abs(ghost.y - healer.y) > 6) return;
-          // Five thousand gold, from the bank.
-          if (!payFromBank(ghost, 5000))
-            return ghost.tell('You do not have enough gold in your bank box to pay for this.');
-          if (engine.resurrect(ghost)) healer.say(`Rise, ${ghost.name}. Thou art whole again.`);
-        });
+        // The window of a healer who asks a fee: five thousand gold, from the bank, paid only if they choose to.
+        engine.offerResurrection(
+          healer,
+          ghost,
+          () => {
+            if (Math.abs(ghost.x - healer.x) > 6 || Math.abs(ghost.y - healer.y) > 6) return;
+            if (
+              engine.standableZ({ map: ghost.map, x: ghost.x, y: ghost.y, z: ghost.z }) ===
+              undefined
+            )
+              return ghost.tellCliloc(502391); // Thou can not be resurrected there!
+            if (!payFromBank(ghost, HEALER_PRICE)) return ghost.tellCliloc(1060020); // Unfortunately, you do not have enough cash in your bank to cover the cost of the healing.
+            ghost.tellCliloc(1060398, undefined, { args: String(HEALER_PRICE) }); // ~1_AMOUNT~ gold has been withdrawn from your bank box.
+            ghost.tellCliloc(1060022, undefined, { args: String(bankBalance(ghost)) }); // You have ~1_AMOUNT~ gold in cash remaining in your bank box.
+            ghost.sound(0x214);
+            ghost.effect(0x376a, { speed: 10, duration: 16 });
+            engine.resurrect(ghost);
+          },
+          { price: HEALER_PRICE },
+        );
       }
     }
 
@@ -1164,7 +1243,7 @@ export default system(
     function useExitGate(gate: Thing, by: Being): void {
       if (!gate.spot || by.distanceTo(gate.spot) > 1) return;
       exitSheet().showThen(by, (answer) => {
-        if (answer?.pressed === true && gate.exists && gate.spot && by.distanceTo(gate.spot) <= 1)
+        if (answer?.pressed === 'okay' && gate.exists && gate.spot && by.distanceTo(gate.spot) <= 1)
           carry(by, EXIT);
       });
     }

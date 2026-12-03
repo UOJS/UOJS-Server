@@ -15,9 +15,15 @@ import { client, item, type Being, type Thing } from '@uojs/server/scripting';
  * raw stuff of crafting (ingots, logs and boards, hides and leather, cloth
  * and its fibres, reagents, feathers and shafts, arrows and bolts, granite,
  * bandages, bones; and arcane gems). Blank scrolls, empty bottles, potions
- * and spell scrolls are too from Mondain's Legacy on. Mondain's Legacy's own
- * resources, which this server does not have yet, are not. A galleon's hold
- * (High Seas) is left out.
+ * and spell scrolls are too from Mondain's Legacy on, and so are the
+ * resources of Mondain's Legacy and after, each from when it is in the
+ * world: the peerless ingredients and gems, dragons' scales, zoogi fungus,
+ * elven fletchings and clockwork assemblies; Stygian Abyss's imbuing
+ * ingredients and essences, and its sand and crushed glass; High Seas'
+ * workable glass, wire and saltpeter; Time of Legends' pelts, scutes and
+ * dark father's blood, and Exodus's gold dust; Endless Journey's ethereal
+ * sand, live rock and ocean sapphires. A galleon's hold (High Seas) is left
+ * out.
  *
  * The pile itself is not kept; what it was is kept on the deed (its graphic, colour, amount, scripted kind and its own data), and
  * it is made afresh on redeeming.
@@ -80,15 +86,125 @@ export const COMMODITIES: ReadonlySet<number> = new Set([
   0x1ea7, // arcane gems
 ]);
 
+/** The resources of Mondain's Legacy and after that fill a deed, from Mondain's Legacy on, by kind (some share a look with what may not). */
+export const LATER_COMMODITIES: ReadonlySet<string> = new Set([
+  // Mondain's Legacy: the peerless ingredients and the gems with them.
+  'blight',
+  'corruption',
+  'scourge',
+  'putrefaction',
+  'taint',
+  'muculent',
+  'lard of paroxysmus',
+  'dread horn mane',
+  'pristine dread horn',
+  'diseased bark',
+  'grizzled bones',
+  'eye of the travesty',
+  'captured essence',
+  'bark fragment',
+  'parasitic plant',
+  'luminescent fungi',
+  'switch item',
+  'dark sapphire',
+  'turquoise',
+  'perfect emerald',
+  'ecru citrine',
+  'white pearl',
+  'fire ruby',
+  'blue diamond',
+  'brilliant amber',
+  // Dragons' scales, zoogi fungus, elven fletchings, clockwork assemblies, dragon's blood.
+  'red scales',
+  'yellow scales',
+  'black scales',
+  'green scales',
+  'white scales',
+  'blue scales',
+  'medusa light scales',
+  'medusa dark scales',
+  'zoogi fungus',
+  'elven fletching',
+  'clockwork assembly',
+  'dragon blood',
+  // Stygian Abyss: what Imbuing takes, and what its crafters do.
+  'magical residue',
+  'enchanted essence',
+  'relic fragment',
+  'essence achievement',
+  'essence balance',
+  'essence control',
+  'essence diligence',
+  'essence direction',
+  'essence feeling',
+  'essence order',
+  'essence passion',
+  'essence persistence',
+  'essence precision',
+  'essence singularity',
+  'boura pelt',
+  'lodestone',
+  'fey wings',
+  'faery dust',
+  'void orb',
+  'void essence',
+  'void core',
+  'crystal shards',
+  'crystalline blackrock',
+  'crushed glass',
+  'arcanic rune stone',
+  'bottle ichor',
+  'chaga mushroom',
+  'daemon claw',
+  'delicate scales',
+  'goblin blood',
+  'lava serpent crust',
+  'raptor teeth',
+  'reflective wolf eye',
+  'seed of renewal',
+  'silver snake skin',
+  'slith tongue',
+  'spider carapace',
+  'toxic venom sac',
+  'undying flesh',
+  'vial of vitriol',
+  'vile tentacles',
+  'medusa blood',
+  'scouring toxin',
+  'silver serpent venom',
+  'tribal berry',
+  'sand',
+  'lucky coin',
+  // High Seas.
+  'workable glass',
+  'saltpeter',
+  'iron wire',
+  'silver wire',
+  'gold wire',
+  'copper wire',
+  // Time of Legends.
+  'blood of the dark father',
+  'tiger pelt',
+  'white tiger pelt',
+  'black tiger pelt',
+  'dragon turtle scute',
+  'gold dust',
+  // Endless Journey.
+  'ethereal sand',
+  'live rock',
+  'ocean sapphire',
+]);
+
 const BLANK_SCROLL = 0x0ef3;
 const EMPTY_BOTTLE = 0x0f0e;
 
-/** Whether a pile may fill a deed: a commodity of every era, or from Mondain's Legacy on a blank scroll, an empty bottle, a potion or a spell scroll. */
+/** Whether a pile may fill a deed: a commodity of every era, or from Mondain's Legacy on a blank scroll, an empty bottle, a potion, a spell scroll or a later resource. */
 export function deedable(pile: Thing): boolean {
   if (COMMODITIES.has(pile.graphic)) return true;
   const engine = pile.engine;
   if (!engine.era.atLeast('ml')) return false;
   return (
+    LATER_COMMODITIES.has(pile.madeAs ?? pile.kind ?? '') ||
     pile.graphic === BLANK_SCROLL ||
     pile.graphic === EMPTY_BOTTLE ||
     engine.scrollSpell(pile) !== undefined ||

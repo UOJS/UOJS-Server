@@ -257,6 +257,8 @@ export function ambushThink(self: Creature): void {
 
 /** The raptors called to each raptor's side, by its serial; and those called, who call none. */
 const called = new Map<number, Creature[]>();
+/** The raptors that called, by serial: any gone without dying (taken away, deleted) are forgotten as another calls. */
+const calling = new Map<number, Being>();
 const callers = new Set<number>();
 /** The raptors watched until they are done fighting, so that their friends go with it. */
 const watching = new Set<number>();
@@ -267,12 +269,18 @@ export function callsRaptors(kind = 'raptor', most = 2): Ability {
       callers.delete(one.serial);
     }
     called.delete(self.serial);
+    calling.delete(self.serial);
     watching.delete(self.serial);
+  };
+  const sweep = (): void => {
+    for (const one of [...calling.values()]) if (one.gone || one.dead) dismiss(one);
   };
   return {
     name: 'calls raptors',
     think(self, target) {
       if (callers.has(self.serial) || !self.ready('calls raptors', 30)) return;
+      sweep();
+      calling.set(self.serial, self);
       const mine = (called.get(self.serial) ?? []).filter((one) => !one.gone && !one.dead);
       for (const friend of self.spawn(kind, {
         count: Math.max(0, most - mine.length),

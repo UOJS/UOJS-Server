@@ -41,27 +41,26 @@ export interface SaBosses {
 
 export default system(
   'sa-bosses',
-  ({ engine, shard, provide, onHurt, every }) => {
-    /** The harm each player has done each boss, by the boss's serial. */
-    const harmDone = new Map<number, Map<number, number>>();
+  ({ engine, shard, provide, onHurt }) => {
+    /** The harm each player has done a boss, by the player's serial: kept with the boss, so that a restart forgets none of it. */
+    const HARM = 'harm by players';
+    const harmOf = (boss: Being): Record<string, number> =>
+      (boss.data[HARM] as Record<string, number> | undefined) ?? {};
     const given = new Map<string, number>();
 
     onHurt((who, by, amount) => {
       if (who.isPlayer || !SA_BOSS_ARTIFACTS[bare(who.kind)] || amount <= 0) return;
       const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
       if (!player) return;
-      const done = harmDone.get(who.serial) ?? new Map<number, number>();
-      done.set(player.serial, (done.get(player.serial) ?? 0) + amount);
-      harmDone.set(who.serial, done);
-    });
-    every(60, () => {
-      for (const serial of harmDone.keys()) if (!shard.being(serial)) harmDone.delete(serial);
+      const kept = { ...harmOf(who) };
+      kept[player.serial] = (kept[player.serial] ?? 0) + amount;
+      who.data[HARM] = kept;
     });
 
     function eligible(boss: Being, kind: string): { who: Being; harm: number }[] {
       const graphic = engine.named(kind)?.graphic ?? 0;
-      return [...(harmDone.get(boss.serial) ?? [])].flatMap(([serial, harm]) => {
-        const who = shard.being(serial);
+      return Object.entries(harmOf(boss)).flatMap(([serial, harm]) => {
+        const who = shard.being(Number(serial));
         if (!who?.isPlayer || who.dead || who.map !== boss.map || who.distanceTo(boss) > REACH)
           return [];
         if (!who.pack?.fits(graphic, 1)) return [];
@@ -105,7 +104,7 @@ export default system(
         scroll?.set('skill', skills[Math.floor(Math.random() * skills.length)]);
         scroll?.set('value', SCROLL_POINTS);
       }
-      harmDone.delete(boss.serial);
+      delete boss.data[HARM];
     }
 
     provide('sa-bosses', {

@@ -1090,11 +1090,28 @@ export default system(
       });
     }
 
-    /** The Sanctuary Gate takes only whoever played the horn, and is gone (HornOfRetreatMoongate.UseGate). */
+    /**
+     * The Sanctuary Gate takes only whoever played the horn, and is gone
+     * (HornOfRetreatMoongate.UseGate). It is a moongate, and keeps a
+     * moongate's rules: nobody leaves the jail by it, nor carries a town's
+     * sigil through, nor steps through mid-spell or dragging something.
+     * (The young are not kept from it: it leads to Malas, not Felucca.)
+     */
     function useHornGate(gate: Thing, who: Being): void {
-      if (!who.isPlayer || who.dead || gate.data['caster'] !== who.serial || !gate.exists) return;
+      if (!who.isPlayer || who.dead || !gate.exists) return;
+      if (use<{ inJail(at: Spot): boolean }>('jail')?.inJail(who)) return who.tellCliloc(1114345); // You'll need a better jailbreak plan than that!
+      if (gate.data['caster'] !== who.serial) return;
+      if (
+        ['factions', 'vvv'].some(
+          (name) => use<{ carriesSigil(who: Being): boolean }>(name)?.carriesSigil(who) === true,
+        )
+      )
+        return who.tellCliloc(1061632); // You can't do that while carrying the sigil.
+      if (who.casting || who.aiming) return who.tellCliloc(1049616); // You are too busy to do that at the moment.
+      if (who.carrying) return who.tellCliloc(1071955); // You cannot teleport while dragging an object.
       closeGate(gate);
       carry(who, TOWER);
+      who.sound(0x1fe);
     }
 
     // ---- placing the quest's things -------------------------------------------------------------------

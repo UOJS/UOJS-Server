@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A crystal daemon, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -30,7 +31,7 @@ export default creature('crystal daemon', {
   aggroRange: 10,
   sound: 1149,
   abilities: [castsSpells()],
-  loot: [...lootPack('filthy rich', 3), ...lootPack('high scrolls')],
+  loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich', 3), ...lootPack('high scrolls')],
   // Its body holds scattered crystals, for the Prism of Light's altar: 40 times in a hundred.
   onDeath(_self, _killer, corpse) {
     if (Math.random() < 0.4) corpse?.add('scattered crystals');

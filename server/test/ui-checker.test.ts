@@ -179,13 +179,19 @@ describe('each rule finds what it is for', () => {
       .button(10, 10, 'a', undefined, { id: 5, tooltip: 1 })
       .button(10, 50, 'b', undefined, { id: 5, tooltip: 1 });
     assert.deepEqual(rules(check(twice)), ['duplicate-id']);
-    // A button with no number takes the lowest not yet given: one numbered so after it shares it.
+    // The numbers buttons say are set aside first, wherever drawn: one with no number before one
+    // numbered 1 is sent as 2, as the server numbers them, so they share nothing.
     const taken = sheetOf()
       .button(10, 10, 'a', undefined, { tooltip: 1 })
       .button(10, 50, 'b', undefined, { id: 1, tooltip: 1 });
-    const shared = check(taken);
-    assert.deepEqual(rules(shared), ['duplicate-id']);
-    assert.match(shared[0]?.message ?? '', /numbered 1, the number a button before it/);
+    assert.deepEqual(rules(check(taken)), []);
+    // Two with no number before 1 and 2 take 3 and 4: still nothing shared.
+    const around = sheetOf(200, 200)
+      .button(10, 10, 'a', undefined, { tooltip: 1 })
+      .button(10, 50, 'b', undefined, { tooltip: 1 })
+      .button(10, 90, 'c', undefined, { id: 2, tooltip: 1 })
+      .button(10, 130, 'd', undefined, { id: 1, tooltip: 1 });
+    assert.deepEqual(rules(check(around)), []);
     // Numbered first, the one with no number takes the next.
     const apart = sheetOf()
       .button(10, 10, 'a', undefined, { id: 1, tooltip: 1 })

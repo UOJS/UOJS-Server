@@ -267,16 +267,14 @@ describe("the hair stylist's windows, hair dye and the restyling deed", () => {
     press(customer, 1, [2]);
     s.say(customer, 'vendor buy');
     press(customer, 4); // Bright Hair Dye
-    press(customer, 3); // its third range
-    press(customer, 1, [2]);
+    press(customer, 1, [17]); // its third range's second shade, in the one colour window
     s.say(customer, 'vendor buy');
     press(customer, 3); // Normal Hair Dye
     press(customer, 0);
     void stylist;
     const dye = s.give(customer, 0x0eff, 1);
     s.scripts.use(customer, dye);
-    press(customer, 12); // the last range
-    press(customer, 2); // Cancel
+    press(customer, 0); // Cancel
     const deed = being(customer).give('hair restyling deed', 1)!;
     s.scripts.use(customer, s.world.items.get(deed.serial)!);
     press(customer, 6); // Mohawk
@@ -325,11 +323,11 @@ describe('Loyalty Ratings, the town criers, the Sphynx', () => {
       menu(viewer: Being, target: Being): { run(): void }[];
     };
     fortunes.menu(being(seeker), sphynx)[0]!.run();
-    press(seeker, 1);
+    press(seeker, 2, [0]); // OKAY, No thanks
     assert.ok(s.clilocs(seeker).includes(1061007), 'You decide against having your fortune told.');
     s.give(seeker, GOLD, 5000);
     fortunes.menu(being(seeker), sphynx)[0]!.run();
-    withLuck(0, () => press(seeker, 1, [1]));
+    withLuck(0, () => press(seeker, 2, [1])); // OKAY, Pay
     assert.equal(being(seeker).gold, 0);
   });
 });

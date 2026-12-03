@@ -58,6 +58,8 @@ export interface ItemData {
   kind?: string;
   /** What scripts have chosen to remember about this one item: charges, who made it. */
   props?: Record<string, unknown>;
+  /** A creature's body: when, on the game's clock (milliseconds), it goes, with whatever is still in it. */
+  decaysAt?: number;
   /** Saved although a creature carries it, which is not saved itself: a pet's pack, which goes with the pet when it is put back. */
   keep?: boolean;
   /** A container that holds more than most, in stones: a pack animal's holds 1600. */
@@ -265,6 +267,15 @@ export class ItemIndex {
     this.onChanged?.(item);
   }
 
+  /** Makes an item part of the scenery, or not. Use this, not assignment, so the change is saved. */
+  setFixed(item: ItemRecord, fixed: boolean): void {
+    if ((item.fixed === true) === fixed) return;
+    if (fixed) item.fixed = true;
+    else delete item.fixed;
+    if (!item.transient) this.changes.item(item);
+    this.onChanged?.(item);
+  }
+
   /** Items lying on one tile. */
   at(map: number, x: number, y: number): readonly ItemRecord[] {
     const sector = this.bySector.get(sectorKey(map, x, y));
@@ -302,6 +313,30 @@ export class ItemIndex {
     this.onDeleted?.(item);
     const wearer = ItemIndex.wearer(item.place);
     if (wearer !== undefined) this.onWornChanged?.(wearer);
+  }
+
+  /**
+   * Takes an item, and everything inside it, out of the world for a while without deleting it:
+   * its saved row is left as it is, and nothing is told. For what a saved creature wears and
+   * carries while its kind is not loaded. Returns them all, to hand to `putBack` later.
+   */
+  setAside(item: ItemRecord): ItemRecord[] {
+    const taken: ItemRecord[] = [item];
+    for (const child of this.childrenOf(item.serial)) taken.push(...this.setAside(child));
+    this.index(item, false);
+    this.bySerial.delete(item.serial);
+    return taken;
+  }
+
+  /** Puts back what `setAside` took out, as it was: nothing is marked for the save, for its rows are as they were. */
+  putBack(items: readonly ItemRecord[]): void {
+    for (const item of items) {
+      if (this.bySerial.has(item.serial)) continue;
+      this.bySerial.set(item.serial, item);
+      this.index(item, true);
+      const wearer = ItemIndex.wearer(item.place);
+      if (wearer !== undefined) this.onWornChanged?.(wearer);
+    }
   }
 
   /** Items inside a container, or worn by a mobile. */

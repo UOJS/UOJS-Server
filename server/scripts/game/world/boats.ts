@@ -1,27 +1,15 @@
 import { system, type Being, type Creature, type Spot, type Thing } from '@uojs/server/scripting';
 import {
+  Sheet,
   askSheet,
   askThen,
-  button,
-  column,
   confirm,
   confirmSheet,
   confirmThen,
-  dataTable,
   defaultTheme,
-  divider,
-  facingDialog,
-  live,
-  menu,
-  pickFacingThen,
   previews,
-  row,
   sample,
-  text,
-  window,
   windowKind,
-  type Laid,
-  type Node,
 } from '../_ui/index.ts';
 import { sayCliloc } from '../people/_people.ts';
 import type { Houses } from '../housing/houses.ts';
@@ -50,6 +38,7 @@ import {
   roleOf,
   sailingSpeed,
   turned,
+  ACCESS_WORDS,
   type Access,
   type AccessLevel,
   type BoatType,
@@ -161,7 +150,10 @@ export { BOAT_TYPES } from './_ships.ts';
  *   party it is in (always, only while the captain leads it, or never),
  *   for the captain's guild, and for each character by name, whose denial
  *   stands against the rest; another character on an account with access
- *   is a passenger.
+ *   is a passenger. The pilot's Security Settings show the game's Passenger
+ *   and Crew Manifest; a player is given a level by name from their own
+ *   menu's Ship Access (1116566), offered to the owner aboard, or from the
+ *   manifest's access list.
  * - **Sailing**: the anchor orders are gone; "start tracking" points to the
  *   nearest other ship within 200 tiles, and "stop tracking" stops. One who
  *   may command it pilots it from its wheel (a galleon's), its tillerman (a
@@ -200,8 +192,9 @@ export { BOAT_TYPES } from './_ships.ts';
  *
  * Kept in the system's store, by the ship's serial: its kind, facing, parts,
  * key, name, owner, hit points, security and paint, and when it was last
- * used. A galleon's pilot is not saved, as no creature is: he is made again
- * when the server starts, as he looked. Offered as "boats".
+ * used. A galleon's pilot is saved with the world's creatures and found
+ * again when the server starts; one who is missing is made again, as he
+ * looked. Offered as "boats".
  */
 
 const HOLD = [0x3eae, 0x3e65, 0x3eb9, 0x3e93];
@@ -386,17 +379,33 @@ const SHIP_NAME_WINDOW = windowKind(0x5305, import.meta.url, 'ship name');
 /** Resetting security, dry docking and abandoning a ship, each asked first. */
 const SHIP_CONFIRM = windowKind(0x5306, import.meta.url, 'ship confirmation');
 
-/** Which way a ship is to face, in the client's words: west, north, south and east (its facings 3, 0, 2 and 1). */
-const SHIP_FACINGS = {
-  text: { cliloc: 1116329 }, // Select the ship direction for placement.
-  kind: SHIP_FACING_WINDOW,
-  facings: [
-    { value: 3, label: { cliloc: 1116330 } }, // WEST
-    { value: 0, label: { cliloc: 1116331 } }, // NORTH
-    { value: 2, label: { cliloc: 1116332 } }, // SOUTH
-    { value: 1, label: { cliloc: 1116333 } }, // EAST
-  ],
-};
+/**
+ * High Seas' placement window (1116329), as the game sends it: on a 220 by 170
+ * frame, WEST and NORTH, then SOUTH and EAST, two by two, numbered 1 to 4;
+ * each the ship's facing (3, 0, 2 and 1).
+ */
+export function shipPlacementSheet(): Sheet<number> {
+  const sheet = new Sheet<number>({
+    width: 220,
+    height: 170,
+    frame: 0x13be,
+    kind: SHIP_FACING_WINDOW,
+    at: [0, 0],
+  })
+    .panel(10, 10, 200, 150, 0xbb8)
+    .cliloc(20, 20, 180, 70, 1116329, { back: true }); // Select the ship direction for placement.
+  (
+    [
+      [55, 100, 1116330, 20, 3], // WEST
+      [150, 100, 1116331, 115, 0], // NORTH
+      [55, 125, 1116332, 20, 2], // SOUTH
+      [150, 125, 1116333, 115, 1], // EAST
+    ] as const
+  ).forEach(([x, y, cliloc, at, facing], i) =>
+    sheet.cliloc(x, y, 50, 25, cliloc).button(at, y, facing, [0xfa5, 0xfa7], { id: i + 1 }),
+  );
+  return sheet;
+}
 
 /** The client's words 1150112. */
 const ABANDON_WARNING =
@@ -410,75 +419,116 @@ const shipConfirm = (title: string, text: string) => ({
   theme: defaultTheme(),
 });
 
-const LEVEL_NAMES: Readonly<Record<AccessLevel, string>> = {
-  none: 'N/A',
-  denied: 'Deny access',
-  passenger: 'Passenger',
-  crew: 'Crew',
-  officer: 'Officer',
-  captain: 'Captain',
+// The colours of the manifest's words, as the game has them (15-bit).
+const LABEL = 0x7fff;
+const NO_HUE = 0x3def;
+const LEVEL_HUES: Readonly<Record<AccessLevel, number>> = {
+  none: 0x5ef7,
+  denied: 0x7ce7,
+  passenger: 0x1cff,
+  crew: 0x1fe7,
+  officer: 0x7fe7,
+  captain: 0x7de7,
 };
-const PARTY_NAMES: Readonly<Record<PartyAccess, string>> = {
-  never: 'Never',
-  leader: 'Only while I lead it',
-  members: 'Always',
-};
+/** The levels as the game numbers them in its windows: N/A 0, deny 1, passenger 2, crew 3, officer 4, captain 5. */
+const LEVEL_NUMBERS: readonly AccessLevel[] = [
+  'none',
+  'denied',
+  'passenger',
+  'crew',
+  'officer',
+  'captain',
+];
 
-/** What Security Settings' buttons stand for: a level for anyone, a party or a guild; who a party counts; the list; granting. */
+/** The ship and its owner, at the head of each of the manifest's windows. */
+export interface Manifest {
+  ship?: string;
+  owner?: string;
+}
+
+/** The manifest's frame (320 by 385) and head: its title, the ship's name ("unnamed ship") and its owner's ("Unknown"). */
+function manifestSheet<T>(head: Manifest): Sheet<T> {
+  return new Sheet<T>({
+    width: 320,
+    height: 385,
+    frame: 0xa3c,
+    kind: SECURITY_WINDOW,
+    at: [100, 100],
+  })
+    .cliloc(10, 10, 300, 18, 1149724, 0x7fef) // <CENTER>Passenger and Crew Manifest</CENTER>
+    .cliloc(10, 38, 75, 18, 1149761, LABEL) // Ship:
+    .text(80, 38, head.ship || 'unnamed ship', 0x53)
+    .cliloc(10, 56, 75, 18, 1149762, LABEL) // Owner:
+    .text(80, 56, head.owner || 'Unknown', 0x53);
+}
+
+/** What Security Settings' buttons stand for: a level for anyone, a party or a guild; who a party counts; the access list. */
 export type SecurityPress =
-  | { field: 'public' | 'party' | 'guild'; level: AccessLevel }
-  | { counts: PartyAccess }
-  | 'list'
-  | 'grant';
+  { field: 'public' | 'party' | 'guild'; level: AccessLevel } | { counts: PartyAccess } | 'list';
 
 /**
- * Security Settings: the access anyone, the captain's party and the
- * captain's guild has, the one in force lit; who a party counts; and the
- * way to the access list and to granting someone access by name.
+ * Security Settings, as the game sends it: who a party counts (Never, When I
+ * am Party Leader, When I am a Party Member; 1001 to 1003, the one in force
+ * unpressable), the access anyone, the captain's party and guild has, each
+ * a page of its five levels (1100, 1200 and 1300 on, by the level's number),
+ * and ACCESS LIST (2000).
  */
 export function securitySheet(
   access: Pick<Access, 'public' | 'party' | 'partyCounts' | 'guild'>,
-): Laid<SecurityPress> {
-  const levels = (field: 'public' | 'party' | 'guild'): Node<SecurityPress> => {
-    const items = (['none', 'passenger', 'crew', 'officer', 'denied'] as const).map((level) => ({
-      value: { field, level } as SecurityPress,
-      label: LEVEL_NAMES[level],
-    }));
-    return menu({
-      items,
-      now: items.find((one) => (one.value as { level: string }).level === access[field])?.value,
+  head: Manifest = {},
+): Sheet<SecurityPress> {
+  const sheet = manifestSheet<SecurityPress>(head);
+  const choice = (x: number, y: number, now: boolean, value: SecurityPress, id: number): void =>
+    void (now ? sheet.picture(x, y, 0xfa6) : sheet.button(x, y, value, [0xfa5, 0xfa7], { id }));
+  sheet.cliloc(10, 79, 300, 18, 1149743, LABEL); // Party membership modifies access to this ship:
+  (
+    [
+      ['never', 1149778], // Never
+      ['leader', 1149744], // When I am Party Leader
+      ['members', 1149745], // When I am a Party Member
+    ] as const
+  ).forEach(([counts, cliloc], i) => {
+    choice(55, 97 + i * 18, access.partyCounts === counts, { counts }, 1001 + i);
+    sheet.cliloc(90, 99 + i * 18, 210, 18, cliloc, LABEL);
+  });
+  const fields = [
+    ['public', 1149731, 156], // Public Access:
+    ['party', 1149732, 173], // Party Access:
+    ['guild', 1149733, 191], // Guild Access:
+  ] as const;
+  fields.forEach(([field, cliloc, y], i) => {
+    sheet.cliloc(10, y + 2, i === 0 ? 125 : 150, 18, cliloc, LABEL);
+    sheet.turn(140, y, i + 2, [0xfa5, 0xfa7]);
+    sheet.cliloc(175, y + 2, 125, 18, ACCESS_WORDS[access[field]], LEVEL_HUES[access[field]]);
+  });
+  sheet.cliloc(195, 357, 100, 18, 1149734, LABEL); // ACCESS LIST
+  sheet.button(160, 355, 'list', [0xfa5, 0xfa7], { id: 2000 });
+  // A page of levels for each: N/A, passenger, crew, officer and deny, in that order down it.
+  fields.forEach(([field, cliloc], i) => {
+    const x = 30 + i * 40;
+    sheet.page(i + 2);
+    sheet.panel(x, 215, 190, 130, 0xa3c);
+    sheet.cliloc(x + 50, 220, 100, 18, cliloc, LABEL);
+    (['none', 'passenger', 'crew', 'officer', 'denied'] as const).forEach((level, row) => {
+      const now = access[field] === level;
+      choice(
+        x + 10,
+        243 + row * 18,
+        now,
+        { field, level },
+        1100 + i * 100 + LEVEL_NUMBERS.indexOf(level),
+      );
+      sheet.cliloc(
+        x + 45,
+        245 + row * 18,
+        140,
+        18,
+        ACCESS_WORDS[level],
+        now ? LEVEL_HUES[level] : LABEL,
+      );
     });
-  };
-  const counts = (['never', 'leader', 'members'] as const).map((one) => ({
-    value: { counts: one } as SecurityPress,
-    label: PARTY_NAMES[one],
-  }));
-  const heading = (words: string): Node<never> => text(words, { tone: 'heading' });
-  return window<SecurityPress>(
-    { title: 'Security Settings', width: 520, kind: SECURITY_WINDOW, gap: 'm' },
-    row<SecurityPress>(
-      { gap: 'l', width: 'grow' },
-      column({ gap: 's', grow: 1 }, heading('Public access'), levels('public')),
-      column(
-        { gap: 's', grow: 1 },
-        heading('Party access'),
-        levels('party'),
-        text('Who the party counts:', { tone: 'heading', wrap: true }),
-        menu({
-          items: counts,
-          now: counts.find((one) => (one.value as { counts: string }).counts === access.partyCounts)
-            ?.value,
-        }),
-      ),
-      column({ gap: 's', grow: 1 }, heading('Guild access'), levels('guild')),
-    ),
-    divider(),
-    row(
-      { gap: 'l' },
-      button<SecurityPress>('list', { label: 'Access list' }),
-      button<SecurityPress>('grant', { label: 'Grant access to someone' }),
-    ),
-  );
+  });
+  return sheet;
 }
 
 /** Someone given access by name: their serial, their name, the level. */
@@ -487,46 +537,92 @@ export interface AccessEntry {
   name: string;
   level: AccessLevel;
 }
-/** What the access list's buttons stand for: one's level changed, one taken off, a page. */
-export type ListPress = { change: number } | { remove: number } | { page: number };
+/** What the access list's buttons stand for: MAIN MENU (1), or one on it (2 on), to see in Grant Access. */
+export type ListPress = 'main' | { change: number };
 
-/** The access list: each given access by name with their level, to change or take off, over pages. */
-export function accessListSheet(entries: readonly AccessEntry[], page: number): Laid<ListPress> {
-  return window<ListPress>(
-    { title: 'Access List', width: 400, height: 360, kind: SECURITY_WINDOW, gap: 'm' },
-    dataTable<AccessEntry, ListPress>({
-      columns: [{ title: 'Name' }, { title: 'Access', width: 'fit' }, { width: 'fit' }],
-      rows: entries,
-      page,
-      stripes: true,
-      pager: { turn: (to) => ({ page: to }) },
-      cells: (one) => [
-        text(one.name, { crop: true, width: 'grow' }),
-        text(LEVEL_NAMES[one.level]),
-        row<ListPress>(
-          { gap: 'm' },
-          button<ListPress>({ change: one.serial }, { look: 'small', label: 'Change' }),
-          button<ListPress>({ remove: one.serial }, { look: 'small', label: 'Remove' }),
-        ),
-      ],
-      empty: text('Nobody has been given access by name.', { tone: 'muted' }),
-    }),
-  );
+/**
+ * The access list, as the game sends it: each on it (not the owner) by name
+ * and level, ten to a page, a button to each; the pages turned at the foot;
+ * MAIN MENU.
+ */
+export function accessListSheet(
+  entries: readonly AccessEntry[],
+  head: Manifest = {},
+): Sheet<ListPress> {
+  const sheet = manifestSheet<ListPress>(head);
+  sheet.button(10, 355, 'main', [0xfa5, 0xfa7], { id: 1 });
+  sheet.cliloc(45, 357, 100, 18, 1149777, LABEL); // MAIN MENU
+  const pages = Math.max(1, Math.ceil(entries.length / 10));
+  for (let page = 1; page <= pages; page++) {
+    sheet.page(page);
+    if (page > 1) sheet.turn(270, 390, page - 1, [4014, 4016]);
+    if (page < pages) sheet.turn(310, 390, page + 1, [4005, 4007]);
+    entries.slice((page - 1) * 10, page * 10).forEach((one, row) => {
+      const y = 79 + row * 25;
+      const i = (page - 1) * 10 + row;
+      sheet.button(10, y, { change: one.serial }, [0xfa5, 0xfa7], { id: i + 2 });
+      sheet.text(45, y + 2, one.name, 0x3e7);
+      sheet.cliloc(160, y + 2, 150, 18, ACCESS_WORDS[one.level], LEVEL_HUES[one.level]);
+    });
+  }
+  return sheet;
 }
 
-/** Grant Access: the level someone is to have by name, the one they have lit. */
-export function grantSheet(name: string, now?: AccessLevel): Laid<AccessLevel> {
-  return window<AccessLevel>(
-    { title: 'Grant Access', width: 260, kind: SECURITY_WINDOW, gap: 'm' },
-    text(name, { tone: 'heading', crop: true, width: 'grow' }),
-    menu<AccessLevel>({
-      items: (['denied', 'passenger', 'crew', 'officer', 'captain'] as const).map((level) => ({
-        value: level,
-        label: LEVEL_NAMES[level],
-      })),
-      ...(now !== undefined ? { now } : {}),
-    }),
-  );
+/** Someone as Grant Access shows them: their name, their level aboard now, and what gives it. */
+export interface GrantView {
+  name: string;
+  level: AccessLevel;
+  access: Pick<Access, 'public' | 'party' | 'guild'>;
+  inParty: boolean;
+  inGuild: boolean;
+}
+/** What Grant Access's buttons stand for: off the list (1), a level (2 to 6), MAIN MENU (7), ACCESS LIST (8). */
+export type GrantPress = 'remove' | 'main' | 'list' | { level: AccessLevel };
+
+/**
+ * Grant Access, as the game sends it: the player, their effective level,
+ * whether the public, the party and the guild settings reach them (YES or
+ * NO, and at what level), and their place on the list: REMOVE FROM LIST, and
+ * the five levels to give (the one they have unpressable).
+ */
+export function grantSheet(view: GrantView, head: Manifest = {}): Sheet<GrantPress> {
+  const sheet = manifestSheet<GrantPress>(head);
+  const { level, access } = view;
+  sheet.cliloc(10, 79, 125, 18, 1149763, LABEL); // Player:
+  sheet.text(140, 79, view.name, 0x30);
+  sheet.cliloc(10, 97, 125, 18, 1149768, LABEL); // Effective Level:
+  sheet.cliloc(140, 97, 160, 18, ACCESS_WORDS[level], LEVEL_HUES[level]);
+  const isPublic = access.public !== 'denied';
+  (
+    [
+      [120, 1149731, isPublic, access.public, 100], // Public Access:
+      [138, 1149769, view.inParty, access.party, 50], // Is Party Member:
+      [156, 1149770, view.inGuild, access.guild, 50], // Is Guild Member
+    ] as const
+  ).forEach(([y, cliloc, yes, given, width]) => {
+    sheet.cliloc(10, y, 125, 18, cliloc, LABEL);
+    sheet.cliloc(140, y, 50, 18, yes ? 1149756 : 1149757, yes ? LEVEL_HUES.crew : NO_HUE); // YES / NO
+    if (yes) sheet.cliloc(200, y, width, 18, ACCESS_WORDS[given], LEVEL_HUES[given]);
+  });
+  sheet.cliloc(10, 179, 300, 18, 1149747, LABEL); // Access List Status:
+  if (level === 'none') {
+    sheet.picture(65, 197, 0xfa6);
+    sheet.cliloc(100, 199, 200, 18, 1149775, NO_HUE); // NOT IN ACCESS LIST
+  } else {
+    sheet.button(65, 197, 'remove', [0xfa5, 0xfa7], { id: 1 });
+    sheet.cliloc(100, 199, 200, 18, 1149776, NO_HUE); // REMOVE FROM LIST
+  }
+  (['denied', 'passenger', 'crew', 'officer', 'captain'] as const).forEach((one, i) => {
+    const y = 215 + i * 18;
+    if (level === one) sheet.picture(65, y, 0xfa6);
+    else sheet.button(65, y, { level: one }, [0xfa5, 0xfa7], { id: i + 2 });
+    sheet.cliloc(100, y + 2, 100, 18, ACCESS_WORDS[one], level === one ? LEVEL_HUES[one] : LABEL);
+  });
+  sheet.button(10, 355, 'main', [0xfa5, 0xfa7], { id: 7 });
+  sheet.cliloc(45, 357, 100, 18, 1149777, LABEL); // MAIN MENU
+  sheet.button(160, 355, 'list', [0xfa5, 0xfa7], { id: 8 });
+  sheet.cliloc(195, 357, 100, 18, 1149734, LABEL); // ACCESS LIST
+  return sheet;
 }
 
 const sampleAccess = (count: number): AccessEntry[] =>
@@ -535,44 +631,58 @@ const sampleAccess = (count: number): AccessEntry[] =>
     name,
     level: (['passenger', 'crew', 'officer', 'denied', 'captain'] as const)[i % 5]!,
   }));
+const sampleHead: Manifest = { ship: 'The Gull', owner: 'Captain' };
 
 previews(
   'ship security',
   {
     'as a new galleon has it': {
-      draw: () => securitySheet(NEW_ACCESS()),
-      leads: { list: 'the access list', grant: 'access granted' },
+      draw: () => securitySheet(NEW_ACCESS(), sampleHead),
+      leads: { list: 'the access list' },
     },
     'open to its crew': {
       draw: () =>
-        securitySheet({
-          public: 'passenger',
-          party: 'crew',
-          partyCounts: 'leader',
-          guild: 'officer',
-        }),
-      leads: { list: 'the access list', grant: 'access granted' },
+        securitySheet(
+          {
+            public: 'passenger',
+            party: 'crew',
+            partyCounts: 'leader',
+            guild: 'officer',
+          },
+          sampleHead,
+        ),
+      leads: { list: 'the access list' },
     },
-    'nobody named': () => accessListSheet([], 0),
+    'nobody named': () => accessListSheet([], sampleHead),
     'the access list': {
-      draw: () => accessListSheet(sampleAccess(4), 0),
+      draw: () => accessListSheet(sampleAccess(4), sampleHead),
       leads: (pressed) =>
         typeof pressed === 'object' && pressed !== null && 'change' in pressed
           ? 'access granted'
           : undefined,
     },
-    'a long access list, the last page': () => accessListSheet(sampleAccess(40), 3),
-    'access granted': () => grantSheet(sample.name(3), 'crew'),
+    'a long access list': () => accessListSheet(sampleAccess(40), sampleHead),
+    'access granted': () =>
+      grantSheet(
+        {
+          name: sample.name(3),
+          level: 'crew',
+          access: { public: 'passenger', party: 'none', guild: 'officer' },
+          inParty: false,
+          inGuild: true,
+        },
+        sampleHead,
+      ),
   },
   {
     description:
-      "A galleon's security, from High Seas: what anyone, the party and the guild may do aboard, and those given access by name.",
+      "A galleon's Passenger and Crew Manifest, from High Seas: what anyone, the party and the guild may do aboard, and those given access by name.",
     file: import.meta.url,
   },
 );
 previews(
   'ship facing',
-  { 'four ways': () => facingDialog(SHIP_FACINGS) },
+  { 'four ways': () => shipPlacementSheet() },
   {
     description:
       'Which way a High Seas ship is to face, as its deed or its dry docked ship is placed.',
@@ -729,12 +839,7 @@ export default system(
       if (!data) return 'none';
       if (who.isStaff || who.serial === data.owner) return 'captain';
       if (typeOf(data).sort !== 'galleon') return 'crew';
-      const guilds = use<{
-        guildOf(who: Being): { id: string } | undefined;
-        details(id: string): { members: number[] } | undefined;
-      }>('guilds');
-      const guild = guilds?.guildOf(who);
-      const parties = use<Parties>('parties');
+      const { inParty, ownerLeads, inGuild } = tiesOf(data, who);
       const others = who.account
         ? engine.charactersOf(who.account).filter((serial) => serial !== who.serial)
         : [];
@@ -742,12 +847,29 @@ export default system(
         serial: who.serial,
         staff: false,
         owner: false,
+        inParty,
+        ownerLeads,
+        inGuild,
+        others,
+      });
+    }
+    /** Whether someone is in a ship's captain's party (and the captain leads it), and in the captain's guild. */
+    function tiesOf(
+      data: BoatData,
+      who: Being,
+    ): { inParty: boolean; ownerLeads: boolean; inGuild: boolean } {
+      const guilds = use<{
+        guildOf(who: Being): { id: string } | undefined;
+        details(id: string): { members: number[] } | undefined;
+      }>('guilds');
+      const guild = guilds?.guildOf(who);
+      const parties = use<Parties>('parties');
+      return {
         inParty: parties?.together(who, data.owner) === true,
         ownerLeads: parties?.leaderOf?.(who) === data.owner,
         inGuild:
           guild !== undefined && (guilds?.details(guild.id)?.members ?? []).includes(data.owner),
-        others,
-      });
+      };
     }
     const atLeast = (ship: number, who: Being, level: AccessLevel): boolean =>
       accessRank(levelFor(ship, who)) >= accessRank(level);
@@ -801,8 +923,8 @@ export default system(
 
     /** High Seas' placement window: which way the ship should face (1116329), as west, north, south and east. */
     function chooseFacing(by: Being, then: (facing: number) => void): void {
-      pickFacingThen(by, SHIP_FACINGS, (facing) => {
-        if (facing !== undefined) then(facing);
+      shipPlacementSheet().showThen(by, (answer) => {
+        if (answer !== undefined) then(answer.pressed);
       });
     }
 
@@ -2462,81 +2584,85 @@ export default system(
 
     // ---- security windows (High Seas) ---------------------------------------------------
 
+    /** The head of a ship's manifest windows: its name and its owner's. */
+    const headOf = (data: BoatData): Manifest => ({
+      ...(data.name ? { ship: data.name } : {}),
+      ...(shard.nameOf(data.owner) ? { owner: shard.nameOf(data.owner)! } : {}),
+    });
+    /** Saves a ship's security as it is now changed, and says so. */
+    function setAccess(ship: number, by: Being, data: BoatData, next: Access): void {
+      save(ship, { ...data, access: next });
+      shard.emit('access', { ship, by: by.serial, access: next });
+    }
+
+    /** Security Settings: shown again after each change, as the game does. */
     function securityWindow(ship: number, by: Being): void {
-      live<null, SecurityPress>(by, {
-        state: null,
-        draw: () => {
-          const data = dataOf(ship);
-          if (!data || !atLeast(ship, by, 'captain')) return undefined;
-          return securitySheet(data.access ?? NEW_ACCESS());
-        },
-        answer: ({ pressed }) => {
-          const now = dataOf(ship);
-          if (!now || !atLeast(ship, by, 'captain')) return undefined;
-          if (pressed === 'list') return void accessList(ship, by);
-          if (pressed === 'grant') return void grant(ship, by);
-          const next: Access = { ...(now.access ?? NEW_ACCESS()) };
-          if ('counts' in pressed) next.partyCounts = pressed.counts;
-          else next[pressed.field] = pressed.level;
-          save(ship, { ...now, access: next });
-          shard.emit('access', { ship, by: by.serial, access: next });
-          return null;
-        },
-      });
-    }
-
-    function accessList(ship: number, by: Being): void {
-      live<number, ListPress>(by, {
-        state: 0,
-        draw: (page) => {
-          const data = dataOf(ship);
-          if (!data) return undefined;
-          const entries = Object.entries(data.access?.list ?? {}).map(([serial, level]) => ({
-            serial: Number(serial),
-            name: shard.nameOf(Number(serial)) ?? 'someone',
-            level,
-          }));
-          return accessListSheet(entries, page);
-        },
-        answer: ({ pressed }, page) => {
-          if ('page' in pressed) return pressed.page;
-          const now = dataOf(ship);
-          if (!now || !atLeast(ship, by, 'captain')) return undefined;
-          if ('change' in pressed) return void chooseLevel(ship, by, pressed.change);
-          const next: Access = { ...(now.access ?? NEW_ACCESS()), list: { ...now.access?.list } };
-          delete next.list[String(pressed.remove)];
-          save(ship, { ...now, access: next });
-          shard.emit('access', { ship, by: by.serial, access: next });
-          return page;
-        },
-      });
-    }
-
-    function grant(ship: number, by: Being): void {
-      by.pickThen(
-        (picked) => {
-          const who = picked?.being;
-          if (!who?.isPlayer) return;
-          chooseLevel(ship, by, who.serial);
-        },
-        undefined,
-        { ground: false },
-      );
-    }
-
-    function chooseLevel(ship: number, by: Being, serial: number): void {
-      const had = dataOf(ship)?.access?.list[String(serial)];
-      grantSheet(shard.nameOf(serial) ?? 'someone', had).showThen(by, (answer) => {
-        const level = answer?.pressed;
+      const data = dataOf(ship);
+      if (!data || !atLeast(ship, by, 'captain')) return;
+      securitySheet(data.access ?? NEW_ACCESS(), headOf(data)).showThen(by, (answer) => {
         const now = dataOf(ship);
-        if (!level || !ACCESS_LEVELS.includes(level) || !now || !atLeast(ship, by, 'captain'))
-          return;
-        const next: Access = {
-          ...(now.access ?? NEW_ACCESS()),
-          list: { ...now.access?.list, [String(serial)]: level },
-        };
-        save(ship, { ...now, access: next });
-        shard.emit('access', { ship, by: by.serial, access: next });
+        if (!answer || !now || !atLeast(ship, by, 'captain')) return;
+        const { pressed } = answer;
+        if (pressed === 'list') return accessList(ship, by);
+        const next: Access = { ...(now.access ?? NEW_ACCESS()) };
+        if ('counts' in pressed) next.partyCounts = pressed.counts;
+        else next[pressed.field] = pressed.level;
+        setAccess(ship, by, now, next);
+        securityWindow(ship, by);
+      });
+    }
+
+    /** The access list: those given a level by name, each to see in Grant Access. */
+    function accessList(ship: number, by: Being): void {
+      const data = dataOf(ship);
+      if (!data || !atLeast(ship, by, 'captain')) return;
+      const entries = Object.entries(data.access?.list ?? {})
+        .filter(([serial]) => Number(serial) !== data.owner)
+        .map(([serial, level]) => ({
+          serial: Number(serial),
+          name: shard.nameOf(Number(serial)) ?? 'someone',
+          level,
+        }));
+      accessListSheet(entries, headOf(data)).showThen(by, (answer) => {
+        if (!answer || !dataOf(ship) || !atLeast(ship, by, 'captain')) return;
+        if (answer.pressed === 'main') return securityWindow(ship, by);
+        grantWindow(ship, by, answer.pressed.change);
+      });
+    }
+
+    /**
+     * Grant Access for someone (by serial): their effective level and what gives it,
+     * to be put on the list at a level or taken off it. Shown again after each
+     * change, as the game does.
+     */
+    function grantWindow(ship: number, by: Being, serial: number): void {
+      const data = dataOf(ship);
+      if (!data || !atLeast(ship, by, 'captain')) return;
+      const access = data.access ?? NEW_ACCESS();
+      const who = shard.being(serial);
+      const listed = access.list[String(serial)];
+      const ties = who ? tiesOf(data, who) : { inParty: false, inGuild: false };
+      const view: GrantView = {
+        name: shard.nameOf(serial) ?? 'someone',
+        // One not in the game now has what the list gives them.
+        level: who ? levelFor(ship, who) : (listed ?? 'none'),
+        access,
+        inParty: ties.inParty,
+        inGuild: ties.inGuild,
+      };
+      grantSheet(view, headOf(data)).showThen(by, (answer) => {
+        const now = dataOf(ship);
+        if (!answer || !now || !atLeast(ship, by, 'captain')) return;
+        const { pressed } = answer;
+        if (pressed === 'main') return securityWindow(ship, by);
+        if (pressed === 'list') return accessList(ship, by);
+        const had = now.access ?? NEW_ACCESS();
+        const list = { ...had.list };
+        if (pressed === 'remove') delete list[String(serial)];
+        else if (ACCESS_LEVELS.includes(pressed.level)) list[String(serial)] = pressed.level;
+        setAccess(ship, by, now, { ...had, list });
+        if (pressed === 'remove') return accessList(ship, by);
+        grantWindow(ship, by, serial);
       });
     }
 
@@ -2975,6 +3101,18 @@ export default system(
         ];
       if (target.kind === 'dockmaster')
         return [{ cliloc: 1149575, range: 5, run: () => dockmasterDock(viewer, target) }]; // Dry Dock
+      // A galleon's owner, aboard it, may set another player's access from that player's menu.
+      const on = shipOf(viewer);
+      const data = on !== undefined ? dataOf(on) : undefined;
+      if (
+        target.isPlayer &&
+        !target.is(viewer) &&
+        on !== undefined &&
+        data !== undefined &&
+        typeOf(data).sort === 'galleon' &&
+        data.owner === viewer.serial
+      )
+        return [{ cliloc: 1116566, range: 15, run: () => grantWindow(on, viewer, target.serial) }]; // Ship Access
       return [];
     }
 
@@ -3296,7 +3434,7 @@ export default system(
         continue;
       }
       if (type.sort === 'galleon') {
-        // His pilot comes back as he was: made afresh, or found if the scripts were only read again.
+        // His pilot comes back as he was: found (saved with the creatures, or still there when the scripts were only read again), or made afresh.
         const found = engine
           .creatures()
           .find((one) => !one.gone && one.kind === 'galleonpilot' && one.data['galleon'] === ship);

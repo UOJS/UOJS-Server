@@ -2447,6 +2447,12 @@ const vendors = system(
       return house !== undefined && (houses()?.owns(who, house.serial) ?? false);
     };
     const offered = new Map<number, { to: number; cancel: () => void }>();
+    // An offer is not saved, its thirty seconds being a timer's: one left open at a restart (or a reload) is gone, and its contract no longer says to whom.
+    for (const serial of store.get<number[]>('contracts') ?? []) {
+      const contract = shard.thing(serial);
+      if (contract?.exists && contract.data['offeree'] !== undefined)
+        contract.set('offeree', undefined);
+    }
 
     /** A vendor rental contract double-clicked. */
     function useContract(contract: Thing, by: Being): void {

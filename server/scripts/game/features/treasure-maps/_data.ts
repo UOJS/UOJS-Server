@@ -117,7 +117,7 @@ export const MAP_EDGES: Readonly<
   [TER_MUR]: { x: [261, 1270], y: [2761, 4093] },
 };
 
-/** What each facet's treasure map is called for: "a tattered, plainly drawn treasure map for Malas". */
+/** Each facet by name, for staff (its tooltip line says it to players: "for somewhere in Malas"). */
 export const FACET_NAMES: Readonly<Record<number, string>> = {
   [FELUCCA]: 'Felucca',
   [TRAMMEL]: 'Trammel',

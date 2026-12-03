@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Thrasher, from Mondain's Legacy on. Goes for people on sight.
@@ -25,5 +26,5 @@ export default creature('thrasher', {
   aggroRange: 10,
   carves: { meat: 1, hides: 48 },
   sound: 660,
-  loot: [...lootPack('filthy rich', 4), { item: 'thrashers tail' }],
+  loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich', 4), { item: 'thrashers tail' }],
 });

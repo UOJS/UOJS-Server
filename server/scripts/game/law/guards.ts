@@ -1,4 +1,5 @@
 import { system, type Being } from '@uojs/server/scripting';
+import { VENDOR_TYPES } from '../features/factions/_data.ts';
 
 /**
  * The guards of a guarded town.
@@ -10,7 +11,14 @@ import { system, type Being } from '@uojs/server/scripting';
  * what it does makes its master a criminal, and the guards come for them). If
  * a townsperson sees the offence, they cry out and a guard comes at once;
  * otherwise anyone has a short while to call "Guards!" on a criminal. A
- * murderer, and a monster, may be called on for as long as they stand in town.
+ * murderer, and a monster, may be called on for as long as they stand in town;
+ * a murderer is told so, and looked at by the townsfolk, once as they come
+ * into a guarded town (or into the game in one), not again while they stay.
+ *
+ * A town's shopkeepers will not trade with a murderer while the guards keep
+ * its peace ("I shall not treat with scum like thee!", in every era): not if
+ * the shopkeeper stands in a guarded town, nor if the murderer does. Staff
+ * are served, and so is anyone by a faction's own shopkeepers.
  *
  * What a guard does when it arrives is the guard's own script
  * (game/people/townsfolk/guard.ts): this decides that one comes, and for whom.
@@ -18,6 +26,14 @@ import { system, type Being } from '@uojs/server/scripting';
 /** The client's numbers for a call for the guards, and for taking stock of one's murders. */
 const KEYWORD_GUARDS = 0x07;
 const KEYWORD_SINS = 0x32;
+/** The shopkeepers a faction town buys: they trade with anyone. */
+const FACTION_VENDORS = new Set(Object.keys(VENDOR_TYPES).map((kind) => kind.replaceAll(' ', '')));
+
+export interface Guards {
+  /** Whether a shopkeeper will trade with someone: not with a murderer where the guards keep the peace, the shopkeeper's town or theirs. */
+  vendorAccess(who: Being, vendor?: Being): boolean;
+}
+
 /**
  * What a townsperson who sees a crime cries, in the client's own words: one of "Thou'rt scum! Guards!", "Guards! A
  * villain!", "Tis a villain! Guards!", "Guards! help!", "Help! Guards! Flood, fire, famine!", "Aaaah! They will kill
@@ -29,7 +45,7 @@ const OUTCRIES = [
 
 export default system(
   'guards',
-  ({ engine, shard, settings, onCrime, onHarm, onSpeech, onLogout, every }) => {
+  ({ engine, shard, settings, provide, forbid, onCrime, onHarm, onSpeech, onLogout, every }) => {
     const mine = settings({
       windowSeconds: {
         label: 'How long the guards may be called on a criminal',
@@ -61,6 +77,8 @@ export default system(
 
     /** Who the guards may be called on, by serial, and how many seconds they have left. */
     const wanted = new Map<number, number>();
+    /** Murderers told, as they came into a guarded town, that the guards may be called on them: by serial, the town. */
+    const flagged = new Map<number, string>();
 
     /** Whether someone stands where guards keep the peace: a guarded town, or from High Seas the guarded ground about a duelling arena (game/features/arenas/index.ts). */
     const guarded = (who: Being): boolean =>
@@ -162,9 +180,22 @@ export default system(
         summon(offender);
     });
 
-    onLogout((who) => void wanted.delete(who.serial));
+    onLogout((who) => {
+      wanted.delete(who.serial);
+      flagged.delete(who.serial);
+    });
 
-    // Once a second: the moment to call the guards passes, and a murderer is wanted for as long as they stand in town.
+    /** Whether a shopkeeper will trade with someone. */
+    function vendorAccess(who: Being, vendor?: Being): boolean {
+      if (who.isStaff || !who.isPlayer || !who.murderer) return true;
+      if (vendor && FACTION_VENDORS.has(vendor.kind.replaceAll(' ', ''))) return true;
+      return !guarded(who) && !(vendor && guarded(vendor));
+    }
+    const SCUM = { cliloc: 501522 }; // I shall not treat with scum like thee!
+    forbid('buy', (buyer, vendor) => (vendorAccess(buyer, vendor) ? undefined : SCUM));
+    forbid('sell', (seller, vendor) => (vendorAccess(seller, vendor) ? undefined : SCUM));
+
+    // Once a second: the moment to call the guards passes, and a murderer coming into town is wanted.
     every(1, () => {
       for (const [serial, left] of wanted) {
         const who = shard.being(serial);
@@ -175,9 +206,21 @@ export default system(
         wanted.delete(serial);
         who?.tellCliloc(502276); // Guards can no longer be called on you.
       }
-      for (const who of shard.players())
-        if (who.murderer && !who.dead && !wanted.has(who.serial)) mayCome(who);
+      // A murderer is looked at once as they come into a guarded town; after their while has passed they may still be
+      // called on (onSpeech) for as long as they stay, without being told again.
+      for (const who of shard.players()) {
+        const town = who.murderer && guarded(who) ? (who.town?.name ?? '') : undefined;
+        if (town === undefined) {
+          flagged.delete(who.serial);
+          continue;
+        }
+        if (flagged.get(who.serial) === town) continue;
+        flagged.set(who.serial, town);
+        mayCome(who);
+      }
     });
+
+    provide('guards', { vendorAccess } satisfies Guards);
   },
   'The guards of a guarded town: when one comes, and for whom.',
 );

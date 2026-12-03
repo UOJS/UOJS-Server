@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Master Theophilus, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -43,6 +44,7 @@ export default creature('master theophilus', {
   },
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 3),
     ...lootPack('medium scrolls', 4),
     ...lootPack('high scrolls', 4),

@@ -16,7 +16,8 @@ import { bePerson, clothesToCorpse, hue, wear } from '../_people.ts';
  *   criminal ("Thou art a criminal. I shall not resurrect thee."), nor a
  *   murderer; one whose karma is below nothing is raised with a word about it.
  * - The evil wandering healer (from Age of Shadows on "the Priest Of
- *   Mondain"), always reckoned a murderer, raises anyone: murderers too. From
+ *   Mondain", one made before taking the title as the era moves on),
+ *   always reckoned a murderer, raises anyone: murderers too. From
  *   Age of Shadows on, not criminals. The map fragment on its body is of
  *   Mondain's Legacy, and left out.
  *
@@ -24,6 +25,18 @@ import { bePerson, clothesToCorpse, hue, wear } from '../_people.ts';
  * potion and a cure potion. They teach nothing here: this server has no
  * teaching. Their stats and skills are a healer's.
  */
+
+/** The evil one's titles: before Age of Shadows, and from it. */
+const EVIL_TITLES = ['the evil wandering healer', 'the Priest Of Mondain'] as const;
+const healerTitle = (self: Creature, evil: boolean): string =>
+  evil ? EVIL_TITLES[self.engine.era.atLeast('aos') ? 1 : 0] : 'the wandering healer';
+/** An evil healer made in an earlier era, titled as this one has it (the era may move forward while it stands). */
+function retitle(self: Creature): void {
+  const title = healerTitle(self, true);
+  for (const old of EVIL_TITLES)
+    if (old !== title && self.name.endsWith(` ${old}`))
+      self.rename(`${self.name.slice(0, -old.length - 1)} ${title}`);
+}
 
 /** A wandering healer's robe: one of the yellows for the good, and a black one for the evil. */
 export const roadHealer = (evil: boolean): CreatureScript => ({
@@ -64,12 +77,11 @@ export const roadHealer = (evil: boolean): CreatureScript => ({
     wear(self, 'robe', evil ? 0x455 : hue.yellow());
     wear(self, 'sandals');
     wear(self, 'gnarledStaff');
-    const title = evil
-      ? self.engine.era.atLeast('aos')
-        ? 'the Priest Of Mondain'
-        : 'the evil wandering healer'
-      : 'the wandering healer';
-    self.rename(`${self.name} ${title}`);
+    self.rename(`${self.name} ${healerTitle(self, evil)}`);
+  },
+  // Put back after a restart, perhaps in a later era than it was made in: titled as this one has it.
+  onRestore(self: Creature) {
+    if (evil) retitle(self);
   },
   onDeath(self, _killer, corpse) {
     clothesToCorpse(self, corpse);
@@ -110,6 +122,7 @@ export default [
     name: 'an evil wandering healer',
     notoriety: 'murderer',
     onThink(self) {
+      retitle(self);
       offer(self, (ghost) =>
         self.engine.era.atLeast('aos') && ghost.criminal
           ? { refuse: 'Thou art a criminal.  I shall not resurrect thee.' }

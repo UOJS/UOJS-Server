@@ -24,6 +24,9 @@ import {
  * sent back where they came from as it ends, as the scripts are read again,
  * or after a restart as they come back. What was made for one is taken away
  * as it ends, and anything left from before a restart as the server starts.
+ * The pets that came in with someone go back with them: at once, to where
+ * they are sent back, if they are put out while away, and as the server
+ * starts if a restart ended theirs.
  *
  * Staff see what is open on the panel's World page and in the API, and end
  * one or put someone out; in the game, "[instance".
@@ -55,6 +58,17 @@ interface Home {
   z: number;
 }
 
+/** Where each member goes back to, and the pets that came in with them: kept in the store, by member, over a restart. */
+type Homes = Record<string, Home & { pets: number[] }>;
+
+/** Whether a spot is in a room. */
+const inRoom = (room: Room, spot: Spot): boolean =>
+  (spot.map ?? 0) === room.map &&
+  spot.x >= room.x &&
+  spot.y >= room.y &&
+  spot.x < room.x + room.width &&
+  spot.y < room.y + room.height;
+
 export default system(
   'instances',
   ({ engine, shard, store, every, forbid, onLogin, onLogout, provide, command, use }) => {
@@ -64,6 +78,29 @@ export default system(
     /** When each who has left the game while in one left it. */
     const awaySince = new Map<number, number>();
     const pets = () => use<Pets>('pets');
+    const homes = (): Homes => store.get<Homes>('homes') ?? {};
+    const forgetHome = (serial: number): void => {
+      if (!homes()[serial]) return;
+      const rest = { ...homes() };
+      delete rest[serial];
+      store.set('homes', rest);
+    };
+    /**
+     * Sends a member's pets that came in with them back to where the member goes back to, while the member is
+     * out of the game: each still theirs and still in the room (`room`, or any of its kind's if not said).
+     */
+    function petsHome(owner: number, brought: readonly number[], room?: Room): void {
+      const home = homes()[owner];
+      if (!home) return;
+      const spec = instanceKind(home.kind);
+      const rooms = room ? [room] : spec ? roomsOf(spec) : [];
+      for (const serial of new Set([...brought, ...home.pets])) {
+        const pet = shard.being(serial);
+        if (!pet || pet.gone || pet.isPlayer || pet.masterSerial !== owner) continue;
+        if (rooms.length > 0 && !rooms.some((one) => inRoom(one, pet))) continue;
+        engine.teleport(pet, { map: home.map, x: home.x + 1, y: home.y, z: home.z });
+      }
+    }
     let nextId = store.get<number>('nextId') ?? 1;
 
     // What was made for instances before a restart (or a reading) and is still about: taken away,
@@ -192,13 +229,7 @@ export default system(
         };
       }
       contains(spot: Spot): boolean {
-        return (
-          (spot.map ?? 0) === this.room.map &&
-          spot.x >= this.room.x &&
-          spot.y >= this.room.y &&
-          spot.x < this.room.x + this.room.width &&
-          spot.y < this.room.y + this.room.height
-        );
+        return inRoom(this.room, spot);
       }
       timeLeft(): number | null {
         return this.endsAt === null ? null : Math.max(0, this.endsAt - engine.now());
@@ -258,6 +289,8 @@ export default system(
           }
         }
         this.petsOf.set(who.serial, brought);
+        if (this.spec.sendBack !== false)
+          store.set('homes', { ...homes(), [who.serial]: { ...home, pets: brought } });
         awaySince.delete(who.serial);
         if (this.spec.keep) saveKept();
         engine.announce('instance.entered', {
@@ -278,7 +311,11 @@ export default system(
         memberOf.delete(serial);
         awaySince.delete(serial);
         const one = shard.being(serial);
-        if (one && !one.gone) sendHome(one, this.petsOf.get(serial) ?? [], this);
+        const brought = this.petsOf.get(serial) ?? [];
+        if (one && !one.gone) sendHome(one, brought, this);
+        // Away: they are sent back as they come back; their pets go now, not to be left in the room.
+        else petsHome(serial, brought, this.room);
+        forgetHome(serial);
         this.petsOf.delete(serial);
         if (this.spec.keep) saveKept();
         engine.announce('instance.left', {
@@ -561,6 +598,12 @@ export default system(
       engine.attempt(`instances: ${running.kind} onRestore`, () => {
         spec.onRestore?.(running, restarted);
       });
+    }
+    // Those whose instance a restart ended, or whose kind is gone: their pets go back to where they will be sent.
+    for (const serial of Object.keys(homes()).map(Number)) {
+      if (memberOf.has(serial)) continue;
+      petsHome(serial, []);
+      forgetHome(serial);
     }
     keepMade();
     saveKept();

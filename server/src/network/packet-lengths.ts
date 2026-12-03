@@ -78,6 +78,8 @@ const LENGTHS: Readonly<Record<number, number>> = {
   0xd7: 0,
   0xd9: 268,
   0xda: 0,
+  // The client's bug report: read and passed over, so a player who sends one is not cut off.
+  0xe0: 0,
   0xe1: 0,
   0xec: 0,
   0xed: 0,

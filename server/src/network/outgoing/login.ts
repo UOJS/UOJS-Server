@@ -17,6 +17,21 @@ function ipv4Bytes(address: string): [number, number, number, number] {
   return [a, b, c, d];
 }
 
+/** What the client's popup (0x53) says, by its number. */
+export const Popup = {
+  charNoExist: 1,
+  charExists: 2,
+  /** "Another character from this account is currently online in this world. You must either log in as that character or wait for it to time out." */
+  charInWorld: 5,
+  loginSyncError: 6,
+  idleWarning: 7,
+} as const;
+
+/** 0x53: one of the client's own popup messages. */
+export function popupMessage(message: number): Buffer {
+  return new PacketWriter(0x53, 2).u8(message).finish();
+}
+
 /** 0x82: login refused. */
 export function loginRejected(reason: number): Buffer {
   return new PacketWriter(0x82, 2).u8(reason).finish();

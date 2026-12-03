@@ -8,7 +8,7 @@ import { burst, giveBack, noteHurt } from './_ore-elementals.ts';
  * From Time of Legends its poison breath (game/creatures/_monster-abilities.ts).
  * It carries 25 valorite ore.
  * Every spell cast at it is turned back on its caster, half of every blow a
- * player strikes at it is given back as energy, and it bursts as it dies,
+ * player strikes at it is given back as harm nothing resists, and it bursts as it dies,
  * burning those within four tiles (_ore-elementals.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
@@ -45,4 +45,5 @@ export default creature('valorite elemental', {
     if (what === 'got melee attack') giveBack(self, about, false);
   },
   onDeath: (self) => burst(self),
+  since: 'uor',
 });

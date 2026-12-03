@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack, poisonBite } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Putrefier, from Mondain's Legacy on. Goes for people on sight, casts spells, poisons with its blows (deadly).
@@ -44,6 +45,7 @@ export default creature('putrefier', {
   sound: 357,
   abilities: [castsSpells(), poisonBite({ level: 3, chance: 0.5 })],
   loot: [
+    arcanistScrolls(0, 2),
     ...lootPack('ultra rich', 3),
     ...lootPack('medium scrolls', 2),
     { item: 'pet parrot', chance: 0.6 },

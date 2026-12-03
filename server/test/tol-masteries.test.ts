@@ -721,8 +721,11 @@ describe('engine pieces the masteries use', () => {
     const m = master(1, 30, '', {});
     const primer = art().givePrimer(being(m), 'Archery', 1)!;
     assert.equal(primer.data['cursed'], true);
+    // The tooltip says it, as it says it of anything cursed (game/items/tooltips.ts).
     assert.ok(
-      primer.ownTooltip.some((line) => line.cliloc === 1049643),
+      service<{ item(t: Thing): { cliloc: number }[] }>('tooltips')
+        .item(primer)
+        .some((line) => line.cliloc === 1049643),
       'cursed',
     );
     primer.set('insured', true);

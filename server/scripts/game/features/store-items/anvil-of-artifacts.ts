@@ -18,13 +18,15 @@ import type { Houses } from '../../housing/houses.ts';
  *   plain tool (1159451), which must come to fifteen and a point for every
  *   twenty of the maker's Arms Lore, and five for one made with a runic tool
  *   (1159450), which must come to six and as many more (1152355). OKAY spends
- *   a use and puts the maker under the buff.
+ *   a use and puts the maker under the buff: a magical aura (1159449), a
+ *   glow about them.
  * - Under it, a piece of armour (not a shield) that may come out exceptional
  *   takes ten times its materials, and if it is exceptional it has the
  *   resistances chosen in place of random ones, and the buff is gone
  *   (game/crafting/crafting.ts). Used again meanwhile, the anvil shows the buff (1159446)
  *   with REMOVE, which ends it and gives the use back to the anvil if it is
- *   still there and within five tiles (1159438, 1159439).
+ *   still there and within five tiles (1159440 and 1159448; otherwise 1159438,
+ *   1159439).
  *
  * Mended from the reference: the totals are held to what they must equal
  * (the reference only capped each, the runic ones at the plain total), and
@@ -240,6 +242,8 @@ const anvilOfArtifacts = system(
         if (usesOf(piece) <= 0) return;
         piece.set('uses', usesOf(piece) - 1);
         by.save('anvilOfArtifacts', buff);
+        by.tellCliloc(1159449); // A magical aura surrounds you and you feel that your next attempt to craft an exceptional piece of armor will have favorable bonus resists.
+        engine.glow(by, 0x37c4, 1, 35, 580);
         engine.announce('anvil-of-artifacts.set', {
           ...engine.describe(by),
           anvil: piece.serial,
@@ -262,6 +266,8 @@ const anvilOfArtifacts = system(
         else {
           anvil.set('uses', usesOf(anvil) + 1);
           by.save('anvilOfArtifacts', undefined);
+          by.tellCliloc(1159440); // A charged has been refunded to your Anvil of Artifacts tool.
+          by.tellCliloc(1159448); // The magical aura that surrounded you dissipates and you feel that your exceptional item resist chances have returned to normal.
         }
         void piece;
       });

@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A troglodyte, from Mondain's Legacy on. Goes for people on sight.
@@ -31,6 +32,7 @@ export default creature('troglodyte', {
   aggroRange: 10,
   sound: 1439,
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('rich'),
     { item: 'bandage', amount: 5 },
     { item: 0x09f2 }, // ribs

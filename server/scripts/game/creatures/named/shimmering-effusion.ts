@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { died, dropIf, fireRing, helper, near, peerless, random } from './_peerless.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * The Shimmering Effusion, the peerless master of the Prism of Light, from
@@ -60,6 +61,7 @@ export default creature('shimmering effusion', {
   treasureLevel: 5,
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(1, 6),
     ...lootPack('super boss', 8),
     { item: 'pet parrot', chance: 0.1 },
     { item: 'pet parrot', chance: 0.1 },

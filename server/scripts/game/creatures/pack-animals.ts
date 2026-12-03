@@ -29,8 +29,10 @@ export default system(
   'pack-animals',
   ({ engine, shard, use, provide, every, onSpawn, onUseBeing, onDeath }) => {
     const isPackAnimal = (who: Being): boolean => !who.isPlayer && who.natural?.packAnimal === true;
+    // A ghost's pack is shut to its master and friends alike (staff may look).
     const mayOpen = (by: Being, animal: Being): boolean =>
       !by.dead &&
+      (!animal.dead || by.staffRank > 0) &&
       (animal.masterSerial === by.serial ||
         by.staffRank > 0 ||
         use<{ isFriend(pet: Being, who: Being): boolean }>('pets')?.isFriend(animal, by) === true);

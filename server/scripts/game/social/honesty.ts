@@ -429,18 +429,18 @@ export default system(
     // ---- handing it in ---------------------------------------------------------------------
 
     /** Honesty earned, and told: a path gained, or the highest path reached already. */
-    function earn(who: Being, points: number): boolean {
+    function earn(who: Being, points: number): 'none' | 'gained' | 'path' {
       const v = virtues();
-      if (!v) return false;
+      if (!v) return 'none';
       if (v.level(who, 'honesty') === 3) {
         who.tellCliloc(1153771); // You have achieved the highest path in Honesty and can no longer gain any further.
-        return false;
+        return 'none';
       }
       const before = v.level(who, 'honesty');
       v.award(who, 'honesty', points);
-      const path = v.level(who, 'honesty') !== before;
-      if (path) who.tell('You have gained a path in Honesty!');
-      return path;
+      if (v.level(who, 'honesty') === before) return 'gained';
+      who.tell('You have gained a path in Honesty!');
+      return 'path';
     }
 
     function turnIn(box: Thing, given: Thing, by: Being): boolean {
@@ -455,7 +455,7 @@ export default system(
       const home = lost.town !== undefined && town === lost.town;
       const points = home ? POINTS.home : POINTS.box;
       by.tellCliloc(1151523, box); // You place the item in the lost and found.  You have gained some Honesty!
-      const path = earn(by, points);
+      const path = earn(by, points) === 'path';
       given.set('honesty', undefined);
       count(home ? 'home' : 'box');
       shard.emit('returned', {
@@ -477,8 +477,10 @@ export default system(
         return undefined;
       }
       giver.tellCliloc(1151516, receiver); // Oh, thank you! I am so glad to get this back!  I will tell everyone of your honesty.
-      const path = earn(giver, POINTS.owner);
-      if (!path) giver.tell('You have gained in Honesty.');
+      // A Knight already at the highest path is told only that, not that they gained.
+      const earned = earn(giver, POINTS.owner);
+      if (earned === 'gained') giver.tell('You have gained in Honesty.');
+      const path = earned === 'path';
       thing.set('honesty', undefined);
       count('owner');
       shard.emit('returned', {

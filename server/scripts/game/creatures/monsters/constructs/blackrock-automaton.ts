@@ -34,4 +34,6 @@ export default creature('blackrock automaton', {
   // As a pet, of a blackrock automaton head (game/features/bulk-orders/rewards.ts), it takes four of its master's hands.
   petSlots: 4,
   since: 'tol',
+  // A made thing: it takes no food from the hand.
+  eats: [],
 });

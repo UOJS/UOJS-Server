@@ -691,7 +691,7 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'void-pool.lost':
     "From High Seas on: the Void Pool's walls fell and the battle was lost (`map`, its last `wave`, the `army`, and the serials of those who `scored` in it).",
   'void-pool.points':
-    "From High Seas on: Void Pool reward points were given at a battle's end (`map`, `points`, the `total` now; who), or staff set them (`serial`, `points`, `was`, `by`).",
+    "From High Seas on: Void Pool reward points were given at a battle's end (`map`, `points`, the `total` now; who), also when a battle the shard stopped in the middle of is paid as the scripts are read again, to characters out of the game too (then `serial` and `name` only), or staff set them (`serial`, `points`, `was`, `by`).",
   'void-pool.record':
     'From High Seas on: a battle for the Void Pool lasted more waves than any before on its facet (`map`, `wave`).',
   'void-pool.artifact':
@@ -934,6 +934,8 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
     "From Endless Journey on: the Town Cryer quests' people and things were taken away (`taken`).",
   'town-cryer-quests.potion':
     "From Endless Journey on: someone on A Forced Sacrifice drank the mysterious potion, turning Cora's mana drain aside for three days (who).",
+  'khaldun-revenants.raised':
+    'A player murdered another in Khaldun, and a revenant rose at the body to hunt the murderer, one at a time, gone when the murderer dies, after ten minutes or at a restart (`revenant`, its serial; the `victim`; who: the murderer).',
   'treasures-of-khaldun.artifact':
     'From Endless Journey on: an Artifact of the Cult was given (`serial`, `graphic`, `where` it went; who).',
   'treasures-of-khaldun.turned-in':

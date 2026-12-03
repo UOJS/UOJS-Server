@@ -272,7 +272,8 @@ export default system(
       crate.set('owner', by.serial);
       crate.set('ownerName', by.name);
       crate.set('ship', ship.serial);
-      crate.set('expires', Date.now() + CRATE_MINUTES * 60000);
+      // Only a crate in the warehouse has its thirty minutes; one put in the bank stays until it is emptied.
+      if (spot) crate.set('expires', Date.now() + CRATE_MINUTES * 60000);
       crate.rename(`${by.name}'s shipping crate`);
       if (spot) crate.setFixed(true);
       let stuck = false;
@@ -329,7 +330,7 @@ export default system(
       )
         return by.tellCliloc(1116519); // I can't find your ship! You need to bring it in closer.
       for (const thing of crate.contents()) thing.putIn(hold);
-      by.tell('You hold has been loaded from the shipping crate.');
+      by.tell('Your hold has been loaded from the shipping crate.');
       if (crate.contents().length === 0) {
         store.delete(`crate:${crate.data['owner']}`);
         crate.remove();
@@ -344,7 +345,8 @@ export default system(
       });
     }
 
-    // A crate lasts thirty minutes, and goes once it is empty.
+    // A crate in the warehouse lasts thirty minutes; any crate goes once it is empty. One in a bank box is kept,
+    // as it was never told a time.
     every(60, () => {
       for (const key of store.keys()) {
         if (!key.startsWith('crate:')) continue;
@@ -353,7 +355,9 @@ export default system(
           store.delete(key);
           continue;
         }
-        if (crate.contents().length === 0 || Number(crate.data['expires'] ?? 0) <= Date.now()) {
+        const expires = Number(crate.data['expires'] ?? 0);
+        const lapsed = !crate.container && expires > 0 && expires <= Date.now();
+        if (crate.contents().length === 0 || lapsed) {
           store.delete(key);
           crate.remove();
         }
@@ -466,7 +470,10 @@ export default system(
             return {
               owner: shard.nameOf(Number(key.slice(6))) ?? key.slice(6),
               items: crate?.contents().length ?? 0,
-              expires: crate ? new Date(Number(crate.data['expires'] ?? 0)).toISOString() : null,
+              expires:
+                crate && crate.data['expires']
+                  ? new Date(Number(crate.data['expires'])).toISOString()
+                  : null,
             };
           }),
         docked: store

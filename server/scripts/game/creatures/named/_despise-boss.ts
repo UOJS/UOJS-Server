@@ -48,6 +48,9 @@ export function despiseBoss(
     },
     aggroRange: 10,
     notoriety: own.notoriety,
+    // Great fame, and karma as his side is: the good overlord's above nothing, the dread lord's below.
+    fame: 22000,
+    karma: own.notoriety === 'innocent' ? 22000 : -22000,
     // The good overlord is blue, and yet fought by the evil army with no crime in it.
     ...(own.notoriety === 'innocent' ? { initialInnocent: true } : {}),
     wears: own.wears,

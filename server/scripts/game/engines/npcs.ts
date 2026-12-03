@@ -163,7 +163,11 @@ export class NpcSystem {
     at: { map: number; x: number; y: number; z: number },
     range = 6,
     spawner?: number,
-    options: { passing?: boolean } = {},
+    options: {
+      passing?: boolean;
+      /** Its resistances as they are to be, rather than rolled within its kind's range: a pet made again keeps its own. */
+      resists?: Partial<Record<'physical' | 'fire' | 'cold' | 'poison' | 'energy', number>>;
+    } = {},
   ): Mobile | undefined {
     const definition = this.world.content.creatures[kind];
     if (!definition) return undefined;
@@ -200,15 +204,17 @@ export class NpcSystem {
     mobile.skills[Skill.anatomy] = (definition.anatomy ?? 0) * 10;
     for (const [id, points] of Object.entries(definition.skills ?? {}))
       mobile.skills[Number(id)] = Math.round(points * 10);
-    // Each one made has its own resistances, somewhere in its kind's range.
-    const resists = definition.resists
-      ? Object.fromEntries(
-          Object.entries(definition.resists).map(([harm, [low, high]]) => [
-            harm,
-            between(low, high),
-          ]),
-        )
-      : undefined;
+    // Each one made has its own resistances, somewhere in its kind's range (or those it is given).
+    const resists = options.resists
+      ? { ...options.resists }
+      : definition.resists
+        ? Object.fromEntries(
+            Object.entries(definition.resists).map(([harm, [low, high]]) => [
+              harm,
+              between(low, high),
+            ]),
+          )
+        : undefined;
     mobile.npc = {
       kind,
       definition,

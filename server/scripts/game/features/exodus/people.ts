@@ -175,6 +175,7 @@ const champion = dupresMan('dupres champion', 'the Champion', [
   [0x1415, LAYER.innerTorso, GOLD],
   [0x1b74, LAYER.twoHanded, 0x776],
   [0x1541, LAYER.middleTorso, 0x486],
+  [0x1515, LAYER.cloak, 0x486], // a dark purple cloak
 ]);
 
 export default [archZealot, zealot, knight, squire, champion];

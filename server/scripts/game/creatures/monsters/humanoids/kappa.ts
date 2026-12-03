@@ -23,7 +23,7 @@ import { library } from '../../_monster-abilities.ts';
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 
-/** Kappa.OnDamage: how many pools, and on whom a single one lands. */
+/** When it is hurt: how many pools, and on whom a single one lands. */
 function onDamage(
   self: Creature,
   from: Being | undefined,

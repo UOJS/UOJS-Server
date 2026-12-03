@@ -1,10 +1,12 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { NECRO_REAGENTS, REAGENTS } from '../../_tokuno-creatures.ts';
+import { namedFrom } from './_tribal-names.ts';
 
 /**
  * An ophidian archmage. Goes for people on sight, casts spells.
  * Its body yields 1 meat.
  * It carries five to fifteen of a reagent and, from Age of Shadows, of a necromancer's.
+ * Each is called 'an ophidian justicar' or 'an ophidian zealot', as the game names them.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -38,4 +40,5 @@ export default creature('ophidian archmage', {
     { item: REAGENTS, amount: [5, 15] },
     { item: NECRO_REAGENTS, amount: [5, 15], since: 'aos' },
   ],
+  onSpawn: namedFrom(['an ophidian justicar', 'an ophidian zealot']),
 });

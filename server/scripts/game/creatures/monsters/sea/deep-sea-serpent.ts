@@ -1,13 +1,13 @@
-import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
+import { creature, fireBreath, lootPack, type CreatureScript } from '@uojs/server/scripting';
 
 /**
  * A deep sea serpent. Goes for people on sight, breathes fire.
  * Its body yields 10 meat, 10 hides.
- * It carries four sulfurous ash or four black pearls.
+ * It carries four sulfurous ash or four black pearls. Each is of one of five deep sea colours.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
-export default creature('deep sea serpent', {
+export const DEEP_SEA_SERPENT: CreatureScript = {
   name: 'a deep sea serpent',
   bodies: [150],
   hits: [151, 255],
@@ -34,4 +34,9 @@ export default creature('deep sea serpent', {
   sound: 447,
   abilities: [fireBreath()],
   loot: [...lootPack('meager'), { item: [0x0f8c, 0x0f7a], amount: 4 }],
-});
+  onSpawn(self) {
+    self.setHue(0x8a0 + Math.floor(Math.random() * 5));
+  },
+};
+
+export default creature('deep sea serpent', DEEP_SEA_SERPENT);

@@ -1,17 +1,21 @@
-import { item, system, type Being, type Spot, type Thing } from '@uojs/server/scripting';
+import {
+  item,
+  system,
+  type Being,
+  type EraKey,
+  type Spot,
+  type Thing,
+} from '@uojs/server/scripting';
 import {
   Sheet,
   accessWindow,
   noticeSheet,
   noticeThen,
-  pickPictureThen,
-  pictureSheet,
   previews,
   sample,
   windowKind,
   type Choice,
   type NoticeOptions,
-  type PictureOptions,
 } from '../_ui/index.ts';
 import { foundationOf, isBuildingPiece, isStairMulti } from './_foundations.ts';
 import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
@@ -43,14 +47,19 @@ import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
  * where it was, or, where the new walls leave it no room, into the house's
  * moving crate (houses.ts; an add-on as its deed). Closing the tool without
  * committing leaves the house as it was. Leaving the game (or the server
- * stopping) closes it the same way.
+ * stopping) closes it the same way, and the designer is put out of doors,
+ * below the sign, as they come back.
  *
  * While designing, the owner cannot speak (1061925), cast, use things, or
  * harm or help anyone, nor be harmed or helped (1062206).
  *
- * From the sign the owner also changes the foundation's style (five, before
- * Mondain's Legacy), the hanger the sign hangs from, and the post that holds
- * it, which stands only where no wall does.
+ * From the sign the owner also changes the foundation's style, the hanger
+ * the sign hangs from, and the post that holds it, which stands only where no
+ * wall does, each from a page of the sign's own window (houses.ts). Five
+ * styles and thirty posts from Age of Shadows; from Mondain's Legacy seven
+ * styles and five posts more (elven, marble, crystal and shadow), from
+ * Stygian Abyss three and six more (gargish and gothic), from Time of
+ * Legends two and two more (the Jungle and Shadowguard bricks).
  *
  * Teleporters built into a design come in pairs of the same tile: stepping
  * onto one and staying on it for a second carries you, and your pets, to the
@@ -66,9 +75,8 @@ import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
  *   not other houses.
  * - The "heat of battle" check on teleporters is the later one: whoever is
  *   fighting someone cannot use one (1071514).
- * - The house teleporter tiles sold in the Ultima Store, the custom house
- *   contest's foundations, and the later foundation styles and posts are
- *   later expansions', and left out.
+ * - The house teleporter tiles sold in the Ultima Store and the custom house
+ *   contest's foundations are left out.
  *
  * Offered as "house-design".
  */
@@ -86,7 +94,24 @@ interface State {
   fixtures: Piece[];
   revision: number;
 }
-type Style = 'darkwood' | 'lightwood' | 'dungeon' | 'brick' | 'stone';
+type Style =
+  | 'darkwood'
+  | 'lightwood'
+  | 'dungeon'
+  | 'brick'
+  | 'stone'
+  | 'elvengrey'
+  | 'elvennatural'
+  | 'simplemarble'
+  | 'plainmarble'
+  | 'ornatemarble'
+  | 'crystal'
+  | 'shadow'
+  | 'gargishgreen'
+  | 'gargishtwotone'
+  | 'gothic'
+  | 'jungle'
+  | 'shadowguard';
 /** What is put out of the way while a house is designed: by serial, where it was from the house's centre, and who had it locked down. */
 interface Put {
   serial: number;
@@ -122,21 +147,57 @@ const STYLES: Readonly<
   dungeon: { corner: 0x02fd, east: 0x02ff, south: 0x02fe, post: 0x0300 },
   brick: { corner: 0x0041, east: 0x0043, south: 0x0042, post: 0x0044 },
   stone: { corner: 0x0065, east: 0x0064, south: 0x0063, post: 0x0066 },
+  elvengrey: { corner: 0x2df7, east: 0x2df9, south: 0x2dfa, post: 0x2df8 },
+  elvennatural: { corner: 0x2dfb, east: 0x2dfd, south: 0x2dfe, post: 0x2dfc },
+  simplemarble: { corner: 0x2bc7, east: 0x2cef, south: 0x2cf0, post: 0x2bc8 },
+  plainmarble: { corner: 0x2dc3, east: 0x2dcf, south: 0x2dd0, post: 0x2dc6 },
+  ornatemarble: { corner: 0x2bad, east: 0x2bb9, south: 0x2bba, post: 0x2bb0 },
+  crystal: { corner: 0x3672, east: 0x3671, south: 0x3670, post: 0x3673 },
+  shadow: { corner: 0x3676, east: 0x3675, south: 0x3674, post: 0x3677 },
+  gargishgreen: { corner: 0x41a6, east: 0x41a8, south: 0x41a7, post: 0x419e },
+  gargishtwotone: { corner: 0x415c, east: 0x4166, south: 0x4167, post: 0x415f },
+  gothic: { corner: 0x4b08, east: 0x4b00, south: 0x4afa, post: 0x4b06 },
+  jungle: { corner: 0x9abe, east: 0x9ac0, south: 0x9abf, post: 0x9ac1 },
+  shadowguard: { corner: 0x9bd0, east: 0x9bd2, south: 0x9bd1, post: 0x9bd3 },
 };
-/** The styles in the order of the window, with the picture of each. */
-const STYLE_CHOICES: readonly [Style, number][] = [
-  ['darkwood', 20],
-  ['lightwood', 189],
-  ['dungeon', 765],
-  ['brick', 65],
-  ['stone', 101],
+/**
+ * The styles in the order of the sign's Change Foundation Style page, with the picture of each (its corner) and the
+ * expansion that brought it. Each later one's pieces are of the client's building sets of its expansion (the
+ * feature each needs in the client's walls.txt): the elven and marble ones and Crystal and Shadow of Mondain's Legacy,
+ * the gargish ones and Gothic of Stygian Abyss, the Jungle and Shadowguard bricks of Time of Legends.
+ */
+const STYLE_CHOICES: readonly (readonly [Style, number, EraKey])[] = [
+  ['darkwood', 20, 'aos'],
+  ['lightwood', 189, 'aos'],
+  ['dungeon', 765, 'aos'],
+  ['brick', 65, 'aos'],
+  ['stone', 101, 'aos'],
+  ['elvengrey', 11767, 'ml'],
+  ['elvennatural', 11771, 'ml'],
+  ['simplemarble', 11207, 'ml'],
+  ['plainmarble', 11715, 'ml'],
+  ['ornatemarble', 11181, 'ml'],
+  ['crystal', 13938, 'ml'],
+  ['shadow', 13942, 'ml'],
+  ['gargishgreen', 16806, 'sa'],
+  ['gargishtwotone', 16732, 'sa'],
+  ['gothic', 19208, 'sa'],
+  ['jungle', 39614, 'tol'],
+  ['shadowguard', 39888, 'tol'],
 ];
 const HANGERS = [2968, 2970, 2972, 2974, 2976, 2978];
-/** The signposts that are not of later expansions. */
-const POSTS = [
-  9, 29, 54, 90, 147, 169, 177, 204, 251, 257, 263, 298, 347, 353, 424, 441, 466, 514, 553, 600,
-  601, 602, 603, 660, 666, 672, 898, 970, 974, 982,
+/** The signposts, in the order of the sign's Change Signpost page, with the expansion that brought each (as the styles). */
+const POSTS: readonly (readonly [number, EraKey])[] = [
+  ...[
+    9, 29, 54, 90, 147, 169, 177, 204, 251, 257, 263, 298, 347, 353, 424, 441, 466, 514, 553, 600,
+    601, 602, 603, 660, 666, 672, 898, 970, 974, 982,
+  ].map((graphic) => [graphic, 'aos'] as const),
+  ...[11212, 11720, 11186, 13788, 13849].map((graphic) => [graphic, 'ml'] as const),
+  ...[17190, 16796, 16733, 16663, 20758, 19214].map((graphic) => [graphic, 'sa'] as const),
+  ...[39603, 39809].map((graphic) => [graphic, 'tol'] as const),
 ];
+/** What the sign's Customize page offers to choose from: a hanger, a signpost, a foundation style, by their pictures. */
+export type DesignPick = 'hangers' | 'posts' | 'styles';
 const SIGN = 0x0bd2;
 const STEP = 0x0751;
 const DIRT = 0x31f4;
@@ -214,7 +275,6 @@ const LEVELS: readonly Choice<SecureLevel>[] = [
 ];
 
 const ACCESS_WINDOW = windowKind(0x6f42, import.meta.url, "a house teleporter's Set Access");
-const PICKER_WINDOW = windowKind(0x6f43, import.meta.url, "the sign's hanger, post or style");
 const NOTICE_WINDOW = windowKind(0x6f44, import.meta.url, 'customizing refused: vendors rented');
 
 // ---- the windows, drawn from what they show ------------------------------------------
@@ -260,50 +320,6 @@ function commitSheet({ balance, old, now }: CommitView): Sheet<'okay' | 'cancel'
     .cliloc(195, 290, 55, 20, 1011012, 32767); // CANCEL
 }
 
-/** The sign's Customize page's pickers: a hanger, a signpost, a foundation style, each a picture to choose, the one in force lit. */
-const hangerPicker = (now: number | undefined): PictureOptions<number> => ({
-  title: 'Change House Sign Hanger',
-  kind: PICKER_WINDOW,
-  items: HANGERS,
-  picture: (graphic) => ({ item: graphic }),
-  label: () => 'Choose',
-  ...(now !== undefined ? { now } : {}),
-  columns: 3,
-  height: 300,
-});
-const postPicker = (now: number): PictureOptions<number> => ({
-  title: 'Change Signpost',
-  kind: PICKER_WINDOW,
-  items: POSTS,
-  picture: (graphic) => ({ item: graphic }),
-  label: () => 'Choose',
-  now,
-  columns: 5,
-  box: [64, 96],
-  height: 540,
-});
-const STYLE_NAMES: Readonly<Record<Style, string>> = {
-  darkwood: 'Dark Wood',
-  lightwood: 'Light Wood',
-  dungeon: 'Dungeon',
-  brick: 'Brick',
-  stone: 'Stone',
-};
-const stylePicker = (now: Style): PictureOptions<readonly [Style, number]> => {
-  const lit = STYLE_CHOICES.find(([style]) => style === now);
-  return {
-    title: 'Change Foundation Style',
-    kind: PICKER_WINDOW,
-    items: STYLE_CHOICES,
-    picture: ([, picture]) => ({ item: picture }),
-    label: ([style]) => STYLE_NAMES[style],
-    ...(lit ? { now: lit } : {}),
-    columns: 5,
-    box: [110, 96],
-    height: 220,
-  };
-};
-
 /** A teleporter's Set Access, as the game's houses set what is secured: 20 taller from Samurai Empire on. */
 const accessSheet = (now: SecureLevel, owner: string, se: boolean) =>
   accessWindow<SecureLevel>({
@@ -335,42 +351,6 @@ previews(
   {
     description:
       'Committing a design from the design tool: 500 gold for each piece more than the house has now, and 500 back for each fewer.',
-    file: import.meta.url,
-  },
-);
-
-previews(
-  'house sign hanger',
-  {
-    'the first hanger': () => pictureSheet(hangerPicker(HANGERS[0]), 0),
-    'another hanger': () => pictureSheet(hangerPicker(HANGERS[4]), 0),
-  },
-  {
-    description: "The sign's Change House Sign Hanger, for the house's owner.",
-    file: import.meta.url,
-  },
-);
-
-previews(
-  'house signpost',
-  {
-    'the first page': () => pictureSheet(postPicker(POSTS[0]!), 0),
-    'the last page': () => pictureSheet(postPicker(POSTS.at(-1)!), 1),
-  },
-  {
-    description: "The sign's Change Signpost, offered where no wall stands under the sign.",
-    file: import.meta.url,
-  },
-);
-
-previews(
-  'foundation style',
-  {
-    stone: () => pictureSheet(stylePicker('stone'), 0),
-    'dark wood': () => pictureSheet(stylePicker('darkwood'), 0),
-  },
-  {
-    description: "The sign's Change Foundation Style: the border of the foundation, of five.",
     file: import.meta.url,
   },
 );
@@ -596,7 +576,7 @@ export default [
           design: copy(current),
           backup: copy(current),
           hanger: hanger.serial,
-          postGraphic: POSTS[0]!,
+          postGraphic: POSTS[0]![0],
           fixtures: [],
         };
         keep(houseSerial, record);
@@ -872,6 +852,10 @@ export default [
         if (spot) engine.teleport(vendor, spot);
       }
 
+      /** A designer not in the game when their design closed: to be put out of that house's doors as they come back (kept over a restart). */
+      const owedOut = (designerSerial: number, houseSerial: number): void =>
+        store.set(`evict:${designerSerial}`, houseSerial);
+
       /** Closes the tool: the designer, everyone and everything loose out of doors, and what was put away back. */
       function endDesign(
         designer: Being | undefined,
@@ -891,6 +875,8 @@ export default [
             engine.hideFrom(designer, thing, false);
           designer.reveal();
         }
+        // One who left the game is put out of doors as they come back.
+        if (!designer) owedOut(designerSerial, houseSerial);
         checkSignpost(houseSerial);
         putOutOfDoors(houseSerial);
         restore(houseSerial);
@@ -1275,16 +1261,15 @@ export default [
         const context = designing.get(serial);
         if (context) endDesign(undefined, serial, context.house);
       });
-      // A designer whose design was cut short by the server stopping: put out of doors as they come back.
+      // A designer whose design was cut short by leaving the game or by the server stopping: put out of doors, below
+      // the sign, and seen again, as they come back.
       onLogin((player) => {
-        for (const key of store.keys()) {
-          if (!key.startsWith('foundation:')) continue;
-          const houseSerial = Number(key.slice('foundation:'.length));
-          if (recordOf(houseSerial)?.designer !== player.serial || busy(player)) continue;
-          const spot = houses()?.banSpotOf(houseSerial);
-          if (spot) engine.teleport(player, spot);
-          player.reveal();
-        }
+        const houseSerial = store.get<number>(`evict:${player.serial}`);
+        if (houseSerial === undefined || busy(player)) return;
+        store.delete(`evict:${player.serial}`);
+        const spot = houseRecord(houseSerial) ? houses()?.banSpotOf(houseSerial) : undefined;
+        if (spot) engine.teleport(player, spot);
+        player.reveal();
       });
 
       // ---- the sign's Customize page -------------------------------------------------
@@ -1297,70 +1282,94 @@ export default [
         beginDesign(by, houseSerial);
       }
 
-      function changeHanger(by: Being, houseSerial: number): void {
-        const record = recordOf(houseSerial);
-        if (!record || !houses()?.owns(by, houseSerial)) return;
-        pickPictureThen(by, hangerPicker(shard.thing(record.hanger)?.graphic), (graphic) => {
-          const hanger = shard.thing(recordOf(houseSerial)?.hanger ?? 0);
-          if (graphic !== undefined && hanger && houses()?.owns(by, houseSerial))
-            engine.setGraphic(hanger, graphic);
-        });
+      /** What the sign's pages offer of each, as this shard's expansion has them: the graphics, in order. */
+      const offered = (which: DesignPick): readonly number[] =>
+        which === 'hangers'
+          ? HANGERS
+          : which === 'posts'
+            ? POSTS.filter(([, since]) => engine.era.atLeast(since)).map(([graphic]) => graphic)
+            : STYLE_CHOICES.filter(([, , since]) => engine.era.atLeast(since)).map(
+                ([, picture]) => picture,
+              );
+
+      /** Change House Sign Hanger: the hanger the sign hangs from, by its place on the page. */
+      function changeHanger(by: Being, houseSerial: number, index: number): boolean {
+        const graphic = offered('hangers')[index];
+        const hanger = shard.thing(recordOf(houseSerial)?.hanger ?? 0);
+        if (graphic === undefined || !hanger || !houses()?.owns(by, houseSerial)) return false;
+        engine.setGraphic(hanger, graphic);
+        return true;
       }
 
-      function changePost(by: Being, houseSerial: number): void {
-        const record = recordOf(houseSerial);
-        if (!record || record.post === undefined || !houses()?.owns(by, houseSerial)) return;
-        pickPictureThen(by, postPicker(record.postGraphic), (graphic) => {
-          const now = recordOf(houseSerial);
-          if (graphic === undefined || !now || !houses()?.owns(by, houseSerial)) return;
-          keep(houseSerial, { ...now, postGraphic: graphic });
-          checkSignpost(houseSerial);
-        });
+      /** Change Signpost: the post under the hanger, where no wall stands. */
+      function changePost(by: Being, houseSerial: number, index: number): boolean {
+        const graphic = offered('posts')[index];
+        const now = recordOf(houseSerial);
+        if (graphic === undefined || !now || !houses()?.owns(by, houseSerial)) return false;
+        keep(houseSerial, { ...now, postGraphic: graphic });
+        checkSignpost(houseSerial);
+        return true;
       }
 
       /** Change Foundation Style: the border of the backup, the design and the house as it stands. */
-      function changeStyle(by: Being, houseSerial: number): void {
-        const record = recordOf(houseSerial);
-        if (!record || !houses()?.owns(by, houseSerial)) return;
-        pickPictureThen(by, stylePicker(record.style), (picked) => {
-          const style = picked?.[0];
-          const house = houseRecord(houseSerial);
-          const now = recordOf(houseSerial);
-          if (!style || !house || !now || !houses()?.owns(by, houseSerial)) return;
-          const restyled = (state: State): State => {
-            const plan = planOf(house.multi, state)!;
-            applyStyle(plan, style);
-            const next = { ...state, pieces: plan.pieces };
-            revise(now, next);
-            return next;
-          };
-          const updated = {
-            ...now,
-            style,
-            backup: restyled(now.backup),
-            design: restyled(now.design),
-            current: restyled(now.current),
-          };
-          keep(houseSerial, updated);
-          showAsItStands(houseSerial, updated);
-        });
+      function changeStyle(by: Being, houseSerial: number, index: number): boolean {
+        const style = STYLE_CHOICES.filter(([, , since]) => engine.era.atLeast(since))[index]?.[0];
+        const house = houseRecord(houseSerial);
+        const now = recordOf(houseSerial);
+        if (!style || !house || !now || !houses()?.owns(by, houseSerial)) return false;
+        const restyled = (state: State): State => {
+          const plan = planOf(house.multi, state)!;
+          applyStyle(plan, style);
+          const next = { ...state, pieces: plan.pieces };
+          revise(now, next);
+          return next;
+        };
+        const updated = {
+          ...now,
+          style,
+          backup: restyled(now.backup),
+          design: restyled(now.design),
+          current: restyled(now.current),
+        };
+        keep(houseSerial, updated);
+        showAsItStands(houseSerial, updated);
+        return true;
       }
 
-      /** For the sign's menu: the buttons of the Customize page this house and this person have. */
-      function signButtons(by: Being, houseSerial: number): { label: string; run: () => void }[] {
+      /**
+       * For the sign's menu: the buttons of the Customize page this house and this person have. Customize This House
+       * opens the design tool; the others turn the sign to a page of pictures (houses.ts), each choice then made by
+       * its place on the page (`choose`).
+       */
+      function signButtons(
+        by: Being,
+        houseSerial: number,
+      ): {
+        label: string;
+        run?: () => void;
+        pick?: { which: DesignPick; pictures: readonly number[]; choose(index: number): boolean };
+      }[] {
         if (
           !engine.era.atLeast('aos') ||
           !houses()?.owns(by, houseSerial) ||
           !isDesigned(houseSerial)
         )
           return [];
+        const pick = (
+          which: DesignPick,
+          choose: (by: Being, house: number, index: number) => boolean,
+        ) => ({
+          which,
+          pictures: offered(which),
+          choose: (index: number) => choose(by, houseSerial, index),
+        });
         return [
           { label: 'Customize This House', run: () => customize(by, houseSerial) },
-          { label: 'Change House Sign Hanger', run: () => changeHanger(by, houseSerial) },
+          { label: 'Change House Sign Hanger', pick: pick('hangers', changeHanger) },
           ...(recordOf(houseSerial)?.post !== undefined
-            ? [{ label: 'Change Signpost', run: () => changePost(by, houseSerial) }]
+            ? [{ label: 'Change Signpost', pick: pick('posts', changePost) }]
             : []),
-          { label: 'Change Foundation Style', run: () => changeStyle(by, houseSerial) },
+          { label: 'Change Foundation Style', pick: pick('styles', changeStyle) },
         ];
       }
 
@@ -1497,8 +1506,11 @@ export default [
           continue;
         }
         showAsItStands(houseSerial, record);
-        // A design cut short: what was put away comes back.
-        if (record.designer !== undefined) restore(houseSerial);
+        // A design cut short: what was put away comes back, and the designer is put out of doors as they come back.
+        if (record.designer !== undefined) {
+          owedOut(record.designer, houseSerial);
+          restore(houseSerial);
+        }
       }
 
       provide('house-design', {

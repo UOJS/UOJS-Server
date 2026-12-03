@@ -35,4 +35,5 @@ export default creature('red solen infiltrator queen', {
   sounds: { idle: 0x259, anger: 0x259, attack: 0x195, hurt: 0x250, death: 0x25b },
   loot: [...lootPack('rich')],
   onDeath: solenSpoils(4, 16),
+  since: 'lbr',
 });

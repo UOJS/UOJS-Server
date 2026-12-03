@@ -9,28 +9,45 @@ import {
   type TooltipLine,
 } from '@uojs/server/scripting';
 import {
-  button,
-  column,
-  confirmDialog,
-  dataTable,
-  entry,
-  grid,
-  list,
-  live,
-  pickFromThen,
-  previews,
-  row,
-  sample,
-  tabs,
-  text,
-  window,
-  windowKind,
-  type Laid,
-  type Node,
-} from '../../_ui/index.ts';
+  abandonWindow,
+  addPetWindow,
+  addingWindow,
+  amount as gp,
+  bidWindow,
+  buyPetWindow,
+  commodityOwnerWindow,
+  customerWindow,
+  fireWindow,
+  hireWindow,
+  infoWindow,
+  leaseWindow,
+  leasingWindow,
+  matchWindow,
+  pageOf,
+  petOwnerWindow,
+  petPricesWindow,
+  petRefusedWindow,
+  petShopWindow,
+  pricesWindow,
+  removeEntryWindow,
+  resultWindow,
+  runeWindow,
+  stockWindow,
+  styleWindow,
+  takePetWindow,
+  topBidsWindow,
+  tradeWindow,
+  type AccountView,
+  type Line,
+  type PetRow,
+  type ShopHeading,
+  type TradePick,
+  type TradeRow,
+} from './_bazaar-windows.ts';
 import { commodityOf, deedable, type Commodity } from '../../economy/commodity-deed.ts';
 import type { NewMagincia } from './index.ts';
 import type { Pets } from '../../creatures/pets.ts';
+import type { PetTraining } from '../../creatures/pet-training.ts';
 import { stallsFor } from '../../creatures/stables.ts';
 import { FACET_NAMES, MAGINCIA_FACETS, STALLS, signOf, type Stall } from './_data.ts';
 import { bankBalance, payFromBank } from '../../economy/_bank.ts';
@@ -45,11 +62,11 @@ import { bankBalance, payFromBank } from '../../economy/_bank.ts';
  * page on the bazaar ("The New Magincia Bazaar") and the game's numbers.
  *
  * A stall is a patch of dirt with a signpost on its north edge. Its sign,
- * double-clicked within three paces, shows the stall, its shop's name and
- * proprietor, when the auction for its lease ends, the top bid and whether
- * it is for this stall or the next one free (never whose), and one's own;
- * and offers to bid, to retract, to set one's match bid, and a recall rune
- * marked for the stall at a hundred gold.
+ * double-clicked within three paces, opens Stall Leasing (_bazaar-windows.ts):
+ * the stall, its tenant and shop, and pages for the top bids (each for this
+ * stall or the first available, never whose), one's own bid, and to its
+ * renter their lease and match bid. Its context menu sells a recall rune
+ * marked for the stall at a hundred gold from the bank.
  *
  * Bidding: an account has one bid at a time, on a stall or on the next stall
  * free, a multiple of 1,000 gold and at least 1,000, held from the bank box
@@ -103,8 +120,9 @@ import { bankBalance, payFromBank } from '../../economy/_bank.ts';
  *
  * All fifty stalls are open from the first: no period source tells of their
  * opening in phases. The broker's five in a hundred is taken out of a sale,
- * not added on top of it. A style chosen is put up at once, with no preview
- * of a stall's styles first.
+ * not added on top of it. A style is seen in the stall for two minutes
+ * before it is confirmed; a customer may see a pet in the broker's pen for
+ * two minutes, where it cannot be hurt, and look it over (its lore).
  *
  * Told as magincia-bazaar.bid, .won, .kept, .lost, .traded and .claimed;
  * offered as "magincia-bazaar", with `status()` for the panel and the API.
@@ -115,6 +133,8 @@ const DAY_MS = 24 * HOUR_MS;
 const FEE_MS = 23 * HOUR_MS;
 const COMMISSION = 0.05;
 const RUNE_COST = 100;
+/** A recall rune's graphic, to see whether one fits in a pack. */
+const RUNE = 0x1f14;
 const PACK_FULL = 'Your backpack cannot hold the commodity deeds.';
 const MAX_COMMODITIES = 50;
 const MAX_ANIMALS = 10;
@@ -146,6 +166,14 @@ interface CommodityEntry {
   sellLimit: number;
   buyPrice: number;
   buyLimit: number;
+}
+
+/** What a customer confirmed of a commodity: which it is, and the price per unit on the side traded. */
+export interface TradeConfirmed {
+  graphic: number;
+  hue: number;
+  kind?: string;
+  price: number;
 }
 
 interface AnimalEntry {
@@ -247,13 +275,21 @@ export interface MaginciaBazaar {
         buyLimit?: number;
       };
       remove?: number;
+      /** Moves a commodity up (-1) or down (1) the broker's list. */
+      move?: { entry: number; by: -1 | 1 };
       deposit?: number;
       take?: number;
       pet?: { id: number; price: number };
       petPrice?: { entry: number; price: number };
+      /** Takes a pet back from the broker to the renter's stables. */
+      petBack?: number;
     },
   ): string | number | undefined;
-  /** A customer's trade with a commodity broker: buy from it, or sell to it. Why not, or nothing. */
+  /**
+   * A customer's trade with a commodity broker: buy from it, or sell to it. Why not, or nothing. Given what the
+   * customer confirmed (the commodity and its price for that side), the trade goes through only if the broker
+   * still has it at that price: 1150244 if the commodity is gone, 1150158 if its price has changed.
+   */
   trade(
     by: Being,
     map: number,
@@ -261,11 +297,20 @@ export interface MaginciaBazaar {
     entry: number,
     side: 'buy' | 'sell',
     amount: number,
+    confirmed?: TradeConfirmed,
   ): string | number | undefined;
-  /** A customer buys an animal. Why not, or nothing. */
-  buyAnimal(by: Being, map: number, stall: string, entry: number): string | number | undefined;
+  /** A customer buys an animal. Why not, or nothing. Given the pet and price that were shown, only that pet at that price. */
+  buyAnimal(
+    by: Being,
+    map: number,
+    stall: string,
+    entry: number,
+    shown?: { id: number; price: number },
+  ): string | number | undefined;
   /** The warehouse gives back what is kept for someone. Why not, or nothing. */
   claimStorage(by: Being): string | number | undefined;
+  /** A stall sign's context menu: its Shop Recall Rune. */
+  thingMenu(viewer: Being, thing: Thing): { cliloc: number; range: number; run: () => void }[];
 }
 
 const stallKey = (map: number, id: string): string => `stall:${map}:${id}`;
@@ -281,474 +326,9 @@ const NAMES = {
 };
 const oneOf = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
 
-// ---- the windows --------------------------------------------------------------------------------------
-
-/** A stall's sign and its broker, and what they ask first. */
-const BAZAAR_WINDOW = windowKind(0x4d49, import.meta.url, 'the New Magincia Bazaar');
-
-/** What a stall's sign shows someone: the stall, its auction, their own bid, and to its renter, the stall. */
-export interface StallView {
-  stall: string;
-  facet: string;
-  shop?: string;
-  proprietor?: string;
-  leasedBy?: string;
-  /** Hours within which the auction for its lease ends. */
-  hours: number;
-  top?: { amount: number; specific: boolean };
-  /** Their own bid: how much, and on what. */
-  mine?: { amount: number; on: string };
-  match: number;
-  /** Whether they rent it: then the stall is theirs to name, staff and give up. */
-  renter: boolean;
-  hasBroker: boolean;
-}
-export type StallPress =
-  | 'bid'
-  | 'next'
-  | 'retract'
-  | 'match'
-  | 'rune'
-  | 'name'
-  | 'dismiss'
-  | 'abandon'
-  | { hire: BrokerKind; style: number };
-
-/** A fact of a window: its words muted, its value beside them. */
-const fact = (label: string, value: string) => [
-  text(label, { tone: 'muted' }),
-  text(value, { crop: true, width: 'grow' }),
-];
-const facts = (lines: readonly (readonly [string, string])[]) =>
-  grid(
-    { columns: ['fit', { share: 1 }], gaps: ['m', 'xs'], width: 'grow' },
-    lines.flatMap(([label, value]) => fact(label, value)),
-  );
-
-/** The bidding part of a stall's sign: the auction, one's own bid, the amount to bid and what to do with it. */
-function bidding(view: StallView): Node<StallPress> {
-  return column<StallPress>(
-    { gap: 'm', width: 'grow' },
-    facts([
-      ['Shop Name:', view.shop ?? 'none'],
-      ['Proprietor:', view.proprietor ?? 'none'],
-      ['Leased by:', view.leasedBy ?? 'nobody'],
-      [
-        'Top bid:',
-        view.top
-          ? `${thousands(view.top.amount)}gp, ${view.top.specific ? 'for this stall' : 'for the next available stall'}`
-          : 'There are no bids.',
-      ],
-      ['Your bid:', view.mine ? `${thousands(view.mine.amount)}gp, ${view.mine.on}` : 'none'],
-      ['Your match bid:', `${thousands(view.match)}gp`],
-    ]),
-    text(`Auction for Lease Ends Within ${view.hours} Hours`, { wrap: true }),
-    row(
-      { gap: 'm', align: 'center', width: 'grow' },
-      text('Amount (gp)'),
-      entry('amount', { value: view.mine ? String(view.mine.amount) : '1000', limit: 9 }),
-    ),
-    button<StallPress>('bid', { label: 'Bid on this stall' }),
-    button<StallPress>('next', { label: 'Bid on the next available stall' }),
-    view.mine && button<StallPress>('retract', { label: 'Retract my bid' }),
-    button<StallPress>('match', { label: 'Set my match bid to the amount' }),
-    button<StallPress>('rune', { label: `Buy a recall rune for this stall (${RUNE_COST}gp)` }),
-  );
-}
-
-/** The renter's part: the shop's name, a broker to hire in one of its styles, and giving it up. */
-function renting(view: StallView): Node<StallPress> {
-  const hire = (kind: BrokerKind, label: string) =>
-    column<StallPress>(
-      { gap: 's' },
-      text(label, { tone: 'muted' }),
-      row<StallPress>(
-        { gap: 'l' },
-        [0, 1, 2].map((style) =>
-          button<StallPress>({ hire: kind, style }, { label: `Style ${style + 1}` }),
-        ),
-      ),
-    );
-  return column<StallPress>(
-    { gap: 'm', width: 'grow' },
-    row(
-      { gap: 'm', align: 'center', width: 'grow' },
-      text('Shop name'),
-      entry('name', { value: view.shop ?? '', limit: 40 }),
-    ),
-    button<StallPress>('name', { label: 'Rename the shop' }),
-    text('Hire a broker:'),
-    hire('commodity', 'Of commodities'),
-    hire('animal', 'Of animals'),
-    view.hasBroker && button<StallPress>('dismiss', { label: 'Dismiss my broker' }),
-    button<StallPress>('abandon', { look: 'cancel', label: 'Give up this stall' }),
-  );
-}
-
-/** A stall's sign: its auction and the bidding, and to its renter, a page of their stall. */
-export function stallWindow(view: StallView): Laid<StallPress> {
-  return window<StallPress>(
-    { title: `Stall ${view.stall}`, width: 440, kind: BAZAAR_WINDOW, gap: 'm' },
-    text(`Stall ${view.stall}, ${view.facet} New Magincia Bazaar`),
-    view.renter
-      ? tabs<StallPress>({
-          tabs: [
-            { title: 'The auction', body: bidding(view) },
-            { title: 'Your stall', body: renting(view) },
-          ],
-        })
-      : bidding(view),
-  );
-}
-
-/** A commodity of a broker's, as its renter or a customer sees it. */
-export interface GoodsView {
-  name: string;
-  stock: number;
-  sellPrice: number;
-  sellLimit: number;
-  buyPrice: number;
-  buyLimit: number;
-}
-/** A broker, as its renter sees it: its account, and its commodities or its animals. */
-export interface BrokerView {
-  name: string;
-  shop: string;
-  balance: number;
-  fee: number;
-  kind: BrokerKind;
-  goods: readonly GoodsView[];
-  animals: readonly { name: string; kind: string; price: number }[];
-}
-export type OwnerPress =
-  | 'deposit'
-  | 'take'
-  | 'add'
-  | 'stable'
-  | { prices: number }
-  | { withdraw: number }
-  | { remove: number }
-  | { petPrice: number }
-  | { page: number };
-const GOODS_PAGE = 3;
-const ANIMALS_PAGE = 5;
-
-/** One of a broker's commodities to its renter: its prices and limits to set, stock to take out, and removing it. */
-const ownGoods = (one: GoodsView, i: number): Node<OwnerPress> =>
-  column<OwnerPress>(
-    { gap: 's', width: 'grow' },
-    text(`${one.name}: ${thousands(one.stock)} in stock`, {
-      tone: 'heading',
-      crop: true,
-      width: 'grow',
-    }),
-    grid<OwnerPress>(
-      {
-        columns: [{ share: 1 }, { share: 1 }, { share: 1 }, { share: 1 }],
-        gaps: ['s', 'xs'],
-        width: 'grow',
-      },
-      text('Sell price', { tone: 'muted' }),
-      text('Sell limit', { tone: 'muted' }),
-      text('Buy price', { tone: 'muted' }),
-      text('Buy limit', { tone: 'muted' }),
-      entry(`sell:${i}`, { value: String(one.sellPrice), limit: 9 }),
-      entry(`sellLimit:${i}`, { value: String(one.sellLimit), limit: 9 }),
-      entry(`buy:${i}`, { value: String(one.buyPrice), limit: 9 }),
-      entry(`buyLimit:${i}`, { value: String(one.buyLimit), limit: 9 }),
-    ),
-    row<OwnerPress>(
-      { gap: 'l', align: 'center' },
-      button<OwnerPress>({ prices: i }, { label: 'Set these' }),
-      button<OwnerPress>({ remove: i }, { look: 'cancel', label: 'Remove it' }),
-    ),
-    row<OwnerPress>(
-      { gap: 'm', align: 'center', width: 'grow' },
-      text('Take out', { tone: 'muted' }),
-      entry(`out:${i}`, { value: '0', limit: 9, width: 70 }),
-      button<OwnerPress>({ withdraw: i }, { label: 'As deeds' }),
-    ),
-  );
-
-/** A broker, to its renter: its account and the gold to move, and its commodities (or animals) over pages, each to set. */
-export function rentersWindow(view: BrokerView, page: number): Laid<OwnerPress> {
-  const goods = view.kind === 'commodity';
-  return window<OwnerPress>(
-    { title: 'Your broker', width: 480, kind: BAZAAR_WINDOW, gap: 'm' },
-    text(`${view.name}, broker of ${view.shop}`, { tone: 'heading', crop: true, width: 'grow' }),
-    text(`Account: ${thousands(view.balance)}gp; weekly fee ${thousands(view.fee)}gp`),
-    row<OwnerPress>(
-      { gap: 'm', align: 'center', width: 'grow' },
-      text('Gold'),
-      entry('gold', { value: '0', limit: 9, width: 90 }),
-    ),
-    row<OwnerPress>(
-      { gap: 'l', align: 'center' },
-      button<OwnerPress>('deposit', { label: 'Deposit from my bank' }),
-      button<OwnerPress>('take', { label: 'Withdraw to my bank' }),
-    ),
-    goods
-      ? button<OwnerPress>('add', { label: 'Add a commodity from my pack' })
-      : column<OwnerPress>(
-          { gap: 's', width: 'grow' },
-          row<OwnerPress>(
-            { gap: 'm', align: 'center', width: 'grow' },
-            text('Price for a pet put in'),
-            entry('price', { value: '1000', limit: 9, width: 90 }),
-          ),
-          button<OwnerPress>('stable', { label: 'Put one in from my stables' }),
-        ),
-    goods
-      ? list<GoodsView, OwnerPress>({
-          items: view.goods,
-          page,
-          perPage: GOODS_PAGE,
-          gap: 'm',
-          pager: { turn: (to) => ({ page: to }) },
-          row: (one, i) => ownGoods(one, page * GOODS_PAGE + i),
-          empty: text('It has no commodities yet.', { tone: 'muted' }),
-        })
-      : list<BrokerView['animals'][number], OwnerPress>({
-          items: view.animals,
-          page,
-          perPage: ANIMALS_PAGE,
-          gap: 's',
-          pager: { turn: (to) => ({ page: to }) },
-          row: (one, i) => {
-            const at = page * ANIMALS_PAGE + i;
-            return [
-              text(`${one.name} (${one.kind}): ${thousands(one.price)}gp`, {
-                crop: true,
-                width: 'grow',
-              }),
-              entry(`price:${at}`, { value: String(one.price), limit: 9, width: 80 }),
-              button<OwnerPress>({ petPrice: at }, { label: 'Set its price' }),
-            ];
-          },
-          empty: text('It has no animals yet.', { tone: 'muted' }),
-        }),
-  );
-}
-
-/** A broker, as a customer sees it: its shop, and what it trades. */
-export interface ShopView {
-  shop: string;
-  kind: BrokerKind;
-  /** Its commodities, each by its place among them all. */
-  goods: readonly (GoodsView & { at: number })[];
-  animals: readonly { at: number; name: string; kind: string; price: number }[];
-}
-export type CustomerPress = { buy: number } | { sell: number } | { pet: number } | { page: number };
-const SHOP_PAGE = 8;
-
-/** A broker, to a customer: what it sells and buys, a quantity to trade of each, over pages; or its animals to buy. */
-export function shopWindow(view: ShopView, page: number): Laid<CustomerPress> {
-  const pager = { turn: (to: number): CustomerPress => ({ page: to }) };
-  return window<CustomerPress>(
-    { title: 'Broker', width: 560, kind: BAZAAR_WINDOW, gap: 'm' },
-    text(view.shop, { tone: 'heading', crop: true, width: 'grow' }),
-    view.kind === 'commodity'
-      ? dataTable<ShopView['goods'][number], CustomerPress>({
-          columns: [
-            { title: 'Commodity' },
-            { title: 'Selling', width: 'fit' },
-            { title: 'Buying', width: 'fit' },
-            { title: 'How many', width: 70 },
-            { width: 'fit' },
-          ],
-          rows: view.goods,
-          page,
-          perPage: SHOP_PAGE,
-          stripes: true,
-          pager,
-          cells: (one) => {
-            const forSale = Math.max(0, one.stock - one.sellLimit);
-            const wanted = Math.max(0, one.buyLimit - one.stock);
-            return [
-              text(one.name, { crop: true, width: 'grow' }),
-              text(
-                one.sellPrice > 0 ? `${thousands(forSale)} at ${one.sellPrice}gp` : 'Not selling',
-              ),
-              text(one.buyPrice > 0 ? `${thousands(wanted)} at ${one.buyPrice}gp` : 'Not buying'),
-              entry(`n:${one.at}`, { value: '1', limit: 9 }),
-              row<CustomerPress>(
-                { gap: 's' },
-                one.sellPrice > 0 &&
-                  button<CustomerPress>({ buy: one.at }, { look: 'small', label: 'Buy' }),
-                one.buyPrice > 0 &&
-                  button<CustomerPress>({ sell: one.at }, { look: 'small', label: 'Sell' }),
-              ),
-            ];
-          },
-          empty: text('This broker has nothing to trade.', { tone: 'muted' }),
-        })
-      : dataTable<ShopView['animals'][number], CustomerPress>({
-          columns: [{ title: 'Animal' }, { title: 'Price', width: 'fit' }, { width: 'fit' }],
-          rows: view.animals,
-          page,
-          perPage: SHOP_PAGE,
-          stripes: true,
-          pager,
-          cells: (one) => [
-            text(`${one.name} (${one.kind})`, { crop: true, width: 'grow' }),
-            text(`${thousands(one.price)}gp`),
-            button<CustomerPress>({ pet: one.at }, { look: 'small', label: 'Buy' }),
-          ],
-          empty: text('This broker has nothing to trade.', { tone: 'muted' }),
-        }),
-  );
-}
-
-/** A stall given up by its renter, asked first. */
-export const abandonConfirm = (): Laid<boolean> =>
-  confirmDialog({
-    title: 'Give up this stall?',
-    text: 'Your broker and what it holds go to the warehouse, and the stall is auctioned again.',
-    yes: 'Give it up',
-    no: 'Keep it',
-    kind: BAZAAR_WINDOW,
-  });
-
-/** A trade with a broker, asked first: what is bought or sold, how many, and for how much. */
-export const tradeConfirm = (trade: {
-  side: 'buy' | 'sell';
-  amount: number;
-  name: string;
-  total: number;
-}): Laid<boolean> =>
-  confirmDialog({
-    title: 'Confirm the trade',
-    text: `${trade.side === 'buy' ? 'Buy' : 'Sell'} ${thousands(trade.amount)} ${trade.name} for ${thousands(trade.total)}gp?`,
-    yes: 'TRADE',
-    no: 'Cancel',
-    kind: BAZAAR_WINDOW,
-  });
-
-const SAMPLE_STALL: StallView = {
-  stall: 'A-1',
-  facet: 'Felucca',
-  hours: 9,
-  match: 0,
-  renter: false,
-  hasBroker: false,
-};
-const TO_GIVE_UP = (pressed: unknown) =>
-  pressed === 'abandon' ? { window: 'bazaar confirm', preview: 'give up the stall' } : undefined;
-previews(
-  'bazaar stall sign',
-  {
-    'no bids': () => stallWindow(SAMPLE_STALL),
-    'a bid of ones own': () =>
-      stallWindow({
-        ...SAMPLE_STALL,
-        top: { amount: 4000, specific: true },
-        mine: { amount: 3000, on: 'on the next available stall' },
-      }),
-    'its renter': {
-      draw: () =>
-        stallWindow({
-          ...SAMPLE_STALL,
-          top: { amount: 4000, specific: false },
-          shop: 'The Ingot Exchange',
-          proprietor: 'Brutus the broker',
-          leasedBy: sample.name(2),
-          hours: 170,
-          match: 5000,
-          renter: true,
-          hasBroker: true,
-        }),
-      leads: TO_GIVE_UP,
-    },
-  },
-  {
-    description:
-      "A New Magincia Bazaar stall's sign: its auction and bids, and to its renter, the shop, its broker and giving it up.",
-    file: import.meta.url,
-  },
-);
-const GOODS: (GoodsView & { at: number })[] = [
-  'iron ingots',
-  'boards',
-  'cut cloth',
-  'spined leather',
-  'blank scrolls',
-  'arrows',
-].map((name, i) => ({
-  at: i,
-  name,
-  stock: 100 + i * 40,
-  sellPrice: i === 2 ? 0 : 6 + i,
-  sellLimit: 20,
-  buyPrice: i === 4 ? 0 : 4 + i,
-  buyLimit: 400,
-}));
-const BROKER: BrokerView = {
-  name: 'Brutus',
-  shop: 'The Ingot Exchange',
-  balance: 2190,
-  fee: 84,
-  kind: 'commodity',
-  goods: GOODS,
-  animals: [],
-};
-previews(
-  'bazaar broker',
-  {
-    'commodities, to its renter': () => rentersWindow(BROKER, 0),
-    'the last page': () => rentersWindow(BROKER, 1),
-    'animals, to its renter': () =>
-      rentersWindow(
-        {
-          ...BROKER,
-          kind: 'animal',
-          goods: [],
-          animals: [
-            { name: 'a horse', kind: 'horse', price: 1500 },
-            { name: 'Dobbin', kind: 'pack horse', price: 2500 },
-          ],
-        },
-        0,
-      ),
-    'new, to its renter': () => rentersWindow({ ...BROKER, goods: [], balance: 0, fee: 0 }, 0),
-    'commodities, to a customer': {
-      draw: () =>
-        shopWindow({ shop: BROKER.shop, kind: 'commodity', goods: GOODS, animals: [] }, 0),
-      leads: (pressed) =>
-        typeof pressed === 'object' && pressed !== null && !('page' in pressed)
-          ? { window: 'bazaar confirm', preview: 'a trade' }
-          : undefined,
-    },
-    'animals, to a customer': () =>
-      shopWindow(
-        {
-          shop: 'Stable of the South',
-          kind: 'animal',
-          goods: [],
-          animals: [{ at: 0, name: 'a horse', kind: 'horse', price: 1500 }],
-        },
-        0,
-      ),
-    'nothing to trade': () =>
-      shopWindow({ shop: 'An unnamed shop', kind: 'commodity', goods: [], animals: [] }, 0),
-  },
-  {
-    description:
-      "A New Magincia Bazaar broker: its renter's account and stock, and what it trades with customers.",
-    file: import.meta.url,
-  },
-);
-previews(
-  'bazaar confirm',
-  {
-    'give up the stall': () => abandonConfirm(),
-    'a trade': () => tradeConfirm({ side: 'buy', amount: 20, name: 'iron ingots', total: 200 }),
-  },
-  { description: 'What the bazaar asks first.', file: import.meta.url },
-);
-
 const bazaar = system(
   'magincia-bazaar',
-  ({ engine, shard, store, use, provide, every, onUseBeing, onLogin }) => {
+  ({ engine, shard, store, use, provide, every, after, forbid, onUseBeing, onLogin }) => {
     const town = (): NewMagincia | undefined => use<NewMagincia>('new-magincia');
     const pets = (): Pets | undefined => use<Pets>('pets');
     const facets = (): number[] =>
@@ -826,12 +406,20 @@ const bazaar = system(
         return 'Bids must be an even multiple of 1,000gp, and at least 1,000gp.';
       const stall = id === undefined ? undefined : stallNamed(id);
       if (id !== undefined && (!stall || !facets().includes(map))) return 'There is no such stall.';
-      // Changing a bid gives the old one back first.
+      // Changing a bid gives the old one back first, to whoever placed it. When another character of the account
+      // placed it, its gold goes back to that character's bank, so the new bid is paid for before the old is
+      // given back: a bid that cannot be paid leaves the old one standing.
       const had = bidOf(by);
       engine.showBankBox(by);
-      if (bankBalance(by) + (had?.bid.amount ?? 0) < amount) return 1150252; // You do not have the funds needed to make this trade available in your bank box...
-      if (had) retract(by);
-      if (!payFromBank(by, amount)) return 1150252;
+      const mine = had !== undefined && had.bid.serial === by.serial;
+      if (bankBalance(by) + (mine ? had.bid.amount : 0) < amount) return 1150252; // You do not have the funds needed to make this trade available in your bank box...
+      if (mine) {
+        retract(by);
+        if (!payFromBank(by, amount)) return 1150252;
+      } else {
+        if (!payFromBank(by, amount)) return 1150252;
+        if (had) retract(by);
+      }
       const entry: Bid = {
         serial: by.serial,
         ...(by.account !== undefined ? { account: by.account } : {}),
@@ -1008,14 +596,10 @@ const bazaar = system(
     }
 
     const BROKER_KINDS = ['commoditybroker', 'animalbroker'] as const;
-    /** The stall's style and its broker, where the record has one. */
-    function putUpShop(map: number, stall: Stall, record: StallRecord): void {
-      takeShop(map, stall);
-      const broker = record.broker;
-      if (!broker) return;
+    /** A stall style's pieces put up on a stall: what was made. */
+    function raise(map: number, stall: Stall, multi: number): number[] {
       const [x, y, z] = stall.at;
       const made: number[] = [];
-      const multi = STYLES[broker.kind][broker.style] ?? STYLES[broker.kind][0];
       for (const piece of engine.multiPieces(multi)?.pieces ?? []) {
         const at = { map, x: x + piece.x, y: y + piece.y, z: z + 2 + piece.z };
         if (!fits(map, at.x, at.y)) continue;
@@ -1024,6 +608,16 @@ const bazaar = system(
         thing.setFixed(true);
         made.push(thing.serial);
       }
+      return made;
+    }
+    /** The stall's style and its broker, where the record has one. */
+    function putUpShop(map: number, stall: Stall, record: StallRecord): void {
+      takeShop(map, stall);
+      endPreview(map, stall);
+      const broker = record.broker;
+      if (!broker) return;
+      const [x, y, z] = stall.at;
+      const made = raise(map, stall, STYLES[broker.kind][broker.style] ?? STYLES[broker.kind][0]);
       const at = { map, x: x + 1, y: y + 1 };
       if (fits(map, at.x, at.y)) {
         const who = engine.makeCreature(
@@ -1090,6 +684,8 @@ const bazaar = system(
     const storageOf = (serial: number): Storage | undefined =>
       store.get<Storage>(`storage:${serial}`);
     function toWarehouse(owner: number, broker: Broker): void {
+      // A pet out in the pen goes back to the broker's keeping first.
+      for (const one of [...broker.animals]) endView(one.id);
       const had = storageOf(owner);
       const kept: Storage = {
         owner,
@@ -1325,6 +921,8 @@ const bazaar = system(
       id: string,
       what: Parameters<MaginciaBazaar['stock']>[3],
     ): string | number | undefined {
+      // A pet to be taken back comes in from the pen first.
+      if (what.petBack !== undefined) endView(brokerOf(map, id)?.broker.animals[what.petBack]?.id);
       const found = brokerOf(map, id);
       if (!found) return 'This stall has no broker.';
       const { stall, record, broker } = found;
@@ -1405,6 +1003,14 @@ const bazaar = system(
         if (entry.stock > 0 && !giveDeeds(by, entry, entry.stock)) return PACK_FULL;
         broker.commodities.splice(what.remove, 1);
       }
+      if (what.move) {
+        const from = what.move.entry;
+        const to = from + what.move.by;
+        const one = broker.commodities[from];
+        if (!one || !broker.commodities[to]) return 'There is no such commodity.';
+        broker.commodities.splice(from, 1);
+        broker.commodities.splice(to, 0, one);
+      }
       if (what.deposit !== undefined) {
         const gold = what.deposit;
         engine.showBankBox(by);
@@ -1432,6 +1038,24 @@ const bazaar = system(
         const kind = pet.kind;
         const kept = pets()!.coop(pet, by);
         broker.animals.push({ id: kept, name: stalled.name, kind, price: what.pet.price });
+        // Your pet ~1_TYPE~ named ~2_NAME~ has been transferred to the inventory of your animal broker named ~3_SHOP~ with an asking price of ~4_PRICE~.
+        by.tellCliloc(1150345, undefined, {
+          args: `${kind}\t${stalled.name}\t${broker.name}\t${gp(what.pet.price)}`,
+        });
+      }
+      if (what.petBack !== undefined) {
+        const entry = broker.animals[what.petBack];
+        // Failed to transfer the selected pet to your stables. Either the pet is no longer in the broker's inventory, or you do not have any available stable slots.
+        if (!entry || (pets()?.stalled(by).length ?? 0) >= stallsFor(by)) return 1150634;
+        const pet = pets()?.uncoop(entry.id, { map: by.map, x: by.x, y: by.y, z: by.z });
+        broker.animals.splice(what.petBack, 1);
+        if (!pet) {
+          save();
+          return 1150634;
+        }
+        pets()!.adopt(pet, by);
+        pets()!.board(pet, by);
+        by.tellCliloc(1150635, undefined, { args: `${entry.kind}\t${entry.name}` }); // Your pet ~1_TYPE~ named ~2_NAME~ has been transferred to the stables.
       }
       if (what.petPrice) {
         const entry = broker.animals[what.petPrice.entry];
@@ -1450,12 +1074,27 @@ const bazaar = system(
       index: number,
       side: 'buy' | 'sell',
       amount: number,
+      confirmed?: TradeConfirmed,
     ): string | number | undefined {
       const found = brokerOf(map, id);
       if (!found || found.broker.kind !== 'commodity') return 'This stall has no commodity broker.';
       const { stall, record, broker } = found;
-      const entry = broker.commodities[index];
-      if (!entry) return 'There is no such commodity.';
+      const same = (one: CommodityEntry | undefined): boolean =>
+        !!one &&
+        (!confirmed ||
+          (one.graphic === confirmed.graphic &&
+            one.hue === confirmed.hue &&
+            (one.kind ?? '') === (confirmed.kind ?? '')));
+      // The one confirmed, wherever it now stands in the list (the renter may have taken another away).
+      const at = same(broker.commodities[index])
+        ? index
+        : confirmed
+          ? broker.commodities.findIndex((one) => same(one))
+          : -1;
+      const entry = broker.commodities[at];
+      if (!entry) return confirmed ? 1150244 : 'There is no such commodity.'; // Transaction no longer available
+      if (confirmed && (side === 'buy' ? entry.sellPrice : entry.buyPrice) !== confirmed.price)
+        return 1150158; // The price of the selected item has been changed from the value you confirmed. ...
       if (!Number.isInteger(amount) || amount <= 0) return 1150215;
       if (side === 'buy') {
         if (entry.sellPrice <= 0) return 'That is not for sale.';
@@ -1504,13 +1143,20 @@ const bazaar = system(
       map: number,
       id: string,
       index: number,
+      shown?: { id: number; price: number },
     ): string | number | undefined {
+      // One out in the pen comes back in to be sold.
+      endView(shown?.id ?? brokerOf(map, id)?.broker.animals[index]?.id);
       const found = brokerOf(map, id);
       if (!found || found.broker.kind !== 'animal') return 'This stall has no animal broker.';
       const { stall, record, broker } = found;
+      // The pet shown, wherever it now stands in the list.
+      if (shown && broker.animals[index]?.id !== shown.id)
+        index = broker.animals.findIndex((one) => one.id === shown.id);
       const entry = broker.animals[index];
-      if (!entry) return 'There is no such animal.';
-      if ((pets()?.stalled(by).length ?? 0) >= stallsFor(by)) return 1042565; // You have too many pets in the stables!
+      if (!entry) return shown ? 1150244 : 'There is no such animal.'; // Transaction no longer available
+      if (shown && entry.price !== shown.price) return 1150158; // The price of the selected item has been changed from the value you confirmed. ...
+      if ((pets()?.stalled(by).length ?? 0) >= stallsFor(by)) return 1150376; // You do not have any available stable slots. ...
       engine.showBankBox(by);
       if (!payFromBank(by, entry.price)) return 1150252;
       const pet = pets()?.uncoop(entry.id, { map: by.map, x: by.x, y: by.y, z: by.z });
@@ -1519,14 +1165,15 @@ const bazaar = system(
         payBack(by.serial, entry.price);
         broker.animals.splice(index, 1);
         write(map, stall, { ...record, broker });
-        return 'That animal is no longer here.';
+        return 1150377; // Unable to complete the desired transaction at this time.
       }
       pets()!.adopt(pet, by);
       pets()!.board(pet, by);
       broker.animals.splice(index, 1);
       broker.balance += entry.price - roundDown(entry.price * COMMISSION);
       write(map, stall, { ...record, broker });
-      by.tell(`${entry.name} has been placed in your stables.`);
+      // You have purchased ~1_TYPE~ named "~2_NAME~". The animal is now in the stables and you may retrieve it there.
+      by.tellCliloc(1150380, undefined, { args: `${entry.kind}\t${entry.name}` });
       shard.emit('traded', {
         ...engine.describe(by),
         stall: stall.id,
@@ -1564,82 +1211,383 @@ const bazaar = system(
         if (record.endsAt <= Date.now()) endAuction(map, stall);
       }
       expireStorage();
+      // What is seen in a stall, or in a broker's pen, past its time (as a timer would have ended it).
+      for (const key of store.keys()) {
+        const shown = key.startsWith('preview:') ? store.get<Preview>(key) : undefined;
+        if (shown && shown.until <= Date.now()) {
+          const [, map, id] = key.split(':');
+          const stall = stallNamed(id);
+          if (stall) endPreview(Number(map), stall);
+        }
+        const seen = key.startsWith('viewing:') ? store.get<Viewing>(key) : undefined;
+        if (seen && seen.until <= Date.now()) endView(Number(key.slice('viewing:'.length)));
+      }
     }
     every(60, tick);
 
-    // ---- the windows ---------------------------------------------------------------------
+    // ---- the windows (_bazaar-windows.ts draws them) ------------------------------------------
+
+    /** How many days a lease runs, as Stall Leasing tells it. */
+    const LEASE_DAYS = 7;
+    /** How long a style is seen in a stall, and a pet in a broker's pen: two minutes each. */
+    const PREVIEW_MS = 120_000;
+    const VIEW_MS = 120_000;
+    const NO_BIDS: Line = { cliloc: 1150541, args: 'You have no active bids.' };
+
+    const say = (by: Being, no: string | number | undefined): void => {
+      if (typeof no === 'string') by.tell(no);
+      else if (typeof no === 'number') by.tellCliloc(no);
+    };
+    /** A whole number typed (commas let be); `fallback` for nothing or what is not one. */
+    const whole = (typed: string, fallback = 0): number => {
+      const words = typed.replace(/[,\s]/g, '');
+      const n = Number(words);
+      return words !== '' && Number.isInteger(n) ? n : fallback;
+    };
+    /** Whether someone leases a stall now, as its renter's pages ask each time. */
+    const leases = (by: Being, map: number, stall: Stall): boolean => {
+      const record = read(map, stall);
+      return record.owner !== undefined && renter(by, record);
+    };
+    /** The bazaar's information, and MAIN MENU back to where it was asked from. */
+    function info(by: Being, view: { title?: number; message: number }, back?: () => void): void {
+      infoWindow({ ...view, back: back !== undefined }).showThen(by, (answer) => {
+        if (answer && back) back();
+      });
+    }
 
     function signWindow(by: Being, sign: Thing): void {
       const stall = stallNamed(sign.data['stall'] as string | undefined);
       const map = sign.map ?? by.map;
       if (!stall || !engine.era.atLeast('hs')) return;
       if (!sign.spot || by.distanceTo({ map, ...sign.spot }) > 3) return by.tellCliloc(500446);
+      leasing(by, map, stall);
+    }
+
+    /** Stall Leasing: the sign's first page. */
+    function leasing(by: Being, map: number, stall: Stall): void {
       const record = read(map, stall);
-      const top = [
-        ...record.bids.map((one) => ({ amount: one.amount, specific: true })),
-        ...nextAvailable().map((one) => ({ amount: one.amount, specific: false })),
-      ].sort((a, b) => b.amount - a.amount || Number(b.specific) - Number(a.specific))[0];
-      const mine = bidOf(by);
-      stallWindow({
+      leasingWindow({
         stall: stall.id,
-        facet: FACET_NAMES[map] ?? String(map),
+        tenant:
+          record.owner === undefined
+            ? { none: true }
+            : sameAccount(by, record.owner, record.ownerAccount)
+              ? { you: true }
+              : { name: record.ownerName ?? '' },
         ...(record.shopName !== undefined ? { shop: record.shopName } : {}),
-        ...(record.broker ? { proprietor: record.broker.name } : {}),
-        ...(record.ownerName !== undefined ? { leasedBy: record.ownerName } : {}),
-        hours: Math.max(1, Math.ceil((record.endsAt - Date.now()) / HOUR_MS)),
-        ...(top ? { top } : {}),
-        ...(mine
-          ? {
-              mine: {
-                amount: mine.bid.amount,
-                on: mine.stall
-                  ? `on Stall ${mine.stall.id} (${FACET_NAMES[mine.map]})`
-                  : 'on the next available stall',
-              },
-            }
-          : {}),
-        match: reserveOf(by.account),
-        renter: renter(by, record) && record.owner !== undefined,
-        hasBroker: record.broker !== undefined,
+        days: LEASE_DAYS,
+        owner: leases(by, map, stall),
       }).showThen(by, (answer) => {
-        if (!answer || !sign.exists) return;
-        const amount = Number(answer.typed('amount'));
-        const said = (no: string | number | undefined): void => {
-          if (typeof no === 'string') by.tell(no);
-          else if (typeof no === 'number') by.tellCliloc(no);
-        };
+        if (!answer) return;
         const pressed = answer.pressed;
-        if (typeof pressed === 'object')
-          return said(manage(by, map, stall.id, { hire: pressed.hire, style: pressed.style }));
-        if (pressed === 'bid') said(bid(by, map, stall.id, amount));
-        else if (pressed === 'next') said(bid(by, map, undefined, amount));
-        else if (pressed === 'retract') {
-          if (retract(by))
-            by.tell('Your bid has been retracted, and its gold put back in your bank box.');
-        } else if (pressed === 'match') said(setMatch(by, amount));
-        else if (pressed === 'rune') said(buyRune(by, map, stall));
-        else if (pressed === 'name')
-          said(manage(by, map, stall.id, { name: answer.typed('name') }));
-        else if (pressed === 'dismiss') said(manage(by, map, stall.id, { dismiss: true }));
-        else if (pressed === 'abandon')
-          abandonConfirm().showThen(by, (sure) => {
-            if (sure?.pressed === true) said(manage(by, map, stall.id, { abandon: true }));
-          });
+        if (pressed === 'info')
+          return info(by, { title: 1150386, message: 1150391 }, () => leasing(by, map, stall));
+        if (pressed === 'bids') return topBids(by, map, stall);
+        if (pressed === 'bid') return bidding(by, map, stall);
+        // You are currently viewing a stall that you are not leasing. In order to set up or modify your stall, please use that stall's sign.
+        if (!leases(by, map, stall)) return by.tellCliloc(1150685);
+        if (pressed === 'lease') return lease(by, map, stall);
+        matching(by, map, stall);
       });
     }
 
-    function buyRune(by: Being, map: number, stall: Stall): string | number | undefined {
-      if (!by.pay(RUNE_COST)) {
-        engine.showBankBox(by);
-        if (!payFromBank(by, RUNE_COST)) return 'You cannot afford a recall rune.';
+    function topBids(by: Being, map: number, stall: Stall): void {
+      const bids = [
+        ...read(map, stall).bids.map((one) => ({ amount: one.amount, specific: true })),
+        ...nextAvailable().map((one) => ({ amount: one.amount, specific: false })),
+      ].sort((a, b) => b.amount - a.amount || Number(b.specific) - Number(a.specific));
+      topBidsWindow({ stall: stall.id, bids: bids.slice(0, 11) }).showThen(by, (answer) => {
+        if (answer) leasing(by, map, stall);
+      });
+    }
+
+    // ---- a bid ----
+
+    function bidding(by: Being, map: number, stall: Stall): void {
+      const mine = bidOf(by);
+      bidWindow({
+        stall: stall.id,
+        ...(mine ? { on: mine.stall ? { stall: mine.stall.id } : { next: true as const } } : {}),
+        amount: mine?.bid.amount ?? 0,
+        owner: leases(by, map, stall),
+      }).showThen(by, (answer) => {
+        if (!answer) return;
+        const pressed = answer.pressed;
+        if (pressed === 'main') return leasing(by, map, stall);
+        if (pressed === 'info')
+          return info(by, { message: 1150567 }, () => bidding(by, map, stall));
+        // Rounded down to the thousand, and at least a thousand; nothing (or less) retracts a bid on the first available.
+        const typed = whole(answer.typed('amount'));
+        const amount = typed > 0 ? Math.max(1000, Math.floor(typed / 1000) * 1000) : 0;
+        if (pressed === 'this') {
+          if (leases(by, map, stall)) return;
+          if (amount <= 0) return bidding(by, map, stall);
+          return placeBid(by, map, stall, stall, amount);
+        }
+        if (amount <= 0 && !bidOf(by)) return bidding(by, map, stall);
+        placeBid(by, map, stall, undefined, amount);
+      });
+    }
+
+    /**
+     * A bid placed, changed or retracted (`amount` 0) from a sign, and what became of it told in
+     * the game's words: the first line what was done with the gold, the second where the bid now
+     * stands.
+     */
+    function placeBid(
+      by: Being,
+      map: number,
+      here: Stall,
+      target: Stall | undefined,
+      amount: number,
+    ): void {
+      const before = bankBalance(by);
+      const had = bidOf(by);
+      const old = had?.bid.amount ?? 0;
+      const still = (): Line =>
+        had?.stall
+          ? { cliloc: 1150583, args: `\t${had.stall.id}` } // You are still bidding on Stall ~2_NEWSTALL~.
+          : had
+            ? { cliloc: 1150581 } // You are still bidding on the next available stall.
+            : NO_BIDS;
+      const now = (): Line =>
+        target
+          ? { cliloc: 1150585, args: target.id } // You are now bidding on Stall ~1_NEWSTALL~
+          : { cliloc: 1150584 }; // You are now bidding on the next available stall.
+      const moved = (): Line =>
+        had?.stall
+          ? target
+            ? { cliloc: 1150582, args: `${had.stall.id}\t${target.id}` } // You were previously bidding on Stall ~1_OLDSTALL~ and now you are bidding on Stall ~2_NEWSTALL~.
+            : { cliloc: 1150580, args: had.stall.id } // ... and now you are bidding on the first available stall.
+          : had && target
+            ? { cliloc: 1150579, args: `\t${target.id}` } // ... and now you are bidding specifically for Stall ~2_NEWSTALL~.
+            : now();
+      let first: Line;
+      let second: Line | undefined;
+      if (amount <= 0) {
+        // You have canceled your stall bid of ~1_OLDBID~gp. The funds have been deposited into your bank box. ...
+        if (had && retract(by))
+          first = {
+            cliloc: 1150576,
+            args: `${gp(old)}\t\t\t${gp(before)}\t${gp(bankBalance(by))}`,
+          };
+        else first = NO_BIDS;
+      } else {
+        const samePlace =
+          had !== undefined &&
+          (target ? had.stall?.id === target.id && had.map === map : had.stall === undefined);
+        if (samePlace && old === amount) {
+          first = { cliloc: 1150570, args: gp(amount) }; // Your bid amount of ~1_BID~gp has not changed.
+          second = still();
+        } else {
+          const no = bid(by, map, target?.id, amount);
+          const after = bankBalance(by);
+          if (no === 1150252) {
+            first = had
+              ? {
+                  // You are attempting to increase your stall bid from ~1_OLDBID~gp to ~2_NEWBID~gp. The difference ... cannot be withdrawn ...
+                  cliloc: 1150571,
+                  args: `${gp(old)}\t${gp(amount)}\t${gp(amount - old)}\t${gp(before)}`,
+                }
+              : { cliloc: 1150577, args: `\t${gp(amount)}\t\t${gp(before)}` }; // You are attempting to place a new bid of ~2_NEWBID~gp. This amount exceeds your current bank balance ...
+            second = still();
+          } else if (no !== undefined) {
+            say(by, no);
+            return bidding(by, map, here);
+          } else if (old === amount) {
+            first = moved();
+            second = now();
+          } else if (samePlace) {
+            first = {
+              // You are increasing (decreasing) your stall bid from ~1_OLDBID~gp to ~2_NEWBID~gp. ...
+              cliloc: amount > old ? 1150572 : 1150574,
+              args: `${gp(old)}\t${gp(amount)}\t${gp(Math.abs(amount - old))}\t${gp(before)}\t${gp(after)}`,
+            };
+            second = still();
+          } else {
+            // You have posted a new bid of ~2_NEWBID~gp. The funds have been withdrawn from your bank box. ...
+            first = { cliloc: 1150578, args: `\t${gp(amount)}\t\t${gp(before)}\t${gp(after)}` };
+            second = moved();
+          }
+        }
       }
-      const rune = by.give('recall rune');
-      if (!rune) return undefined;
+      resultWindow({ first, ...(second ? { second } : {}), back: 'bid' }).showThen(by, (answer) => {
+        if (answer) bidding(by, map, here);
+      });
+    }
+
+    // ---- the match bid ----
+
+    function matching(by: Being, map: number, stall: Stall): void {
+      matchWindow({ stall: stall.id, amount: reserveOf(by.account) }).showThen(by, (answer) => {
+        if (!answer || !leases(by, map, stall)) return;
+        const pressed = answer.pressed;
+        if (pressed === 'main') return leasing(by, map, stall);
+        if (pressed === 'info')
+          return info(by, { title: 1150399, message: 1150398 }, () => matching(by, map, stall));
+        const amount = Math.floor(Math.max(0, whole(answer.typed('amount'))) / 1000) * 1000;
+        const current = reserveOf(by.account);
+        const before = bankBalance(by);
+        const dif = Math.abs(amount - current);
+        let first: Line;
+        if (amount === current)
+          first = { cliloc: 1150592 }; // You have not changed your match bid.
+        else {
+          const no = setMatch(by, amount);
+          if (no === 1150252)
+            // Your attempt to increase your Match Bid from ~1_OLDBID~gp to ~2_NEWBID~gp failed. ... Your current bank balance is ~5_NEWBAL~gp.
+            first = {
+              cliloc: 1150588,
+              args: `${gp(current)}\t${gp(amount)}\t${gp(dif)}\t\t${gp(before)}`,
+            };
+          else if (no !== undefined) {
+            say(by, no);
+            return matching(by, map, stall);
+          } else
+            first = {
+              // You have increased (decreased) your Match Bid from ~1_OLDBID~gp to ~2_NEWBID~gp. ...
+              cliloc: amount > current ? 1150589 : 1150591,
+              args: `${gp(current)}\t${gp(amount)}\t${gp(dif)}\t${gp(before)}\t${gp(bankBalance(by))}`,
+            };
+        }
+        resultWindow({ first, back: 'match' }).showThen(by, (back) => {
+          if (back) matching(by, map, stall);
+        });
+      });
+    }
+
+    // ---- the renter's lease ----
+
+    function lease(by: Being, map: number, stall: Stall): void {
+      leaseWindow({
+        stall: stall.id,
+        days: LEASE_DAYS,
+        broker: read(map, stall).broker !== undefined,
+      }).showThen(by, (answer) => {
+        if (!answer || !leases(by, map, stall)) return;
+        const pressed = answer.pressed;
+        const broker = read(map, stall).broker;
+        if (pressed === 'main') return leasing(by, map, stall);
+        if (pressed === 'animal' || pressed === 'commodity') {
+          if (broker) return lease(by, map, stall);
+          // A style already being seen is asked about again.
+          const shown = store.get<Preview>(previewKey(map, stall));
+          return shown && shown.kind === pressed
+            ? confirmStyle(by, map, stall, shown)
+            : hire(by, map, stall, pressed);
+        }
+        if (pressed === 'fire') {
+          if (!broker) return lease(by, map, stall);
+          return fireWindow({ holding: !empty(broker) }).showThen(by, (sure) => {
+            if (sure?.pressed !== 'confirm' || !leases(by, map, stall)) return;
+            say(by, manage(by, map, stall.id, { dismiss: true }));
+            lease(by, map, stall);
+          });
+        }
+        abandonWindow({ broker: broker !== undefined }).showThen(by, (sure) => {
+          if (sure?.pressed !== 'confirm' || !leases(by, map, stall) || read(map, stall).broker)
+            return;
+          say(by, manage(by, map, stall.id, { abandon: true }));
+        });
+      });
+    }
+
+    /** A style seen in a stall before it is hired: its pieces, put up for two minutes. */
+    interface Preview {
+      kind: BrokerKind;
+      style: number;
+      until: number;
+      pieces: number[];
+    }
+    const previewKey = (map: number, stall: Stall): string => `preview:${map}:${stall.id}`;
+    function endPreview(map: number, stall: Stall): void {
+      const shown = store.get<Preview>(previewKey(map, stall));
+      if (!shown) return;
+      for (const serial of shown.pieces) shard.thing(serial)?.remove();
+      store.delete(previewKey(map, stall));
+    }
+
+    function hire(by: Being, map: number, stall: Stall, kind: BrokerKind): void {
+      hireWindow({ commodity: kind === 'commodity' }).showThen(by, (answer) => {
+        if (!answer || !leases(by, map, stall) || read(map, stall).broker) return;
+        if (answer.pressed === 'main') return lease(by, map, stall);
+        endPreview(map, stall);
+        const style = answer.pressed;
+        const until = Date.now() + PREVIEW_MS;
+        const shown: Preview = {
+          kind,
+          style,
+          until,
+          pieces: raise(map, stall, STYLES[kind][style]),
+        };
+        store.set(previewKey(map, stall), shown);
+        after(PREVIEW_MS / 1000, () => {
+          if (store.get<Preview>(previewKey(map, stall))?.until === until) endPreview(map, stall);
+        });
+        confirmStyle(by, map, stall, shown);
+      });
+    }
+
+    function confirmStyle(by: Being, map: number, stall: Stall, shown: Preview): void {
+      styleWindow({ commodity: shown.kind === 'commodity' }).showThen(by, (answer) => {
+        if (!answer || !leases(by, map, stall) || read(map, stall).broker) return;
+        const still = store.get<Preview>(previewKey(map, stall))?.until === shown.until;
+        if (answer.pressed !== 'confirm') {
+          if (still) endPreview(map, stall);
+          return answer.pressed === 'other'
+            ? hire(by, map, stall, shown.kind)
+            : lease(by, map, stall);
+        }
+        if (!still) {
+          by.tell(
+            'The current preview has timed out. Preview the stall style again, and select confirm.',
+          );
+          return hire(by, map, stall, shown.kind);
+        }
+        endPreview(map, stall);
+        say(by, manage(by, map, stall.id, { hire: shown.kind, style: shown.style }));
+      });
+    }
+
+    // ---- the recall rune ----
+
+    function thingMenu(
+      viewer: Being,
+      thing: Thing,
+    ): { cliloc: number; range: number; run: () => void }[] {
+      if (thing.kind !== 'bazaar stall sign' || !engine.era.atLeast('hs')) return [];
+      const stall = stallNamed(thing.data['stall'] as string | undefined);
+      const map = thing.map;
+      if (!stall || map === undefined) return [];
+      return [{ cliloc: 1151508, range: 2, run: () => runeOffer(viewer, thing, map, stall) }]; // Shop Recall Rune
+    }
+    function runeOffer(by: Being, sign: Thing, map: number, stall: Stall): void {
+      runeWindow().showThen(by, (answer) => {
+        if (!answer) return;
+        if (!sign.spot || by.distanceTo({ map, ...sign.spot }) > 2)
+          return by.tell('You must be within 2 tiles of the stall sign to mark a rune.');
+        say(by, buyRune(by, map, stall));
+      });
+    }
+    function buyRune(by: Being, map: number, stall: Stall): string | number | undefined {
+      if (!payFromBank(by, RUNE_COST))
+        return `You must have ${RUNE_COST} gold in your bankbox to purchase a recall rune to this plot.`;
+      const inPack = by.pack?.fits(RUNE, 1) === true;
+      const rune = inPack ? by.give('recall rune') : by.bankBox.add('recall rune');
+      if (!rune) {
+        payBack(by.serial, RUNE_COST);
+        return undefined;
+      }
       const [x, y, z] = stall.at;
-      engine.markRune(rune, { map, x, y, z }, `New Magincia Bazaar Stall ${stall.id}`);
-      by.tell('A recall rune marked for the stall has been placed in your backpack.');
+      engine.markRune(rune, { map, x, y, z }, `Lot: ${stall.id}`);
+      if (inPack)
+        by.tellCliloc(1153657); // An item has been placed in your backpack.
+      else by.tell('An item has been placed in your bankbox.');
       return undefined;
     }
+
+    // ---- the brokers ----
 
     function brokerWindow(by: Being, broker: Being): void {
       const [mapText, id] = String(broker.data['stall'] ?? '').split(':');
@@ -1648,166 +1596,544 @@ const bazaar = system(
       if (!found) return;
       if (by.distanceTo(broker) > 4) return by.tellCliloc(500446);
       const { stall, record } = found;
-      const said = (no: string | number | undefined): void => {
-        if (typeof no === 'string') by.tell(no);
-        else if (typeof no === 'number') by.tellCliloc(no);
-        else brokerWindow(by, broker);
-      };
-      if (renter(by, record)) return ownerWindow(by, map, stall, said);
-      return customerWindow(by, map, stall, said);
+      const kind = found.broker.kind;
+      if (renter(by, record))
+        return kind === 'commodity' ? commodityOwner(by, map, stall) : petOwner(by, map, stall);
+      return kind === 'commodity' ? commodityShop(by, map, stall, 0) : petShop(by, map, stall);
     }
 
-    const goodsOf = (one: CommodityEntry): GoodsView => ({
-      name: engine.clientNameOf(one.graphic),
-      stock: one.stock,
-      sellPrice: one.sellPrice,
-      sellLimit: one.sellLimit,
-      buyPrice: one.buyPrice,
-      buyLimit: one.buyLimit,
+    /** The broker its renter is working with, while they lease the stall and it is of that kind. */
+    const ownBroker = (
+      by: Being,
+      map: number,
+      stall: Stall,
+      kind: BrokerKind,
+    ): { record: StallRecord; broker: Broker } | undefined => {
+      const record = read(map, stall);
+      return record.broker?.kind === kind && renter(by, record)
+        ? { record, broker: record.broker }
+        : undefined;
+    };
+    const headingOf = (record: StallRecord, broker: Broker): ShopHeading => ({
+      ...(record.shopName !== undefined ? { shop: record.shopName } : {}),
+      broker: broker.name,
     });
-
-    function ownerWindow(
+    const accountOf = (by: Being, record: StallRecord, broker: Broker): AccountView => ({
+      ...headingOf(record, broker),
+      balance: broker.balance,
+      bank: bankBalance(by),
+      fee: weeklyFee(broker),
+    });
+    /** A broker in debt deals in nothing until it is paid: true (and the game's words) if so. */
+    const inDebt = (by: Being, broker: Broker): boolean => {
+      if (broker.balance >= 0) return false;
+      info(by, { title: 1150623, message: 1150615 });
+      return true;
+    };
+    /** The shop's name and the gold moved, the same at either broker's owner menu: false for another press. */
+    function accountPress(
       by: Being,
       map: number,
       stall: Stall,
-      said: (no: string | number | undefined) => void,
-    ): void {
-      live<number, OwnerPress>(by, {
-        state: 0,
-        draw: (page) => {
-          const record = read(map, stall);
-          const broker = record.broker;
-          if (!broker || !renter(by, record)) return undefined;
-          return rentersWindow(
-            {
-              name: broker.name,
-              shop: record.shopName ?? 'an unnamed shop',
-              balance: broker.balance,
-              fee: weeklyFee(broker),
-              kind: broker.kind,
-              goods: broker.commodities.map(goodsOf),
-              animals: broker.animals.map((one) => ({
-                name: one.name,
-                kind: one.kind,
-                price: one.price,
-              })),
-            },
-            page,
-          );
-        },
-        answer: (answer) => {
-          const pressed = answer.pressed;
-          const n = (name: string): number => Number(answer.typed(name));
-          if (typeof pressed === 'object' && 'page' in pressed) return pressed.page;
-          if (pressed === 'deposit') said(stock(by, map, stall.id, { deposit: n('gold') }));
-          else if (pressed === 'take') said(stock(by, map, stall.id, { take: n('gold') }));
-          else if (pressed === 'add')
-            by.pickThen(
-              (picked) => {
-                if (picked?.thing) said(stock(by, map, stall.id, { add: picked.thing }));
-              },
-              'Target the commodity, or the commodity deed, to add to your broker.',
-              { ground: false },
-            );
-          else if (pressed === 'stable') {
-            const price = n('price');
-            pickFromThen(
-              by,
-              {
-                title: 'Put in from my stables',
-                items: pets()?.stalled(by) ?? [],
-                label: (one) => one.name,
-                empty: 'You have nothing in the stables.',
-                kind: BAZAAR_WINDOW,
-              },
-              (one) => {
-                if (one) said(stock(by, map, stall.id, { pet: { id: one.id, price } }));
-              },
-            );
-          } else if ('prices' in pressed) {
-            const i = pressed.prices;
-            said(
-              stock(by, map, stall.id, {
-                prices: {
-                  entry: i,
-                  sellPrice: n(`sell:${i}`),
-                  sellLimit: n(`sellLimit:${i}`),
-                  buyPrice: n(`buy:${i}`),
-                  buyLimit: n(`buyLimit:${i}`),
-                },
-              }),
-            );
-          } else if ('withdraw' in pressed)
-            said(
-              stock(by, map, stall.id, {
-                withdraw: { entry: pressed.withdraw, amount: n(`out:${pressed.withdraw}`) },
-              }),
-            );
-          else if ('remove' in pressed) said(stock(by, map, stall.id, { remove: pressed.remove }));
-          else
-            said(
-              stock(by, map, stall.id, {
-                petPrice: { entry: pressed.petPrice, price: n(`price:${pressed.petPrice}`) },
-              }),
-            );
-          return undefined;
-        },
+      pressed: string,
+      typed: (name: string) => string,
+    ): boolean {
+      if (pressed === 'name') {
+        // Shop names are limited to 40 characters in length. ... The text you have entered is not valid.
+        if (manage(by, map, stall.id, { name: typed('name') }) !== undefined)
+          by.tellCliloc(1150775);
+      } else if (pressed === 'withdraw') {
+        const gold = whole(typed('withdraw'));
+        if (gold > 0) say(by, stock(by, map, stall.id, { take: gold }));
+      } else if (pressed === 'deposit') {
+        const gold = whole(typed('deposit'));
+        if (gold > 0) say(by, stock(by, map, stall.id, { deposit: gold }));
+      } else return false;
+      return true;
+    }
+
+    // ---- a commodity broker ----
+
+    function commodityOwner(by: Being, map: number, stall: Stall): void {
+      const found = ownBroker(by, map, stall, 'commodity');
+      if (!found) return;
+      commodityOwnerWindow(accountOf(by, found.record, found.broker)).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'commodity');
+        if (!answer || !now) return;
+        const again = (): void => commodityOwner(by, map, stall);
+        const pressed = answer.pressed;
+        if (pressed === 'info') return info(by, { message: 1150637 }, again);
+        if (accountPress(by, map, stall, pressed, answer.typed)) return again();
+        if (inDebt(by, now.broker)) return;
+        if (pressed === 'add') return adding(by, map, stall);
+        if (pressed === 'view') return stockList(by, map, stall, -1, 0);
+        prices(by, map, stall, -1, 0);
       });
     }
 
-    function customerWindow(
+    /** Commodities aimed at, one after another, until the aiming is ended: then their prices, if any went in. */
+    function adding(by: Being, map: number, stall: Stall): void {
+      const found = ownBroker(by, map, stall, 'commodity');
+      if (!found) return;
+      let added = false;
+      const take = addingWindow(headingOf(found.record, found.broker)).showThen(
+        by,
+        () => undefined,
+      );
+      const aim = (): void =>
+        by.pickThen(
+          (picked) => {
+            if (!picked?.thing || !ownBroker(by, map, stall, 'commodity')) {
+              take();
+              if (!ownBroker(by, map, stall, 'commodity')) return;
+              return added ? prices(by, map, stall, -1, 0) : commodityOwner(by, map, stall);
+            }
+            const no = stock(by, map, stall.id, { add: picked.thing });
+            if (no === undefined) added = true;
+            else say(by, no);
+            aim();
+          },
+          undefined,
+          { ground: false },
+        );
+      aim();
+    }
+
+    function prices(by: Being, map: number, stall: Stall, selected: number, page: number): void {
+      const found = ownBroker(by, map, stall, 'commodity');
+      if (!found) return;
+      const goods = found.broker.commodities;
+      pricesWindow({ goods, selected, page }).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'commodity');
+        if (!answer || !now) return;
+        const pressed = answer.pressed;
+        const at = pageOf(selected, page);
+        if (pressed === 'main') return commodityOwner(by, map, stall);
+        if (pressed === 'info')
+          return info(by, { message: 1150644 }, () => prices(by, map, stall, selected, page));
+        if (pressed === 'back') return prices(by, map, stall, -1, at - 1);
+        if (pressed === 'forward') return prices(by, map, stall, -1, at + 1);
+        if (typeof pressed === 'object') return prices(by, map, stall, pressed.edit, at);
+        const entry = now.broker.commodities[selected];
+        if (!entry || entry.graphic !== goods[selected]?.graphic) {
+          by.tellCliloc(1150642); // You did not select a commodity.
+          return prices(by, map, stall, -1, at);
+        }
+        // What is left empty, or is not a number, stays as it was.
+        const next = {
+          buyPrice: whole(answer.typed('buyPrice'), entry.buyPrice),
+          buyLimit: whole(answer.typed('buyLimit'), entry.buyLimit),
+          sellPrice: whole(answer.typed('sellPrice'), entry.sellPrice),
+          sellLimit: whole(answer.typed('sellLimit'), entry.sellLimit),
+        };
+        const limit = (n: number): boolean => n >= 0 && n <= DEED_MOST;
+        // You have entered an invalid numeric value. Negative values are not allowed. Trade quantities are limited to 60,000 per transaction.
+        if (!limit(next.buyLimit) || !limit(next.sellLimit)) by.tellCliloc(1150776);
+        else say(by, stock(by, map, stall.id, { prices: { entry: selected, ...next } }));
+        prices(by, map, stall, selected, at);
+      });
+    }
+
+    function stockList(by: Being, map: number, stall: Stall, selected: number, page: number): void {
+      const found = ownBroker(by, map, stall, 'commodity');
+      if (!found) return;
+      const goods = found.broker.commodities;
+      stockWindow({ goods, selected, page }).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'commodity');
+        if (!answer || !now) return;
+        const pressed = answer.pressed;
+        const at = pageOf(selected, page);
+        const same = (i: number): boolean =>
+          now.broker.commodities[i] !== undefined &&
+          now.broker.commodities[i]!.graphic === goods[i]?.graphic &&
+          now.broker.commodities[i]!.hue === goods[i]?.hue;
+        if (pressed === 'main') return commodityOwner(by, map, stall);
+        if (pressed === 'back') return stockList(by, map, stall, -1, at - 1);
+        if (pressed === 'forward') return stockList(by, map, stall, -1, at + 1);
+        if (typeof pressed === 'object') {
+          if ('select' in pressed) return stockList(by, map, stall, pressed.select, at);
+          const i = 'up' in pressed ? pressed.up : pressed.down;
+          if (same(i))
+            stock(by, map, stall.id, { move: { entry: i, by: 'up' in pressed ? -1 : 1 } });
+          return stockList(by, map, stall, selected, page);
+        }
+        if (!same(selected)) {
+          by.tellCliloc(1150642); // You did not select a commodity.
+          return stockList(by, map, stall, -1, at);
+        }
+        if (pressed === 'withdraw') {
+          const count = whole(answer.typed('amount'));
+          const entry = now.broker.commodities[selected]!;
+          // You have entered an invalid value, or a non-numeric value. Please try again.
+          if (count <= 0 || count > entry.stock) by.tellCliloc(1150215);
+          else say(by, stock(by, map, stall.id, { withdraw: { entry: selected, amount: count } }));
+          return stockList(by, map, stall, selected, page);
+        }
+        const entry = now.broker.commodities[selected]!;
+        removeEntryWindow().showThen(by, (sure) => {
+          const then = sure && ownBroker(by, map, stall, 'commodity');
+          if (!sure || !then || !sure.on('break')) return stockList(by, map, stall, selected, page);
+          const i = then.broker.commodities.indexOf(
+            then.broker.commodities.find(
+              (one) =>
+                one.graphic === entry.graphic && one.hue === entry.hue && one.kind === entry.kind,
+            )!,
+          );
+          if (i >= 0) say(by, stock(by, map, stall.id, { remove: i }));
+          stockList(by, map, stall, -1, at);
+        });
+      });
+    }
+
+    /** A customer at a commodity broker: what it trades, a trade picked, and why one cannot be made (`notice`). */
+    function commodityShop(
       by: Being,
       map: number,
       stall: Stall,
-      said: (no: string | number | undefined) => void,
+      page: number,
+      notice?: number,
     ): void {
-      live<number, CustomerPress>(by, {
-        state: 0,
-        draw: (page) => {
-          const record = read(map, stall);
-          const broker = record.broker;
-          if (!broker) return undefined;
-          return shopWindow(
-            {
-              shop: record.shopName ?? 'An unnamed shop',
-              kind: broker.kind,
-              goods: broker.commodities.flatMap((one, at) =>
-                one.sellPrice <= 0 && one.buyPrice <= 0 ? [] : [{ ...goodsOf(one), at }],
-              ),
-              animals: broker.animals.map((one, at) => ({
-                at,
-                name: one.name,
-                kind: one.kind,
-                price: one.price,
-              })),
-            },
-            page,
-          );
-        },
-        answer: (answer) => {
-          const pressed = answer.pressed;
-          if ('page' in pressed) return pressed.page;
-          if ('pet' in pressed) {
-            said(buyAnimal(by, map, stall.id, pressed.pet));
-            return undefined;
+      const found = brokerOf(map, stall.id);
+      if (!found || found.broker.kind !== 'commodity') return;
+      const { record, broker } = found;
+      // What the window showed, so that a trade is only of what the customer saw.
+      const shown = broker.commodities.map((one) => ({ ...one }));
+      const goods: TradeRow[] = shown.map((one) => {
+        const forSale = Math.max(0, one.stock - one.sellLimit);
+        const wanted = Math.max(0, one.buyLimit - one.stock);
+        return {
+          label: one.label,
+          sellPrice: one.sellPrice,
+          buyPrice: one.buyPrice,
+          ...(one.sellPrice > 0 ? { forSale } : {}),
+          ...(one.buyPrice > 0 ? { wanted } : {}),
+          canBuy: one.sellPrice > 0 && forSale > 0,
+          canSell: one.buyPrice > 0 && wanted > 0 && one.buyPrice <= broker.balance,
+        };
+      });
+      customerWindow({
+        ...headingOf(record, broker),
+        goods,
+        page,
+        ...(notice !== undefined ? { notice } : {}),
+      }).showThen(by, (answer) => {
+        if (!answer) return;
+        const pressed = answer.pressed;
+        const again = (why?: number): void => commodityShop(by, map, stall, page, why);
+        if (pressed === 'main') return again();
+        if (pressed === 'info') return again(1150654);
+        if (pressed === 'back') return commodityShop(by, map, stall, page - 1);
+        if (pressed === 'forward') return commodityShop(by, map, stall, page + 1);
+        const pick = answer.choice<TradePick>('pick');
+        if (!pick) return again(1150642); // You did not select a commodity.
+        const buy = 'buy' in pick;
+        const i = buy ? pick.buy : pick.sell;
+        const one = shown[i];
+        const row = goods[i];
+        const now = brokerOf(map, stall.id)?.broker.commodities.find(
+          (entry) =>
+            one &&
+            entry.graphic === one.graphic &&
+            entry.hue === one.hue &&
+            entry.kind === one.kind,
+        );
+        if (!one || !row || !now) return again(1150244); // Transaction no longer available
+        const count = whole(answer.typed('amount'));
+        if (count <= 0) return again(1150215);
+        const price = buy ? one.sellPrice : one.buyPrice;
+        // You do not have the funds needed to make this trade available in your bank box. ...
+        if (buy && bankBalance(by) < price * count) return again(1150252);
+        // You do not have the requested amount of that commodity (either in item or deed form) in your backpack to trade. ...
+        if (!buy && holdings(by, now).total < count) return again(1150667);
+        if (count > ((buy ? row.forSale : row.wanted) ?? 0)) return again(1150215);
+        tradeWindow({
+          ...headingOf(record, broker),
+          buy,
+          label: one.label,
+          amount: count,
+          total: price * count,
+        }).showThen(by, (sure) => {
+          if (!sure) return;
+          if (sure.pressed === 'main') return commodityShop(by, map, stall, page);
+          const confirmed: TradeConfirmed = {
+            graphic: one.graphic,
+            hue: one.hue,
+            ...(one.kind !== undefined ? { kind: one.kind } : {}),
+            price,
+          };
+          const no = trade(by, map, stall.id, i, buy ? 'buy' : 'sell', count, confirmed);
+          if (typeof no === 'number') return commodityShop(by, map, stall, page, no);
+          say(by, no);
+        });
+      });
+    }
+
+    // ---- an animal broker ----
+
+    function petOwner(by: Being, map: number, stall: Stall): void {
+      const found = ownBroker(by, map, stall, 'animal');
+      if (!found) return;
+      petOwnerWindow(accountOf(by, found.record, found.broker)).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'animal');
+        if (!answer || !now) return;
+        const again = (): void => petOwner(by, map, stall);
+        const pressed = answer.pressed;
+        if (pressed === 'info') return info(by, { title: 1150311, message: 1150614 }, again);
+        if (accountPress(by, map, stall, pressed, answer.typed)) return again();
+        if (pressed === 'add') {
+          // You currently have no pets in your stables that can be traded via an animal broker.
+          if ((pets()?.stalled(by).length ?? 0) === 0) {
+            by.tellCliloc(1150335);
+            return again();
           }
-          const side = 'buy' in pressed ? 'buy' : 'sell';
-          const i = 'buy' in pressed ? pressed.buy : pressed.sell;
-          const amount = Number(answer.typed(`n:${i}`));
-          const one = read(map, stall).broker?.commodities[i];
-          if (!one) return undefined;
-          tradeConfirm({
-            side,
-            amount,
-            name: engine.clientNameOf(one.graphic),
-            total: (side === 'buy' ? one.sellPrice : one.buyPrice) * amount,
-          }).showThen(by, (sure) => {
-            if (sure?.pressed === true) said(trade(by, map, stall.id, i, side, amount));
-          });
-          return undefined;
-        },
+          return addPet(by, map, stall, -1);
+        }
+        if (now.broker.animals.length === 0) {
+          by.tellCliloc(1150336); // The animal broker has no pets in its inventory.
+          return again();
+        }
+        if (inDebt(by, now.broker)) return;
+        if (pressed === 'take') return takePet(by, map, stall, -1);
+        petPrices(by, map, stall, -1);
       });
     }
+    const petRows = (broker: Broker): PetRow[] =>
+      broker.animals.map((one) => ({ name: one.name, type: one.kind, price: one.price }));
+
+    function addPet(by: Being, map: number, stall: Stall, selected: number): void {
+      const stalled = pets()?.stalled(by) ?? [];
+      addPetWindow({
+        pets: stalled.map((one) => ({ name: one.name, type: '' })),
+        selected,
+      }).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'animal');
+        if (!answer || !now) return;
+        const pressed = answer.pressed;
+        if (pressed === 'main') return petOwner(by, map, stall);
+        if (typeof pressed === 'object') return addPet(by, map, stall, pressed.pick);
+        const pet = stalled[selected];
+        if (!pet) {
+          by.tellCliloc(1150341); // You did not select a pet.
+          return addPet(by, map, stall, -1);
+        }
+        if (inDebt(by, now.broker)) return;
+        const price = whole(answer.typed('price'));
+        if (price <= 0) {
+          by.tellCliloc(1150343); // You have entered an invalid price.
+          return addPet(by, map, stall, selected);
+        }
+        const no = stock(by, map, stall.id, { pet: { id: pet.id, price } });
+        if (no !== undefined) {
+          say(by, no);
+          return addPet(by, map, stall, -1);
+        }
+        petPrices(by, map, stall, -1);
+      });
+    }
+
+    function takePet(by: Being, map: number, stall: Stall, selected: number): void {
+      const found = ownBroker(by, map, stall, 'animal');
+      if (!found) return;
+      const shown = found.broker.animals.map((one) => one.id);
+      takePetWindow({ pets: petRows(found.broker), selected }).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'animal');
+        if (!answer || !now) return;
+        const pressed = answer.pressed;
+        if (pressed === 'main') return petOwner(by, map, stall);
+        if (typeof pressed === 'object') return takePet(by, map, stall, pressed.pick);
+        const at = now.broker.animals.findIndex((one) => one.id === shown[selected]);
+        if (selected < 0) {
+          by.tellCliloc(1150341); // You did not select a pet.
+          return takePet(by, map, stall, -1);
+        }
+        const no = at < 0 ? 1150634 : stock(by, map, stall.id, { petBack: at });
+        if (no !== undefined) {
+          say(by, no);
+          return takePet(by, map, stall, -1);
+        }
+        petOwner(by, map, stall);
+      });
+    }
+
+    function petPrices(by: Being, map: number, stall: Stall, selected: number): void {
+      const found = ownBroker(by, map, stall, 'animal');
+      if (!found) return;
+      const shown = found.broker.animals.map((one) => one.id);
+      petPricesWindow({ pets: petRows(found.broker), selected }).showThen(by, (answer) => {
+        const now = answer && ownBroker(by, map, stall, 'animal');
+        if (!answer || !now) return;
+        const pressed = answer.pressed;
+        if (pressed === 'main') return petOwner(by, map, stall);
+        if (typeof pressed === 'object') return petPrices(by, map, stall, pressed.pick);
+        const at = now.broker.animals.findIndex((one) => one.id === shown[selected]);
+        if (at < 0)
+          by.tellCliloc(1150341); // You did not select a pet.
+        else {
+          const price = whole(answer.typed('price'));
+          if (price <= 0)
+            by.tellCliloc(1150343); // You have entered an invalid price.
+          else say(by, stock(by, map, stall.id, { petPrice: { entry: at, price } }));
+        }
+        petPrices(by, map, stall, -1);
+      });
+    }
+
+    /** A customer at an animal broker: its pets, each to look over, see in the pen, or buy. */
+    function petShop(by: Being, map: number, stall: Stall): void {
+      const found = brokerOf(map, stall.id);
+      if (!found || found.broker.kind !== 'animal') return;
+      const shown = found.broker.animals.map((one) => ({ ...one }));
+      petShopWindow({
+        ...headingOf(found.record, found.broker),
+        pets: petRows(found.broker),
+      }).showThen(by, (answer) => {
+        if (!answer) return;
+        const pressed = answer.pressed;
+        if (pressed === 'main') return petShop(by, map, stall);
+        const i = 'lore' in pressed ? pressed.lore : 'view' in pressed ? pressed.view : pressed.buy;
+        const pet = shown[i];
+        const still =
+          pet && brokerOf(map, stall.id)?.broker.animals.some((one) => one.id === pet.id);
+        if ('buy' in pressed) {
+          if (pet && still) return buyPet(by, map, stall, pet);
+          return petShop(by, map, stall);
+        }
+        if (!pet || !still)
+          by.tellCliloc(1150368); // The selected animal is not available.
+        else if ('lore' in pressed) {
+          if (!lore(by, map, stall, pet.id)) by.tellCliloc(1150368);
+        } else if (view(map, stall, pet.id))
+          // The ~1_TYPE~ named "~2_NAME~" is now in the animal broker's pen for inspection.
+          by.tellCliloc(1150369, undefined, { args: `${pet.kind}\t${pet.name}` });
+        else by.tellCliloc(1150368);
+        petShop(by, map, stall);
+      });
+    }
+
+    function buyPet(by: Being, map: number, stall: Stall, pet: AnimalEntry): void {
+      const found = brokerOf(map, stall.id);
+      if (!found) return;
+      const heading = headingOf(found.record, found.broker);
+      buyPetWindow({ ...heading, name: pet.name, type: pet.kind, price: pet.price }).showThen(
+        by,
+        (answer) => {
+          if (!answer) return;
+          if (answer.pressed === 'main') return petShop(by, map, stall);
+          const index =
+            brokerOf(map, stall.id)?.broker.animals.findIndex((one) => one.id === pet.id) ?? -1;
+          const no = buyAnimal(by, map, stall.id, index, { id: pet.id, price: pet.price });
+          if (typeof no === 'number')
+            return petRefusedWindow({ ...heading, cliloc: no }).showThen(by, (back) => {
+              if (back) petShop(by, map, stall);
+            });
+          say(by, no);
+        },
+      );
+    }
+
+    /** Where a broker's pen is: by the broker, or the stall's corner where it is not standing. */
+    const penOf = (map: number, stall: Stall): Spot => {
+      const broker = shard.creature(store.get<number>(`broker:${map}:${stall.id}`), BROKER_KINDS);
+      if (broker && !broker.gone) return { map, x: broker.x, y: broker.y, z: broker.z };
+      const [x, y, z] = stall.at;
+      return { map, x: x + 1, y: y + 1, z };
+    };
+
+    /** The animal's lore, as Animal Lore shows it in the era: the pet brought out a moment to be looked over. */
+    function lore(by: Being, map: number, stall: Stall, id: number): boolean {
+      const training = use<PetTraining>('pet-training');
+      const show =
+        use<{ lore(by: Being, animal: Being): void }>('animal-lore')?.lore ??
+        (training?.on
+          ? (who: Being, animal: Being) => training.lore(who, animal as Creature)
+          : undefined);
+      if (!show) return false;
+      // One already out in the pen is looked over where it stands.
+      const seen = store.get<Viewing>(`viewing:${id}`);
+      const there = seen ? shard.creature(seen.serial) : undefined;
+      if (there && !there.gone) {
+        show(by, there);
+        return true;
+      }
+      const pet = pets()?.uncoop(id, penOf(map, stall));
+      if (!pet) return false;
+      show(by, pet);
+      pets()!.coop(pet, { serial: pet.masterSerial ?? 0 } as unknown as Being);
+      return true;
+    }
+
+    /** A pet out in a broker's pen to be seen, until its time is up. */
+    interface Viewing {
+      map: number;
+      stall: string;
+      serial: number;
+      owner: number;
+      until: number;
+    }
+    function view(map: number, stall: Stall, id: number): boolean {
+      // One out in the pen already is not to be had twice; one whose seeing was cut short is taken in first.
+      const seen = store.get<Viewing>(`viewing:${id}`);
+      const out = seen ? shard.creature(seen.serial) : undefined;
+      if (out && !out.gone) return false;
+      endView(id);
+      const pet = pets()?.uncoop(id, penOf(map, stall));
+      if (!pet) return false;
+      pet.setFrozen(true);
+      pet.data['bazaarView'] = true;
+      const until = Date.now() + VIEW_MS;
+      store.set(`viewing:${id}`, {
+        map,
+        stall: stall.id,
+        serial: pet.serial,
+        owner: pet.masterSerial ?? 0,
+        until,
+      } satisfies Viewing);
+      after(VIEW_MS / 1000, () => {
+        if (store.get<Viewing>(`viewing:${id}`)?.until === until) endView(id);
+      });
+      return true;
+    }
+    /** A pet seen in the pen goes back into the broker's keeping; one gone from it, or given away by its owner, is the broker's no longer. */
+    function endView(id: number | undefined): void {
+      // Without the pets (not yet started, as the shard comes up) it waits: it is ended once they are.
+      if (id === undefined || !pets()) return;
+      const seen = store.get<Viewing>(`viewing:${id}`);
+      if (!seen) return;
+      store.delete(`viewing:${id}`);
+      let pet = shard.creature(seen.serial);
+      const found = brokerOf(seen.map, seen.stall);
+      const at = found ? found.broker.animals.findIndex((one) => one.id === id) : -1;
+      // Its owner gone from the game meanwhile, it was stabled for them: it comes back from the stables.
+      const owner = { serial: seen.owner } as unknown as Being;
+      if (
+        (!pet || pet.gone) &&
+        at >= 0 &&
+        pets()
+          ?.stalled(owner)
+          .some((one) => one.id === id)
+      ) {
+        const stall = stallNamed(seen.stall);
+        pet = stall ? pets()?.claim(id, penOf(seen.map, stall)) : undefined;
+      }
+      if (pet && !pet.gone) {
+        pet.setFrozen(false);
+        delete pet.data['bazaarView'];
+      }
+      if (!pet || pet.gone || pet.masterSerial !== seen.owner || at < 0) {
+        if (found && at >= 0) {
+          found.broker.animals.splice(at, 1);
+          write(seen.map, found.stall, { ...found.record, broker: found.broker });
+        }
+        return;
+      }
+      const kept = pets()?.coop(pet, owner);
+      if (found && kept !== undefined && kept !== id) {
+        found.broker.animals[at]!.id = kept;
+        write(seen.map, found.stall, { ...found.record, broker: found.broker });
+      }
+    }
+    // What is in a broker's pen cannot be hurt.
+    forbid('harm', (_by, target) => (target.data['bazaarView'] === true ? true : undefined));
 
     onUseBeing((by, target) => {
       if (!by.isPlayer) return undefined;
@@ -1829,6 +2155,25 @@ const bazaar = system(
 
     // ---- the era -------------------------------------------------------------------------
 
+    // A style seen in a stall, and a pet seen in a pen, are timed: not kept through a restart. A pet stabled
+    // meanwhile (its owner not in the game) comes back from the stables, once the pets are about.
+    const viewed = (): number[] =>
+      store
+        .keys()
+        .flatMap((key) =>
+          key.startsWith('viewing:') ? [Number(key.slice('viewing:'.length))] : [],
+        );
+    for (const id of viewed()) endView(id);
+    after(1, () => {
+      for (const id of viewed()) endView(id);
+    });
+    for (const key of store.keys()) {
+      if (key.startsWith('preview:')) {
+        const shown = store.get<Preview>(key);
+        for (const serial of shown?.pieces ?? []) shard.thing(serial)?.remove();
+        store.delete(key);
+      }
+    }
     if (engine.era.atLeast('hs')) {
       for (const [map, stall] of all()) {
         placeStall(map, stall);
@@ -1899,6 +2244,7 @@ const bazaar = system(
       trade,
       buyAnimal,
       claimStorage,
+      thingMenu,
       // For the sign below.
       signWindow,
       signTooltip,

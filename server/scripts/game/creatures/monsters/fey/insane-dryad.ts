@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { dryadThink } from './_fey.ts';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * An insane dryad, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -37,6 +38,6 @@ export default creature('insane dryad', {
   carves: { meat: 1 },
   sound: 1403,
   abilities: [castsSpells()],
-  loot: [...lootPack('rich'), { item: 'pet parrot', chance: 0.1 }],
+  loot: [arcanistScrolls(0, 1), ...lootPack('rich'), { item: 'pet parrot', chance: 0.1 }],
   onThink: dryadThink,
 });

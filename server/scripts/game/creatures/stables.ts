@@ -1,5 +1,6 @@
 import { system, type Being, type Creature, type Thing } from '@uojs/server/scripting';
 import type { Pets } from './pets.ts';
+import type { Guards } from '../law/guards.ts';
 import { bankBalance, payFromBank } from '../economy/_bank.ts';
 import {
   pickFromSheet,
@@ -28,6 +29,11 @@ import {
  * allow; "claim <name>" the one of that name, or a list to choose from if
  * none is; "stablecount" tells how many stalls are used. From Samurai
  * Empire on a stabled pet comes back wonderfully happy.
+ *
+ * A trainer will not deal with a murderer where the guards keep the peace
+ * (in the trainer's town or theirs), as a banker will not: off a map of
+ * Felucca's rules they do not hear the words, and Stable and Claim All are
+ * greyed on the menu. In Felucca they serve anyone.
  *
  * A dungeon's hitching post (High Seas' Gravewater Lake and Castle
  * Blackthorn's dungeon) keeps a stable as a trainer does, from its menu:
@@ -100,6 +106,10 @@ export default system(
         who.kind === 'arenamanager');
     const trainerNear = (who: Being): Being | undefined =>
       engine.beingsNear(who, HEARS).find(isTrainer);
+    /** Whether a trainer turns someone away: a murderer where the guards keep the peace (game/law/guards.ts), but never on a map of Felucca's rules. */
+    const refused = (who: Being, trainer: Being): boolean =>
+      use<Guards>('guards')?.vendorAccess(who, trainer) === false &&
+      engine.maps().find((one) => one.id === who.map)?.trammelRules === true;
 
     /** How far someone is from a trainer, or from a hitching post where it stands. */
     const apart = (who: Being, from: Being | Thing): number => {
@@ -209,7 +219,7 @@ export default system(
       const said = text.trim().toLowerCase();
       if (!/\b(stable|claim|stablecount)\b/.test(said)) return;
       const trainer = trainerNear(speaker);
-      if (!trainer) return;
+      if (!trainer || refused(speaker, trainer)) return;
       if (said.includes('stablecount'))
         return speaker.tellCliloc(1071250, undefined, {
           args: `${pets()?.stalled(speaker).length ?? 0}\t${stallsFor(speaker)}`,
@@ -220,12 +230,30 @@ export default system(
     });
 
     provide('stables', {
-      /** What the trainer's menu offers: Stable, and Claim All for one with pets stabled. */
+      /** What the trainer's menu offers: Stable, and Claim All for one with pets stabled, greyed for one it turns away. */
       menu: (viewer: Being, target: Being) => {
         if (!isTrainer(target) || viewer.dead) return [];
-        const entries = [{ cliloc: STABLE, range: HEARS, run: () => beginStable(viewer, target) }];
+        // Greyed for one the trainer turns away.
+        const enabled = !refused(viewer, target);
+        const entries = [
+          {
+            cliloc: STABLE,
+            range: HEARS,
+            enabled,
+            run: () => {
+              if (!refused(viewer, target)) beginStable(viewer, target);
+            },
+          },
+        ];
         if ((pets()?.stalled(viewer).length ?? 0) > 0)
-          entries.push({ cliloc: CLAIM_ALL, range: HEARS, run: () => claim(viewer, target) });
+          entries.push({
+            cliloc: CLAIM_ALL,
+            range: HEARS,
+            enabled,
+            run: () => {
+              if (!refused(viewer, target)) claim(viewer, target);
+            },
+          });
         return entries;
       },
       /** A hitching post's menu: as a trainer's. */

@@ -36,4 +36,5 @@ export default creature('bane dragon', {
   sound: 362,
   abilities: [castsSpells(), poisonBite({ level: 4, chance: 0.5 })],
   ridable: true,
+  since: 'sa',
 });

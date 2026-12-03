@@ -25,6 +25,13 @@ const treasureMap = item('treasure map', {
     if (map.data['completed'] !== true && map.data['decoder'] === undefined) hunts.decode(map, by);
     else hunts.open(map, by);
   },
+  // Before tooltips, a click says the facet or the finder after the name.
+  onLook: (map) =>
+    map.engine
+      .service<{
+        looks(map: Thing): string | { cliloc: number; args?: string } | undefined;
+      }>('treasure-maps')
+      ?.looks(map),
   tooltip: (map) => [
     {
       cliloc:

@@ -160,7 +160,8 @@ describe('factions', () => {
       .childrenOf(pack.serial)
       .filter((item) => item.itemId === 0x0ef0)
       .reduce((sum, item) => sum + item.amount, 0);
-    assert.equal(silver, 200);
+    // Two hundred earned, half of it the faction's tithe (a new faction's is fifty in a hundred).
+    assert.equal(silver, 100);
     assert.ok(s.clilocs(k).includes(1042737));
     // Killed again soon after, they are worth nothing to the same killer.
     s.scripts.being(v).setDead(false);
@@ -329,12 +330,12 @@ describe('factions', () => {
     // Vote for leadership: the next campaign is days away; back.
     press(boss, 4);
     press(boss, 1);
-    // Commander options: the tithe raised a step, from 0 to 10.
+    // Commander options: the tithe raised a step, from 50 to 60.
     press(boss, 5);
     press(boss, 1);
     press(boss, 3);
     press(boss, 5);
-    assert.equal((store('faction:true') as { tithe: number }).tithe, 10);
+    assert.equal((store('faction:true') as { tithe: number }).tithe, 60);
     // Leave this faction, asked and agreed.
     menu();
     press(boss, 6);

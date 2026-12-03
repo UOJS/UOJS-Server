@@ -217,14 +217,15 @@ describe('skills and combat', () => {
     await gm.ping();
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    // What the database holds now: the gold in the pack, and no corpse.
+    // What the database holds now: the gold in the pack, and the corpse with the time it decays, as it lies on
+    // over a restart.
     const store = SqliteStore.open(join(dataDir, 'world.db'));
     const saved = new World(TEST_MAPS);
     store.load(saved);
     store.close();
     assert.equal(saved.items.get(loot.serial)?.amount, loot.amount);
     assert.equal(saved.items.get(loot.serial)?.place.kind, 'container');
-    assert.equal(saved.items.get(corpse.serial), undefined);
+    assert.equal(typeof saved.items.get(corpse.serial)?.data?.decaysAt, 'number');
     gm.disconnect();
   });
 
@@ -254,7 +255,9 @@ describe('skills and combat', () => {
 
     // The healer offers; nothing happens until the ghost says yes, and a reply to a window that is not open is ignored.
     const offer = await victim.waitForGump(0x1001, 30_000);
-    assert.match(offer.lines[0] ?? '', / the healer can return you to life/);
+    // The client's own resurrection window: its title, and a healer's reason.
+    assert.match(offer.layout, /\b1011022\b/);
+    assert.match(offer.layout, /\b1011025\b/);
     victim.send(outgoing.gumpReply(offer.serial + 1000, 0x1001, 1));
     await victim.ping();
     assert.equal(victim.dead, true);
@@ -295,12 +298,17 @@ describe('skills and combat', () => {
     assert.equal(healer.items.get(bandages.serial)?.amount, 10);
 
     // Nothing to heal: the one-key packet is understood, answered in the client's own words, and costs nothing.
+    // (Half a second after opening the pack, as the action clock allows.)
+    await new Promise((resolve) => setTimeout(resolve, 600));
     healer.useItemOn(bandages.serial, healer.player?.serial ?? 0);
     await healer.until(() => healer.clilocs.includes(500955), 'to be told nobody is hurt');
     assert.equal(bandages.amount, 10);
 
     combat.setHits(wounded, 20);
     await patient.until(() => patient.player?.hits === 20, 'the wound');
+    // The one-key try took the action clock too: half a second before the next use.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.equal(healer.clilocs.includes(500119), false);
     await healer.use(bandages.serial);
     await healer.waitForTarget();
     healer.targetObject(wounded.serial);

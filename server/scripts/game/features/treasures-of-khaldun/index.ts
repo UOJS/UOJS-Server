@@ -147,7 +147,9 @@ import {
  *   (1158672), coloured 2745; in the pack, or the bank, or at their feet.
  * - **The hidden chests**: five on each facet, somewhere in Khaldun,
  *   coloured 2745. Detecting Hidden of 80 to 100 finds one where it is
- *   searched for; one of 80 or more passing within four tiles may notice it.
+ *   searched for; one of 80 or more passing within four tiles may sense it
+ *   ("Your keen senses detect something hidden in the area..."), which does
+ *   not find it.
  *   Locked (90, to 100) and trapped with greater poison. Six to twelve gems
  *   and 800 to 1,100 gold, and by chance a supply (three in ten: bandages,
  *   smoke bombs, invisibility potions, lockpicks, dread horn mane,
@@ -240,6 +242,8 @@ export interface TreasuresOfKhaldun {
   mayHarm(from: Being | undefined): boolean;
   // The chests, for Detecting Hidden and the puzzle chests.
   reveal(by: Being, at: Spot, range: number): number;
+  /** Detecting Hidden in passing: whether a hidden chest near the walker was sensed (`skills/passive-detection.ts`). */
+  sense(by: Being, range: number): boolean;
   puzzleFilled(chest: Thing): void;
   /** The world's spawn points of Khaldun on Trammel, as Felucca's, from Endless Journey (game/creatures/world-spawns.ts). */
   spawnPoints(): readonly ReturnType<Being['engine']['spawnPoints']>[number][];
@@ -729,7 +733,6 @@ export default system(
     let spokeAt = 0;
     onArrive((who) => {
       if (!who.isPlayer || who.dead) return;
-      noticeChests(who);
       if (!running() || who.map !== campMap()) return;
       if (
         Math.max(Math.abs(who.x - RESEARCHER.x), Math.abs(who.y - RESEARCHER.y)) > NEAR_RESEARCHER
@@ -1040,6 +1043,9 @@ export default system(
       }
       store.set('ankurs', now);
     }
+    // His star colour is the meteors' coming, whose timers a restart or a reload ends: he is himself again, and may call them anew.
+    for (const one of engine.creaturesOfKind((kind) => bare(kind) === 'khalankur'))
+      if (!one.dead && one.hue !== 0) one.setHue(0);
     /** Khal Ankur is shielded while a General of his lives, from the moment he comes as a champion. */
     const shielded = (who: Being): boolean =>
       !who.isPlayer && bare(who.kind ?? '') === 'khalankur' && ankurOf(who)?.shielded === true;
@@ -1137,7 +1143,8 @@ export default system(
           const spot = spots[random(spots.length)];
           if (spot) engine.teleport(who, spot);
           who.setFrozen(true);
-          after(3, () => {
+          // On the game's clock, that a reload of the scripts meanwhile does not leave them held.
+          engine.later(3, () => {
             if (who.gone) return;
             who.setFrozen(false);
             who.tellCliloc(1005603); // You can move again!
@@ -1335,17 +1342,24 @@ export default system(
       }
       return count;
     }
-    function noticeChests(who: Being): void {
-      if (!inRect(CHEST_AREA, who.x, who.y) || chests().length === 0 || !inKhaldun(who)) return;
+    /**
+     * Detecting Hidden in passing (`skills/passive-detection.ts`): a hidden chest within four tiles
+     * of a walker with 80 or more may be sensed, a roll out of three hundred against their skill.
+     * Sensed, not found: the walker is told something is hidden near, and the chest stays hidden.
+     */
+    function sense(who: Being, range: number): boolean {
+      if (!ej() || chests().length === 0 || !inKhaldun(who)) return false;
       const skill = who.skill('Detecting Hidden');
-      if (skill < CHEST.reveal[0]) return;
+      if (skill < CHEST.reveal[0]) return false;
+      const reach = Math.min(range, CHEST.noticeRange);
+      let sensed = false;
       for (const chest of hiddenChests()) {
         const spot = chest.spot!;
         if (chest.map !== who.map) continue;
-        if (Math.max(Math.abs(spot.x - who.x), Math.abs(spot.y - who.y)) > CHEST.noticeRange)
-          continue;
-        if (random(300) < Math.trunc(skill)) chest.setHidden(false);
+        if (Math.max(Math.abs(spot.x - who.x), Math.abs(spot.y - who.y)) > reach) continue;
+        if (random(300) < Math.trunc(skill)) sensed = true;
       }
+      return sensed;
     }
     /** A Khaldun puzzle chest filled while the event runs: the rarer things too, at twice the odds. */
     function puzzleFilled(chest: Thing): void {
@@ -1679,6 +1693,7 @@ export default system(
       guarded,
       mayHarm,
       reveal,
+      sense,
       puzzleFilled,
       spawnPoints,
       seasonalEvent: (): SeasonalEvent => ({

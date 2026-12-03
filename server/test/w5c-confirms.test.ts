@@ -24,10 +24,10 @@ recordWindows('w5c-confirms');
 /** The last window someone has open. */
 const open = (who: Mobile) => [...who.gumps.entries()].at(-1);
 /** Presses a button of the last window open. */
-const press = (who: Mobile, button: number): void => {
+const press = (who: Mobile, button: number, switches: number[] = []): void => {
   const found = open(who);
   assert.ok(found, `${who.name} has no window open`);
-  answerGump(who, found[0], found[1].typeId, { button, switches: [], text: new Map() });
+  answerGump(who, found[0], found[1].typeId, { button, switches, text: new Map() });
 };
 /** Closes the last window open, as a right-click does. */
 const close = (who: Mobile): void => press(who, 0);
@@ -158,9 +158,10 @@ describe('Doom', () => {
     drop(s.world, rider, skull.serial, 0, 0, 0, chyloth.serial);
     s.clock.advance(4_100);
     assert.deepEqual([rider.x, rider.y], [408, 251], 'across Lake Mortis');
-    press(stays, 2); // No thanks, I would rather stay here.
+    press(stays, 2, [0]); // OK, with No thanks, I would rather stay here.
     assert.ok(s.clilocs(rider).includes(1050053), 'declined');
-    press(comes, 1); // Yes, let's go!
+    assert.ok(s.clilocs(stays).includes(1050052), 'You have declined their invitation.');
+    press(comes, 2, [1]); // OK, with Yes, let's go!
     assert.ok(s.clilocs(rider).includes(1050054), 'accepted');
     assert.deepEqual([comes.x, comes.y], [408, 251]);
   });
@@ -172,10 +173,10 @@ describe('Doom', () => {
     const gate = s.scripts.being(who).give('golden skull', 1)!;
     gate.place({ map: 3, x: 401, y: 300, z: 0 });
     doom.useExitGate(gate, s.scripts.being(who));
-    press(who, 2);
+    press(who, 0); // CANCEL
     assert.deepEqual([who.x, who.y], [400, 300]);
     doom.useExitGate(gate, s.scripts.being(who));
-    press(who, 1);
+    press(who, 1); // OKAY
     assert.notDeepEqual([who.x, who.y], [400, 300], 'out of Doom');
   });
 });

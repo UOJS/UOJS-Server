@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A minotaur general, from Mondain's Legacy on. Goes for people on sight.
@@ -36,5 +37,5 @@ export default creature('minotaur general', {
   aggroRange: 10,
   sounds: { idle: 0x596, anger: 0x597, attack: 0x599, hurt: 0x59a, death: 0x59c },
   since: 'ml',
-  loot: [...lootPack('ultra rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2)],
 });

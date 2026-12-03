@@ -89,7 +89,8 @@ export default skill('Forensic Evaluation', {
 
 function body(by: Being, corpse: Thing, points: number): void {
   if (points < 30) return by.tellCliloc(501003); // You notice nothing unusual.
-  if (!by.checkSkill('Forensic Evaluation', between(points, 30, 55))) return by.tellCliloc(501001); // You cannot determine anything useful.
+  if (!by.checkSkill('Forensic Evaluation', between(points, 30, 55), corpse))
+    return by.tellCliloc(501001); // You cannot determine anything useful.
   const first = corpse.data['forensicist'];
   if (typeof first === 'string')
     by.tellCliloc(1042750, undefined, { args: first }); // The forensicist ~1_NAME~ has already discovered that:
@@ -110,7 +111,8 @@ function body(by: Being, corpse: Thing, points: number): void {
 
 function person(by: Being, them: Being, points: number): void {
   if (points < 36) return by.tellCliloc(501003); // You notice nothing unusual.
-  if (!by.checkSkill('Forensic Evaluation', between(points, 36, 100))) return by.tellCliloc(501001); // You cannot determine anything useful.
+  if (!by.checkSkill('Forensic Evaluation', between(points, 36, 100), them))
+    return by.tellCliloc(501001); // You cannot determine anything useful.
   const guild = them.isPlayer
     ? by.engine.service<{ guildOf(who: Being): string | undefined }>('npc-guilds')?.guildOf(them)
     : undefined;
@@ -119,7 +121,8 @@ function person(by: Being, them: Being, points: number): void {
 
 function chest(by: Being, box: Thing, points: number): void {
   if (points < 41) return by.tellCliloc(501003); // You notice nothing unusual.
-  if (!by.checkSkill('Forensic Evaluation', between(points, 41, 100))) return by.tellCliloc(501001); // You cannot determine anything useful.
+  if (!by.checkSkill('Forensic Evaluation', between(points, 41, 100), box))
+    return by.tellCliloc(501001); // You cannot determine anything useful.
   const picker = box.data['pickedBy'] as { serial: number; name: string } | undefined;
   if (picker)
     by.tellCliloc(1042749, undefined, {

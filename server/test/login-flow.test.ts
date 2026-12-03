@@ -80,6 +80,9 @@ describe('login flow', () => {
     await game.expect(0xbf);
     const welcome = (await game.expect(0x1c)).packet;
     assert.match(welcome.toString('latin1'), /Welcome to UOJS, Tester\./);
+    // A new character is young, and told for how long, once in the world.
+    const young = (await game.expect(0x1c)).packet;
+    assert.match(young.toString('latin1'), /young player for 40 more hours\./);
 
     game.send(new PacketWriter(0x73, 2).u8(9).finish());
     assert.equal((await game.expect(0x73)).reader.u8(), 9);

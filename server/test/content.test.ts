@@ -251,6 +251,7 @@ describe('extracted content', () => {
         graphic: PLATE_CHEST,
         alsoGraphics: [0x1416],
         group: 'Platemail',
+        groupCliloc: 1111704,
         skill: [75, 125],
         needs: [{ label: 'iron ingot', graphics: [0x1bf2, 0x1bef], amount: 25 }],
         recipe: 300,
@@ -262,6 +263,7 @@ describe('extracted content', () => {
         label: 'a fine arrow',
         graphic: 0x0f3f,
         group: 'Ammunition',
+        groupCliloc: 1044565,
         skill: [0, 40],
         needs: [
           { label: 'shaft', graphics: [0x1bd4], amount: 1 },

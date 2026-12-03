@@ -580,34 +580,41 @@ export function checkWindow(drawn: Drawn, options: CheckOptions = {}): Finding[]
 
   // Buttons given the same number: the server knows one of them by it. Those numbered 0 close the
   // window, as a right-click does (the client answers 0 for both): any number of them mean the same.
-  // A button given no number takes the lowest not yet given, in the order drawn, so one numbered
-  // after it by `id` may be given the number it took.
+  // As the server numbers them: every number a button says for itself is set aside first, wherever
+  // it is drawn, and each button given no number takes the lowest neither said nor yet given. So
+  // only two buttons saying the same number can share one.
   {
-    const ids = new Map<number, { button: Placed; said: boolean }>();
+    const saidOf = (p: Placed): number | undefined => {
+      const given = (p.part as { id?: number }).id;
+      return given !== undefined && Number.isInteger(given) && given >= 0 && given <= 0x7fffffff
+        ? given
+        : undefined;
+    };
+    const saidIds = new Set<number>();
     for (const p of parts) {
       if (p.kind !== 'button') continue;
-      const given = (p.part as { id?: number }).id;
-      const said =
-        given !== undefined && Number.isInteger(given) && given >= 0 && given <= 0x7fffffff;
+      const given = saidOf(p);
+      if (given !== undefined) saidIds.add(given);
+    }
+    const ids = new Map<number, { button: Placed }>();
+    for (const p of parts) {
+      if (p.kind !== 'button') continue;
+      const given = saidOf(p);
       let id = 1;
-      if (said) id = given;
-      else while (ids.has(id)) id++;
+      if (given !== undefined) id = given;
+      else while (ids.has(id) || saidIds.has(id)) id++;
       if (id === 0) continue;
       const first = ids.get(id);
       if (!first) {
-        ids.set(id, { button: p, said });
+        ids.set(id, { button: p });
         continue;
       }
       found(
         {
           rule: 'duplicate-id',
           severity: 'error',
-          message: first.said
-            ? `Two buttons are numbered ${id}: pressed, either answers as the last of them.`
-            : `A button is numbered ${id}, the number a button before it with no \`id\` was given (the lowest not yet given): pressed, either answers as the last of them.`,
-          hint: first.said
-            ? 'Give each its own `id`, or none (the lowest not yet given).'
-            : 'Give every button its own `id`, or draw those with one first.',
+          message: `Two buttons are numbered ${id}: pressed, either answers as the last of them.`,
+          hint: 'Give each its own `id`, or none (the lowest not said and not yet given).',
           other: first.button.index,
         },
         p,

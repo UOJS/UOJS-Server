@@ -12,6 +12,7 @@ import {
   random,
   sayCliloc,
 } from './_peerless.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Lady Melisande, the peerless master of the Blighted Grove, from Mondain's
@@ -72,7 +73,7 @@ export default creature('lady melisande', {
   treasureLevel: 5,
   sound: 451,
   abilities: [castsSpells()],
-  loot: [...lootPack('super boss', 8), { item: 'pet parrot', chance: 0.1 }],
+  loot: [arcanistScrolls(0, 1), ...lootPack('super boss', 8), { item: 'pet parrot', chance: 0.1 }],
   onSpawn(self) {
     self.after(1, () => {
       for (const [x, y, z] of [

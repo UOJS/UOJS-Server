@@ -190,6 +190,16 @@ export default system(
       everyone(ChatCommand.removeChannel, name);
       shard.emit('removed', { channel: name });
     }
+    // A player's channel goes when its last user leaves; nobody is left to leave one after a restart, so those empty go now.
+    for (const channel of channelList())
+      if (!channel.always && membersOf(channel.name).length === 0) removeChannel(channel.name);
+
+    /** A channel's name as it may be: no control characters, nor the quotes and braces that frame names in the chat's packets. */
+    const cleanName = (name: string): string =>
+      name
+        .replace(/[\u0000-\u001f\u007f"{}]/g, '')
+        .trim()
+        .slice(0, 40);
 
     /** Someone joins a channel. */
     function join(who: Being, name: string): void {
@@ -226,7 +236,7 @@ export default system(
 
     /** Someone makes a channel and joins it. */
     function createAndJoin(who: Being, name: string): void {
-      const wanted = name.trim().slice(0, 40);
+      const wanted = cleanName(name);
       if (!wanted) return;
       if (use<EndlessAccounts>('endless-accounts')?.isEndless(who) === true)
         return join(who, wanted);
@@ -329,10 +339,7 @@ export default system(
           .filter((who) => channelOf(who) === null)
           .map((who) => ({ serial: who.serial, name: who.name })),
       create(name: string, always: boolean) {
-        const wanted = name
-          .replace(/[\u0000-\u001f\u007f"{}]/g, '')
-          .trim()
-          .slice(0, 40);
+        const wanted = cleanName(name);
         if (!wanted) return 'Name the channel.';
         if (findChannel(wanted) && !always) return 'There is already a channel of that name.';
         addChannel(wanted, always);

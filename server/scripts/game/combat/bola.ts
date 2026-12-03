@@ -1,4 +1,5 @@
 import { item, type Being, type Thing } from '@uojs/server/scripting';
+import { propertyOf } from '../items/_properties.ts';
 
 /**
  * The bola, from Age of Shadows on: the bola and the dismount came with that
@@ -13,7 +14,11 @@ import { item, type Being, type Thing } from '@uojs/server/scripting';
  * dragoons keep their seats (1042047). The thrower may not throw another, nor
  * mount, for ten seconds (1049624). Not from a mount (1042053), not at
  * oneself (1005576), not at what is not riding (1049628), and not at whom the
- * law forbids harming. A throw always lands, as before Time of Legends.
+ * law forbids harming. Before Time of Legends a throw always lands. From it
+ * the thrower's Hit Chance Increase meets twice the target's Defense Chance
+ * Increase (each a point more, the defence held at forty-five): even, half
+ * the throws land; one that would land may still be parried, as a blow is,
+ * and one that misses is seen to (*miss*).
  * From Mondain's Legacy on one in an animal form may be thrown at too, and
  * is knocked out of it and dazed the same; from Stygian Abyss a gargoyle in
  * the air is brought down (unless over a flight path), and does not throw
@@ -25,7 +30,8 @@ const BOLA = 0x26ac;
 const LOCK_SECONDS = 10;
 const THROW_SECONDS = 3;
 const RANGE = 15;
-const UNSEATABLE = new Set(['neira', 'chaosdragoon', 'chaosdragoonelite']);
+/** Riders no bola unseats, by kind: Neira and the chaos dragoons. */
+const UNSEATABLE = new Set(['neira', 'chaos dragoon', 'chaos dragoon elite']);
 
 interface Mounts {
   isMounted(who: Being): boolean;
@@ -59,9 +65,26 @@ function finish(by: Being, to: Being, bola: Thing): void {
   by.engine.shoot(by, to, BOLA);
   by.engine.leaveOnGround(BOLA, { map: to.map, x: to.x, y: to.y, z: to.z });
   if (UNSEATABLE.has(to.kind)) return by.tellCliloc(1042047, to); // You fail to knock the rider from its mount.
+  if (!lands(by, to)) return;
   to.damage(10 + Math.floor(Math.random() * 11), by);
   to.tellCliloc(1049623, to, { args: by.name }); // You have been knocked off of your mount by ~1_NAME~!
   mountsOf(by)?.dismount(to, { dazedSeconds: 10 });
+}
+
+/** Whether a throw lands: always before Time of Legends; from it, by Hit Chance against Defense Chance, and then past a parry. */
+function lands(by: Being, to: Being): boolean {
+  if (!by.engine.era.atLeast('tol')) return true;
+  const attack = propertyOf(by, 'hitChance') + 1;
+  const defend = Math.min(45, propertyOf(to, 'defendChance')) + 1;
+  if (Math.random() >= attack / (Math.max(1, defend) * 2)) {
+    to.emote('miss');
+    return false;
+  }
+  if (by.engine.service<{ parries?(who: Being): boolean }>('combat-rules')?.parries?.(to)) {
+    by.engine.glow(to, 0x37b9, 10, 16, 0, true);
+    return false;
+  }
+  return true;
 }
 
 function directionTo(from: Being, to: Being): number {

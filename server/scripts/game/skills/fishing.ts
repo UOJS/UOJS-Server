@@ -117,6 +117,8 @@ const FISH = [0x09cc, 0x09cd, 0x09ce, 0x09cf];
 const random = (n: number): number => Math.floor(Math.random() * n);
 const pick = <T>(list: readonly T[]): T => list[random(list.length)]!;
 
+/** What comes up when nothing does: the fisher is told they caught nothing, and the water keeps its fish. */
+const NOTHING = 'nothing';
 /** What may come up in place of a fish: who may (by skill), how often (from one point of skill to another), and whether only in deep water. */
 const MUTATIONS: readonly {
   needs: number;
@@ -143,6 +145,8 @@ const MUTATIONS: readonly {
     deep: false,
     what: ['boots', 'shoes', 'sandals', 'thigh boots'],
   },
+  // And last, nothing at all, though the skill held: half the time at no skill, a quarter at grandmaster.
+  { needs: 0, low: 200, high: -200, deep: false, what: [NOTHING] },
 ];
 const FOOTWEAR: Readonly<Record<string, number>> = {
   boots: 0x170b,
@@ -475,7 +479,7 @@ export default system(
       const bank = bankAt(at);
       const wreck = sosNear(by);
       if (bank.left <= 0 && !wreck) return by.tellCliloc(503172);
-      // A quest may want what is fished up in place of a fish: the Collector's rainbow pearls (Fishing.SpecialHarvest).
+      // A quest may want what is fished up in place of a fish: the Collector's rainbow pearls.
       if (use<Quests>('quests')?.gather(by, { what: 'fish', at })) return;
       // And Stygian Abyss's Underworld quests' red herring and mud puppy (game/quests/sa-quests.ts).
       if (
@@ -528,6 +532,10 @@ export default system(
       const rare = RARE_FISH.find((fish) => fish.key === special);
       if (rare) return giveRare(by, rare, at);
       const what = mutation(by, at, state?.hook === 'junk proof');
+      if (what === NOTHING) {
+        bank.left++;
+        return by.tellCliloc(503171); // You fish a while, but fail to catch anything.
+      }
       if (
         what === 'special fishing net' ||
         what === 'treasure map' ||
@@ -727,7 +735,7 @@ export default system(
      * From Endless Journey (Publish 106), an ancient SOS's wreck has a name,
      * which what is recovered from it takes ("Ancient SoS chests take the
      * shipwreck's name, as other salvage does"): one of the eighteen ships
-     * the reference servers name, kept on the SOS.
+     * a shipwreck may be, kept on the SOS.
      */
     function wreckOf(sos: Thing): string | undefined {
       if (!engine.era.atLeast('ej') || Number(sos.data['level'] ?? 1) < 4) return undefined;
@@ -740,8 +748,8 @@ export default system(
     /**
      * The chest a wreck comes up in. From Endless Journey (Publish 106: "Level 1 gives a Rusty Chest,
      * Level 2 a Legacy Wood/Metal Chest, Level 3 a Gold Chest", an ancient one "a Legacy White Wood/Metal
-     * Chest or a Barnacle Encrusted Chest", a third of the time the barnacled one, as the reference servers
-     * have it); before it a wooden or metal chest.
+     * Chest or a Barnacle Encrusted Chest", a third of the time the barnacled one); before it a wooden or metal
+     * chest.
      */
     function wreckChest(level: number): number {
       const legacy = Math.random() < 0.5 ? 0x0e41 : 0x0e43;
@@ -914,6 +922,8 @@ export default system(
                   ...placeNear(),
                   z: spot.z ?? -5,
                 });
+                // Whoever raised it may be given one of its artifacts as it dies (monsters/sea/_sea-creatures.ts).
+                if (leviathan) leviathan.data['fisher'] = by.serial;
                 if (leviathan && !by.dead && !by.gone) leviathan.attack(by);
               }
             }
@@ -923,8 +933,11 @@ export default system(
               const kind = pick(['sea serpent', 'deep sea serpent', 'water elemental', 'kraken']);
               const spawn = atSea(kind, { map: at.map, ...placeNear(), z: spot.z ?? -5 });
               if (!spawn) continue;
+              // A kraken may carry a bottle, whose message is of the facet the net was cast on.
               if (kind === 'kraken' && Math.random() > 0.35)
-                spawn.pack?.add('message in a bottle', 1);
+                spawn.pack
+                  ?.add('message in a bottle', 1)
+                  ?.set('facet', at.map === FELUCCA ? FELUCCA : TRAMMEL);
               if (!by.dead && !by.gone) spawn.attack(by);
             }
             net.remove();

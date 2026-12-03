@@ -114,6 +114,11 @@ describe("Endless Journey's 22nd to 24th anniversary gifts", () => {
     assert.equal(bag.hue, 1286);
     const portraits = bag.contents().filter((one) => one.kind === 'copper portrait');
     assert.equal(portraits.length, 2);
+    assert.deepEqual(
+      portraits.map((one) => one.graphic).sort(),
+      [0xa3e0, 0xa3e3],
+      'the two portraits, each its own',
+    );
     assert.ok(portraits.every((one) => typeof one.data['giftName'] === 'string'));
     assert.ok(portraits.every((one) => one.data['antique'] !== true));
     const antique = withLuck(0.05, () => redeem(w, m, 22, 'copper wings'));

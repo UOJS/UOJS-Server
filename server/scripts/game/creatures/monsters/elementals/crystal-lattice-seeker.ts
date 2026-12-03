@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * Crystal Lattice Seeker, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -34,6 +35,7 @@ export default creature('crystal lattice seeker', {
   sounds: { idle: 0x2fa, anger: 0x2f8, attack: 0x2f6, hurt: 0x2f9, death: 0x2f7 },
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(0, 2),
     ...lootPack('filthy rich', 4),
     ...lootPack('gems'),
     ...lootPack('high scrolls', 2),

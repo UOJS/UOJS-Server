@@ -1,7 +1,10 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { changeling } from './_changelings.ts';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A changeling, from Mondain's Legacy on. Goes for people on sight, casts spells.
+ * Fighting a player, it may take their shape and a likeness of what they wear (_changelings.ts).
  * It carries thirty-five arrows, twenty-five bolts and two of one gem.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
@@ -36,6 +39,7 @@ export default creature('changeling', {
   sounds: { idle: 0x470, anger: 0x46e, attack: 0x46d, hurt: 0x471, death: 0x46f },
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('rich', 3),
     ...lootPack('low scrolls'),
     ...lootPack('medium scrolls'),
@@ -43,4 +47,5 @@ export default creature('changeling', {
     { item: 'bolt', amount: 25 },
     { ...lootPack('gems')[0]!, amount: 2 },
   ],
+  ...changeling,
 });

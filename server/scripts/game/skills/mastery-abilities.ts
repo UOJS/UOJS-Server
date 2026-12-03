@@ -2,6 +2,7 @@ import {
   system,
   type Being,
   type Creature,
+  type ResistKind,
   type Spot,
   type Thing,
   type Weapon,
@@ -79,12 +80,16 @@ import type { Barding } from './barding.ts';
  *   twelve tiles who does not resist it, energy resistance less by a twelfth
  *   of Evaluating Intelligence, and every three seconds energy harm of
  *   Magery and Evaluating Intelligence (learnt) times eight tenths of the
- *   level, over 2.5 on a creature and 5.15 on a player, with no Spell Damage
- *   Increase. The mage is held to the spot: a step, or any harm, ends it.
+ *   level, over 2.5 on a creature and 5.15 on a player, raised by Spell
+ *   Damage Increase (held between players as any spell's). The mage is held
+ *   to the spot: a step, or any harm, ends it.
  * - Ethereal Burst (Magery, no mana): all of one's mana back at once; not
  *   again for two hours, an hour from a hundred and thirty minutes from a
  *   hundred and twenty of Magery and Evaluating Intelligence over 2.1 and
- *   two for each level.
+ *   two for each level. Endless Journey has the live game's later rework:
+ *   six tenths of Magery and four of Evaluating Intelligence, times the
+ *   level over three, of mana back (no more than one's most), and not again
+ *   for six hours, four at the second level and two at the third.
  * - Nether Blast (Mysticism, 40 mana, two seconds from Publish 96): five
  *   pieces of a field laid a quarter second apart from the mystic toward the
  *   spot, lasting a second and a fortieth of twice Mysticism and the better
@@ -133,8 +138,8 @@ import type { Barding } from './barding.ts';
  * - Holy Fist (Chivalry, 50 mana from Publish 96, 100 tithing points, two
  *   and a half seconds): energy harm of Chivalry, the best weapon skill and
  *   forty a level over three, a thousandth of karma and up to five, half as
- *   much again on the undead, raised by Spell Damage Increase and held to
- *   thirty-five on a player (Publish 92); unless resisted, the target walks
+ *   much again on the undead, held to thirty-five on a player (Publish 92)
+ *   and then raised by Spell Damage Increase; unless resisted, the target walks
  *   for a sixtieth of that many seconds.
  * - Shadow (Ninjitsu, 10 mana, 4 every two seconds, a toggle): for
  *   (Ninjitsu, Stealth and forty a level, over three) over 3.4 seconds the
@@ -342,7 +347,12 @@ export const trainingSheet = (offered: readonly (typeof TRAININGS)[number][]): S
   selectList<Training>({
     look: 'training',
     title: 1156113, // Select Training
-    entries: offered.map((one) => ({ value: one.key, cliloc: one.cliloc })),
+    // Each training keeps its own button number, 1 to 4 in this order, whichever are offered.
+    entries: offered.map((one) => ({
+      value: one.key,
+      cliloc: one.cliloc,
+      id: TRAININGS.findIndex((training) => training.key === one.key) + 1,
+    })),
   });
 
 previews(
@@ -473,6 +483,23 @@ export default system(
     onGearChange,
   }) => {
     const now = (): number => engine.now();
+    /** Where someone keeps the names of the resistance changes these abilities laid on them, so that reading the scripts again can take them off. */
+    const RESIST_MODS = 'mastery resist mods';
+    /** Lays a resistance change on someone (Death Ray's, Onslaught's, Injected Strike's), or takes it off, noting it with them. */
+    function layResist(
+      on: Being,
+      key: string,
+      change: Partial<Record<ResistKind, number>> | undefined,
+    ): void {
+      on.setResistMod(key, change);
+      const kept = new Set(
+        Array.isArray(on.data[RESIST_MODS]) ? (on.data[RESIST_MODS] as string[]) : [],
+      );
+      if (change) kept.add(key);
+      else kept.delete(key);
+      if (kept.size > 0) on.data[RESIST_MODS] = [...kept];
+      else delete on.data[RESIST_MODS];
+    }
     const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
     const art = (): Masteries | undefined => use<Masteries>('masteries');
     const combat = (): Combat | undefined => use<Combat>('combat');
@@ -505,7 +532,8 @@ export default system(
     /** The better of Focus and Imbuing, which raises a mystic's abilities. */
     const boost = (who: Being): number => Math.max(who.skill('Focus'), who.skill('Imbuing'));
     const kindOf = (who: Being): string => (who.kind ?? '').toLowerCase().replace(/[^a-z]/g, '');
-    const undead = (who: Being): boolean => !who.isPlayer && slays('silver', kindOf(who));
+    const undead = (who: Being): boolean =>
+      !who.isPlayer && slays('silver', kindOf(who), (era) => engine.era.atLeast(era));
     const here = (who: Being): Spot => ({ map: who.map, x: who.x, y: who.y, z: who.z });
     const thrown = (weapon: Weapon): boolean =>
       use<{ thrown(weapon: Weapon): boolean }>('throwing')?.thrown(weapon) ?? false;
@@ -959,7 +987,7 @@ export default system(
         ((caster.baseSkill('Magery') + caster.baseSkill('Evaluating Intelligence')) * level * 0.8) /
         (on.isPlayer ? 5.15 : 2.5);
       const malus = Math.trunc(caster.skill('Evaluating Intelligence') / 12);
-      target.setResistMod(`death ray ${caster.serial}`, { energy: -malus });
+      layResist(target, `death ray ${caster.serial}`, { energy: -malus });
       show(caster, 'death ray', [Math.trunc(harmOf(target)), target.name]);
       show(target, 'death ray debuff', [malus]);
       start(caster, DEATH_RAY, {
@@ -975,12 +1003,21 @@ export default system(
           if (!on) return;
           if (by.x !== going.extra['x'] || by.y !== going.extra['y']) return end(going, 1155793); // This action disturbs the focus necessary to keep your death ray active and it dissipates.
           engine.glow(on, 0x374a, 1, 15, 0);
-          spell(() => combat()?.harm(on, Math.max(1, Math.trunc(harmOf(on))), { energy: 100 }, by));
+          // Spell Damage Increase raises it, as any spell's harm.
+          const sdi = spellDamageAgainst(
+            engine.era,
+            by,
+            on,
+            'Magery',
+            propertyOf(by, 'spellDamage'),
+          );
+          const harm = Math.trunc((harmOf(on) * (100 + sdi)) / 100);
+          spell(() => combat()?.harm(on, Math.max(1, harm), { energy: 100 }, by));
         },
         ended: (going) => {
           const on = going.target !== undefined ? shard.being(going.target) : undefined;
           if (on) {
-            on.setResistMod(`death ray ${going.caster}`, undefined);
+            layResist(on, `death ray ${going.caster}`, undefined);
             hide(on, 'death ray debuff');
           }
           const by = shard.being(going.caster);
@@ -990,14 +1027,32 @@ export default system(
     }
 
     function etherealBurst(caster: Being): void {
+      const level = levelOf(caster, 'Magery');
+      if (engine.era.atLeast('ej')) {
+        // The later rework: mana by the skills and the level, and a wait by the level.
+        const mana = Math.min(
+          caster.manaMax,
+          Math.trunc(
+            ((caster.skill('Magery') * 0.6 + caster.skill('Evaluating Intelligence') * 0.4) *
+              level) /
+              3,
+          ),
+        );
+        caster.setMana(Math.min(caster.manaMax, caster.mana + mana));
+        setWait(caster, ETHEREAL_BURST, (level >= 3 ? 120 : level === 2 ? 240 : 360) * 60);
+        caster.sound(0x102);
+        engine.glow(caster, 0x376a, 35, 90, 0);
+        caster.tellCliloc(1155791); // You feel rejuvenated!
+        announce(caster, 'Ethereal Burst', false);
+        return;
+      }
       caster.setMana(caster.manaMax);
       const skill =
-        (caster.skill('Magery') + caster.skill('Evaluating Intelligence')) / 2.1 +
-        levelOf(caster, 'Magery') * 2;
+        (caster.skill('Magery') + caster.skill('Evaluating Intelligence')) / 2.1 + level * 2;
       setWait(caster, ETHEREAL_BURST, (skill >= 120 ? 30 : skill >= 100 ? 60 : 120) * 60);
       caster.sound(0x102);
       engine.glow(caster, 0x376a, 35, 90, 0);
-      caster.tellCliloc(1155789); // You feel completely rejuvinated!
+      caster.tellCliloc(1155789); // You feel completely rejuvenated!
       announce(caster, 'Ethereal Burst', false);
     }
 
@@ -1349,6 +1404,8 @@ export default system(
       const skill = sum(caster, 'Chivalry', best(caster));
       let harm = skill + karmaOf(caster) / 1000 + random(0, 5);
       if (undead(target)) harm *= 1.5;
+      // Held to thirty-five on a player (Publish 92), before Spell Damage Increase raises it.
+      else if (target.isPlayer) harm = Math.min(35, harm);
       const sdi = spellDamageAgainst(
         engine.era,
         caster,
@@ -1357,8 +1414,6 @@ export default system(
         propertyOf(caster, 'spellDamage'),
       );
       harm = (harm * (100 + sdi)) / 100;
-      // Held to thirty-five on a player (Publish 92).
-      if (target.isPlayer) harm = Math.min(35, harm);
       engine.fly(caster, target, 0x9bb5, 7, 0x5ce);
       combat()?.harm(target, Math.max(1, Math.trunc(harm)), { energy: 100 }, caster);
       if (target.dead || resists(caster, target, 'Chivalry')) return;
@@ -1881,10 +1936,10 @@ export default system(
       if (caster.weapon.ranged) malus /= 2;
       malus = Math.trunc(malus);
       const key = `injected strike ${caster.serial}`;
-      foe.setResistMod(key, { poison: -malus });
+      layResist(foe, key, { poison: -malus });
       show(foe, 'injected strike debuff', [malus, caster.name], 7);
       after(7, () => {
-        if (!foe.gone) foe.setResistMod(key, undefined);
+        if (!foe.gone) layResist(foe, key, undefined);
       });
       end(going);
     }
@@ -2182,13 +2237,13 @@ export default system(
       if (foe.isPlayer) amount = Math.trunc(amount / 2);
       const seconds = levelOf(attacker, 'Swordsmanship') * 2 + 1;
       const key = `onslaught ${attacker.serial}`;
-      foe.setResistMod(key, { [kind]: -amount });
+      layResist(foe, key, { [kind]: -amount });
       attacker.tell('You deliver an onslaught of sword strikes!'); // 1156008
       show(foe, 'onslaught', [amount, kind], seconds);
       engine.glow(foe, 0x37b9, 10, 5, 0);
       onslaughts.set(attacker.serial, foe.serial);
       after(seconds, () => {
-        if (!foe.gone) foe.setResistMod(key, undefined);
+        if (!foe.gone) layResist(foe, key, undefined);
         if (onslaughts.get(attacker.serial) === foe.serial) onslaughts.delete(attacker.serial);
       });
     }
@@ -2497,16 +2552,32 @@ export default system(
       for (const key of [...waits.keys()]) if (key.startsWith(`${serial} `)) waits.delete(key);
     });
 
-    // What abilities laid was taken down with the scripts: take it off.
-    for (const who of shard.players()) {
+    // What abilities laid was taken down with the scripts: take it off, the players' and the creatures' (a pet's
+    // consumed damage, a foe's stagger), and the resistance changes laid on anyone.
+    for (const who of [...shard.players(), ...engine.creatures()]) {
       let body = false;
-      for (const key of ['playing the odds', 'focused eye', 'called shot', 'stagger', 'rampage'])
+      for (const key of [
+        'playing the odds',
+        'focused eye',
+        'called shot',
+        'stagger',
+        'rampage',
+        'consume damage',
+      ]) {
+        if (!(`laid ${key}` in who.data)) continue;
         delete who.data[`laid ${key}`];
+        body = true;
+      }
       if ('laid toughness' in who.data) {
         delete who.data['laid toughness'];
         body = true;
       }
-      who.setSkillMod('mystic weapon', 'Mysticism', undefined);
+      const mods = who.data[RESIST_MODS];
+      if (Array.isArray(mods)) {
+        for (const key of mods) if (typeof key === 'string') who.setResistMod(key, undefined);
+        delete who.data[RESIST_MODS];
+      }
+      if (who.isPlayer) who.setSkillMod('mystic weapon', 'Mysticism', undefined);
       if (body) refreshBody(who);
     }
 

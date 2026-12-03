@@ -24,7 +24,13 @@ export default skill('Item Identification', {
         const being = picked?.being;
         if (!thing && !being) return by.tellCliloc(500353); // You are not certain...
         const aos = by.engine.era.atLeast('aos');
-        if (!by.checkSkill('Item Identification', by.skill('Item Identification') / 100))
+        if (
+          !by.checkSkill(
+            'Item Identification',
+            by.skill('Item Identification') / 100,
+            thing ?? being,
+          )
+        )
           return by.tellCliloc(aos ? 1041352 : 500353); // You have no idea how much it might be worth. / You are not certain...
         if (being) return by.tellCliloc(1041349, undefined, { args: `  ${being.name}` }); // It appears to be:
         if (!thing) return;

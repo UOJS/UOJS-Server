@@ -37,6 +37,8 @@ import { runicFletcherKind, runicSawKind } from '../crafting/_materials.ts';
  * A fletcher's satchel holds besides, one time in a hundred, runic fletcher's
  * tools, and a carpenter's a runic dovetail saw: of oak (45 uses), ash (35),
  * yew (25) or heartwood (15), each as likely (game/crafting/runic-tools.ts).
+ * From High Seas one time in two hundred, the rarer woods rarer: heartwood
+ * one in ten thousand, yew four, ash twenty and oak twenty-five.
  */
 
 interface MagicItems {
@@ -144,6 +146,27 @@ const RUNIC_WOODS: readonly (readonly [string, number])[] = [
   ['yew', 25],
   ['heartwood', 15],
 ];
+/**
+ * The runic tool a woodworker's satchel holds, if any, by a roll from 0 to 1: before High Seas one
+ * in a hundred, of any wood alike (`pick`, 0 to 1, chooses it); from High Seas one in two hundred,
+ * the rarer the wood the less often: heartwood one in ten thousand, yew four, ash twenty, oak
+ * twenty-five.
+ */
+export function runicWood(
+  roll: number,
+  highSeas: boolean,
+  pick: number,
+): readonly [wood: string, uses: number] | undefined {
+  if (!highSeas)
+    return roll <= 0.01
+      ? RUNIC_WOODS[Math.min(RUNIC_WOODS.length - 1, Math.floor(pick * RUNIC_WOODS.length))]
+      : undefined;
+  if (roll <= 0.0001) return RUNIC_WOODS[3];
+  if (roll <= 0.0005) return RUNIC_WOODS[2];
+  if (roll <= 0.0025) return RUNIC_WOODS[1];
+  if (roll <= 0.005) return RUNIC_WOODS[0];
+  return undefined;
+}
 
 /** A craftsman's satchel, of the sort of thing its trade's own is, with by chance a recipe scroll of its trade. */
 const satchel = (kind: string, trade: 'weapon' | 'ranged' | 'armour'): ItemScript => ({
@@ -187,8 +210,11 @@ const satchel = (kind: string, trade: 'weapon' | 'ranged' | 'armour'): ItemScrip
         : kind === 'carpenters craftsman satchel'
           ? runicSawKind
           : undefined;
-    if (runic && Math.random() <= 0.01) {
-      const [wood, uses] = RUNIC_WOODS[random(RUNIC_WOODS.length)]!;
+    const runicOf = runic
+      ? runicWood(Math.random(), made.engine.era.atLeast('hs'), Math.random())
+      : undefined;
+    if (runic && runicOf) {
+      const [wood, uses] = runicOf;
       made.add(runic(wood))?.set('uses', uses);
     }
     if (kind === 'carpenters craftsman satchel' && Math.random() <= 0.005)

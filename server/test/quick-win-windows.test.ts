@@ -168,11 +168,13 @@ describe("the first wave's classic windows, as the game sends them", () => {
     const insurance = service<{
       selfMenu(who: Being): { cliloc: number; run(): void }[];
     }>('insurance');
+    // From Stygian Abyss, one's own menu opens the insurance window, whose auto-renew button asks.
     insurance
       .selfMenu(being(pat))
-      .find((one) => one.cliloc === 3006202)
+      .find((one) => one.cliloc === 1114299)
       ?.run();
-    press(pat, 2);
+    press(pat, 1); // auto-renew
+    press(pat, 1); // DISABLE IT
     assert.equal(being(pat).saved['autoRenewInsurance'], undefined);
     assert.ok(s.clilocs(pat).includes(1061075));
   });

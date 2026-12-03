@@ -466,12 +466,16 @@ function statsSheet(view: StatsView): Sheet<'back' | 'open'> {
   return label(sheet, 442, 412, view.open ? 1149594 : 1149595, 130); // OPEN STATS (ON) / (OFF)
 }
 
-/** Arena Menu - Survival or Team Rankings: ten about the one looking (their own lit), and the other kind's. */
+type RankingsPress = 'top' | 'mine' | 'view' | 'next' | 'previous' | 'back';
+/** Arena Menu - Survival or Team Rankings: ten to a page (the one looking lit), the pages turned by the arrows, and the other kind's. */
 function rankingsSheet(view: {
   mode: Mode;
   rows: readonly { rank: number; name: string; rating: number; mine: boolean }[];
-}): Sheet<'top' | 'mine' | 'view' | 'back'> {
-  const sheet = arenaSheet<'top' | 'mine' | 'view' | 'back'>(MENU, 520, 395);
+  /** Whether there is a page before this one, and one after. */
+  previous?: boolean;
+  next?: boolean;
+}): Sheet<RankingsPress> {
+  const sheet = arenaSheet<RankingsPress>(MENU, 520, 395);
   const team = view.mode === 'team';
   box(sheet, 8, 8, 504, 25);
   label(sheet, 12, 12, team ? 1150130 : 1150131, 500); // Arena Menu - Survival Rankings : Team Rankings
@@ -493,6 +497,8 @@ function rankingsSheet(view: {
       .text(60, y, one.name, hue)
       .text(435, y, String(one.rating), hue);
   });
+  if (view.next) sheet.button(462, 367, 'next', [4005, 4007], { id: 4 });
+  if (view.previous) sheet.button(428, 367, 'previous', [4014, 4016], { id: 5 });
   sheet.button(8, 367, 'back', [4014, 4016], { id: 99 });
   return label(sheet, 45, 367, 1150154, 100); // BACK
 }
@@ -600,6 +606,7 @@ previews(
             rating: 10200 - i * 40,
             mine: i === 3,
           })),
+          next: true,
         }),
       leads: { view: 'survival rankings' },
     },
@@ -1266,20 +1273,29 @@ export default system(
         }))
         .sort((a, b) => b.rating - a.rating);
 
-    function rankingsMenu(who: Being, arena: ArenaDefinition, mode: Mode): void {
+    /** The rankings, ten to a page: from the top, the page the one looking is on (MY RANKING), and on or back a page. */
+    function rankingsMenu(who: Being, arena: ArenaDefinition, mode: Mode, page = 0): void {
       const list = ranked(arena, mode);
-      const at = list.findIndex((one) => one.serial === who.serial);
-      const first = at >= 10 ? at - 5 : 0;
+      const pages = Math.max(1, Math.ceil(list.length / 10));
+      const at = Math.max(0, Math.min(page, pages - 1));
+      const first = at * 10;
       const rows = list.slice(first, first + 10).map((one, i) => ({
         rank: first + i + 1,
         name: one.name,
         rating: one.rating,
         mine: one.serial === who.serial,
       }));
-      show(who, rankingsSheet({ mode, rows }), (pressed) => {
+      const sheet = rankingsSheet({ mode, rows, previous: at > 0, next: at < pages - 1 });
+      show(who, sheet, (pressed) => {
         if (pressed === 'view')
           return rankingsMenu(who, arena, mode === 'team' ? 'survival' : 'team');
-        if (pressed === 'top' || pressed === 'mine') return rankingsMenu(who, arena, mode);
+        if (pressed === 'top') return rankingsMenu(who, arena, mode, 0);
+        if (pressed === 'mine') {
+          const mine = ranked(arena, mode).findIndex((one) => one.serial === who.serial);
+          return rankingsMenu(who, arena, mode, mine >= 0 ? Math.floor(mine / 10) : at);
+        }
+        if (pressed === 'next') return rankingsMenu(who, arena, mode, at + 1);
+        if (pressed === 'previous') return rankingsMenu(who, arena, mode, at - 1);
         if (pressed === 'back' && nearStone(who, arena)) stoneMenu(who, arena);
       });
     }

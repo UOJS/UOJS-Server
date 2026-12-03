@@ -33,6 +33,8 @@ export default creature('ensorcled wisp', {
   aggroRange: 0,
   // Blue, as its good overlord is, and yet fought by the evil army with no crime in it.
   notoriety: 'innocent',
+  fame: 8000,
+  karma: 8000,
   initialInnocent: true,
   sound: 466,
   gold: [800, 1000],

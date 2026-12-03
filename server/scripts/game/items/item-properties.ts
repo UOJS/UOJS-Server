@@ -49,7 +49,7 @@ const RESIST_MOST = 30;
  */
 export default system(
   'item-properties',
-  ({ engine, shard, onLogin, onLogout, onGearChange, command, provide, use }) => {
+  ({ engine, shard, onLogin, onLogout, onGearChange, onDeath, command, provide, use }) => {
     /** The skills each being has had raised by what they wear, and by how much now, so a skill no longer raised can be let go. */
     const raised = new Map<number, Map<string, number>>();
     /** From Endless Journey: until when (the game's seconds) a player's skill raised by a thing put on in a fight with players is held back, by person and skill. */
@@ -148,7 +148,9 @@ export default system(
       for (const skill of before.keys())
         if (!skills.has(skill)) who.setSkillMod(`items:${skill}`, skill, undefined);
       for (const [skill, amount] of skills) who.setSkillMod(`items:${skill}`, skill, amount);
-      raised.set(who.serial, skills);
+      // Kept only for whoever has a skill raised, so that the many who have none hold nothing here.
+      if (skills.size > 0) raised.set(who.serial, skills);
+      else raised.delete(who.serial);
 
       // From Mondain's Legacy on an elf sees in the dark as if they wore Night Sight.
       who.setNightSightWorn(
@@ -166,6 +168,14 @@ export default system(
       heldBack.delete(who.serial);
     });
     onGearChange((who) => apply(who, true));
+    // A creature that dies leaves its gear with its body: what its gear raised is let go, and what was kept of it, so that nothing is held for the many that never come back (one that does, a bonded pet, is worked out again as its gear changes).
+    onDeath((victim) => {
+      if (victim.isPlayer) return;
+      for (const skill of raised.get(victim.serial)?.keys() ?? [])
+        victim.setSkillMod(`items:${skill}`, skill, undefined);
+      raised.delete(victim.serial);
+      heldBack.delete(victim.serial);
+    });
 
     /** Whether a property is of the world's era. */
     const current = (info: (typeof PROPERTIES)[number]): boolean =>

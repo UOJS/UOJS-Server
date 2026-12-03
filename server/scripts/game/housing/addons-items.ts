@@ -22,13 +22,13 @@ const addons = (by: Being): Addons | undefined => by.engine.service<Addons>('add
 
 const deeds: ItemKind[] = ADDONS.map((type) =>
   item(type.deed, {
-    // A deed named by the client's words (a collection's reward) is blessed.
+    // A deed named by the client's words (a collection's reward) is blessed, unless its type says not (one a trade makes).
     ...(type.cliloc === undefined
       ? { name: type.name }
       : {
           onCreate: (deed: Thing) => {
             deed.set('cliloc', type.cliloc);
-            deed.set('blessed', true);
+            if (type.blessed !== false) deed.set('blessed', true);
             if (type.hue ?? type.deedHue) deed.setHue((type.hue ?? type.deedHue)!);
           },
         }),

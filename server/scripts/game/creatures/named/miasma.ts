@@ -1,5 +1,6 @@
 import { creature, lootPack } from '@uojs/server/scripting';
 import { setPieceDrop } from '../../items/_item-sets.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Miasma, from Mondain's Legacy on. Goes for people on sight, hunts with its pack (arachnid).
@@ -35,7 +36,7 @@ export default creature('miasma', {
   carves: { meat: 1 },
   sound: 397,
   pack: 'arachnid',
-  loot: [...lootPack('ultra rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2)],
   // One time in 40, one of 18 pieces of the item sets in its body.
   onDeath: setPieceDrop(0.025, [
     'myrmidon gloves',

@@ -58,4 +58,6 @@ export default creature('juka lord', {
     ];
     self.say(`${by.name}!!  ${taunts[roll(0, taunts.length - 1)]}`);
   },
+  // The juka and meer came with Lord Blackthorn's Revenge (2002): the scenario that heralded it, then the expansion.
+  since: 'lbr',
 });

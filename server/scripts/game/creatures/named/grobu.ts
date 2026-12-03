@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Grobu, from Mondain's Legacy on. Fights only when it is attacked, hunts with its pack (bear), runs when badly hurt.
@@ -34,5 +35,5 @@ export default creature('grobu', {
   carves: { meat: 1, hides: 12 },
   sound: 163,
   pack: 'bear',
-  loot: [...lootPack('filthy rich', 2), { item: 'grobus fur' }],
+  loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich', 2), { item: 'grobus fur' }],
 });

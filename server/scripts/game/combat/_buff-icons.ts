@@ -120,6 +120,8 @@ export const BUFF_ICONS = {
   feint: { icon: 0x437, title: 1151308, secondary: 1151307 },
   /** A Psychic Attack, on the one struck: spell harm less and mana cost more. */
   'psychic attack': { icon: 0x439, title: 1151296, secondary: 1151297 },
+  /** An orange petal eaten: no poison stronger than regular takes hold for five minutes (game/features/plants/index.ts). */
+  'orange petals': { icon: 0x44a, title: 1153785, secondary: 1153814 },
   /** Armour pierced: how much more harm it lets through. */
   'armor pierce': { icon: 0x461, title: 1028860, secondary: 1154367 },
   // Time of Legends' (Publish 90): the Humility Hunt's lowered resistances, a Spirituality shield, and a pet embraced with Humility.

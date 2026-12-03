@@ -114,7 +114,7 @@ export default creature('bake kitsune', {
   since: 'se',
   abilities: [castsSpells(), rage()],
   loot: [...lootPack('filthy rich'), ...lootPack('rich'), ...lootPack('medium scrolls', 2)],
-  // OnCombatantChange: a fight just over, a wild one may take a human shape a while later.
+  // As a fight ends: a wild one may take a human shape a while later.
   onThink(self) {
     const fighting = self.fighting !== undefined;
     if (fighting) self.data[WAS_FIGHTING] = true;

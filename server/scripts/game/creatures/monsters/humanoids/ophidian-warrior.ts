@@ -1,8 +1,10 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { namedFrom } from './_tribal-names.ts';
 
 /**
  * An ophidian warrior. Goes for people on sight.
  * Its body yields 1 meat.
+ * Each is called 'an ophidian warrior' or 'an ophidian enforcer', as the game names them.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -30,4 +32,5 @@ export default creature('ophidian warrior', {
   carves: { meat: 1 },
   sound: 634,
   loot: [...lootPack('meager'), ...lootPack('average'), ...lootPack('gems')],
+  onSpawn: namedFrom(['an ophidian warrior', 'an ophidian enforcer']),
 });

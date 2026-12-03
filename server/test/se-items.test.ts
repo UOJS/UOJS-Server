@@ -74,7 +74,8 @@ async function world(era: EraKey) {
         recipes: [
           ...crafts['Blacksmithy']!.recipes,
           recipe('no dachi', NO_DACHI, 'Bladed', [ingots], { since: 'se' }),
-          recipe('shuriken', SHURIKEN, 'Bladed', [ingots], { since: 'se' }),
+          // The game's 45 to 95: a grandmaster's chance runs past certainty to 1.1, and an exceptional one is 0.65.
+          recipe('shuriken', SHURIKEN, 'Bladed', [ingots], { since: 'se', skill: [45, 95] }),
         ],
       },
       BowFletching: {

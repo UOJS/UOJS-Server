@@ -42,7 +42,8 @@ const LOTUS_WINDOW = windowKind(0x7e3, import.meta.url, 'the Crystal Lotus won')
  *    pedestal offers the challenge ("Color Guard"); accepted, four to seven of
  *    the tiles flash white in turn, and the player steps on them (or touches
  *    them) in that order. A wrong tile ends the round; five rounds matched,
- *    "Give me the lotus" gives it. Its reward: the Chronicle of the Gargoyle
+ *    "Give me the lotus" gives it, and gives another to one who has lost
+ *    theirs (it crumbles in a day, and when dropped). Its reward: the Chronicle of the Gargoyle
  *    Queen, Volume II, and the Ter Mur snowglobe.
  * Linzrom, the Guard Captain, in the palace's throne room, gives the last two
  * to one who has done those:
@@ -1004,14 +1005,18 @@ const ritual = system(
       const said = text.trim().toLowerCase().replace(/[.!]$/, '');
       if (said === 'i seek the lotus') {
         if (!holds(speaker, KEYS.lotus)) return speaker.tellCliloc(1151301); // You marvel at the flashing tiles.
-        if (speaker.saved['ritualLotus'] === true || patternsOf(speaker) >= PATTERNS)
+        // Solved, and no lotus in the pack (none yet, or the one given lost or crumbled): one is to be had.
+        if (patternsOf(speaker) >= PATTERNS) {
+          if (carries(speaker, 'pristine crystal lotus')) return speaker.tellCliloc(1151300); // Complete the puzzle to obtain a Pristine Crystal Lotus.
           return speaker.tellCliloc(1151306); // You may now retrieve a Pristine Crystal Lotus.
+        }
         speaker.tellCliloc(1151300); // Complete the puzzle to obtain a Pristine Crystal Lotus.
         return offerRound(speaker);
       }
       if (said === 'give me the lotus' && holds(speaker, KEYS.lotus)) {
         if (patternsOf(speaker) < PATTERNS) return speaker.tellCliloc(1151303); // You have not completed the puzzle.
-        if (speaker.saved['ritualLotus'] === true) return;
+        // One at a time: another only for one who has lost theirs (it crumbles in a day, and when dropped).
+        if (carries(speaker, 'pristine crystal lotus')) return;
         const lotus =
           speaker.give('pristine crystal lotus', 1) ?? speaker.drop('pristine crystal lotus', 1);
         if (!lotus) return;

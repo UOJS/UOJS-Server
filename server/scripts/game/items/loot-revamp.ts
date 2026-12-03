@@ -129,7 +129,7 @@ export interface LootRevamp {
   weigh(thing: Thing, reforged?: boolean): { weight: number; most: number; power: number };
   /** A thing's name line, where a name of the generator's gives it one. */
   nameLine(thing: Thing): TooltipLine | undefined;
-  /** The lines near the end of a thing's tooltip: how strong it is, and Cursed. */
+  /** The lines near the end of a thing's tooltip: how strong it is. (Cursed is said by the tooltips, after its name.) */
   tailLines(thing: Thing): TooltipLine[];
   state(thing: Thing): LootState | undefined;
   /** Its luck for loot: what is worn and what is laid on them (a whole set's), and on Felucca a thousand more. */
@@ -783,7 +783,6 @@ export default system(
     }
     function tailLines(thing: Thing): TooltipLine[] {
       const lines: TooltipLine[] = [];
-      if (thing.data['cursed'] === true) lines.push({ cliloc: 1049643 }); // cursed
       const power = powerCliloc(Number(thing.data['itemPower'] ?? 0));
       if (power) lines.push({ cliloc: power });
       return lines;

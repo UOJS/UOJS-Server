@@ -221,26 +221,42 @@ export default system(
     // ---- who fought them --------------------------------------------------------------------
 
     const BOSSES = new Set(['osiredon', 'charydbis', 'corgulthesoulbinder']);
-    const harmDone = new Map<number, Map<number, number>>();
+    const HELPER_KINDS = new Set(HELPERS.map((kind) => kind.toLowerCase().replaceAll(' ', '')));
+    /**
+     * The harm each player has done a boss (a pet's counted as its master's), kept with the boss, so that a restart in
+     * the middle of the fight forgets none of it; and apart, what was done to the helpers its altar raised for it.
+     */
+    const HARM = 'harm by players';
+    const HELPER_HARM = 'harm to its helpers';
+    function addHarm(boss: Being, key: string, player: number, amount: number): void {
+      const kept = { ...((boss.data[key] as Record<string, number> | undefined) ?? {}) };
+      kept[player] = (kept[player] ?? 0) + amount;
+      boss.data[key] = kept;
+    }
     onHurt((who, by, amount) => {
-      if (who.isPlayer || !BOSSES.has(who.kind) || amount <= 0) return;
+      if (who.isPlayer || amount <= 0) return;
+      const boss = BOSSES.has(who.kind);
+      if (!boss && !HELPER_KINDS.has(who.kind)) return;
       const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
       if (!player) return;
-      const done = harmDone.get(who.serial) ?? new Map<number, number>();
-      done.set(player.serial, (done.get(player.serial) ?? 0) + amount);
-      harmDone.set(who.serial, done);
+      if (boss) return addHarm(who, HARM, player.serial, amount);
+      // One of the soulbound an altar raised: what it took counts for the boss it was raised with.
+      const altar = [FELUCCA, TRAMMEL]
+        .map(altarOf)
+        .find((one) => one?.boss !== undefined && one.helpers?.includes(who.serial));
+      const raisedWith = altar?.boss !== undefined ? shard.being(altar.boss) : undefined;
+      if (raisedWith) addHarm(raisedWith, HELPER_HARM, player.serial, amount);
     });
-    // What a boss's helpers took from players counts for the boss too.
-    function counted(boss: Being, extra: readonly number[] = []): Map<number, number> {
-      const done = new Map(harmDone.get(boss.serial) ?? []);
-      for (const serial of extra)
-        for (const [who, harm] of harmDone.get(serial) ?? [])
-          done.set(who, (done.get(who) ?? 0) + harm);
+    /** Who harmed a boss and how much, by serial: its own, and with its helpers' where they count for it. */
+    function counted(boss: Being, withHelpers = false): Map<number, number> {
+      const done = new Map<number, number>();
+      for (const key of withHelpers ? [HARM, HELPER_HARM] : [HARM])
+        for (const [who, harm] of Object.entries(
+          (boss.data[key] as Record<string, number> | undefined) ?? {},
+        ))
+          done.set(Number(who), (done.get(Number(who)) ?? 0) + harm);
       return done;
     }
-    every(60, () => {
-      for (const serial of harmDone.keys()) if (!shard.being(serial)) harmDone.delete(serial);
-    });
 
     function eligible(
       boss: Being,
@@ -764,7 +780,7 @@ export default system(
       const kind = boss.kind;
       const list = ARTIFACTS[kind];
       const altar = [FELUCCA, TRAMMEL].map(altarOf).find((one) => one?.boss === boss.serial);
-      const done = counted(boss, kind === 'corgulthesoulbinder' ? (altar?.helpers ?? []) : []);
+      const done = counted(boss, kind === 'corgulthesoulbinder');
       if (list) {
         const felucca = boss.map === FELUCCA;
         const [shared, decorative] =

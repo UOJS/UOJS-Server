@@ -1,9 +1,11 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { CENTAUR_NAMES, namedFrom } from '../humanoids/_tribal-names.ts';
 
 /**
- * A centaur. Fights only when it is attacked.
+ * A centaur. Fights only when it is attacked, shooting its bow from a distance.
  * Its body yields 1 meat, 8 hides.
- * It carries eighty to ninety arrows.
+ * It carries eighty to ninety arrows, and its bow is left on its body.
+ * Each is called by a name of its people's (_tribal-names.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -29,6 +31,7 @@ export default creature('centaur', {
     energy: [35, 45],
   },
   aggroRange: 0,
+  ranged: { range: 10, effect: 0x0f42 },
   carves: { meat: 1, hides: 8 },
   sound: 679,
   loot: [
@@ -36,5 +39,7 @@ export default creature('centaur', {
     ...lootPack('average'),
     ...lootPack('gems'),
     { item: 'arrow', amount: [80, 90] },
+    { item: 'bow' },
   ],
+  onSpawn: namedFrom(CENTAUR_NAMES),
 });

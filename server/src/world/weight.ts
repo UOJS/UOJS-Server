@@ -48,6 +48,8 @@ const ML_GOLD_WEIGHT = 0.02 / 3;
 /** A step in this many costs a point of stamina even when carrying little. */
 const STEPS_PER_STAMINA = 16;
 const STEPS_PER_STAMINA_MOUNTED = 48;
+/** From Stygian Abyss on: a step in ten, ridden or not. */
+const STEPS_PER_STAMINA_SA = 10;
 
 /** The bottles of the potions (night sight to explosion), which weigh two stones full from High Seas' Publish 69. */
 const POTION_BOTTLES = { from: 0x0f06, to: 0x0f0d, weight: 2 } as const;
@@ -240,7 +242,11 @@ export function burdenOf(world: World, item: ItemRecord): { weight: number; item
  * Overloaded, each step costs 5 plus one for every 25 stones over (a third
  * of it when riding), doubled when running. Otherwise a step in sixteen costs
  * a point (one in forty-eight when riding), and a character down to their
- * last tenth loses one more with every step.
+ * last tenth loses one more with every step. From Stygian Abyss on a step in
+ * ten costs a point, ridden or not, and the last tenth costs nothing more.
+ * The reasons are the client's own words ("#" and the line's number): 500109,
+ * too fatigued for the weight; 500108, the mount too fatigued; 500110, too
+ * fatigued to move.
  */
 export function stepCost(
   mobile: Mobile,
@@ -249,6 +255,7 @@ export function stepCost(
   era?: EraKey,
 ): { stam: number; refused?: string } {
   if (mobile.dead || mobile.accessLevel > 0 || mobile.npc) return { stam: mobile.stam };
+  const sa = era !== undefined && atLeast(era, 'sa');
   let stam = mobile.stam;
   const over = mobile.weight - (maxWeight(mobile, era) + OVERLOAD_ALLOWANCE);
   if (over > 0) {
@@ -256,19 +263,13 @@ export function stepCost(
       0,
       stam - Math.trunc((5 + Math.floor(over / 25)) / (mounted ? 3 : 1)) * (running ? 2 : 1),
     );
-    if (stam === 0)
-      return {
-        stam,
-        refused: 'You are too fatigued to move, because you are carrying too much weight!',
-      };
+    // "You are too fatigued to move, because you are carrying too much weight!"
+    if (stam === 0) return { stam, refused: '#500109' };
   }
-  if ((stam * 100) / Math.max(mobile.stamMax, 1) < 10) stam = Math.max(0, stam - 1);
-  if (stam === 0)
-    return {
-      stam,
-      refused: mounted ? 'Your mount is too fatigued to move.' : 'You are too fatigued to move.',
-    };
-  if (++mobile.stepsTaken % (mounted ? STEPS_PER_STAMINA_MOUNTED : STEPS_PER_STAMINA) === 0)
-    stam = Math.max(0, stam - 1);
+  if (!sa && (stam * 100) / Math.max(mobile.stamMax, 1) < 10) stam = Math.max(0, stam - 1);
+  // "Your mount is too fatigued to move." / "You are too fatigued to move."
+  if (stam === 0) return { stam, refused: mounted ? '#500108' : '#500110' };
+  const steps = sa ? STEPS_PER_STAMINA_SA : mounted ? STEPS_PER_STAMINA_MOUNTED : STEPS_PER_STAMINA;
+  if (++mobile.stepsTaken % steps === 0) stam = Math.max(0, stam - 1);
   return { stam };
 }

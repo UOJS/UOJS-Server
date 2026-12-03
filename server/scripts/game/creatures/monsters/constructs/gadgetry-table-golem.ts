@@ -38,4 +38,6 @@ export default creature('gadgetry table golem', {
   sounds: { anger: 0x21d, attack: 0x232 },
   petSlots: 3,
   since: 'hs',
+  // A made thing: it takes no food from the hand.
+  eats: [],
 });

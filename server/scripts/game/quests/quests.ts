@@ -242,7 +242,19 @@ const corpseAt = (
 
 export default system(
   'quests',
-  ({ engine, shard, provide, every, onDeath, onArrive, forbid, command, onLogin, onLogout }) => {
+  ({
+    engine,
+    shard,
+    provide,
+    use,
+    every,
+    onDeath,
+    onArrive,
+    forbid,
+    command,
+    onLogin,
+    onLogout,
+  }) => {
     const defOf = (key: string): QuestDef | undefined => {
       const def = QUESTS.get(key);
       if (!def) return undefined;
@@ -688,16 +700,26 @@ export default system(
       }
     });
 
-    // ---- kills (OnKilledBy) ----
+    // ---- kills (OnKilledBy, for every holder of looting rights) ----
 
     onDeath((victim, killer) => {
-      // A death that gives no awards (a form changed for another) is no kill for a quest.
-      if (victim.isPlayer || victim.noKillAwards) return;
-      const by = killer?.isPlayer ? killer : killer?.master;
-      if (!by?.isPlayer) return;
-      const q = handle(by);
-      if (!q) return;
+      // Nothing summoned counts, nor a death that gives no awards (a form changed for another).
+      if (victim.isPlayer || victim.summoned || victim.noKillAwards) return;
+      const by = killer?.isPlayer ? killer : killer?.master?.isPlayer ? killer.master : undefined;
+      // Who had a right to its loot (the corpses system knows, before or after it has had its say of this death).
+      const rights =
+        use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(victim) ?? [];
+      const credited = rights.length > 0 ? rights : by ? [by.serial] : [];
       const corpse = corpseAt(shard, victim);
+      for (const serial of new Set(credited)) {
+        const who = shard.being(serial);
+        if (who?.isPlayer) killedBy(who, victim, corpse);
+      }
+    });
+
+    function killedBy(who: Being, victim: Being, corpse: Thing | undefined): void {
+      const q = handle(who);
+      if (!q) return;
       const list = q.objectives;
       for (let i = list.length - 1; i >= 0; i--) {
         const o = list[i]!;
@@ -709,7 +731,7 @@ export default system(
             def.onKill!(o, victim, corpse),
           );
       }
-    });
+    }
 
     // ---- questers (BaseQuester) ----
 

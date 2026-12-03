@@ -10,6 +10,7 @@ import {
 import { ninjaFighting, samuraiFighting } from '../_eastern-fighters.ts';
 import type { Barding } from '../../skills/barding.ts';
 import { between, died, dropIf, due, helper, putOff, random } from './_peerless.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Travesty, the peerless master of the Citadel, from Mondain's Legacy on (his
@@ -258,7 +259,7 @@ export default creature('travesty', {
     only(['ninja'], ninjaFighting()),
     only(['samurai'], samuraiFighting()),
   ],
-  loot: [...lootPack('super boss', 8)],
+  loot: [arcanistScrolls(1, 6), ...lootPack('super boss', 8)],
   onRestore(self) {
     // A restart ends a shape he had taken (what he copied of it was never saved) and a bandage he was binding.
     delete self.data['healing'];

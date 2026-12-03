@@ -3,7 +3,7 @@ import { chain, mlQuest, mlQuester, obtain, slay, type MlQuests } from '../../qu
 import { look } from '../../people/_giver.ts';
 import { MEN } from '../../people/_people.ts';
 import { inEodon } from '../valley-of-eodon/_data.ts';
-import { FELUCCA, QUESTS, SOUTH_SEA, SOUTH_SEA_NAME, TRAMMEL, type Side } from './_data.ts';
+import { FELUCCA, QUESTS, SOUTH_SEA, SOUTH_SEA_NAME, TRAMMEL, inPits, type Side } from './_data.ts';
 import type { MyrmidexThreat } from './index.ts';
 
 /**
@@ -232,7 +232,8 @@ mlQuest({
 
 chain('eodonian alliance', [QUESTS.infestation, QUESTS.regicide]);
 
-const inValley = { which: (victim: Being) => inEodon(victim) };
+// "They've got to be Myrmidex in the Valley - stay out of the Myrmidex Pits!" (1156788)
+const inValley = { which: (victim: Being) => inEodon(victim) && !inPits(victim) };
 mlQuest({
   key: QUESTS.pests,
   title: 1156785, // Pest Control

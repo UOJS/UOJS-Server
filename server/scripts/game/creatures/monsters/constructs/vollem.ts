@@ -36,4 +36,6 @@ export default creature('vollem', {
   carves: { meat: 5, hides: 10 },
   sounds: { anger: 0x21d, attack: 0x232 },
   abilities: [castsSpells(), fireBreath()],
+  // A made thing: it takes no food from the hand.
+  eats: [],
 });

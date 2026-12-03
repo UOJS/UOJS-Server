@@ -53,6 +53,7 @@ interface Pets {
 }
 interface Necromancy {
   liftCurses(target: Being): void;
+  liftSacrificed(target: Being): number;
   breakOath(target: Being): boolean;
   formOf(who: Being): string | undefined;
 }
@@ -507,16 +508,26 @@ export default system(
           !target.isPlayer ||
           target.criminal ||
           target.murderer ||
-          !caster.lineTo(target)
+          !caster.lineTo(target) ||
+          // Only those the paladin may help: not one of another side in a fight they are not part of.
+          engine.forbidden('help', caster, target) !== undefined
         )
           continue;
         if (target.dead) {
-          if (chance > Math.random()) {
+          // The veil of death over Khaldun keeps the dead there.
+          if (engine.placeAt({ map: target.map, x: target.x, y: target.y })?.name === 'Khaldun')
+            caster.tellCliloc(1010395); // The veil of death in this area is too strong and resists thy efforts to restore life.
+          else if (chance > Math.random()) {
             engine.glow(target, 0x375a, 1, 15, 0);
             // The ghost is asked, and rises only if they will.
-            engine.offerResurrection(caster, target, () => {
-              if (!target.gone && target.dead) engine.resurrect(target);
-            });
+            engine.offerResurrection(
+              caster,
+              target,
+              () => {
+                if (!target.gone && target.dead) engine.resurrect(target);
+              },
+              { message: 'generic' },
+            );
             helped = true;
           }
           continue;
@@ -547,7 +558,8 @@ export default system(
           use<Afflictions>('afflictions')?.free(target);
           touched = true;
         }
-        use<Necromancy>('necromancy')?.liftCurses(target);
+        // An Evil Omen, Strangle and Corpse Skin: each lifted counts toward the sacrifice.
+        if ((use<Necromancy>('necromancy')?.liftSacrificed(target) ?? 0) > 0) touched = true;
         if (touched) {
           engine.glow(target, 0x375a, 1, 15, 0);
           helped = true;

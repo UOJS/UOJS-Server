@@ -293,10 +293,11 @@ describe('magic: spells and their targets', () => {
       withLuck(0, () => art.corpseSkin(being(caster), who));
       assert.equal(who.resistMod('corpse skin')?.fire, -15, era);
       const later = era === 'tol' || era === 'ej';
-      assert.equal(loss('fire'), later ? 45 : 30, era);
+      // Publish 96 scales the cap penalty on a 120 skill average: twelve at 100 and 100 (a cap of 58).
+      assert.equal(loss('fire'), later ? 42 : 30, era);
       withLuck(0, () => s.cast(caster, SPELL.curse, target));
-      assert.equal(loss('fire'), later ? 45 : 40, era);
-      assert.equal(loss('poison'), later ? 45 : 40, era);
+      assert.equal(loss('fire'), later ? 42 : 40, era);
+      assert.equal(loss('poison'), later ? 42 : 40, era);
       assert.equal(loss('cold'), 40, era);
       s.clock.advance(120_000);
       assert.equal(who.data['laid corpse skin'], undefined, era);

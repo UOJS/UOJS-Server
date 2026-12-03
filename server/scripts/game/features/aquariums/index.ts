@@ -167,24 +167,22 @@ export interface AquariumView {
   access: boolean;
 }
 
+/**
+ * What is said of an aquarium creature, in its tank's window and its tooltip alike: very unusual by
+ * its look, else of unusual colour if it has any hue at all (its kind's own too), else plain; dead or alive.
+ */
+export function creatureWords(dead: boolean, graphic: number, hue: number | undefined): number {
+  if (unusual({ graphic })) return dead ? 1074424 : 1074422; // A very unusual [dead/live] aquarium creature
+  if (hue) return dead ? 1074425 : 1074423; // A [dead/live] aquarium creature of unusual color
+  return dead ? 1073623 : 1073622; // A [dead/live] aquarium creature
+}
+
 /** A thing in a tank as its window shows it: a creature dead or alive, of a colour or very unusual, or a decoration. */
 export function heldView(held: Held): HeldView {
   const creature = creatureOf(held.kind);
   const name =
     creature?.cliloc ?? DECORATIONS.find((one) => one.key === held.kind)?.cliloc ?? 1073634;
-  const words = creature
-    ? held.dead
-      ? unusual(held)
-        ? 1074424
-        : held.hue
-          ? 1074425
-          : 1073623
-      : unusual(held)
-        ? 1074422
-        : held.hue
-          ? 1074423
-          : 1073622
-    : 1073634; // An aquarium decoration
+  const words = creature ? creatureWords(held.dead === true, held.graphic, held.hue) : 1073634; // An aquarium decoration
   return { graphic: held.dead ? DEAD_FISH : held.graphic, hue: held.hue, name, words };
 }
 
@@ -849,17 +847,7 @@ export default system(
     function fishTooltip(fish: Thing): readonly TooltipLine[] {
       const isDead = fish.data['dead'] === true;
       const graphic = creatureOf(fish.kind)?.graphic ?? fish.graphic;
-      const words = isDead
-        ? unusual({ graphic })
-          ? 1074424
-          : fish.hue && fish.hue !== creatureOf(fish.kind)?.hue
-            ? 1074425
-            : 1073623
-        : unusual({ graphic })
-          ? 1074422
-          : fish.hue && fish.hue !== creatureOf(fish.kind)?.hue
-            ? 1074423
-            : 1073622;
+      const words = creatureWords(isDead, graphic, fish.hue);
       return [
         { cliloc: words },
         ...(!isDead && fish.data['gaspsUntil'] !== undefined ? [{ cliloc: 1074507 }] : []), // Gasping for air

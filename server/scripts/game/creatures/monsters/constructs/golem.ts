@@ -47,4 +47,6 @@ export default creature('golem', {
     { item: 'clockwork assembly', chance: 0.15 },
     { item: 'power crystal', chance: 0.1 },
   ],
+  // A made thing: it takes no food from the hand.
+  eats: [],
 });

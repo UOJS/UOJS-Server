@@ -65,6 +65,18 @@ interface Bridge {
     },
   ): Omit<Planned, 'name' | 'numbers'> | { error: string };
 }
+/**
+ * Whether the effects library refused to plan an effect for what it is (`_fx`'s DefinitionError, a fault in it, or
+ * EffectTooBigError, more work than it may be) rather than failing: told by its class's name, as the core does not
+ * import the scripts.
+ */
+function refusedPlan(error: unknown): error is Error {
+  return (
+    error instanceof Error &&
+    (error.constructor.name === 'DefinitionError' || error.constructor.name === 'EffectTooBigError')
+  );
+}
+
 interface Service {
   play(
     name: string,
@@ -238,12 +250,19 @@ export function buildEffectsApi(deps: { ctx: ServerContext }): {
       const ty = numberOr(query.get('ty'), 'ty');
       const facing = numberOr(query.get('facing'), 'facing');
       const seed = numberOr(query.get('seed'), 'seed');
-      const planned = bridge().plan(effect.name, {
-        numbers: numbersFrom(effect, (key) => query.get(key)),
-        ...(facing !== undefined ? { facing: Math.round(facing) & 7 } : {}),
-        ...(tx !== undefined || ty !== undefined ? { target: { dx: tx ?? 0, dy: ty ?? 0 } } : {}),
-        ...(seed !== undefined ? { seed: Math.round(seed) } : {}),
-      });
+      let planned: Planned | undefined;
+      try {
+        planned = bridge().plan(effect.name, {
+          numbers: numbersFrom(effect, (key) => query.get(key)),
+          ...(facing !== undefined ? { facing: Math.round(facing) & 7 } : {}),
+          ...(tx !== undefined || ty !== undefined ? { target: { dx: tx ?? 0, dy: ty ?? 0 } } : {}),
+          ...(seed !== undefined ? { seed: Math.round(seed) } : {}),
+        });
+      } catch (error) {
+        // A saved effect that is faulty, or too big at the numbers asked, is refused as a definition would be.
+        if (refusedPlan(error)) throw new HttpError(422, error.message);
+        throw error;
+      }
       if (!planned) throw new HttpError(404, `There is no effect called "${effect.name}".`);
       return { ...planned, group: effect.group, aims: effect.aims };
     },
@@ -297,10 +316,31 @@ export function buildEffectsApi(deps: { ctx: ServerContext }): {
         typeof body['numbers'] === 'object' && body['numbers'] !== null
           ? (body['numbers'] as Record<string, Number_>)
           : {};
+      const name = words(body['name'], 'name');
+      // A rename says the name it had (`renamedFrom`), as /api/definitions/save takes it: refused onto a name another
+      // effect has, so that none is overwritten; the old name goes once the new is saved.
+      const from =
+        body['renamedFrom'] === undefined ||
+        body['renamedFrom'] === null ||
+        body['renamedFrom'] === ''
+          ? undefined
+          : words(body['renamedFrom'], 'effect it was');
+      const renaming = from !== undefined && from.toLowerCase() !== name.toLowerCase();
+      if (renaming) {
+        effectOf(from);
+        const taken = bridge()
+          .catalogue()
+          .effects.find((one) => one.name.toLowerCase() === name.toLowerCase());
+        if (taken)
+          throw new HttpError(
+            422,
+            `There is already an effect called "${taken.name}": choose another name, or delete that one first.`,
+          );
+      }
       const done = said(
         service().save(
           {
-            name: words(body['name'], 'name'),
+            name,
             description: typeof body['description'] === 'string' ? body['description'] : '',
             group: typeof body['group'] === 'string' ? body['group'] : '',
             numbers,
@@ -310,9 +350,11 @@ export function buildEffectsApi(deps: { ctx: ServerContext }): {
         ),
         422,
       );
+      if (renaming && from.toLowerCase() !== done.saved.toLowerCase())
+        said(service().remove(from, admin), 409);
       return {
-        message: `${done.new ? 'Made' : 'Saved'} ${done.saved}: play it with [fx ${done.saved}.`,
-        data: { name: done.saved, new: done.new },
+        message: `${renaming ? `Renamed ${from} to` : done.new ? 'Made' : 'Saved'} ${done.saved}: play it with [fx ${done.saved}.`,
+        data: { name: done.saved, new: done.new, ...(renaming ? { renamedFrom: from } : {}) },
       };
     },
   };

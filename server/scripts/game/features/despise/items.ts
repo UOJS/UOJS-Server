@@ -20,8 +20,8 @@ import type { Despise } from './index.ts';
  *   Eye, the Unicorn Mane Woven Sandals and Talons (Night Sight and two
  *   percent of a random eater), the Despicable Quiver (the publish's
  *   "Unforgiven Quiver"), the Unforgiven Veil, and Hailstorm for each people
- *   (with the random super slayer the publish gives it). The quiver's Lower
- *   Ammo Cost is left out with that property.
+ *   (with the random super slayer the publish gives it). The quiver has
+ *   Lower Ammo Cost 30.
  */
 const despise = (thing: Thing): Despise | undefined => thing.engine.service<Despise>('despise');
 const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)]!;
@@ -169,7 +169,7 @@ export default [
     1153290,
     {
       hue: 2671,
-      properties: { dexBonus: 5, reflectPhysical: 5, hitChance: 5 },
+      properties: { dexBonus: 5, reflectPhysical: 5, hitChance: 5, lowerAmmoCost: 30 },
       skillBonuses: { Archery: 5 },
     },
     (thing) => {

@@ -609,15 +609,66 @@ describe("Endless Journey's account vaults", () => {
     assert.equal(vault.data['account'], undefined);
     assert.equal(vault.data['nameLine'], undefined);
     assert.equal(t.vaults().claim(t.being(pat), vault), 1158034, 'nothing left to claim');
-    // A pack that cannot take it: nothing is claimed.
+    // A pack that cannot take it: the chest goes to the bank box instead.
     t.rentAt(pat, COMMONS);
     const again = t.vaults().vaultsOf('pat')[0]!;
     for (let i = 0; i < 5; i++) again.add(0x108a, 1, { apart: true });
     const pack = t.being(pat).pack!;
     while (pack.canHold(again.contents()[0]!)) pack.add(0x108a, 1, { apart: true });
-    assert.equal(t.vaults().claim(t.being(pat), again), 1158079);
-    assert.equal(again.contents().length, 5, 'all still in the vault');
-    assert.equal(again.data['account'], 'pat');
+    const piece = again.contents()[0]!;
+    assert.equal(t.vaults().claim(t.being(pat), again), undefined);
+    assert.equal(piece.container?.kind, 'vault chest');
+    assert.equal(
+      piece.container?.container?.serial,
+      t.being(pat).bankBox.serial,
+      'in the bank box',
+    );
+    assert.equal(again.data['account'], undefined);
+  });
+
+  test('a token redeemed, or given by staff, pays a past-due vault before it lapses', async () => {
+    const t = await bank();
+    t.s.clock.advance(2000);
+    const pat = await t.person(1, 'Pat', 'pat', 1452, 1706, 1000);
+    t.rentAt(pat, COMMONS);
+    const vault = t.vaults().vaultsOf('pat')[0]!;
+    const due = Number(vault.data['rentDue']);
+    at(due + 1000, () => t.vaults().tick());
+    const pastDue = Number(vault.data['pastDue']);
+    assert.ok(pastDue > due, 'past due');
+    // Redeemed in the grace period: the rent is the token, a month from then.
+    const now = due + 2 * DAY;
+    at(now, () => t.s.scripts.use(pat, t.s.world.items.get(t.tokenFor(pat).serial)!));
+    assert.equal(vault.data['pastDue'], undefined, 'no longer past due');
+    assert.equal(vault.data['rentDue'], now + 30 * DAY);
+    assert.deepEqual(t.vaults().status().tokens, []);
+    // Past due again; a token given some other way is used by the next tick, not left while it lapses.
+    at(now + 30 * DAY + 1000, () => t.vaults().tick());
+    assert.ok(vault.data['pastDue']);
+    t.s.world.scriptData.get('account-vaults')!.set('tokens:pat', 1);
+    at(now + 30 * DAY + 168 * HOUR + 5000, () => t.vaults().tick());
+    assert.equal(vault.data['pastDue'], undefined);
+    assert.equal(vault.data['awaiting'], undefined);
+    assert.equal(vault.data['account'], 'pat', 'still rented');
+    // With nothing to pay it, it lapses.
+    const next = Number(vault.data['rentDue']);
+    at(next + 1000, () => t.vaults().tick());
+    assert.ok(vault.data['pastDue']);
+    at(next + 168 * HOUR + 5000, () => t.vaults().tick());
+    assert.notEqual(vault.data['account'], 'pat', 'lapsed');
+  });
+
+  test('a double-click opens a vault from three tiles, not four', async () => {
+    const t = await bank();
+    t.s.clock.advance(2000);
+    const pat = await t.person(1, 'Pat', 'pat', 1452, 1706, 5000);
+    t.rentAt(pat, COMMONS);
+    const vault = t.vaults().vaultsOf('pat')[0]!;
+    const spot = vault.spot!;
+    t.s.world.relocate(pat, { map: vault.map!, x: spot.x + 3, y: spot.y, z: spot.z ?? 0 });
+    assert.equal(t.vaults().open(t.being(pat), vault), undefined);
+    t.s.world.relocate(pat, { map: vault.map!, x: spot.x + 4, y: spot.y, z: spot.z ?? 0 });
+    assert.equal(t.vaults().open(t.being(pat), vault), 1158510);
   });
 
   test('unpaid: auctioned at the gazebo; won, the commodities deeded, claimed into the pack', async () => {
@@ -836,8 +887,10 @@ describe("Endless Journey's account vaults", () => {
     assert.ok(Math.abs(Number(vault.data['rentDue']) - (Date.now() + 2 * DAY)) < 5000);
     await post({ action: 'past-due', vault: vault.serial });
     assert.ok(vault.data['pastDue']);
-    await post({ action: 'tokens', account: 'pat', tokens: 2 });
-    assert.deepEqual(t.vaults().status().tokens, [{ account: 'pat', tokens: 2 }]);
+    // Tokens given to an account with a past-due vault: one pays the rent.
+    assert.match(String(await post({ action: 'tokens', account: 'pat', tokens: 2 })), /1 paid/);
+    assert.deepEqual(t.vaults().status().tokens, [{ account: 'pat', tokens: 1 }]);
+    assert.equal(vault.data['pastDue'], undefined);
     vault.add(0x108a);
     await post({ action: 'release', vault: vault.serial });
     assert.equal(vault.data['account'], undefined);

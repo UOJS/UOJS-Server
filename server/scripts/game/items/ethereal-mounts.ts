@@ -5,9 +5,10 @@ import type { Mounts } from '../creatures/mounts.ts';
  * Ethereal mounts: a
  * statuette that, used from the pack, is summoned and ridden as a ghostly
  * steed (game/creatures/mounts.ts). Each with its statuette, the mount it is
- * drawn as, its hue, and the expansion that brought it: the horse, llama
- * and ostard were the first veterans' rewards, the rest came after (the
- * rewards are game/features/veteran-rewards/index.ts). Each is blessed.
+ * drawn as, its hue, the expansion that brought it, and the client's name
+ * for it: the horse, llama and ostard were the first veterans' rewards, the
+ * rest came after, the hiryu and reptalon with Stygian Abyss (the rewards
+ * are game/features/veteran-rewards/index.ts). Each is blessed.
  *
  * The later ones are solid from the first, as the game gave them: Mondain's
  * Legacy's charger of the fallen and rideable polar bear, High Seas'
@@ -32,17 +33,74 @@ const ETHEREALS: readonly {
   /** Not to be retouched. */
   fixed?: boolean;
 }[] = [
-  { name: 'horse', statuette: 0x20dd, mounted: 0x3eaa, hue: 0, since: 'lbr' },
-  { name: 'llama', statuette: 0x20f6, mounted: 0x3eab, hue: 0, since: 'lbr' },
-  { name: 'ostard', statuette: 0x2135, mounted: 0x3eac, hue: 0, since: 'lbr' },
-  { name: 'ridgeback', statuette: 0x2615, mounted: 0x3e9a, hue: ETHEREAL, since: 'aos' },
-  { name: 'unicorn', statuette: 0x25ce, mounted: 0x3e9b, hue: ETHEREAL, since: 'aos' },
-  { name: 'beetle', statuette: 0x260f, mounted: 0x3e97, hue: ETHEREAL, since: 'aos' },
-  { name: 'ki-rin', statuette: 0x25a0, mounted: 0x3e9c, hue: ETHEREAL, since: 'aos' },
-  { name: 'swamp dragon', statuette: 0x2619, mounted: 0x3e98, hue: ETHEREAL, since: 'aos' },
-  { name: 'cu sidhe', statuette: 0x2d96, mounted: 0x3e91, hue: ETHEREAL, since: 'ml' },
-  { name: 'hiryu', statuette: 0x276a, mounted: 0x3e94, hue: ETHEREAL, since: 'se' },
-  { name: 'reptalon', statuette: 0x2d95, mounted: 0x3e90, hue: ETHEREAL, since: 'ml' },
+  { name: 'horse', statuette: 0x20dd, mounted: 0x3eaa, hue: 0, since: 'lbr', cliloc: 1041298 },
+  { name: 'llama', statuette: 0x20f6, mounted: 0x3eab, hue: 0, since: 'lbr', cliloc: 1041300 },
+  { name: 'ostard', statuette: 0x2135, mounted: 0x3eac, hue: 0, since: 'lbr', cliloc: 1041299 },
+  {
+    name: 'ridgeback',
+    statuette: 0x2615,
+    mounted: 0x3e9a,
+    hue: ETHEREAL,
+    since: 'aos',
+    cliloc: 1049747,
+  },
+  {
+    name: 'unicorn',
+    statuette: 0x25ce,
+    mounted: 0x3e9b,
+    hue: ETHEREAL,
+    since: 'aos',
+    cliloc: 1049745,
+  },
+  {
+    name: 'beetle',
+    statuette: 0x260f,
+    mounted: 0x3e97,
+    hue: ETHEREAL,
+    since: 'aos',
+    cliloc: 1049748,
+  },
+  {
+    name: 'ki-rin',
+    statuette: 0x25a0,
+    mounted: 0x3e9c,
+    hue: ETHEREAL,
+    since: 'aos',
+    cliloc: 1049746,
+  },
+  {
+    name: 'swamp dragon',
+    statuette: 0x2619,
+    mounted: 0x3e98,
+    hue: ETHEREAL,
+    since: 'aos',
+    cliloc: 1049749,
+  },
+  {
+    name: 'cu sidhe',
+    statuette: 0x2d96,
+    mounted: 0x3e91,
+    hue: ETHEREAL,
+    since: 'ml',
+    cliloc: 1080386,
+  },
+  // The eleventh and twelfth years' rewards, from Stygian Abyss (Publish 61).
+  {
+    name: 'hiryu',
+    statuette: 0x276a,
+    mounted: 0x3e94,
+    hue: ETHEREAL,
+    since: 'sa',
+    cliloc: 1113813,
+  },
+  {
+    name: 'reptalon',
+    statuette: 0x2d95,
+    mounted: 0x3e90,
+    hue: ETHEREAL,
+    since: 'sa',
+    cliloc: 1113812,
+  },
   {
     name: 'charger of the fallen',
     statuette: 0x2d9c,

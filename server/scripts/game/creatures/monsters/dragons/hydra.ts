@@ -1,4 +1,5 @@
 import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A hydra, from Mondain's Legacy on. Goes for people on sight, breathes fire.
@@ -35,6 +36,7 @@ export default creature('hydra', {
   sound: 362,
   abilities: [fireBreath()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 3),
     { item: 'hydra scale' },
     { item: 'pet parrot', chance: 0.2 },

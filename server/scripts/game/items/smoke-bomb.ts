@@ -1,4 +1,4 @@
-import { item } from '@uojs/server/scripting';
+import { item, type Being } from '@uojs/server/scripting';
 
 /**
  * A smoke bomb, from Samurai Empire on: a
@@ -7,9 +7,11 @@ import { item } from '@uojs/server/scripting';
  * Used from the pack (1060640), by someone of at least fifty in Ninjitsu
  * (1063013) whose last skill has had its time (1070772) and who has ten mana
  * (1049456), it is Hiding used as the skill is (hiding.ts), but with no
- * fight to keep them from it: one's own
- * house the best of places, the roll made against Hiding, ten seconds before
- * another skill. Whether they hide or not, the bomb is spent and the mana
+ * fight to keep them from it: a house of one's own, or one they are a friend
+ * of, the best of places (and before Age of Shadows any house's wall a
+ * help), the roll made against Hiding, ten seconds before another skill, and
+ * the skill's own words ("You have hidden yourself well", "You fail to
+ * hide"). Whether they hide or not, the bomb is spent and the mana
  * with it, with a puff of smoke, both spent once the skill is used. Not while casting (501238). They
  * pile, as the client's data says things of their look do, and one of a
  * pile is spent at a time; in the game they began to pile with Mondain's
@@ -38,16 +40,23 @@ export default item('smoke bomb', {
     const forbidden = by.engine.forbidden('hide', by, 'item');
     if (forbidden) return by.tell(forbidden);
     // Hiding, as the skill has it, with no fight to stop it.
-    const bonus = by.house?.owner === by.serial ? 100 : 0;
+    const friend =
+      by.engine.service<{ isFriendIn(who: Being): boolean }>('houses')?.isFriendIn(by) === true;
+    const bonus =
+      by.house?.owner === by.serial || friend
+        ? 100
+        : by.besideHouse && !by.engine.era.atLeast('aos')
+          ? 50
+          : 0;
     by.waitBeforeSkill(SKILL_SECONDS);
     by.drainMana(MANA);
     by.engine.glow(by, 0x3709, 1, 30, 0x22f);
     bomb.consume(1);
     if (!by.checkSkill('Hiding', (by.skill('Hiding') + bonus) / 100)) {
       by.reveal();
-      return by.tell("You can't seem to hide here.");
+      return by.tellCliloc(501241, by, { hue: 0x22 }); // You fail to hide.
     }
     by.hide();
-    by.tell('You have hidden yourself well.');
+    by.tellCliloc(501240, by, { hue: 0x1f4 }); // You have hidden yourself well.
   },
 });

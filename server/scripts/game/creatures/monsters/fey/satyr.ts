@@ -1,5 +1,6 @@
 import { creature, lootPack } from '@uojs/server/scripting';
 import { satyrThink } from './_fey.ts';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A satyr, from Mondain's Legacy on. Fights only when it is attacked, runs when badly hurt.
@@ -39,6 +40,6 @@ export default creature('satyr', {
   flees: 0.2,
   carves: { meat: 1 },
   sound: 1414,
-  loot: [...lootPack('rich'), ...lootPack('medium scrolls')],
+  loot: [arcanistScrolls(0, 1), ...lootPack('rich'), ...lootPack('medium scrolls')],
   onThink: satyrThink,
 });

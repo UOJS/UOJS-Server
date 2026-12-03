@@ -14,8 +14,8 @@ import { Sheet, previews, type PreviewTarget } from '../_ui/index.ts';
  *   made; choosing what one has already costs nothing and changes nothing.
  * - A new style is chosen from pictures of them: going bald loses one's hair
  *   colour; a new beard takes the hair's colour.
- * - A colour is chosen from a range of them (twelve ranges of the
- *   usual colours, eight of the bright), then one of the range.
+ * - A colour is chosen in one window, the game's: its ranges down the left (twelve of the
+ *   usual colours, eight of the bright), each turning to a page of its shades, one chosen.
  * - Hair dye, from the pack, dyes hair and beard in one of the usual colours,
  *   and is used up. A hair restyling deed, from the pack, gives a new style
  *   of hair for nothing, and is used up.
@@ -182,38 +182,94 @@ const SERVICES: readonly {
 
 // ---- the windows, as the game sends them ---------------------------------------------------
 
-/** Hair Color Selection Menu: a row of the colour of each range, and a button for it; and Cancel. A button stands for the range's place. */
-export function rangesSheet(
-  ranges: readonly (readonly [start: number, count: number])[],
-): Sheet<number | 'cancel'> {
-  const sheet = new Sheet<number | 'cancel'>({ width: 220, height: 100 + ranges.length * 22 });
-  sheet.text(55, 15, 'Hair Color Selection Menu');
-  ranges.forEach(([start], i) =>
-    sheet.text(30, 49 + i * 22, '*****', start - 1).button(107, 50 + i * 22, i),
-  );
-  return sheet
-    .button(30, 60 + ranges.length * 22, 'cancel')
-    .text(65, 60 + ranges.length * 22, 'Cancel');
-}
-
-/** A range's shades: a box to tick beside each, sixteen to a column, the button to dye with them, and one to cancel. */
-export function shadesSheet(start: number, count: number, button: string): Sheet<'dye' | 'cancel'> {
-  const hues = Array.from({ length: count }, (_, j) => start + j);
-  const columns = Math.ceil(count / 16);
-  const sheet = new Sheet<'dye' | 'cancel'>({
-    width: Math.max(300, 60 + columns * 80 + 80),
+/**
+ * Where the game draws its Hair Color Selection Menu: by the stylist's dyes, by a bottle of hair
+ * dye, and by a special hair or beard dye. Each is one window: the ranges down the left in an
+ * inset, each with a button turning to its page, and on each page a round button beside every
+ * shade of it, one of which is chosen; and the one button that dyes.
+ */
+export type ColourLook = 'stylist' | 'hair dye' | 'special hair dye' | 'special beard dye';
+const COLOUR_LOOKS: Readonly<
+  Record<
+    ColourLook,
+    {
+      /** Where the window is moved to: the whole of it is drawn this much right and down. */
+      dx: number;
+      dy: number;
+      height: number;
+      title: readonly [x: number, y: number, width: number, height: number];
+      words: readonly [x: number, y: number, width: number, height: number, cliloc: number];
+      button: readonly [x: number, y: number];
+    }
+  >
+> = {
+  stylist: {
+    dx: 0,
+    dy: 0,
     height: 370,
-  });
-  sheet.text(20, 15, 'Hair Color Selection Menu');
-  hues.forEach((hue, j) =>
+    title: [155, 25, 240, 30],
+    words: [150, 330, 220, 35, 1011014], // Dye my hair this color!
+    button: [380, 330],
+  },
+  'hair dye': {
+    dx: 0,
+    dy: 0,
+    height: 355,
+    title: [70, 25, 400, 35],
+    words: [185, 329, 250, 35, 1011014], // Dye my hair this color!
+    button: [149, 328],
+  },
+  'special hair dye': {
+    dx: 50,
+    dy: 50,
+    height: 358,
+    title: [230, 75, 200, 20],
+    words: [235, 380, 300, 20, 1011014], // Dye my hair this color!
+    button: [200, 380],
+  },
+  'special beard dye': {
+    dx: 50,
+    dy: 50,
+    height: 358,
+    title: [230, 75, 200, 20],
+    words: [235, 380, 300, 20, 1013007], // Dye my beard this color!
+    button: [200, 380],
+  },
+};
+
+/** Hair Color Selection Menu, as the game draws it for each of its uses: a radio button stands for its hue (`hue N`). */
+export function colourSheet(
+  ranges: readonly (readonly [start: number, count: number])[],
+  look: ColourLook,
+): Sheet<'dye'> {
+  const { dx, dy, height, title, words, button } = COLOUR_LOOKS[look];
+  const sheet = new Sheet<'dye'>({
+    width: 450 + dx,
+    height: 10 + dy + height,
+    frame: 0,
+    at: [50, 50],
+  })
+    .panel(100 + dx, 10 + dy, 350, height, 2600)
+    .panel(120 + dx, 54 + dy, 110, 270, 5100)
+    .cliloc(title[0], title[1], title[2], title[3], 1011013) // <center>Hair Color Selection Menu</center>
+    .cliloc(words[0], words[1], words[2], words[3], words[4])
+    .button(button[0], button[1], 'dye', [4005, 4007]);
+  ranges.forEach(([start], i) =>
     sheet
-      .check(20 + Math.floor(j / 16) * 80, 45 + (j % 16) * 17, `hue ${hue}`)
-      .text(40 + Math.floor(j / 16) * 80, 45 + (j % 16) * 17, '*****', hue - 1),
+      .text(130 + dx, 59 + dy + i * 22, '*****', start - 1)
+      .turn(207 + dx, 60 + dy + i * 22, i + 1, [5224, 5224]),
   );
-  return sheet
-    .button(20, 330, 'dye')
-    .text(55, 331, button)
-    .button(20 + columns * 80 + 40, 330, 'cancel');
+  ranges.forEach(([start, count], i) => {
+    sheet.page(i + 1);
+    for (let j = 0; j < count; j++)
+      sheet
+        .text(278 + dx + Math.floor(j / 16) * 80, 52 + dy + (j % 16) * 17, '*****', start + j - 1)
+        .radio(260 + dx + Math.floor(j / 16) * 80, 52 + dy + (j % 16) * 17, `hue ${start + j}`, {
+          group: 1,
+          art: [210, 211],
+        });
+  });
+  return sheet;
 }
 
 /** The styles a new hairstyle or beard is chosen from: each one's picture, where it sits, and its hair. */
@@ -281,7 +337,7 @@ const serviceLeads = (pressed: unknown): PreviewTarget | undefined => {
   if (service.change === 'beard style') return 'a new beard';
   return {
     window: 'hair colour',
-    preview: service.colours === 'bright' ? 'the bright ranges' : 'the usual ranges',
+    preview: service.colours === 'bright' ? "the stylist's bright colours" : "the stylist's",
   };
 };
 
@@ -307,20 +363,15 @@ previews(
 previews(
   'hair colour',
   {
-    'the usual ranges': {
-      draw: () => rangesSheet(REGULAR),
-      leads: (pressed) => (typeof pressed === 'number' ? 'a range of 32 shades' : undefined),
-    },
-    'the bright ranges': {
-      draw: () => rangesSheet(BRIGHT),
-      leads: (pressed) => (typeof pressed === 'number' ? 'a range of 6 shades' : undefined),
-    },
-    'a range of 32 shades': () => shadesSheet(1502, 32, 'Dye my hair this color!'),
-    'a range of 6 shades': () => shadesSheet(2213, 6, 'Dye my hair this color!'),
+    "the stylist's": () => colourSheet(REGULAR, 'stylist'),
+    "the stylist's bright colours": () => colourSheet(BRIGHT, 'stylist'),
+    'a bottle of hair dye': () => colourSheet(REGULAR, 'hair dye'),
+    'a special hair dye': () => colourSheet(BRIGHT, 'special hair dye'),
+    'a special beard dye': () => colourSheet(BRIGHT, 'special beard dye'),
   },
   {
     description:
-      "The colours for hair, a range then a shade of it: hair dye, and the stylist's dyes.",
+      "The colours for hair, the ranges down the left and each range's shades on its page: the stylist's dyes, hair dye and the special dyes.",
     file: import.meta.url,
   },
 );
@@ -335,12 +386,12 @@ export interface HairStylists {
   setStyle(who: Being, layer: 'hair' | 'beard', graphic: number): void;
   /** Colours someone's hair, beard, or both. */
   setColour(who: Being, hue: number, which: { hair?: boolean; beard?: boolean }): void;
-  /** Asks someone for a colour from the ranges. */
+  /** Asks someone for a colour from the ranges, in the window of the stylist's or of a dye (`look`). */
   chooseColour(
     who: Being,
     colours: 'regular' | 'bright',
     then: (hue: number | undefined) => void,
-    button?: string,
+    look?: ColourLook,
   ): void;
   /** Asks someone for a style of hair or beard from pictures of them: its graphic, 0 for none. */
   chooseStyle(who: Being, beard: boolean, then: (graphic: number | undefined) => void): void;
@@ -377,25 +428,24 @@ export default system(
       if (which.beard) wornAt(who, BEARD)?.setHue(hue);
     }
 
-    /** A colour from a range: first the range, then the colour, a page of the window each. */
+    /** A colour from a range: the ranges, each a page of shades of the one window, one shade chosen. */
     function chooseColour(
       who: Being,
       colours: 'regular' | 'bright',
       then: (hue: number | undefined) => void,
-      button = 'Dye my hair this color!',
+      look: ColourLook = 'stylist',
     ): void {
       const ranges = colours === 'bright' ? BRIGHT : REGULAR;
-      rangesSheet(ranges).showThen(who, (answer) => {
-        const range = typeof answer?.pressed === 'number' ? ranges[answer.pressed] : undefined;
-        if (!range) return then(undefined);
-        const [start, count] = range;
-        shadesSheet(start, count, button).showThen(who, (picked) => {
-          const chosen =
-            picked?.pressed === 'dye'
-              ? picked.checked.find((id) => id.startsWith('hue '))
-              : undefined;
-          then(chosen ? Number(chosen.slice(4)) : undefined);
-        });
+      colourSheet(ranges, look).showThen(who, (answer) => {
+        const chosen =
+          answer?.pressed === 'dye'
+            ? answer.checked.find((id) => id.startsWith('hue '))
+            : undefined;
+        const hue = chosen ? Number(chosen.slice(4)) : undefined;
+        // Only a hue of the ranges offered: the client may send anything.
+        const offered =
+          hue !== undefined && ranges.some(([start, count]) => hue >= start && hue < start + count);
+        then(offered ? hue : undefined);
       });
     }
 

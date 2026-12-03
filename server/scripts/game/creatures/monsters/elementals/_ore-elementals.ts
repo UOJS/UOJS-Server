@@ -5,7 +5,7 @@ import { harm, roll } from '../../_tokuno-creatures.ts';
  * What some of the ore elementals do besides strike, the same in every era.
  *
  * - The copper and the valorite elemental give half of a blow struck at
- *   them back to whoever struck it, as energy. (`giveBack`: the blow's harm
+ *   them back to whoever struck it, as harm that nothing resists. (`giveBack`: the blow's harm
  *   is noted as it lands, `noteHurt`, and given back when the elemental is
  *   told a blow has struck it, game/creatures/creature-reactions.ts.) The
  *   valorite gives nothing back to a pet, whose blows the game has it shrug off.
@@ -36,7 +36,8 @@ export function giveBack(self: Creature, striker: Being | undefined, petsToo: bo
   if (self.engine.now() - struck.at > 1 || striker.dead || striker.gone) return;
   if (!petsToo && !striker.isPlayer) return;
   const back = Math.floor(struck.amount / 2);
-  if (back > 0) harm(self, striker, back, { energy: 100 });
+  // Harm that nothing resists, as one struck is answered.
+  if (back > 0) striker.damage(back, self);
 }
 
 const caughtInBurst = (self: Creature, who: Being): boolean =>

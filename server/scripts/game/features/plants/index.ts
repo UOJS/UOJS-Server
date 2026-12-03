@@ -9,6 +9,8 @@ import {
 } from '@uojs/server/scripting';
 import type { Beverages } from '../../items/beverages.ts';
 import type { Potions } from '../../items/potions.ts';
+import { draw as drawFromKeg, heldIn, potionIn as kegPotion } from '../../items/potion-keg.ts';
+import type { BuffIcons } from '../../combat/_buff-icons.ts';
 import {
   PLANT_COLOURS,
   PECULIAR_GROUPS,
@@ -81,10 +83,14 @@ import {
  *
  * Locked down, a plant is used by the house's owner, whoever locked it down,
  * and, from Age of Shadows on, whoever its access level lets (Set Access
- * Level on its menu, for the owner): owners only, until it is set.
+ * Level on its menu, for the owner: Owner Only, Co-Owners, Friends, from
+ * Samurai Empire Guild Members, or Anyone): owners only, until it is set.
+ * In a secure container, the container's level says who may.
  *
  * Red leaves seal a book's ink against writing; an orange petal eaten keeps
- * off any poison short of lethal for five minutes; a green thorn pushed into
+ * off any poison short of lethal for five minutes (from Stygian Abyss with
+ * its icon, and a deadly poison or worse overcomes it one bite in four,
+ * 1053093); a green thorn pushed into
  * the ground of Felucca or Trammel brings up what lives in it: reagents from
  * dirt, a vorpal bunny from furrows, a whipping vine from a swamp, ice worms
  * and snakes from snow, and from sand a hole into the solen hive for a minute.
@@ -111,7 +117,10 @@ import {
  * cleared away two to five minutes after, twigs or mound, and its planter
  * may till again. A gardener's contract
  * (Publish 89, February 2015) has a plant tended for two weeks, without
- * ills or thirst, once in a calendar month (1155760 to 1155763). Publish
+ * ills or thirst, once in a calendar month (1155760 to 1155763): it grows
+ * as a healthy plant does, its dirt is soft, and nothing is poured on it
+ * ("You don't need to water it.", 1150619). A restart takes an unplanted
+ * mound away and frees its planter to till again. Publish
  * 70's "blue crystals" that "advance the growth of a plant in Magincia" are
  * left out: no source says what they are or where they come from.
  *
@@ -124,7 +133,8 @@ import {
  * sugar. The insane dryad, titan, tsuki wolf, juka mage, kappa, plague
  * beast, ant lion, mummy, serpentine dragon, hiryu, terathan warrior and
  * wisp carry a seed of their group one time in three (the dryad three in
- * five) from Mondain's Legacy on. The bonsai trees (Samurai Empire's) grow
+ * five) from Mondain's Legacy on, and Time of Legends' wild tigers one
+ * time in three, of any group (four, three, two and one in ten). The bonsai trees (Samurai Empire's) grow
  * the same way from a seed known by its rarity until it shows ("a common
  * seed"); Serado always carries one, and Tokuno's yamandon, deathwatch
  * beetles, oni, fan dancers, hiryu, lesser hiryu, bake kitsune, ladies of
@@ -174,6 +184,12 @@ const SEED_CARRIERS: Readonly<Record<string, number>> = {
   terathanwarrior: 3,
   wisp: 3,
 };
+/**
+ * The wild tigers of Time of Legends carry a peculiar seed one time in three too, of any of
+ * the four groups, the first most often: four, three, two and one in ten.
+ */
+const WILD_TIGERS: ReadonlySet<string> = new Set(['wildtiger', 'wildwhitetiger', 'wildblacktiger']);
+const TIGER_GROUPS: readonly number[] = [0, 0, 0, 0, 1, 1, 1, 2, 2, 3];
 
 /**
  * Of Tokuno's creatures, from Samurai Empire: how often each carries a bonsai
@@ -207,7 +223,7 @@ const DECORATIVE = 10;
 const DEAD = 11;
 
 type Indicator = 'none' | 'invalid' | 'not healthy' | 'delay' | 'grown' | 'double grown';
-type Level = 'owner' | 'co-owner' | 'friend' | 'anyone';
+type Level = 'owner' | 'co-owner' | 'friend' | 'guild' | 'anyone';
 
 /** How a growing plant is. */
 interface Growth {
@@ -338,7 +354,8 @@ function nameOf(data: PlantData): string {
   if (data.status >= DECORATIVE) return `a decorative ${bright}${colour} ${called}`;
   if (data.status >= GROWN)
     return `a ${health(data)} ${bright}${colour} ${called}${kind.containsPlant ? '' : ' plant'}`;
-  const dirt = `a ${data.magincia ? 'mound' : 'bowl'} of ${dirtWords(g?.water ?? 0)} dirt`;
+  // Under a gardener's contract its dirt is kept soft.
+  const dirt = `a ${data.magincia ? 'mound' : 'bowl'} of ${contracted(data) ? 'soft' : dirtWords(g?.water ?? 0)} dirt`;
   if (data.status < SEED) return dirt;
   // Not yet known: by its colour, or by what its seed was called (a peculiar plant, a bonsai's rarity).
   if (!data.showType)
@@ -696,16 +713,22 @@ const helpSheet = (topic: Topic) =>
     row({ justify: 'end', width: 'grow' }, button('back', { look: 'back', label: 'Back' })),
   );
 
-/** The access levels a plant locked down may be set to. */
+/** The access levels a plant locked down may be set to: Guild Members among them from Samurai Empire, with its guilds. */
 const LEVELS: readonly Choice<Level>[] = [
   ['owner', 1061277], // Owner Only
   ['co-owner', 1061278], // Co-Owners
   ['friend', 1061279], // Friends
+  ['guild', 1063455], // Guild Members
   ['anyone', 1061626], // Anyone
 ];
 /** A plant's Set Access Level, the level in force lit: the seed box's look. */
-const accessSheet = (now: Level) =>
-  accessWindow({ look: 'simple', kind: ACCESS_WINDOW, choices: LEVELS, now });
+const accessSheet = (now: Level, guild = false) =>
+  accessWindow({
+    look: 'simple',
+    kind: ACCESS_WINDOW,
+    choices: guild ? LEVELS : LEVELS.filter(([level]) => level !== 'guild'),
+    now,
+  });
 
 /** A plant made up for the previews: a stage, a kind and a colour, and how it is growing. */
 const sampled = (
@@ -894,6 +917,7 @@ const plants = system(
         owns(by: Being, house: number): boolean;
         coOwns(by: Being, house: number): boolean;
         befriends(by: Being, house: number): boolean;
+        secureAccess(by: Being, house: number, level: Level): boolean;
       }>('houses');
     const lockedDown = (plant: Thing): boolean =>
       plant.spot !== undefined && plant.data['lockedDown'] !== undefined;
@@ -907,11 +931,7 @@ const plants = system(
       if (by.isStaff || level === 'anyone') return true;
       const h = houses();
       if (!h) return false;
-      return level === 'owner'
-        ? h.owns(by, house)
-        : level === 'co-owner'
-          ? h.coOwns(by, house)
-          : h.befriends(by, house);
+      return level === 'owner' ? h.owns(by, house) : h.secureAccess(by, house, level);
     }
 
     /** Whether someone may use a plant: in the pack or bank, or locked down where they may use it, or in a secure container they may open. */
@@ -967,57 +987,8 @@ const plants = system(
 
     // ---- the day's look ----------------------------------------------------------
 
-    /** The daily look at a plant: its potions, its ills, its growth. */
-    function grow(plant: Thing, force = false): void {
-      const data = read(plant);
-      const g = data.growth;
-      if (!g || data.status > LAST || !plant.exists) return;
-      if (!force && Date.now() < g.next) {
-        g.indicator = 'delay';
-        return write(plant, data);
-      }
-      g.next = Date.now() + DAY_MS;
-      if (!growsWhere(plant)) {
-        g.indicator = 'invalid';
-        return write(plant, data);
-      }
-      if (data.status === 0) {
-        if (g.water > 2 || Math.random() < 0.9) g.water = clamp(g.water - 1, 4);
-        return write(plant, data);
-      }
-      // Under a gardener's contract a New Magincia plant only grows: no ills, no thirst.
-      if (contracted(data)) {
-        if (data.status < LAST) setStatus(data, data.status + 1);
-        g.indicator = 'grown';
-        return write(plant, data);
-      }
-      // What was poured on it works.
-      const cure = (
-        malady: 'infestation' | 'fungus' | 'poison' | 'disease',
-        potion: 'poisonPotion' | 'curePotion' | 'healPotion',
-      ): void => {
-        const used = Math.min(g[potion], g[malady]);
-        g[potion] -= used;
-        g[malady] -= used;
-      };
-      cure('infestation', 'poisonPotion');
-      cure('fungus', 'curePotion');
-      cure('poison', 'healPotion');
-      cure('disease', 'healPotion');
-      if (!hasMaladies(g)) setHits(data, g.hits + (g.healPotion > 0 ? g.healPotion * 7 : 2));
-      g.healPotion = 0;
-      // Its ills hurt it.
-      let damage = 0;
-      for (const level of [g.infestation, g.fungus, g.poison, g.disease, Math.abs(g.water - 2)])
-        if (level > 0) damage += level * between(3, 6);
-      setHits(data, (data.growth?.hits ?? 0) - damage);
-      if (!data.growth || data.status === 0) {
-        // Dead: in New Magincia's ground what is left of it is cleared away in a few minutes.
-        if (data.magincia) data.magincia.goesAt = Date.now() + between(2, 5) * 60_000;
-        return write(plant, data);
-      }
-      // It grows.
-      const now = data.growth;
+    /** A day's growth of a living plant: a stage (two now and then if fertile), or, grown, its seeds and resources; not if it is unhealthy. */
+    function growOn(data: PlantData, now: Growth): void {
       if (!healthyEnough(data)) now.indicator = 'not healthy';
       else if (now.fertile && data.status <= 5 && Math.random() < 0.1) {
         setStatus(data, data.status + 2);
@@ -1047,6 +1018,58 @@ const plants = system(
         now.seedType = data.type;
         now.seedHue = data.hue;
       }
+    }
+
+    /** The daily look at a plant: its potions, its ills, its growth. */
+    function grow(plant: Thing, force = false): void {
+      const data = read(plant);
+      const g = data.growth;
+      if (!g || data.status > LAST || !plant.exists) return;
+      if (!force && Date.now() < g.next) {
+        g.indicator = 'delay';
+        return write(plant, data);
+      }
+      g.next = Date.now() + DAY_MS;
+      if (!growsWhere(plant)) {
+        g.indicator = 'invalid';
+        return write(plant, data);
+      }
+      if (data.status === 0) {
+        if (g.water > 2 || Math.random() < 0.9) g.water = clamp(g.water - 1, 4);
+        return write(plant, data);
+      }
+      // Under a gardener's contract a New Magincia plant only grows, as any healthy plant does: no ills, no thirst.
+      if (contracted(data)) {
+        growOn(data, g);
+        return write(plant, data);
+      }
+      // What was poured on it works.
+      const cure = (
+        malady: 'infestation' | 'fungus' | 'poison' | 'disease',
+        potion: 'poisonPotion' | 'curePotion' | 'healPotion',
+      ): void => {
+        const used = Math.min(g[potion], g[malady]);
+        g[potion] -= used;
+        g[malady] -= used;
+      };
+      cure('infestation', 'poisonPotion');
+      cure('fungus', 'curePotion');
+      cure('poison', 'healPotion');
+      cure('disease', 'healPotion');
+      if (!hasMaladies(g)) setHits(data, g.hits + (g.healPotion > 0 ? g.healPotion * 7 : 2));
+      g.healPotion = 0;
+      // Its ills hurt it.
+      let damage = 0;
+      for (const level of [g.infestation, g.fungus, g.poison, g.disease, Math.abs(g.water - 2)])
+        if (level > 0) damage += level * between(3, 6);
+      setHits(data, (data.growth?.hits ?? 0) - damage);
+      if (!data.growth || data.status === 0) {
+        // Dead: in New Magincia's ground what is left of it is cleared away in a few minutes.
+        if (data.magincia) data.magincia.goesAt = Date.now() + between(2, 5) * 60_000;
+        return write(plant, data);
+      }
+      const now = data.growth;
+      growOn(data, now);
       // It may catch pests and fungus, dries a little, and what was poured on it beyond its needs sours.
       let pests = 0.3 - now.strengthPotion * 0.075 + (now.water - 2) * 0.1;
       if (plantKind(data.type).flowery) pests += 0.1;
@@ -1263,6 +1286,7 @@ const plants = system(
     ): { ok: boolean; cliloc: number } {
       if (data.status >= DECORATIVE) return { ok: false, cliloc: 1053049 }; // This is a decorative plant, it does not need watering!
       if (data.status === 0) return { ok: false, cliloc: 1053066 }; // You should only pour potions on a plant or seed!
+      if (contracted(data)) return { ok: false, cliloc: 1150619 }; // You don't need to water it.
       if (effect === 'weak') return { ok: false, cliloc: 1053068 }; // This potion is not powerful enough to use on a plant!
       if (effect === 'other' || !data.growth) return { ok: false, cliloc: 1053069 }; // You can't use that on a plant!
       const key = POTION_KEY[effect];
@@ -1272,11 +1296,8 @@ const plants = system(
     }
 
     const kegKind = (thing: Thing): string | undefined =>
-      thing.kind === 'potion keg' && typeof thing.data['potion'] === 'string'
-        ? thing.data['potion']
-        : undefined;
-    const kegHeld = (thing: Thing): number =>
-      typeof thing.data['held'] === 'number' ? thing.data['held'] : 0;
+      thing.kind === 'potion keg' ? kegPotion(thing) : undefined;
+    const kegHeld = (thing: Thing): number => (thing.kind === 'potion keg' ? heldIn(thing) : 0);
 
     /** Pouring on a plant: water from a vessel, or a potion, or one from a keg. */
     function pour(by: Being, plant: Thing, what: Thing): void {
@@ -1284,6 +1305,7 @@ const plants = system(
       if (data.status >= DEAD) return;
       if (data.status === DECORATIVE) return by.tellCliloc(1053049, plant);
       if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant); // You must have the item in your backpack or locked down in order to use it.
+      if (contracted(data)) return by.tellCliloc(1150619, plant); // You don't need to water it.
       const beverages = use<Beverages>('beverages');
       const drink = beverages?.stateOf(what);
       if (drink && beverages) {
@@ -1297,6 +1319,20 @@ const plants = system(
         by.sound(0x4e);
         return by.tellCliloc(1061858, plant); // You soften the dirt with water.
       }
+      // A keg first: its data names the potion it holds, and it is not itself one to use up.
+      const inKeg = kegKind(what);
+      if (what.kind === 'potion keg') {
+        if (!inKeg || kegHeld(what) <= 0) return by.tellCliloc(1053069, plant);
+        const done = applyPotion(data, effectOf(inKeg), false);
+        if (done.ok) {
+          // The keg's own way of giving up a potion: its name and weight follow what is left.
+          drawFromKeg(what, 1, by);
+          by.sound(0x240);
+          data.growth!.next = Date.now() + DAY_MS;
+          write(plant, data);
+        }
+        return by.tellCliloc(done.cliloc, plant);
+      }
       const potion = use<Potions>('potions')?.potionOf(what);
       if (potion) {
         const done = applyPotion(data, effectOf(potion.kind), false);
@@ -1304,22 +1340,6 @@ const plants = system(
           what.consume(1);
           by.sound(0x240);
           by.give(BOTTLE);
-          data.growth!.next = Date.now() + DAY_MS;
-          write(plant, data);
-        }
-        return by.tellCliloc(done.cliloc, plant);
-      }
-      const inKeg = kegKind(what);
-      if (what.kind === 'potion keg') {
-        if (!inKeg || kegHeld(what) <= 0) return by.tellCliloc(1053069, plant);
-        const done = applyPotion(data, effectOf(inKeg), false);
-        if (done.ok) {
-          const held = kegHeld(what) - 1;
-          what.set('held', held > 0 ? held : undefined);
-          what.set('potion', held > 0 ? inKeg : undefined);
-          what.set('weight', 20 + Math.floor((held * 80) / 100));
-          what.rename(held > 0 ? `a keg of ${inKeg}s` : 'a specially lined keg for potions');
-          by.sound(0x240);
           data.growth!.next = Date.now() + DAY_MS;
           write(plant, data);
         }
@@ -1682,7 +1702,7 @@ const plants = system(
     }
 
     function setLevel(by: Being, plant: Thing): void {
-      accessSheet(read(plant).level).showThen(by, (answer) => {
+      accessSheet(read(plant).level, era('se')).showThen(by, (answer) => {
         const level = answer?.pressed;
         const data = read(plant);
         if (!level || !plant.exists) return;
@@ -1697,24 +1717,41 @@ const plants = system(
     /** Who has eaten an orange petal, and until when (five minutes). */
     const petals = new Map<number, () => void>();
     const petalsOn = (who: Being): boolean => petals.has(who.serial);
+    /** The Orange Petals icon, by the buff icons' own keeping: death takes it away with the rest. */
+    const petalsIcon = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
     function eatPetal(petal: Thing, by: Being): void {
       if (!petal.holder?.is(by)) return by.tellCliloc(1042038); // You must have the object in your backpack to use it.
       if (petalsOn(by)) return by.tellCliloc(1061904, by); // * You already feel resilient! You decide to save the petal for later *
       by.tellCliloc(1061905, by); // * You eat the orange petal.  You feel more resilient! *
       by.sound(0x3b);
       const serial = by.serial;
+      // From Stygian Abyss its icon shows the five minutes: "Orange Petals" (1153785, 1153814).
+      if (engine.era.atLeast('sa')) petalsIcon()?.show(by, 'orange petals', { seconds: 300 });
       petals.set(
         serial,
         after(300, () => {
           petals.delete(serial);
-          shard.being(serial)?.tellCliloc(1053091, shard.being(serial), { hue: 0x3f }); // * You feel the effects of your poison resistance wearing off *
+          const who = shard.being(serial);
+          if (who) petalsIcon()?.hide(who, 'orange petals');
+          who?.tellCliloc(1053091, who, { hue: 0x3f }); // * You feel the effects of your poison resistance wearing off *
         }),
       );
       petal.consume(1);
     }
-    /** A poison short of lethal, on one who has eaten a petal, is shrugged off. */
+    /**
+     * A poison short of lethal, on one who has eaten a petal, is shrugged off. From Stygian
+     * Abyss a deadly one, at each bite, overcomes the petal one time in four, and it is spent.
+     */
     function resistsPoison(who: Being, level: number): boolean {
-      if (level > 3 || !petalsOn(who)) return false;
+      if (!petalsOn(who)) return false;
+      if (engine.era.atLeast('sa') && level >= 3 && Math.random() < 0.25) {
+        petals.get(who.serial)?.();
+        petals.delete(who.serial);
+        petalsIcon()?.hide(who, 'orange petals');
+        who.tellCliloc(1053093, who, { hue: 0x3f }); // * The strength of the poison overcomes your resistance! *
+        return false;
+      }
+      if (level > 3) return false;
       who.tellCliloc(1053092, who, { hue: 0x3f }); // * You feel yourself resisting the effects of the poison *
       for (const onlooker of who.watchers())
         if (!onlooker.is(who)) onlooker.tellCliloc(1114442, who, { hue: 0x3f, args: who.name }); // * ~1_NAME~ seems resistant to the poison *
@@ -2029,10 +2066,13 @@ const plants = system(
 
     // From Mondain's Legacy the peculiar seeds' creatures carry one of their group's, one time in three (the dryad three in five).
     onDeath((victim) => {
-      const group = SEED_CARRIERS[victim.kind];
-      if (group === undefined || victim.isPlayer || victim.summoned || !era('ml')) return;
+      const tiger = WILD_TIGERS.has(victim.kind);
+      const carried = SEED_CARRIERS[victim.kind];
+      if ((carried === undefined && !tiger) || victim.isPlayer || victim.summoned || !era('ml'))
+        return;
       if (Math.random() >= (victim.kind === 'insanedryad' ? 0.6 : 0.33)) return;
-      const kinds = seedGroup(victim.kind);
+      const group = carried ?? TIGER_GROUPS[Math.floor(Math.random() * TIGER_GROUPS.length)]!;
+      const kinds = groupSeeds(group);
       const body = shard
         .thingsAt({ map: victim.map, x: victim.x, y: victim.y, z: victim.z })
         .filter((thing) => thing.graphic === 0x2006)
@@ -2179,10 +2219,15 @@ const plants = system(
         { ground: true },
       );
     }
-    // A mound left unplanted outlasts no restart.
+    // A mound left unplanted outlasts no restart, and its planter may till again; a dead plant
+    // waits on to be cleared away by the minute's round, which frees its planter then.
     for (const serial of known()) {
       const one = shard.thing(serial);
-      if (one?.kind === 'plant' && read(one).magincia && read(one).status === 0) one.remove();
+      const data = one?.kind === 'plant' ? read(one) : undefined;
+      if (!one || !data?.magincia || data.status !== 0 || data.magincia.goesAt !== undefined)
+        continue;
+      store.delete(`magincia-delay:${data.magincia.owner}`);
+      one.remove();
     }
 
     /** A gardener's contract used on one's New Magincia plant: two weeks of no care needed. */
@@ -2239,7 +2284,11 @@ const plants = system(
     /** What a creature's peculiar seed may grow into in the world's era: its group's kinds of it. */
     function seedGroup(kind: string): string[] {
       const group = SEED_CARRIERS[kind];
-      if (group === undefined || !era('ml')) return [];
+      return group === undefined ? [] : groupSeeds(group);
+    }
+    /** What a peculiar seed of a group may grow into in the world's era. */
+    function groupSeeds(group: number): string[] {
+      if (!era('ml')) return [];
       return (PECULIAR_GROUPS[group] ?? []).filter((name) => {
         const since = plantKind(name).since;
         return !since || era(since);

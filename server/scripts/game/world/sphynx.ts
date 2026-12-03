@@ -4,7 +4,7 @@ import { Sheet, previews } from '../_ui/index.ts';
 /**
  * The Sphynx's fortunes, in Malas, from Age
  * of Shadows on. Asked about the future from the Sphynx's menu (within eight
- * tiles, and not by one whose fortune is already upon them), it offers to
+ * tiles; the entry is greyed for one whose fortune is already upon them), it offers to
  * read it for 5,000 gold; paid, it tells one of twenty fortunes, each good or
  * ill for a day:
  *
@@ -70,36 +70,51 @@ export interface Sphynx {
   tell(who: Being, sphynx: Being): Fortune;
   /** Offers to read someone's fortune for its price. */
   offer(who: Being, sphynx: Being): void;
-  menu(viewer: Being, target: Being): { cliloc: number; range: number; run: () => void }[];
+  /** "Ask about the future", greyed while a fortune is upon them. */
+  menu(
+    viewer: Being,
+    target: Being,
+  ): { cliloc: number; range: number; enabled?: boolean; run: () => void }[];
 }
 
 /**
- * The Sphynx's offer, as the game sends it: the reading's price, a box to
- * tick to pay for it (left unticked, the offer is declined), and OKAY.
+ * The Sphynx's offer, as the game sends it: on its framed scroll, the
+ * reading's price beside a pile of coins, two round buttons, "Pay for the
+ * reading." (1) and "No thanks. I decide my own destiny!" (0, on), and OKAY
+ * (2). It cannot be closed but by OKAY.
  */
 export function offerSheet(): Sheet<'answer'> {
-  return new Sheet<'answer'>({ width: 395, height: 217, frame: 0 })
-    .panel(0, 0, 395, 217, 0xe10)
-    .html(
-      30,
-      20,
-      340,
-      40,
-      'Interested in your fortune, are you?  The ancient Sphynx can read the future for you - for a price of course...',
-    )
-    .text(90, 70, '5000', 0x66d)
-    .text(140, 70, 'gold coins')
-    .html(
-      30,
-      105,
-      340,
-      40,
-      'Do you accept this offer?  The funds will be withdrawn from your backpack.',
-    )
-    .check(30, 140, 'pay')
-    .text(65, 145, 'Pay for the reading.')
-    .text(65, 178, 'No thanks. I decide my own destiny!')
-    .button(290, 175, 'answer', [0xf7, 0xf8]);
+  const white = 0xffffff;
+  return new Sheet<'answer'>({ width: 395, height: 217, frame: 0, at: [150, 50], closable: false })
+    .picture(0, 0, 0xe10)
+    .tiled(0, 14, 15, 200, 0xe13)
+    .tiled(380, 14, 14, 200, 0xe15)
+    .picture(0, 201, 0xe16)
+    .tiled(15, 201, 370, 16, 0xe17)
+    .tiled(15, 0, 370, 16, 0xe11)
+    .picture(380, 0, 0xe12)
+    .picture(380, 201, 0xe18)
+    .tiled(15, 15, 365, 190, 0xa40)
+    .radio(30, 140, 'pay', { on: false, art: [0x25ff, 0x2602], id: 1 })
+    .cliloc(65, 145, 300, 25, 1060863, white) // Pay for the reading.
+    .radio(30, 175, 'decline', { on: true, art: [0x25ff, 0x2602], id: 0 })
+    .cliloc(65, 178, 300, 25, 1060862, white) // No thanks. I decide my own destiny!
+    .cliloc(30, 20, 360, 35, 1060864, white) // Interested in your fortune, are you?  The ancient Sphynx can read the future for you - for a price of course...
+    .picture(65, 72, 0x15e5)
+    .tiled(80, 90, 200, 1, 0x2393)
+    .tiled(95, 92, 200, 1, 0x23c5)
+    .text(90, 70, String(PRICE), 0x66d)
+    .cliloc(140, 70, 100, 25, 1023823, white) // gold coins
+    .button(290, 175, 'answer', [0xf7, 0xf8], { id: 2 })
+    .tiled(15, 14, 365, 1, 0x2393)
+    .tiled(380, 14, 1, 190, 0x2391)
+    .tiled(15, 205, 365, 1, 0x2393)
+    .tiled(15, 14, 1, 190, 0x2391)
+    .tiled(0, 0, 395, 1, 0x23c5)
+    .tiled(394, 0, 1, 217, 0x23c3)
+    .tiled(0, 216, 395, 1, 0x23c5)
+    .tiled(0, 0, 1, 217, 0x23c3)
+    .cliloc(30, 105, 340, 40, 1060865, 0x1db2d); // Do you accept this offer?  The funds will be withdrawn from your backpack.
 }
 
 previews(
@@ -175,11 +190,17 @@ export default system(
     function menu(
       viewer: Being,
       target: Being,
-    ): { cliloc: number; range: number; run: () => void }[] {
+    ): { cliloc: number; range: number; enabled?: boolean; run: () => void }[] {
       if (target.kind !== 'sphynx' || viewer.dead || !engine.era.atLeast('aos')) return [];
-      // Not offered to one whose fortune is upon them (the menu's entry is greyed).
-      if (fortuneOf(viewer)) return [];
-      return [{ cliloc: 3006199, range: 8, run: () => offer(viewer, target) }]; // Ask about the future
+      // Greyed for one whose fortune is upon them.
+      return [
+        {
+          cliloc: 3006199, // Ask about the future
+          range: 8,
+          enabled: fortuneOf(viewer) === undefined,
+          run: () => offer(viewer, target),
+        },
+      ];
     }
 
     // A fortune lasts a day, whether its bearer is in the game or not.

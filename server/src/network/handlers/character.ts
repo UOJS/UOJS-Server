@@ -15,8 +15,10 @@ import { SKILL_COUNT, Skill } from '../../world/skills.ts';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
 import {
   DeleteRefusal,
+  Popup,
   characterListUpdate,
   deleteRefused,
+  popupMessage,
   supportedFeatures,
 } from '../outgoing/login.ts';
 import * as out from '../outgoing/world.ts';
@@ -120,10 +122,30 @@ function characterInSlot(conn: Connection, slot: number): CharacterRecord {
   return character;
 }
 
+/**
+ * Whether another of the account's characters is in the world still (lingering after its
+ * connection closed): then no other may be played until it has gone, or is played itself. The
+ * client is told so ("Another character from this account is currently online in this world.",
+ * its popup 5) and stays at its list of characters.
+ */
+function accountInUse(conn: Connection, except?: number): boolean {
+  const account = conn.account;
+  if (!account) return false;
+  const inUse = account.characters.some((serial) => {
+    if (serial === null || serial === except) return false;
+    const mobile = conn.ctx.world.mobiles.get(serial);
+    return mobile !== undefined && !mobile.npc;
+  });
+  if (inUse) conn.send(popupMessage(Popup.charInWorld));
+  return inUse;
+}
+
 /** 0x5D: play the character in a slot. */
 function playCharacter(conn: Connection, reader: PacketReader): void {
   reader.skip(4 + 30 + 2 + 4 + 4 + 4 + 16);
-  enterWorld(conn, characterInSlot(conn, reader.u32()));
+  const character = characterInSlot(conn, reader.u32());
+  if (accountInUse(conn, character.serial)) return;
+  enterWorld(conn, character);
 }
 
 /**
@@ -277,6 +299,8 @@ function createCharacter(skillCount: 3 | 4) {
     const shirtHue = reader.u16();
     const pantsHue = reader.u16();
 
+    // Nobody is made while another of the account's characters is still in the world.
+    if (accountInUse(conn)) return;
     // The slots of the world's era: an account from an earlier one is given the later slots here.
     ctx.accounts.openSlots(account, ctx.world.era);
     const slot = account.characters.indexOf(null);

@@ -8,23 +8,12 @@ import {
 } from '@uojs/server/scripting';
 import {
   Sheet,
-  button,
   classicOffer,
-  column,
-  entry,
-  grid,
-  html,
-  list,
-  live,
   previews,
   reader,
-  row,
   sample,
-  text,
-  window,
   windowKind,
-  type Laid,
-  type Words,
+  type Answer,
 } from '../../_ui/index.ts';
 import {
   FACET_NAMES,
@@ -57,8 +46,8 @@ import { payFromBank, payIntoAccount } from '../../economy/_bank.ts';
  * spends the writ, and thirty days after the draw the writ runs out unused.
  * Either way the plot is then let go to the usual rules: anyone may build on
  * it. A spent writ says so ([Expired], 1150487), and is kept as a memento.
- * A draw nobody bought into is over with nothing won, until staff begin it
- * again (a setting begins it again at once).
+ * A draw nobody bought into begins again at once (a setting may instead
+ * leave it over with nothing won, until staff begin it again).
  *
  * The town's messages (New Magincia's own, here and for the bazaar): kept for whoever they are for, shown in a window as they arrive
  * or as that one next comes into the game, until read or out of date.
@@ -102,10 +91,13 @@ interface PlotRecord {
 
 /** A message of the town's: its heading and words, as the client's own by number or the script's, and when it is no longer worth keeping. */
 export interface TownMessage {
+  /** Its number among the town's messages, to be read and deleted by. */
+  id?: number;
   title?: number | string;
   body: number | string;
   args?: string;
   at: number;
+  /** When it expires: a week after it came, unless it says. */
   expires?: number;
 }
 
@@ -139,12 +131,21 @@ export interface NewMagincia {
   restart(map?: number, plot?: string): number;
   /** Lets a plot go to the usual rules (staff): true if it was not already. */
   free(map: number, plot: string): boolean;
+  /**
+   * Where a writ of lease takes the recall and gate spells: "This deed functions as a recall rune marked for the
+   * location of the plot it represents" (1150483, 1150488), spent or not. Nothing for anything else.
+   */
+  travelMark(thing: Thing): { map: number; x: number; y: number; z: number } | undefined;
   /** Whether someone may build a house over these tiles: all on a plot whose writ they hold, or all on plots let go. */
   letsBuild(by: Being, map: number, tiles: readonly { x: number; y: number }[]): boolean;
   /** A house has been placed: a writ it used is spent. */
   built(by: Being, map: number, tiles: readonly { x: number; y: number }[]): void;
-  /** A message for a character, shown now if they are in the game, or as they come in. */
-  message(serial: number, message: Omit<TownMessage, 'at'>): void;
+  /** A message for a character, shown now if they are in the game, or as they come in; kept a week unless it says. */
+  message(serial: number, message: Omit<TownMessage, 'at' | 'id'>): void;
+  /** A character's messages, soonest to expire first (each with its number). */
+  messages(serial: number): TownMessage[];
+  /** Deletes one of a character's messages by its number: false if there is no such message. */
+  deleteMessage(serial: number, id: number): boolean;
   /** Gold for a character: into their bank now if they are in the game, or as they come in. */
   credit(serial: number, gold: number): void;
   /** The plot a spot is on, if any. */
@@ -163,46 +164,129 @@ const thousands = (n: number): string => n.toLocaleString('en-US');
 const LOTTERY_WINDOW = windowKind(0x4d47, import.meta.url, "New Magincia's housing lottery");
 const MESSAGES_WINDOW = windowKind(0x4d48, import.meta.url, "New Magincia's messages");
 
-/** A message as the window shows it: its heading and words, the client's (with what fills their blanks) or the script's. */
+/** A message as its windows show it: its heading and words, the client's by number (with what fills their blanks) or the script's; and how long it has left. */
 export interface MessageView {
-  title?: Words;
-  body: Words;
+  title?: number | string;
+  body: number | string;
+  args?: string;
+  /** How long until it expires, in milliseconds. */
+  expiresIn: number;
 }
-export type MessagesPress = 'read' | { page: number };
 
-/** How many messages to a page. */
-const MESSAGES_PAGE = 5;
+// The messages' colours: green and light blue (fifteen bits), and the detail's words, blue.
+const MESSAGE_GREEN = 0x4bb7;
+const MESSAGE_LIGHT_BLUE = 0x4afd;
+const MESSAGE_BLUE = 0x110;
+const DELETE_HUE = 0x76f2;
+/** The green as markup gives it (each of five bits times eight). */
+const MESSAGE_GREEN_RGB = '#90E8B8';
+const MESSAGE_SPOT = [490, 30] as const;
+/** The messages' corner button, which closes or goes back to the little button. */
+const MESSAGES_BUTTON = [0x1523, 0x1523] as const;
 
-/** The town's messages for someone, over pages, each its heading and its words; and Mark these read. */
-export function messagesWindow(
+/** The little window that says how many messages wait: its button opens them. Closed, it comes back while any wait. */
+export function messageButton(count: number): Sheet<'list'> {
+  return new Sheet<'list'>({
+    width: 164,
+    height: 32,
+    frame: 0,
+    kind: MESSAGES_WINDOW,
+    at: MESSAGE_SPOT,
+  })
+    .panel(0, 0, 164, 32, 0x24b8)
+    .button(7, 7, 'list', MESSAGES_BUTTON, { id: 1 })
+    .cliloc(37, 7, 120, 18, 1150425, { color: MESSAGE_GREEN, args: String(count) }); // ~1_COUNT~ Messages
+}
+
+export type MessageListPress = 'wide' | { read: number };
+/**
+ * The messages listed, soonest to expire first: each its heading (or its
+ * words, where it has none) and a button to read it; six to a page, or twelve
+ * in the wide list, turned at the top. The corner button goes back to the
+ * little one, as closing does.
+ */
+export function messageList(
   messages: readonly MessageView[],
-  page: number,
-): Laid<MessagesPress> {
-  return window<MessagesPress>(
-    { title: 'New Magincia', width: 420, kind: MESSAGES_WINDOW, gap: 'm' },
-    list<MessageView, MessagesPress>({
-      items: messages,
-      page,
-      perPage: MESSAGES_PAGE,
-      gap: 'm',
-      pager: { turn: (to) => ({ page: to }) },
-      row: (one) =>
-        column(
-          { gap: 's', width: 'grow' },
-          one.title !== undefined &&
-            (typeof one.title === 'string'
-              ? text(one.title, { tone: 'heading', crop: true, width: 'grow' })
-              : text(one.title, { tone: 'heading', width: 'grow' })),
-          typeof one.body === 'string'
-            ? html(one.body, { back: true, scroll: true, height: 80, width: 'grow' })
-            : text(one.body, { back: true, scroll: true, lines: 4, width: 'grow' }),
-        ),
-    }),
-    row(
-      { justify: 'end', width: 'grow' },
-      button('read', { look: 'okay', label: 'Mark these read' }),
-    ),
-  );
+  wide: boolean,
+): Sheet<MessageListPress> {
+  const more = wide ? 200 : 0;
+  const perPage = wide ? 12 : 6;
+  const pages = Math.max(1, Math.ceil(messages.length / perPage));
+  const sheet = new Sheet<MessageListPress>({
+    width: 314 + more,
+    height: 241 + more,
+    frame: 0,
+    kind: MESSAGES_WINDOW,
+    at: MESSAGE_SPOT,
+  })
+    .panel(0, 0, 314 + more, 241 + more, 0x24b8)
+    .button(7, 7, undefined as unknown as MessageListPress, MESSAGES_BUTTON, { id: 0 })
+    .button(290 + more, 7, 'wide', wide ? [0x1519, 0x1519] : [0x151a, 0x151a], { id: 1 })
+    .cliloc(47, 7, wide ? 460 : 194, 18, 1150425, {
+      color: MESSAGE_GREEN,
+      args: String(messages.length),
+    }); // ~1_COUNT~ Messages
+  for (let page = 1; page <= pages; page++) {
+    sheet.page(page);
+    if (page > 1) sheet.turn(wide ? 446 : 246, 7, page - 1, [0x1458, 0x1458]);
+    if (page < pages) sheet.turn(wide ? 468 : 268, 7, page + 1, [0x1459, 0x1459]);
+    messages.slice((page - 1) * perPage, page * perPage).forEach((one, n) => {
+      const i = (page - 1) * perPage + n;
+      const y = 34 + n * 32;
+      const head = one.title ?? one.body;
+      if (typeof head === 'number')
+        sheet.cliloc(47, y, 260 + more, 16, head, {
+          color: MESSAGE_LIGHT_BLUE,
+          ...(one.title === undefined && one.args !== undefined ? { args: one.args } : {}),
+        });
+      else sheet.html(40, y, 260 + more, 16, `<BASEFONT COLOR=#94BDEF>${head}</BASEFONT>`);
+      sheet.button(7, y, { read: i }, [4029, 4031], { id: 1000 + i });
+    });
+  }
+  return sheet;
+}
+
+export type MessageDetailPress = 'list' | 'delete';
+/**
+ * One message read: its heading in green (or how many there are), its words
+ * on a scrolling back, how long it has left, and DELETE NOW. The corner
+ * buttons go back to the little window and to the list.
+ */
+export function messageDetail(one: MessageView, count: number): Sheet<MessageDetailPress> {
+  const sheet = new Sheet<MessageDetailPress>({
+    width: 414,
+    height: 341,
+    frame: 0,
+    kind: MESSAGES_WINDOW,
+    at: MESSAGE_SPOT,
+  })
+    .panel(0, 0, 414, 341, 0x24b8)
+    .button(7, 7, undefined as unknown as MessageDetailPress, MESSAGES_BUTTON, { id: 0 })
+    .button(390, 7, 'list', [0x1519, 0x151a], { id: 1 });
+  if (typeof one.title === 'number') sheet.cliloc(47, 7, 360, 20, one.title, MESSAGE_GREEN);
+  else if (one.title !== undefined)
+    sheet.html(47, 7, 360, 150, `<BASEFONT COLOR=${MESSAGE_GREEN_RGB}>${one.title}</BASEFONT>`);
+  else sheet.cliloc(47, 7, 360, 18, 1150425, { color: MESSAGE_GREEN, args: String(count) }); // ~1_COUNT~ Messages
+  if (typeof one.body === 'number')
+    sheet.cliloc(7, 34, 404, 150, one.body, {
+      color: MESSAGE_BLUE,
+      ...(one.args !== undefined ? { args: one.args } : {}),
+      back: true,
+      scroll: true,
+    });
+  else
+    sheet.html(7, 34, 404, 150, `<BASEFONT COLOR=#004284>${one.body}</BASEFONT>`, {
+      back: true,
+      scroll: true,
+    });
+  const minutes = Math.max(0, Math.floor(one.expiresIn / 60_000));
+  return sheet
+    .cliloc(7, 194, 400, 18, 1150432, {
+      color: MESSAGE_GREEN,
+      args: `${Math.floor(minutes / 1440)}\t${Math.floor(minutes / 60) % 24}\t${minutes % 60}`,
+    }) // This message will expire in ~1_DAYS~ days, ~2_HOURS~ hours, and ~3_MIN~ minutes.
+    .cliloc(47, 212, 360, 22, 1150433, DELETE_HUE) // DELETE NOW
+    .button(7, 212, 'delete', [4005, 4007], { id: 2 });
 }
 
 /** A plot's lottery, as its stone shows it to someone. */
@@ -222,60 +306,61 @@ export interface LotView {
 }
 export type LotPress = 'one' | 'many';
 
-/** A lottery stone: the plot, the tickets sold, one's own and the odds, and the buying (a north plot's one ticket, or so many typed). */
-export function lotWindow(view: LotView): Laid<LotPress> {
-  return window<LotPress>(
-    { title: `Lot ${view.plot}`, width: 380, kind: LOTTERY_WINDOW, gap: 'm' },
-    text('New Magincia Housing Lottery'),
-    grid(
-      { columns: ['fit', { share: 1 }], gaps: ['m', 'xs'], width: 'grow' },
-      [
-        ['This Facet:', view.facet],
-        ['This Plot:', view.plot],
-        ['Total Tickets Sold:', String(view.sold)],
-        ['Your Tickets:', String(view.mine)],
-        ['Price Per Ticket:', thousands(view.price)],
-      ].flatMap(([label, value]) => [
-        text(label!, { tone: 'muted' }),
-        text(value!, { crop: true, width: 'grow' }),
-      ]),
-    ),
-    text(
-      view.north
-        ? 'This is a prime plot: each account may buy one ticket for its lottery.' // 1150464
-        : 'This plot is not a prime plot: buy as many tickets as you like.', // 1150465
-      { wrap: true },
-    ),
-    text(
-      view.mine === 0
-        ? 'You have not bought a ticket, so you have no chance of winning this plot.' // 1150467
-        : `Your chances of winning this plot are currently about 1 in ${Math.floor(view.sold / view.mine)}`, // 1150468
-      { wrap: true },
-    ),
-    view.north
-      ? view.mayBuy
-        ? button<LotPress>('one', { look: 'okay', label: 'Buy Ticket' })
-        : text("You may not purchase another ticket for this plot's lottery.", {
-            tone: 'muted',
-            wrap: true,
-          })
-      : row(
-          { gap: 'm', align: 'center', width: 'grow' },
-          text('Buy Tickets'),
-          entry('count', { value: '1', limit: 6, width: 80 }),
-          button<LotPress>('many', { look: 'okay', label: 'Buy' }),
-        ),
-    text('Ticket purchases are NONREFUNDABLE. Odds of winning may vary.', {
-      tone: 'muted',
-      wrap: true,
-    }), // 1150476
-    text(
-      view.days > 0
-        ? `There are ${view.days} days left before the drawing.` // 1150504
-        : 'The lottery drawing will happen in less than 1 day.', // 1150503
-      { wrap: true },
-    ),
-  );
+/** The lottery's colours: its headings' blue, the client's white, and the salmon of what is filled in. */
+const LOT_BLUE = 0x02ff; // #00BFFF
+const LOT_WHITE = 0x7fff;
+const lotValue = (words: string): string => `<BASEFONT COLOR=#E9967A>${words}</BASEFONT>`;
+
+/**
+ * A lottery stone, as the game draws it: the plot, the tickets sold, one's own and the odds, the
+ * price, and the buying (a north plot's one ticket, or so many typed), on the game's own backing.
+ */
+export function lotWindow(view: LotView): Sheet<LotPress> {
+  const sheet = new Sheet<LotPress>({
+    width: 350,
+    height: 380,
+    frame: 0,
+    kind: LOTTERY_WINDOW,
+    at: [75, 75],
+  })
+    .panel(0, 0, 350, 380, 9500)
+    .cliloc(10, 10, 200, 20, 1150460, LOT_BLUE) // New Magincia Housing Lottery
+    .cliloc(10, 50, 75, 20, 1150461, LOT_BLUE) // This Facet:
+    .html(170, 50, 100, 16, `<BASEFONT COLOR=#FFFFFF>${view.facet}</BASEFONT>`)
+    .cliloc(10, 70, 75, 20, 1150462, LOT_BLUE) // This Plot:
+    .html(170, 70, 100, 16, lotValue(view.plot))
+    .cliloc(10, 95, 130, 20, 1150463, LOT_BLUE) // Total Tickets Sold:
+    .html(170, 95, 100, 16, lotValue(String(view.sold)))
+    // Each account holder may purchase 1 ticket only. / ... an unlimited number of tickets.
+    .cliloc(10, 110, 320, 40, view.north ? 1150464 : 1150465, LOT_WHITE)
+    .cliloc(10, 160, 90, 20, 1150466, LOT_BLUE) // Your Tickets:
+    .html(170, 160, 100, 20, lotValue(String(view.mine)));
+  if (view.mine === 0)
+    sheet.cliloc(10, 175, 320, 40, 1150467, LOT_WHITE); // You have not bought a ticket, so you have no chance of winning this plot.
+  else
+    sheet.cliloc(10, 175, 320, 40, 1150468, {
+      color: LOT_WHITE,
+      args: String(Math.floor(view.sold / view.mine)),
+    }); // Your chances of winning this plot are currently about 1 in ~1_ODDS~
+  sheet
+    .cliloc(10, 225, 115, 20, 1150472, LOT_BLUE) // Price Per Ticket:
+    .html(170, 225, 100, 20, lotValue(thousands(view.price)));
+  if (!view.north)
+    sheet
+      .button(310, 245, 'many', [4005, 4007], { id: 1 })
+      .tiled(170, 245, 130, 20, 3004)
+      .entry(172, 245, 126, 'count', '', { hue: 0, limit: 6 })
+      .cliloc(10, 245, 100, 20, 1150477, LOT_BLUE); // Buy Tickets
+  else if (view.mayBuy)
+    sheet
+      .button(125, 245, 'one', [4014, 4007], { id: 2 })
+      .cliloc(165, 242, 100, 20, 1150469, LOT_BLUE); // Buy Ticket
+  else sheet.cliloc(10, 240, 320, 40, 1150475, LOT_WHITE); // You may not purchase another ticket for this plot's lottery.
+  sheet.cliloc(10, 300, 320, 40, 1150476, LOT_WHITE); // Ticket purchases are NONREFUNDABLE. Odds of winning may vary.
+  if (view.days > 0)
+    sheet.cliloc(10, 340, 320, 20, 1150504, { color: LOT_WHITE, args: String(view.days) }); // There are ~1_DAYS~ days left before the drawing.
+  else sheet.cliloc(10, 340, 320, 20, 1150503, LOT_WHITE); // The lottery drawing will happen in less than 1 day.
+  return sheet;
 }
 
 /** The winner's window, as the game sends it: the writ of lease to claim (1150499, CLAIM DEED). */
@@ -308,6 +393,8 @@ export const writOffer = (view: { plot: string; facet: string; x: number; y: num
 export interface WritView {
   plot: string;
   facet: string;
+  /** The shard's name, as the server list shows it. */
+  shard: string;
   x: number;
   y: number;
   expired: boolean;
@@ -316,9 +403,9 @@ export interface WritView {
 }
 
 /**
- * A writ read: what it entitles one to, or did. The words of 1150483 and
- * 1150488, which name the shard as well; the writ's own recall rune is left
- * out, as the game's other writs have none.
+ * A writ read, as the client draws it: the parchment, WRIT OF LEASE, and the
+ * client's own words of what it entitles one to, or did (1150483, 1150488),
+ * filled with the plot, facet, shard, days left and where the plot lies.
  */
 export const writReader = (view: WritView): Sheet<never> =>
   reader({
@@ -327,13 +414,19 @@ export const writReader = (view: WritView): Sheet<never> =>
     kind: LOTTERY_WINDOW,
     at: [100, 100],
     panel: { art: 9380 },
-    title: { x: 90, y: 5, cliloc: 1150484, width: 200, height: 16 }, // WRIT OF LEASE
+    title: { x: 90, y: 5, cliloc: 1150484, width: 200, height: 16, color: 1 }, // WRIT OF LEASE
     body: {
       x: 38,
       y: 55,
-      words: view.expired
-        ? `This deed once entitled the bearer to build a house on the plot of land designated "${view.plot}" (located at ${view.x} ${view.y}) in the City of New Magincia on the ${view.facet} facet.<br><br>The deed has expired, and now the indicated plot of land is subject to normal house construction rules.<br><br>This deed was won by lottery, and while it is no longer valid for land ownership it does serve to commemorate the winning of land during the Rebuilding of Magincia.`
-        : `This deed entitles the bearer to build a house on the plot of land designated "${view.plot}" (located at ${view.x} ${view.y}) in the City of New Magincia on the ${view.facet} facet.<br><br>The deed will expire once it is used to construct a house, and thereafter the indicated plot of land will be subject to normal house construction rules. The deed will expire after ${view.days} more days have passed, and at that time the right to place a house reverts to normal house construction rules.<br><br>To place a house on the deeded plot, you must simply have this deed in your backpack or bank box when using a House Placement Tool there.`,
+      cliloc: view.expired ? 1150488 : 1150483,
+      args: [
+        view.plot,
+        view.facet,
+        view.shard,
+        view.expired ? '' : String(view.days),
+        `${view.x} ${view.y}`,
+      ].join('	'),
+      color: 1,
       width: 215,
       height: 178,
       scroll: true,
@@ -364,7 +457,7 @@ previews(
     file: import.meta.url,
   },
 );
-const SAMPLE_WRIT = { plot: 'C-1', facet: 'Felucca', x: 3686, y: 2125 };
+const SAMPLE_WRIT = { plot: 'C-1', facet: 'Felucca', shard: 'UOJS', x: 3686, y: 2125 };
 previews(
   'writ of lease',
   { won: () => writOffer(SAMPLE_WRIT) },
@@ -385,31 +478,43 @@ previews(
   },
 );
 const MESSAGES: MessageView[] = [
-  { title: 'Stall A-1', body: { cliloc: 1150430, args: 'A-1\tFelucca' } },
-  { body: sample.words(2) },
-  { title: 'The bazaar', body: sample.words(4) },
-  { title: 'Stall B-3', body: sample.words(1) },
+  { title: 'Stall A-1', body: 1150430, args: 'A-1\tFelucca', expiresIn: 6 * DAY_MS + 5_000_000 },
+  { body: 'The broker of your stall has been paid.', expiresIn: 5 * DAY_MS },
+  { title: 1150676, body: 1150674, expiresIn: 7 * DAY_MS - 60_000 },
+  { title: 'Stall B-3', body: sample.words(1), expiresIn: 2 * DAY_MS },
   ...['C-1', 'C-2', 'D-4', 'E-1', 'E-2'].map((stall) => ({
     title: `Stall ${stall}`,
-    body: { cliloc: 1150430, args: `${stall}\tTrammel` },
+    body: 1150430,
+    args: `${stall}\tTrammel`,
+    expiresIn: DAY_MS,
   })),
 ];
 previews(
   'magincia messages',
   {
-    one: () => messagesWindow(MESSAGES.slice(0, 1), 0),
-    'two pages': {
-      draw: () => messagesWindow(MESSAGES, 0),
-      leads: (pressed) =>
-        typeof pressed === 'object'
-          ? { window: 'magincia messages', preview: 'the last page' }
-          : undefined,
+    'the button': {
+      draw: () => messageButton(MESSAGES.length),
+      leads: { list: 'the list' },
     },
-    'the last page': () => messagesWindow(MESSAGES, 1),
+    'the list': {
+      draw: () => messageList(MESSAGES, false),
+      leads: (pressed) =>
+        pressed === 'wide'
+          ? 'the list, wide'
+          : typeof pressed === 'object'
+            ? 'a message read'
+            : undefined,
+    },
+    'the list, wide': () => messageList(MESSAGES, true),
+    'a message read': {
+      draw: () => messageDetail(MESSAGES[0]!, MESSAGES.length),
+      leads: { list: 'the list' },
+    },
+    'one with no heading': () => messageDetail(MESSAGES[1]!, MESSAGES.length),
   },
   {
     description:
-      "New Magincia's messages for a player (the lottery's, the bazaar's), shown as they come or as they next come in.",
+      "New Magincia's messages for a player (the lottery's, the bazaar's, the vaults'), as the game draws them: the little button that says how many wait, their list, and one read, with when it expires and DELETE NOW.",
     file: import.meta.url,
   },
 );
@@ -438,9 +543,9 @@ const newMagincia = system(
       },
       restartUnsold: {
         label: 'Begin again a lottery nobody bought into',
-        help: 'Off: a draw without tickets ends with nothing won until staff begin it again.',
+        help: 'On (as the game did): a draw without tickets begins again at once. Off: it ends with nothing won until staff begin it again.',
         type: 'boolean',
-        default: false,
+        default: true,
       },
     });
 
@@ -467,45 +572,110 @@ const newMagincia = system(
 
     // ---- messages and gold owed --------------------------------------------------------
 
-    const messagesOf = (serial: number): TownMessage[] =>
-      (store.get<TownMessage[]>(`messages:${serial}`) ?? []).filter(
-        (one) => one.expires === undefined || one.expires > Date.now(),
-      );
+    /** How long a message is kept, unless it says: a week. */
+    const MESSAGE_KEPT_MS = 7 * 86_400_000;
+    const expiryOf = (one: TownMessage): number => one.expires ?? one.at + MESSAGE_KEPT_MS;
+    function keepMessages(serial: number, list: readonly TownMessage[]): void {
+      if (list.length > 0) store.set(`messages:${serial}`, list);
+      else store.delete(`messages:${serial}`);
+    }
+    function nextMessageId(): number {
+      const id = (store.get<number>('messageId') ?? 0) + 1;
+      store.set('messageId', id);
+      return id;
+    }
+    /** Someone's messages, soonest to expire first: those expired let go, and those kept with no number (from before messages had them) given one. */
+    function messagesOf(serial: number): (TownMessage & { id: number })[] {
+      const kept = store.get<TownMessage[]>(`messages:${serial}`) ?? [];
+      let changed = false;
+      const list = kept.flatMap((one): (TownMessage & { id: number })[] => {
+        if (expiryOf(one) <= Date.now()) {
+          changed = true;
+          return [];
+        }
+        if (one.id !== undefined) return [one as TownMessage & { id: number }];
+        changed = true;
+        return [{ ...one, id: nextMessageId() }];
+      });
+      if (changed) keepMessages(serial, list);
+      return list.sort((a, b) => expiryOf(a) - expiryOf(b));
+    }
+    const viewOf = (one: TownMessage): MessageView => ({
+      ...(one.title !== undefined ? { title: one.title } : {}),
+      body: one.body,
+      ...(one.args !== undefined ? { args: one.args } : {}),
+      expiresIn: expiryOf(one) - Date.now(),
+    });
+
+    /**
+     * The messages' windows are one kind, one open at a time: a window taken
+     * away for the next is no close of the player's (only the last shown is
+     * answered).
+     */
+    const shownTo = new Map<number, number>();
+    function present<T>(
+      who: Being,
+      sheet: Sheet<T>,
+      then: (answer: Answer<T> | undefined) => void,
+    ): void {
+      const token = (shownTo.get(who.serial) ?? 0) + 1;
+      shownTo.set(who.serial, token);
+      sheet.showThen(who, (answer) => {
+        if (shownTo.get(who.serial) === token) then(answer);
+      });
+    }
+    /** The little button, while any messages wait; closed, it comes back (as the game's does), but not to one gone from the game. */
     function showMessages(who: Being): void {
       const list = messagesOf(who.serial);
-      if (list.length === 0) return store.delete(`messages:${who.serial}`);
-      // Each message's heading and words: the client's own, by number, with what fills their blanks, or the script's.
-      const views: MessageView[] = list.map((one) => ({
-        ...(one.title !== undefined
-          ? { title: typeof one.title === 'number' ? { cliloc: one.title } : one.title }
-          : {}),
-        body:
-          typeof one.body === 'number'
-            ? { cliloc: one.body, ...(one.args !== undefined ? { args: one.args } : {}) }
-            : one.body,
-      }));
-      live<number, MessagesPress>(who, {
-        state: 0,
-        draw: (page) => messagesWindow(views, page),
-        answer: ({ pressed }) => {
-          if (pressed !== 'read') return pressed.page;
-          // What was shown is forgotten; a message that came while the window stood open is kept for the next look.
-          const unread = messagesOf(who.serial).filter(
-            (one) => !list.some((shown) => shown.at === one.at && shown.body === one.body),
-          );
-          if (unread.length > 0) store.set(`messages:${who.serial}`, unread);
-          else store.delete(`messages:${who.serial}`);
-          return undefined;
-        },
+      if (list.length === 0 || !who.connected) return;
+      present(who, messageButton(list.length), (answer) =>
+        answer ? showMessageList(who, false) : showMessages(who),
+      );
+    }
+    function showMessageList(who: Being, wide: boolean): void {
+      const list = messagesOf(who.serial);
+      if (list.length === 0 || !who.connected) return;
+      present(who, messageList(list.map(viewOf), wide), (answer) => {
+        if (!answer) return showMessages(who);
+        if (answer.pressed === 'wide') return showMessageList(who, !wide);
+        const one = list[answer.pressed.read];
+        if (one) showMessage(who, one.id, wide);
+        else showMessageList(who, wide);
+      });
+    }
+    function showMessage(who: Being, id: number, wide: boolean): void {
+      const list = messagesOf(who.serial);
+      const one = list.find((each) => each.id === id);
+      if (!one) return showMessageList(who, wide);
+      present(who, messageDetail(viewOf(one), list.length), (answer) => {
+        if (!answer) return showMessages(who);
+        if (answer.pressed === 'delete') deleteMessage(who.serial, id);
+        showMessageList(who, wide);
       });
     }
 
-    function message(serial: number, one: Omit<TownMessage, 'at'>): void {
-      const list = [...messagesOf(serial), { ...one, at: Date.now() }];
-      store.set(`messages:${serial}`, list);
+    function message(serial: number, one: Omit<TownMessage, 'at' | 'id'>): void {
+      const at = Date.now();
+      keepMessages(serial, [
+        ...messagesOf(serial),
+        { ...one, at, id: nextMessageId(), expires: one.expires ?? at + MESSAGE_KEPT_MS },
+      ]);
       const who = shard.being(serial);
       if (who?.connected) showMessages(who);
     }
+    /** Deletes one of someone's messages: false if they have no such message. */
+    function deleteMessage(serial: number, id: number): boolean {
+      const list = messagesOf(serial);
+      const rest = list.filter((one) => one.id !== id);
+      if (rest.length === list.length) return false;
+      keepMessages(serial, rest);
+      return true;
+    }
+    // Messages past their time are let go, whether or not anyone looks.
+    every(60, () => {
+      for (const key of store.keys())
+        if (key.startsWith('messages:')) messagesOf(Number(key.slice('messages:'.length)));
+    });
 
     function credit(serial: number, gold: number): void {
       if (gold <= 0) return;
@@ -847,7 +1017,7 @@ const newMagincia = system(
           `${thousands(owed)} gold owed you by the New Magincia Bazaar has been put in your bank box.`,
         );
       }
-      if (messagesOf(who.serial).length > 0) showMessages(who);
+      showMessages(who);
       if (!engine.era.atLeast('hs')) return;
       const won = wonBy(who);
       if (won) offerWrit(who, won[0], won[1]);
@@ -918,9 +1088,12 @@ const newMagincia = system(
         const plot = plotNamed(id);
         return plot !== undefined && letGo(map, plot, 'staff');
       },
+      travelMark,
       letsBuild,
       built,
       message,
+      messages: messagesOf,
+      deleteMessage,
       credit,
       plotAt,
       // For the items below.
@@ -929,11 +1102,24 @@ const newMagincia = system(
       writWindow,
     } satisfies NewMagincia & Record<string, unknown>);
 
+    function travelMark(
+      thing: Thing,
+    ): { map: number; x: number; y: number; z: number } | undefined {
+      if (thing.kind !== 'writ of lease') return undefined;
+      const plot = plotNamed(thing.data['plot'] as string | undefined);
+      const map = Number(thing.data['facet']);
+      if (!plot || !Number.isInteger(map)) return undefined;
+      // The plot's north-west corner, at the height one stands there.
+      const [x, y] = plot.bounds;
+      return { map, x, y, z: engine.standableZ({ map, x, y }) ?? 0 };
+    }
+
     function writTooltip(writ: Thing): TooltipLine[] {
       const map = Number(writ.data['facet']);
       return [
         { cliloc: 1150547, args: String(writ.data['plot'] ?? 'Unknown') }, // Lot: ~1_LOTNAME~
         { cliloc: map === 1 ? 1150549 : 1150548 }, // Facet: Trammel / Felucca
+        { cliloc: 1150546, args: engine.shardName }, // Shard: ~1_SHARDNAME~
         ...(writ.data['expired'] === true ? [{ cliloc: 1150487 }] : []), // [Expired]
       ];
     }
@@ -946,6 +1132,7 @@ const newMagincia = system(
       writReader({
         plot: plot.id,
         facet: String(FACET_NAMES[map]),
+        shard: engine.shardName,
         x,
         y,
         expired: writ.data['expired'] === true,

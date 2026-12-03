@@ -1,4 +1,5 @@
 import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Abscess, from Mondain's Legacy on. Goes for people on sight, breathes fire.
@@ -34,5 +35,5 @@ export default creature('abscess', {
   carves: { meat: 19, hides: 40 },
   sound: 362,
   abilities: [fireBreath()],
-  loot: [...lootPack('ultra rich', 4), { item: 'abscess tail' }],
+  loot: [arcanistScrolls(1, 2), ...lootPack('ultra rich', 4), { item: 'abscess tail' }],
 });

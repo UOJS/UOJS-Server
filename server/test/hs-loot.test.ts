@@ -120,13 +120,14 @@ async function world(era: EraKey = 'hs') {
 }
 
 describe("the generator's numbers", () => {
-  test("a creature's budget: its fame over 29, at least 150, at most 700; the renowned the most; a boss more", () => {
+  test("a creature's budget: its fame over 29, at least 150, at most 700; the renowned the most and a hundred more; a boss more", () => {
     assert.equal(BUDGET.fameDivisor, 29);
     assert.equal(creatureBudget(24000, 'balron'), 700);
     assert.equal(creatureBudget(5800, 'troll'), 200);
     assert.equal(creatureBudget(100, 'rat'), 150);
     assert.equal(creatureBudget(0, 'rat'), 0);
-    assert.equal(creatureBudget(100, 'devourer renowned'), 700);
+    // The most, and the renowned's own bonus of a hundred.
+    assert.equal(creatureBudget(100, 'devourer renowned'), 800);
     assert.equal(creatureBudget(22500, 'semidar'), 850);
     assert.equal(creatureBudget(22500, 'travesty'), 950);
     assert.equal(creatureBudget(30000, 'clockwork exodus'), 1050);

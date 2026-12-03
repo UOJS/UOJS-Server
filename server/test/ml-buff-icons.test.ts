@@ -193,10 +193,10 @@ describe('buff icons: the packet', () => {
     assert.equal(addBuff(1, 0x3e9, 1, 2, -5).readUInt16BE(23), 0);
   });
 
-  test("Mondain's Legacy's icons are 0x3E9 to 0x418, Stygian Abyss's 0x419 to 0x41E and its bard masteries' 0x41F to 0x424, High Seas' fish pie 0x426 and its weapon moves' six, and Time of Legends' Humility and Spirituality 0x467 to 0x469 and the Dragon Turtle's bubbles 0x48D, and its skill masteries' 0x46A to 0x491, and Endless Journey's Caddellite Infused 0x4A2", () => {
+  test("Mondain's Legacy's icons are 0x3E9 to 0x418, Stygian Abyss's 0x419 to 0x41E and orange petals' 0x44A and its bard masteries' 0x41F to 0x424, High Seas' fish pie 0x426 and its weapon moves' six, and Time of Legends' Humility and Spirituality 0x467 to 0x469 and the Dragon Turtle's bubbles 0x48D, and its skill masteries' 0x46A to 0x491, and Endless Journey's Caddellite Infused 0x4A2", () => {
     const numbers: number[] = Object.values(BUFF_ICONS).map((b) => b.icon);
-    assert.equal(numbers.length, 107);
-    assert.equal(new Set(numbers).size, 107);
+    assert.equal(numbers.length, 108);
+    assert.equal(new Set(numbers).size, 108);
     assert.equal(numbers.filter((n) => n >= 0x3e9 && n <= 0x418).length, 46);
     assert.deepEqual(
       numbers.filter((n) => n > 0x418).sort((a, b) => a - b),
@@ -220,6 +220,8 @@ describe('buff icons: the packet', () => {
         0x434,
         0x437,
         0x439,
+        // Stygian Abyss's orange petals.
+        0x44a,
         0x461,
         0x467,
         0x468,

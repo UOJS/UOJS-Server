@@ -7,8 +7,8 @@ import type { EraKey } from '../src/world/eras.ts';
 import { scene, withLuck, type Scene } from './support/scene.ts';
 
 /**
- * The bosses and dungeons over a restart of the shard (no creature is kept, every timer is gone,
- * the game's clock begins again), and what was added to them: the Harrower's artifacts, the bones
+ * The bosses and dungeons over a restart of the shard (creatures are kept, as they were saved;
+ * every timer is gone, the game's clock runs on), and what was added to them: the Harrower's artifacts, the bones
  * the Dark Father leaves, a champion spawn's ghosts, the Void Pool's board.
  */
 
@@ -94,7 +94,7 @@ interface DoomService {
 const doomOf = (s: Scene): DoomService => s.world.services.get('doom') as unknown as DoomService;
 
 describe('Doom over a restart', () => {
-  test("a Gauntlet room's bosses, lost to a restart, come again in the same room; a boss slain then opens the next", async () => {
+  test("a Gauntlet room's bosses are kept through a restart, the same room going on; a boss slain then opens the next", async () => {
     const s = await ready(scene(), DOOM_KINDS, 'aos');
     assert.ok(doomOf(s).generate() > 0);
     s.clock.advance(1100);
@@ -104,16 +104,14 @@ describe('Doom over a restart', () => {
     const traps = before.traps.length;
 
     const again = await ready(s.restart(), DOOM_KINDS);
-    assert.equal(again.world.mobiles.get(before.bosses[0]!), undefined, 'no creature is kept');
+    assert.equal(kindOf(again, before.bosses[0]), 'darknightcreeper', 'the boss is kept');
     again.clock.advance(1100);
     const rooms = kept<Rooms>(again, 'doom', 'rooms');
     assert.equal(rooms.current, 0, 'the same room, not the next');
     assert.equal(rooms.states[0], 0x676, 'still being fought');
-    assert.equal(rooms.bosses.length, 1);
-    assert.equal(kindOf(again, rooms.bosses[0]), 'darknightcreeper', 'its boss has come again');
+    assert.deepEqual(rooms.bosses, before.bosses, 'the same boss, not called up again');
     assert.equal(rooms.traps.length, traps, 'with the traps it had');
     assert.equal(doomOf(again).status().bosses, 1);
-    // A stranger that has been handed a boss's old serial is not taken for it.
     const hero = again.person(1, 'Hero', 30, 30);
     again.combat.kill(again.world.mobiles.get(rooms.bosses[0]!)!, hero);
     again.clock.advance(1100);
@@ -517,7 +515,7 @@ describe('the Harrower', () => {
     assert.equal(s.clilocs(hero).includes(1062317), false);
   });
 
-  test('gone with a restart, it rises again in its lair in its first form, and its gate stands', async () => {
+  test('kept through a restart, it is there still in its lair in its first form, and its gate stands', async () => {
     const s = await ready(scene(), CHAMPION_KINDS, 'ml');
     generateSpawns(s);
     const hero = s.person(1, 'Hero', 30, 30);
@@ -525,10 +523,10 @@ describe('the Harrower', () => {
     const where = [first.x, first.y];
     const gate = harrowerState(s).gate!;
     const again = await ready(s.restart(), CHAMPION_KINDS);
-    assert.equal(again.world.mobiles.get(first.serial), undefined);
     again.clock.advance(5100);
-    const back = again.world.mobiles.get(harrowerState(again).harrower!)!;
-    assert.ok(back, 'risen again');
+    assert.equal(harrowerState(again).harrower, first.serial, 'the same one, not raised again');
+    const back = again.world.mobiles.get(first.serial)!;
+    assert.ok(back, 'kept');
     assert.equal(again.scripts.being(back).kind, 'harrower');
     assert.equal(again.scripts.being(back).data['harrowerForm'], 'first');
     assert.equal(again.scripts.being(back).noKillAwards, true);

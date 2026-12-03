@@ -568,6 +568,9 @@ export default system(
       return one && !one.dead && !one.gone ? one : undefined;
     };
     const pets = (): Pets | undefined => use<Pets>('pets');
+    /** Makes what a master calls up, or the master itself, never born a paragon: none of these ever is. */
+    const unborn = <T>(make: () => T): T =>
+      use<{ notBorn<U>(make: () => U): U }>('paragons')?.notBorn(make) ?? make();
     const partyOf = (who: Being): Being[] =>
       use<{ membersOf(who: Being): Being[] }>('parties')?.membersOf(who) ?? [who];
     const inCopy = (copy: CopyDef, who: { map: number; x: number; y: number }): boolean =>
@@ -800,14 +803,7 @@ export default system(
       const lair = lairOf(def);
       const copy = lair.copies[index]!;
       const spot = at(def.copies[index]!.boss);
-      // No paragon is ever a lair's master: one made so is made again.
-      let boss: Creature | undefined;
-      for (let i = 0; i < 10; i++) {
-        boss = shard.spawn(def.boss, spot);
-        if (!boss || !boss.boost) break;
-        boss.remove();
-        boss = undefined;
-      }
+      const boss = unborn(() => shard.spawn(def.boss, spot));
       copy.state = 'fighting';
       if (!again) copy.left = FIGHT_SECONDS;
       delete copy.boss;
@@ -1086,7 +1082,7 @@ export default system(
       const spot = nest.spot ? { ...nest.spot, map: nest.map ?? TER_MUR } : undefined;
       if (spot)
         for (let i = 0; i < 4; i++) {
-          const snake = shard.spawn(SNAKES[random(SNAKES.length)]!, near(spot, 1));
+          const snake = unborn(() => shard.spawn(SNAKES[random(SNAKES.length)]!, near(spot, 1)));
           if (snake && by) snake.attack(by);
         }
       collapse(nest, by);
@@ -1324,7 +1320,7 @@ export default system(
 
     function helper(boss: Being, kind: string, spot: Spot): Creature | undefined {
       const where = { map: spot.map ?? boss.map, x: spot.x, y: spot.y, z: spot.z ?? boss.z };
-      const one = shard.spawn(kind, where);
+      const one = unborn(() => shard.spawn(kind, where));
       if (!one) return undefined;
       one.setHome(where, 4);
       const found = copyOfBoss(boss);

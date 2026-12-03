@@ -1,3 +1,4 @@
+import { ProtocolChange, supports, type ClientVersion } from '@uojs/protocol';
 import { Layer } from './item.ts';
 import type { TileData } from './tile-data.ts';
 
@@ -163,8 +164,12 @@ const STORE_CONTAINERS: Readonly<Record<number, number>> = {
   0xa5e9: 0x4d,
   0xa4e3: 0x3e,
   0xa4e4: 0x3e,
+  // The soulstone vessel: its own window for a client that has it (SOULSTONE_VESSEL), a backpack's for an older one.
   0xa73f: 0x3c,
 };
+
+/** The Enchanted Soulstone Vessel (Endless Journey, Publish 110) and the window of its own a client new enough draws. */
+const SOULSTONE_VESSEL = { graphic: 0xa73f, gump: 0x9d54 } as const;
 
 /** A veteran's garden shed (High Seas): the shed and its barrel, facing south and east, each with its own window. */
 const GARDEN_SHED: Readonly<Record<number, number>> = {
@@ -295,8 +300,22 @@ const CONTAINER_GUMPS: Readonly<Record<number, number>> = {
   // Endless Journey's account vaults, both ways, which open as the wooden chest they hold did (a wooden chest's window).
   0x9fe7: 0x49,
   0x9fe8: 0x49,
+  // The plague beast lord's innards, opened when it is cut open: the window of its opened belly (500 by 375, the
+  // innards laid within 60,33 to 460,348).
+  0x261b: 0x2a63,
 };
 
+/** The window a container opens as, by its graphic, as every client has it (`containerGumpFor` for one client). */
 export function containerGump(itemId: number): number {
   return CONTAINER_GUMPS[itemId] ?? (isBones(itemId) ? 0x09 : 0x3c);
+}
+
+/**
+ * The window a container opens as for the client it is shown to, where windows differ by client: the soulstone
+ * vessel's own for a client that has it, a backpack's for an older one, or a client that said no version.
+ */
+export function containerGumpFor(itemId: number, version: ClientVersion | undefined): number {
+  if (itemId === SOULSTONE_VESSEL.graphic && supports(version, ProtocolChange.soulstoneVesselGump))
+    return SOULSTONE_VESSEL.gump;
+  return containerGump(itemId);
 }

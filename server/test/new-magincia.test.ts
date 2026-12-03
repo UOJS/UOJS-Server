@@ -313,10 +313,13 @@ describe("New Magincia's housing lottery (High Seas, Publish 70)", () => {
     assert.ok(s.events.some((one) => one.type === 'new-magincia.built'));
   });
 
-  test('a draw nobody bought into ends with nothing won; staff may begin it again', async () => {
-    const { lottery } = await magincia();
-    lottery!.draw(0, 'SW-1');
+  test('a draw nobody bought into begins again at once; with that turned off it ends with nothing won, and staff may begin it again', async () => {
+    const { s, lottery } = await magincia();
     const sw1 = () => lottery!.status().plots.find((one) => one.plot === 'SW-1')!;
+    lottery!.draw(0, 'SW-1');
+    assert.equal(sw1().state, 'lottery', 'offered again, as the game does');
+    s.scripts.setSetting('system:new-magincia', 'restartUnsold', false);
+    lottery!.draw(0, 'SW-1');
     assert.equal(sw1().state, 'ended');
     assert.equal(lottery!.restart(0, 'SW-1'), 1);
     assert.equal(sw1().state, 'lottery');

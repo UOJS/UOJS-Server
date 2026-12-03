@@ -48,4 +48,5 @@ export default creature('dark guardian', {
     if (self.engine.era.atLeast('aos') && !self.summoned && self.masterSerial === undefined)
       packEach(corpse, NECRO_REAGENTS, roll(15, 25));
   },
+  since: 'aos',
 });

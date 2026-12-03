@@ -183,6 +183,8 @@ export interface AstronomyStatus {
   /** Each period's constellations, and how many of each are discovered. */
   periods: { period: Period; constellations: number; discovered: number }[];
   placed: boolean;
+  /** Whether staff took the tent away: it is not set up again of itself until staff place it. */
+  removed: boolean;
   willebrord: boolean;
   tentMap: number | null;
   discoveries: {
@@ -994,9 +996,13 @@ export default system(
       return open(TENT_MAP) ? TENT_MAP : open(0) ? 0 : undefined;
     };
 
+    /** Whether staff took the tent away: kept, so that nothing sets it up again until staff do. */
+    const removedByStaff = (): boolean => store.get<boolean>('tentRemoved') === true;
+
     function place(): number {
       const map = tentMap();
       if (!ej() || map === undefined || tent()) return 0;
+      store.delete('tentRemoved');
       const size = engine.mapSize(map);
       if (TENT_AT.x >= size.width || TENT_AT.y >= size.height) return 0;
       const pieces: number[] = [];
@@ -1037,7 +1043,9 @@ export default system(
       shard.emit('placed', { made });
       return made;
     }
-    function remove(): number {
+    /** Takes the tent away; by staff (as said unless not), it stays away until staff place it. */
+    function remove(byStaff = true): number {
+      if (byStaff) store.set('tentRemoved', true);
       const was = tent();
       if (!was) return 0;
       let taken = 0;
@@ -1062,11 +1070,11 @@ export default system(
 
     function sync(): void {
       if (!ej()) {
-        if (tent()) remove();
+        if (tent()) remove(false);
         return;
       }
       fill();
-      if (!tent()) place();
+      if (!tent() && !removedByStaff()) place();
     }
     after(1, sync);
     every(60, sync);
@@ -1088,6 +1096,7 @@ export default system(
           };
         }),
         placed: was !== undefined,
+        removed: removedByStaff(),
         willebrord: engine.creatures().some((one) => one.kind === WILLEBRORD && !one.dead),
         tentMap: was?.map ?? null,
         discoveries: discovered().map((one) => ({

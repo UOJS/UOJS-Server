@@ -1,5 +1,6 @@
 import { creature, lootPack, poisonBite } from '@uojs/server/scripting';
 import { setPieceDrop } from '../../items/_item-sets.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Coil, from Mondain's Legacy on. Goes for people on sight, poisons with its blows (lethal).
@@ -37,7 +38,12 @@ export default creature('coil', {
   carves: { meat: 1, hides: 48 },
   sound: 219,
   abilities: [poisonBite({ level: 4, chance: 0.5 })],
-  loot: [...lootPack('ultra rich', 3), { item: 'coils fang' }, { item: 0x0f7e }],
+  loot: [
+    arcanistScrolls(0, 1),
+    ...lootPack('ultra rich', 3),
+    { item: 'coils fang' },
+    { item: 0x0f7e },
+  ],
   // One time in 40, one of 5 pieces of the item sets in its body.
   onDeath: setPieceDrop(0.025, [
     'assassin chest',

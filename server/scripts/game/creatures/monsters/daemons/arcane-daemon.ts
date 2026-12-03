@@ -37,4 +37,5 @@ export default creature('arcane daemon', {
   sound: 1149,
   abilities: [castsSpells()],
   loot: [...lootPack('average', 2)],
+  since: 'aos',
 });

@@ -3,7 +3,8 @@ import { creature, lootPack } from '@uojs/server/scripting';
 /**
  * Paralithode, of Gravewater Lake and its wreck (Exploring the Deep, Publish 83): the one
  * follower that may go under the lake with its master. Goes for people on sight; out of a
- * fight it hides where it is, rooted, until something comes for it.
+ * fight it hides where it is, rooted, until something comes for it or someone it could go for
+ * comes within five tiles, whom it then ambushes.
  * No poison up to lethal harms it. It can be tamed, by a tamer of 47.1 or better. Its body yields 9 meat, 20 hides.
  * It carries two fertile dirt.
  *
@@ -46,7 +47,15 @@ export default creature('paralithode', {
       if (self.data['cantWalk'] === true) self.data['cantWalk'] = undefined;
       return;
     }
-    if (!self.hidden && self.masterSerial === undefined && self.ready('hide', 1)) {
+    if (self.masterSerial !== undefined) return;
+    // Hidden, it is rooted until one it could go for comes within five tiles, whom it then springs at.
+    const near = self.prey(5).length > 0;
+    if (self.hidden) {
+      if (near === (self.data['cantWalk'] === true))
+        self.data['cantWalk'] = near ? undefined : true;
+      return;
+    }
+    if (!near && self.ready('hide', 1)) {
       self.hide();
       self.data['cantWalk'] = true;
     }

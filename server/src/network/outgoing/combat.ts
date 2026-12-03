@@ -1,6 +1,6 @@
 import { PacketWriter } from '@uojs/protocol';
 import type { Mobile } from '../../world/mobile.ts';
-import { SKILL_COUNT, skillCapOf } from '../../world/skills.ts';
+import { SKILL_COUNT, modifiedSkillTenths, skillCapOf } from '../../world/skills.ts';
 
 /** Packet layouts here were checked against how ClassicUO reads them (PacketHandlers.cs). */
 
@@ -116,11 +116,11 @@ export function deathStatus(): Buffer {
   return new PacketWriter(0x2c, 2).u8(0).finish();
 }
 
+/** A skill as the client's window has it: its value with what modifies it for now, then its base. */
 function writeSkill(w: PacketWriter, m: Mobile, id: number, wireId: number): void {
-  const value = m.skills[id] ?? 0;
   w.u16(wireId)
-    .u16(value)
-    .u16(value)
+    .u16(modifiedSkillTenths(m, id))
+    .u16(m.skills[id] ?? 0)
     .u8(m.skillLocks[id] ?? 0)
     .u16(skillCapOf(m, id));
 }

@@ -15,6 +15,7 @@ import type { HairStylists } from '../../people/hair-stylists.ts';
 import type { Statuettes } from '../../items/statuettes.ts';
 import { OTHER_STATUETTES } from '../../items/statuettes-items.ts';
 import { Sheet, previews, windowKind } from '../../_ui/index.ts';
+import type { ParrotPerches } from './parrot-perch.ts';
 
 /**
  * What Mondain's Legacy's peerless leave on their bodies, beside their
@@ -24,8 +25,8 @@ import { Sheet, previews, windowKind } from '../../_ui/index.ts';
  * more:
  *
  * - The pet parrot asks, double-clicked in its owner's pack, for the parrot
- *   perch to set it on (1072612); there are no parrot perches here yet, so
- *   whatever is picked is no perch (1072614).
+ *   perch to set it on (1072612), and sits there
+ *   (game/features/peerless/parrot-perch.ts).
  * - Melisande's fermented wine is a greater explosion potion in a wine
  *   bottle's look: lit, thrown and bursting as one ("It looks explosive.").
  * - Melisande's hair dye, double-clicked in the pack, shows its colour and
@@ -185,7 +186,10 @@ function release(thing: Thing, by: Being, kind: string): void {
   const engine = by.engine;
   const pets = engine.service<Pets>('pets');
   if (!pets) return;
-  const made = engine.makeCreature(kind, { map: by.map, x: by.x, y: by.y, z: by.z }, 0);
+  // What comes out of a crystal is the creature it held, never a paragon.
+  const make = () => engine.makeCreature(kind, { map: by.map, x: by.x, y: by.y, z: by.z }, 0);
+  const made =
+    engine.service<{ notBorn<T>(make: () => T): T }>('paragons')?.notBorn(make) ?? make();
   if (!made) return;
   if (pets.handsFull(by) + pets.slotsOf(made) > pets.hands) {
     engine.remove(made);
@@ -287,11 +291,11 @@ const drops: ItemKind[] = [
       if (!inPack(thing, by)) return by.tellCliloc(1042004); // That must be in your pack for you to use it.
       by.tellCliloc(1072612); // Target the Parrot Perch you wish to place this Parrot upon.
       by.pickThen((picked) => {
-        if (!picked) return;
-        const at = picked.thing?.spot ?? picked.spot;
-        if (picked.thing && at && by.distanceTo({ map: by.map, ...at }) > 2)
-          return by.tellCliloc(1072613); // You must be closer to the Parrot Perch to place the Parrot upon it.
-        by.tellCliloc(1072614); // You must place the Parrot on a Parrot Perch.
+        if (!picked || !thing.exists || !inPack(thing, by)) return;
+        // The perch is game/features/peerless/parrot-perch.ts's.
+        const perches = by.engine.service<ParrotPerches>('parrot-perches');
+        if (perches) perches.perch(thing, by, picked.thing);
+        else by.tellCliloc(1072614); // You must place the Parrot on a Parrot Perch.
       });
     },
   }), // 1074281

@@ -49,11 +49,11 @@ const named = (kind: string, cliloc: number, graphic: number, more: Partial<Item
     },
   });
 };
-/** A thing that lasts so long once made, shown in its tooltip. */
-const lasting = (seconds: number): Partial<ItemScript> => ({
+/** A thing that lasts so long once made, shown in its tooltip; `untilUsed`, its count begins only when it is first used (the experimental gem's), and until then it lasts. */
+const lasting = (seconds: number, untilUsed = false): Partial<ItemScript> => ({
   onCreate(thing) {
     thing.set('blessed', true);
-    if (typeof thing.data['expires'] !== 'number')
+    if (!untilUsed && typeof thing.data['expires'] !== 'number')
       thing.set('expires', Date.now() + seconds * 1000);
   },
   tooltip: (thing) =>
@@ -248,7 +248,7 @@ const experimental: ItemKind[] = [
     'experimental gem',
     1113380,
     0x193f,
-    merge(lasting(MAZE_LIFESPAN), {
+    merge(lasting(MAZE_LIFESPAN, true), {
       hue: 0x356,
       onUse: (thing, by) => underworld(by)?.useGem(thing, by),
       onLook: (thing) => ({ cliloc: thing.data['active'] === true ? 1113409 : 1113380 }),

@@ -729,7 +729,10 @@ export default system(
         const raised = Number(chest.data['raisedAt'] ?? 0);
         const up = engine.now() < raised ? Infinity : engine.now() - raised;
         const chance = (by.skill('Remove Trap') - 80) / (40 + (level - 1) * 10);
-        if (up >= (SURE_DISARM_SECONDS[level] ?? 0) || by.checkSkill('Remove Trap', clamp(chance)))
+        if (
+          up >= (SURE_DISARM_SECONDS[level] ?? 0) ||
+          by.checkSkill('Remove Trap', clamp(chance), chest)
+        )
           disarmed(chest, by);
         else countermeasure(chest, by);
         return end();
@@ -737,7 +740,7 @@ export default system(
       const skill = by.skill('Remove Trap');
       const least = Math.ceil(skill * 0.75);
       const most = least > 50 ? least + 50 : 100;
-      if (by.checkSkill('Remove Trap', clamp((skill - least) / Math.max(1, most - least)))) {
+      if (by.checkSkill('Remove Trap', clamp((skill - least) / Math.max(1, most - least)), chest)) {
         disarmed(chest, by);
         return end();
       }
@@ -854,8 +857,7 @@ export default system(
 
     function trained(kit: Thing, by: Being): void {
       by.tellCliloc(1159009); // You successfully disarm the trap!
-      by.checkSkill('Remove Trap', clamp(by.skill('Remove Trap') / 100));
-      void kit;
+      by.checkSkill('Remove Trap', clamp(by.skill('Remove Trap') / 100), kit);
     }
 
     /** The circuit: a path through a grid of nodes, from the top left to the bottom right, stepped by the directional controls. */

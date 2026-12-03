@@ -773,7 +773,7 @@ export default system(
       delay: number;
       creatures: boolean;
     };
-    /** Whom a teleporter takes: players only (unless it takes creatures), and from Mondain's Legacy nobody dragging something. */
+    /** Whom a teleporter takes: players only (unless it takes creatures), nobody carrying a trade order, and from Mondain's Legacy nobody dragging something. */
     function mayTeleport(teleporter: Thing, who: Being): boolean {
       const effects = teleporter.data['effects'] as Effects | undefined;
       if (!effects?.creatures && !who.isPlayer) return false;
@@ -789,6 +789,8 @@ export default system(
         who.tellCliloc(1071955); // You cannot teleport while dragging an object.
         return false;
       }
+      // Nor one carrying a trade order, without a word, as the world's own teleporters (teleporters.ts; game/features/city-loyalty/city-trades.ts).
+      if (use<{ carrying(who: Being): boolean }>('city-trades')?.carrying(who)) return false;
       return teleporter.data['to'] !== undefined;
     }
 

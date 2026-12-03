@@ -9,7 +9,7 @@ import type { EraKey } from '@uojs/server/scripting';
  * Haven's is of its era and its map: the Haven of before's tavern, the
  * Albatross, until Mondain's Legacy; New Haven's inn from it; each only where
  * the map files have that Haven. Magincia's are of its era: the town's two
- * inns of before (RunUO's region) until High Seas, New Magincia's one from it;
+ * inns of before until High Seas, New Magincia's one from it;
  * and from High Seas the Sea Market's Winds Tavern.
  *
  * Not a script itself (files that begin with an underscore are not read as scripts).

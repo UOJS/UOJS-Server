@@ -239,7 +239,7 @@ describe('Treasures of Tokuno', () => {
     press(hero, REDEEM, 11); // a tenth tile there is not
     assert.equal(tot.turnInsOf(being(hero)), 10, 'nothing given for it');
 
-    // In the second, the tenth is the pigments, of the nine metal colours.
+    // In the second, the tenth is the pigments, of the nine metal colours, ten uses each.
     s.scripts.setSetting('system:treasures-of-tokuno', 'which', 'second');
     at(hero, 678, 1290, 47);
     at(hero, 678, 1279, 47);
@@ -250,7 +250,7 @@ describe('Treasures of Tokuno', () => {
     const pigments = pack(hero).find((t) => t.kind === 'pigments of tokuno');
     assert.ok(pigments);
     assert.equal(pigments.hue, 0x96a);
-    assert.equal(pigments.data['uses'], 50);
+    assert.equal(pigments.data['uses'], 10);
     assert.equal(pigments.data['colour'], 1079579);
     assert.equal(tot.turnInsOf(being(hero)), 0);
   });

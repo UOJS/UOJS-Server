@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { library } from '../_monster-abilities.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * A guile, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -34,6 +35,6 @@ export default creature('guile', {
   },
   aggroRange: 10,
   abilities: [castsSpells(), library('StealLife')],
-  loot: [...lootPack('ultra rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2)],
   sounds: { idle: 0x470, anger: 0x46e, attack: 0x46d, hurt: 0x471, death: 0x46f },
 });

@@ -14,7 +14,7 @@ recordWindows('house-design-windows');
  * The windows of a house built to its own design (house-design.ts), on a
  * foundation raised by staff and made ready to design, so that no window of
  * the houses' own is among them: the commit confirmation, as the game sends
- * it; the sign's Customize page's pickers; a teleporter's Set Access; and the
+ * it; the sign's Customize page's hangers, posts and styles; a teleporter's Set Access; and the
  * notice that refuses customizing.
  */
 
@@ -138,8 +138,8 @@ describe("the windows of a house built to its owner's design", () => {
     assert.equal(s.clilocs(owner).at(-1), 1060397, 'deposited into the bank box');
   });
 
-  test("the sign's Customize page: a hanger, a signpost over pages and a foundation style, each chosen from its picture", async () => {
-    const { s, owner, house, being, run, press } = await plot();
+  test("the sign's Customize page: a hanger, a signpost over pages and a foundation style, each chosen from a page of the sign's own, by the game's numbers", async () => {
+    const { s, owner, house, press } = await plot();
     const record = () =>
       s.world.scriptData.get('house-design')?.get(`foundation:${house.serial}`) as {
         hanger: number;
@@ -147,27 +147,41 @@ describe("the windows of a house built to its owner's design", () => {
         postGraphic: number;
         style: string;
       };
-    // The hangers: the one in force lit, the fifth chosen.
-    run('Change House Sign Hanger');
-    press(owner, 5);
+    const sign = s.scripts.engine.fittingsOf(house.serial).find((one) => one.graphic === 0x0bd2)!;
+    assert.ok(sign, 'the sign');
+    const customize = (): void => {
+      s.world.relocate(owner, { map: 0, x: sign.spot!.x, y: sign.spot!.y + 1, z: 0 });
+      s.scripts.use(owner, s.world.items.get(sign.serial)!);
+      press(owner, 47); // CUSTOMIZE
+    };
+    // The hangers (66): the fifth, 1 + 15 x 4 + 7; the Customize page again.
+    customize();
+    press(owner, 66);
+    assert.deepEqual(
+      lastButtons(s, owner).slice(-6),
+      [7, 22, 37, 52, 67, 82].map((id) => id + 1),
+    );
+    press(owner, 68);
     assert.equal(s.world.items.get(record().hanger)?.itemId, 2976);
+    assert.ok(lastButtons(s, owner).includes(66), 'the Customize page again');
     // Closed, nothing changes.
-    run('Change House Sign Hanger');
+    press(owner, 66);
     press(owner, 0);
     assert.equal(s.world.items.get(record().hanger)?.itemId, 2976);
-    // The signposts, over pages: the next page, and its first.
-    run('Change Signpost');
-    const next = lastButtons(s, owner).at(-1)!;
-    press(owner, next);
-    press(owner, 1);
+    // The signposts (81), thirty over two of three pages before Mondain's Legacy: the seventeenth, on the second.
+    customize();
+    press(owner, 81);
+    assert.equal(lastButtons(s, owner).filter((id) => (id - 1) % 15 === 14).length, 30);
+    press(owner, 1 + 16 * 15 + 14);
     const post = s.world.items.get(record().post!);
-    assert.notEqual(record().postGraphic, 9, 'another post');
-    assert.equal(post?.itemId, record().postGraphic, 'standing under the sign');
-    // The styles: Dark Wood, the first.
-    run('Change Foundation Style');
-    press(owner, 1);
+    assert.equal(record().postGraphic, 466, 'the seventeenth post');
+    assert.equal(post?.itemId, 466, 'standing under the sign');
+    // The styles (96): Dark Wood, the first of five before Mondain's Legacy.
+    customize();
+    press(owner, 96);
+    assert.equal(lastButtons(s, owner).filter((id) => (id - 1) % 15 === 8).length, 5);
+    press(owner, 9);
     assert.equal(record().style, 'darkwood');
-    void being;
   });
 
   test("a teleporter's access level is set by the house's owner from its menu", async () => {

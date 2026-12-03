@@ -137,5 +137,5 @@
 {"type":20562,"at":[120,50],"lines":[]}
 
 === Uzeraan's Turmoil > Uzeraan offers to raise a ghost who comes within four tiles
-{ resizepic 0 0 5054 300 150 }{ htmlgump 20 20 260 60 0 0 0 }{ button 40 100 4005 4007 1 0 1 }{ text 75 101 0 1 }{ button 170 100 4017 4019 1 0 0 }{ text 205 101 0 2 }
-{"type":4097,"at":[120,120],"lines":["Uzeraan the Conjurer can return you to life. Do you wish to be resurrected?","Yes","No"]}
+{ page 0 }{ resizepic 0 0 2600 400 350 }{ xmfhtmlgump 0 20 400 35 1011022 0 0 }{ xmfhtmlgump 50 55 300 140 1011025 1 1 }{ button 200 227 4005 4007 1 0 0 }{ xmfhtmlgump 235 230 110 35 1011012 0 0 }{ button 65 227 4005 4007 1 0 1 }{ xmfhtmlgump 100 230 110 35 1011011 0 0 }
+{"type":4097,"at":[100,0],"lines":[]}

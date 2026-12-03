@@ -87,6 +87,8 @@ export class World {
   private readonly characterRecords = new Map<number, CharacterRecord>();
   readonly items = new ItemIndex(this.changes);
   nextMobileSerial = 1;
+  /** When each thing on the ground was put there, by the game's clock, as the save had it: decay.ts carries it over. */
+  readonly savedGroundSince = new Map<number, number>();
   /** Creatures read from the save, waiting to be put back in the world once their kinds are known (as the scripts load). */
   savedCreatures: SavedCreature[] | undefined;
   /**
@@ -356,6 +358,15 @@ export class World {
       x: house.x,
       y: house.y,
     });
+  }
+
+  /** Gives a house a new owner or name (at most 60 letters). Use this, not assignment, so the change is saved. */
+  changeHouse(serial: number, change: { owner?: number; name?: string }): void {
+    const house = this.houseRecords.get(serial);
+    if (!house) return;
+    if (change.owner !== undefined) house.owner = change.owner;
+    if (change.name !== undefined) house.name = change.name.slice(0, 60);
+    this.changes.house(house);
   }
 
   /** Puts back a house read from the database, without marking it as changed. */

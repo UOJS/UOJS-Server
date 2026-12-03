@@ -103,7 +103,7 @@ describe('the house sign before Age of Shadows', () => {
     for (const page of [1, 2, 3]) assert.match(layout, new RegExp(`\\{ page ${page} \\}`));
     assert.match(layout, /\{ button 260 390 4005 4007 1 0 0 \}/, 'EXIT, the client’s close');
     assert.match(layout, /\{ button 20 180 2714 2715 1 0 15 \}/, 'Demolish, 15');
-    assert.ok(lines.includes('Owner') && lines.includes('This house is like new.'));
+    assert.ok(lines.includes('Owner') && !lines.some((line) => line.startsWith('This house is')));
     press(owner, 0);
     assert.equal(owner.gumps.size, 0, 'EXIT closes it');
   });
@@ -158,13 +158,24 @@ describe('the house sign before Age of Shadows', () => {
     assert.equal(s.clilocs(owner).at(-1), 501886);
     assert.equal(data().public, true);
     useSign(owner);
+    const { layout } = sent(owner);
+    assert.match(layout, /\{ button 20 210 2714 2715 0 4 0 \}/, 'Change the sign type: page 4');
+    // Pages 4 and 5: 24 shop signs and 29 guild signs, each a round button numbered from 1, and Okay that is fine. (18).
+    assert.match(layout, /\{ radio 53 137 210 211 0 1 \}\{ tilepic 60 130 2980 \}/);
     assert.match(
-      sent(owner).layout,
-      /\{ button 20 210 2714 2715 1 0 19 \}/,
-      'Change the sign type',
+      layout,
+      /\{ page 5 \}\{ radio 53 137 210 211 0 25 \}\{ tilepic 60 130 3028 \}/,
+      'the first guild sign, 25',
     );
-    press(owner, 19);
-    press(owner, 2); // the second sign type
+    assert.match(
+      layout,
+      /\{ radio 303 242 210 211 0 53 \}\{ tilepic 310 235 3084 \}/,
+      'the last, 53',
+    );
+    assert.equal(layout.match(/ 1011277 /g)?.length, 2, 'Okay that is fine. on each');
+    assert.equal(layout.match(/\{ button 350 340 4005 4007 1 0 18 \}/g)?.length, 2);
+    assert.doesNotMatch(layout, /This house is/);
+    press(owner, 18, [2]); // the second sign type
     assert.equal(s.world.items.get(sign.serial)?.itemId, 0x0ba6);
     useSign(owner);
     press(owner, 1); // Change this house's name!
@@ -186,7 +197,10 @@ describe('the house sign from Age of Shadows', () => {
     const friend = s.person(2, 'Friend', 41, 47);
     store({ friends: [friend.serial] });
     useSign(owner);
-    assert.ok(sent(owner).lines.includes('This house is ageless.'));
+    assert.ok(
+      !sent(owner).lines.some((line) => line.startsWith('This house is')),
+      'no line of its condition, as the game has none',
+    );
     for (const tab of [17, 32, 47, 62]) press(owner, tab);
     assert.match(sent(owner).layout, /\{ button 10 130 4005 4007 1 0 7 \}/, 'Demolish House, 7');
     useSign(friend);
@@ -265,8 +279,13 @@ describe('the house sign from Age of Shadows', () => {
     press(owner, 139); // Clear Ban List
     assert.equal(s.clilocs(owner).at(-1), 1060754);
     press(owner, 47); // CUSTOMIZE
-    press(owner, 51); // Change House Sign
-    press(owner, 3); // the third sign type
+    press(owner, 51); // Change House Sign: a page of the sign's own, 18 to a page before Mondain's Legacy
+    assert.match(
+      sent(owner).layout,
+      /\{ button 150 130 4005 4007 1 0 40 \}\{ tilepic 170 130 2984 \}/,
+    );
+    assert.match(sent(owner).layout, /\{ button 10 360 4005 4007 0 2 0 \}/, 'to the next page');
+    press(owner, 40); // the third sign type, 1 + 15 x 2 + 9
     assert.equal(s.world.items.get(sign.serial)?.itemId, 0x0ba8);
     assert.match(sent(owner).layout, / 1060765 /, 'the Customize page again');
     press(owner, 111); // Rename House

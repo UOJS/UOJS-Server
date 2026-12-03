@@ -67,4 +67,6 @@ export default creature('meer captain', {
       one.sound(0x202);
     }
   },
+  // The juka and meer came with Lord Blackthorn's Revenge (2002): the scenario that heralded it, then the expansion.
+  since: 'lbr',
 });

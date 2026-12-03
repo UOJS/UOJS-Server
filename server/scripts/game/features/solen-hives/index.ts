@@ -52,8 +52,7 @@ import {
  * Staff see how things stand, and make a picked player a friend of a colony
  * or of none, with "[solen". Offered as "solen".
  *
- * Differences: the seed's plant cannot be grown, as this server has no
- * plant system yet. A friend ordering a pet at one of the colony is not
+ * Differences: a friend ordering a pet at one of the colony is not
  * told "You can not force your pet to attack a creature you are protected
  * from.": the pet simply will not fight it. A friend
  * who attacks one of the colony is fought back at once, though the
@@ -556,7 +555,7 @@ export default system(
         const nest = NESTS[current]!;
         if (underground && nestAt(who.x, who.y) === current) {
           if (state === 0) return;
-          // By the real clock: what an objective knows is saved, and the game's own clock begins again when the shard does.
+          // By the real clock, as the objective's beginning is kept with it: a restart midway through counts the time it was down.
           const time = (Date.now() - Number(o.data['begin'] ?? 0)) / 1000;
           if (time > 30) {
             o.set('studied', [...studied, current]);

@@ -32,4 +32,5 @@ export default creature('zombie skeleton', {
   poisonImmune: 1,
   sound: 451,
   loot: [...lootPack('meager')],
+  since: 'hs',
 });

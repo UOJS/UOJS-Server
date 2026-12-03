@@ -1,5 +1,6 @@
 import { client, system, type Being, type Creature, type Thing } from '@uojs/server/scripting';
 import { propertyOf } from './_properties.ts';
+import { withinReach } from './_reach.ts';
 import type { BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
@@ -43,6 +44,8 @@ import type { BuffIcons } from '../combat/_buff-icons.ts';
  *   everyone within two tiles who may be harmed with fire: more for an
  *   alchemist (a tenth of Alchemy, a fifth from Age of Shadows on); before
  *   it, at most 40; from it, shared out among more than two caught in it.
+ *   Thrown, it leaves the thrower's hand at once and lands a second later;
+ *   a count done while it flies ends as it lands, never in the pack.
  * - Conflagration and Confusion Blast (each plain and greater), from
  *   Mondain's Legacy on: thrown, not drunk, with no hand needed free, up to
  *   twelve paces, and no other of its family for thirty seconds (a
@@ -295,6 +298,8 @@ export default system(
     const busy = new Map<string, number>();
     /** Explosion potions alight, by serial, with who lit them. */
     const alight = new Map<number, { by: Being; kind: PotionKind }>();
+    /** Explosion potions thrown and not yet landed, by serial: with what lit them, once their count is done in the air. */
+    const flying = new Map<number, { by: Being; kind: PotionKind } | undefined>();
     /** Who has drunk an invisibility potion that is still at work, by serial. */
     const unseen = new Map<number, object>();
     /** Those an invisibility potion is taking hold of, for its two seconds. */
@@ -375,13 +380,8 @@ export default system(
       const key = `${by.serial} ${potion.kind}`;
       if ((busy.get(key) ?? 0) > engine.now()) return by.tellCliloc(500119); // You must wait to perform another action.
       busy.set(key, engine.now() + 0.5);
-      const carried = thing.holder?.is(by) === true;
-      const spot = thing.spot;
-      if (
-        !carried &&
-        (!spot || by.distanceTo({ map: by.map, x: spot.x, y: spot.y, z: spot.z }) > 1)
-      )
-        return by.tellCliloc(502138); // That is too far away for you to use
+      // Within a step: what they carry, or what lies near, in a chest beside them as well as on the ground.
+      if (!withinReach(by, thing, 1)) return by.tellCliloc(502138); // That is too far away for you to use
       if (potion.explosion) return light(by, thing, potion.kind);
       if (potion.conflagration || potion.confusionBlast !== undefined)
         return hurl(by, thing, potion);
@@ -525,10 +525,20 @@ export default system(
             ? { map: picked.being.map, x: picked.being.x, y: picked.being.y, z: picked.being.z }
             : { map: by.map, x: at.x, y: at.y, z: at.z ?? by.z };
           if (by.distanceTo(spot) > 12) return by.tellCliloc(500643); // Target is too far away.
+          if (flying.has(potion.serial)) return;
           by.reveal();
           engine.shoot(by, picked.being ?? spot, potion.graphic);
-          // It lands a second later.
-          engine.later(1, () => void (potion.exists && potion.place(spot)));
+          // It leaves the hand at once, unseen where it will land, and lands a second later: a count done meanwhile ends there.
+          potion.setHidden(true);
+          potion.place(spot);
+          flying.set(potion.serial, undefined);
+          engine.later(1, () => {
+            const done = flying.get(potion.serial);
+            flying.delete(potion.serial);
+            if (!potion.exists) return;
+            potion.setHidden(false);
+            if (done) explode(done.by, potion, done.kind);
+          });
         },
         undefined,
         { ground: true, mood: 'harmful' },
@@ -540,10 +550,13 @@ export default system(
       const potion = shard.thing(serial);
       if (!lit || !potion?.exists) return void alight.delete(serial);
       if (left > 0) {
-        potion.say(String(left));
+        // Nothing says it while it flies.
+        if (!flying.has(serial)) potion.say(String(left));
         return void engine.later(ml() ? 1.25 : 1, () => count(serial, left - 1));
       }
       alight.delete(serial);
+      // Still in the air: it goes off as it lands.
+      if (flying.has(serial)) return void flying.set(serial, lit);
       explode(lit.by, potion, lit.kind);
     }
 
@@ -655,11 +668,12 @@ export default system(
         }
       const combat = use<Combat>('combat');
       const tick = (left: number): void => {
-        if (left <= 0 || by.gone) {
+        if (left <= 0) {
           for (const fire of fires.values()) if (fire.exists) fire.remove();
           return;
         }
-        for (const who of engine.beingsNear(centre, 2)) {
+        // The fire burns its ten seconds whatever becomes of its thrower; one gone from the world (logged out) harms nobody with it.
+        for (const who of by.gone ? [] : engine.beingsNear(centre, 2)) {
           const fire = fires.get(`${who.x},${who.y}`);
           const lies = fire?.exists ? fire.spot : undefined;
           if (!lies || who.dead || who.invulnerable || (aos() && who.is(by))) continue;

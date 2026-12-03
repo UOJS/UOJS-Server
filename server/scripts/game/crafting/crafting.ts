@@ -10,24 +10,14 @@ import {
 } from '@uojs/server/scripting';
 import { conditionOf } from '../combat/combat.ts';
 import {
-  button,
-  classicConfirm,
-  column,
-  divider,
-  list,
-  menu,
-  previews,
-  row,
-  sample,
-  text,
-  window,
-  windowKind,
-  type Child,
-  type Laid,
-  type Node,
-  type Sheet,
-  type Words,
-} from '../_ui/index.ts';
+  craftItemSheet,
+  craftSheet,
+  markQuery,
+  type CraftView,
+  type Making,
+  type MaterialLine,
+  type Selections,
+} from './_craft-gump.ts';
 import { spendRecharging, spent } from '../features/new-haven/_rewards.ts';
 import type { SoulForges } from './soul-forges.ts';
 import type { Specializations } from '../skills/specializations.ts';
@@ -74,16 +64,31 @@ import {
  *   at a hundred skill, three points more for each point under that, to sixty
  *   at 95; for a bowyer, by half the chance less ten): a fifth harder-hitting or
  *   eight points better armour, a fifth more lasting, and a grandmaster's
- *   marked with their maker's name. So may a tailor's clothes, which
- *   are then only known as exceptional and by their maker.
+ *   marked with their maker's name. The chance it is taken from is not held
+ *   to certainty first: skill past the most a thing asks goes on raising it,
+ *   so a grandmaster smith's dagger is always exceptional. So may a tailor's
+ *   clothes, which are then only known as exceptional and by their maker;
+ *   and a craftsman's tool (made with 25 to 75 uses, twice as many where
+ *   exceptional), a shovel, clippers and scissors, a carpenter's instruments
+ *   (twice the uses, and easier to play) and, from Time of Legends (whose
+ *   carpenters' bulk orders ask for exceptional ones), a carpenter's
+ *   furniture and containers.
+ * - What is learnt from making a thing is by how far the skill is between
+ *   the least the thing asks and the most, rolled apart from whether it is
+ *   made (whose chance a talisman's bonus raises).
  * - Only a grandmaster (by base skill in the trade) puts the maker's mark
  *   on what comes out exceptional: always, never, or asked by the game's
  *   question once it is made, as chosen in the trade's window (the smith's,
  *   bowyer's, carpenter's, scribe's, mason's, tailor's and tinker's; the
  *   other trades always mark), saved with the character. The rest of what is
- *   exceptional is known as that alone. MAKE LAST makes the last thing begun
- *   in the trade again; it is kept while the maker is in the game, as the
- *   game keeps it only until a restart.
+ *   exceptional is known as that alone. LAST TEN lists the last ten things
+ *   begun in the trade, the latest first, and MAKE LAST makes the first of
+ *   them again; they are saved with the character.
+ * - The trade's window is the game's own (_craft-gump.ts): CATEGORIES with
+ *   LAST TEN, SELECTIONS, NOTICES, the material worked in (chosen there, and
+ *   only one whose skill the maker has by base skill), and from Age of
+ *   Shadows DO NOT COLOR among the materials: what is then made keeps its
+ *   own colour, not its material's, saved with the character for each trade.
  * - From Stygian Abyss a thing by itself (the button beside it in its list)
  *   may be made a number of times one after another (MAKE NUMBER, one to a
  *   hundred; MAKE MAX, until something runs out), counted in the window
@@ -156,12 +161,12 @@ import {
  *   Khaldun is infused too (game/features/treasures-of-khaldun/index.ts), and piles only with its
  *   like. A blank scroll of wood pulp, from Stygian Abyss, is five of them.
  * - From Mondain's Legacy on, what is made may be made as quest items (the
- *   list's "Make quest items" row): each thing then counts for the first
- *   quest held that asks for it, as "Toggle Quest Item" would mark it
- *   (game/quests/ml-quests.ts), a handful made as a pile of its own; one no quest asks
- *   for is said to match none. The client's craft window had this button
- *   only from Stygian Abyss; with this list's own words it is here from
- *   Mondain's Legacy, whose quests ask for things made.
+ *   window's QUEST ITEM / NON QUEST ITEM button): each thing then counts for
+ *   the first quest held that asks for it, as "Toggle Quest Item" would mark
+ *   it (game/quests/ml-quests.ts), a handful made as a pile of its own; one
+ *   no quest asks for is said to match none. The client's craft window had
+ *   this button only from Stygian Abyss; it is here from Mondain's Legacy,
+ *   whose quests ask for things made.
  * - From Mondain's Legacy on an exceptional thing is the better for its
  *   maker's Arms Lore: armour a point of resistance more for every twenty, a
  *   hat as much up to four, a weapon a point of Damage Increase. An
@@ -246,7 +251,7 @@ import {
  *   circle's mana and its spell's reagents, from a mystic's book that holds
  *   it) and the mystic's book itself, from 50 to 100.
  * - From Stygian Abyss on the trades make what that expansion added (the
- *   content folder marks it `since: 'sa'`; what ServUO writes among it of
+ *   content folder marks it `since: 'sa'`; what the data has among it of
  *   later years is of those years): the gargoyles' arms, armour, clothing and
  *   jewels, Ter Mur's furniture and add-on deeds, the soul forge deed, the
  *   aud-char, the gargoyle books, the imbuing ingredients and the rest. A
@@ -286,6 +291,11 @@ interface Workshop {
    * ten points (a bowyer's).
    */
   exceptional: 'less sixty' | 'less sixty to forty-five' | 'half less ten';
+  /** How it was before an expansion, where it changed then: a tinker's sixty points less before Mondain's Legacy. */
+  exceptionalBefore?: {
+    era: EraKey;
+    exceptional: 'less sixty' | 'less sixty to forty-five' | 'half less ten';
+  };
   /** The expansion that brought the trade, where it was not there from the first. */
   era?: EraKey;
   /**
@@ -568,6 +578,41 @@ const ANVILS = [0x0faf, 0x0fb0, 0x2dd5, 0x2dd6];
 const MILLS = [...range(0x1920, 0x1928), ...range(0x192c, 0x1934)];
 export const FORGES = [0x0fb1, ...range(0x197a, 0x19a9)];
 
+/**
+ * The King's Collection's instruments (Publish 82, High Seas), which a carpenter makes as deeds among the
+ * instruments, with Musicianship 45: the cello of boards and cloth, the wall mounted bells, trumpet and cow bell of
+ * boards and iron. Each is placed in a house as an add-on that plays (game/housing/addons.ts). The data leaves them out.
+ */
+const KINGS_INSTRUMENT_RECIPES: readonly Recipe[] = (
+  [
+    ['cello deed', 75, 15, { label: 'cloth', graphics: [0x1766, 0x1768], amount: 5 }],
+    [
+      'wall mounted bell south deed',
+      75,
+      50,
+      { label: 'iron ingot', graphics: [0x1bf2, 0x1bef], amount: 50 },
+    ],
+    [
+      'wall mounted bell east deed',
+      75,
+      50,
+      { label: 'iron ingot', graphics: [0x1bf2, 0x1bef], amount: 50 },
+    ],
+    ['trumpet deed', 85, 10, { label: 'iron ingot', graphics: [0x1bf2, 0x1bef], amount: 15 }],
+    ['cow bell deed', 85, 10, { label: 'iron ingot', graphics: [0x1bf2, 0x1bef], amount: 15 }],
+  ] as const
+).map(([label, least, boards, also]): Recipe => ({
+  label,
+  graphic: 0x14f0,
+  group: 'Instruments',
+  skill: [least, 105],
+  needs: [{ label: 'board', graphics: [0x1bd7], amount: boards }, also],
+  alsoSkills: [{ skill: 'Musicianship', min: 45, max: 50 }],
+  all: false,
+  plain: true,
+  since: 'hs',
+}));
+
 /** The trades this game practises, by the name the data has them under, and the tools of each. */
 export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
   Blacksmithy: {
@@ -629,8 +674,8 @@ export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
     woods: true,
     alters: true,
     fineToo: ['liquor barrel'],
-    // Endless Journey's elegant aquariums, of their recipes (Publish 106, game/features/aquariums/_data.ts).
-    extra: AQUARIUM_RECIPES,
+    // Endless Journey's elegant aquariums, of their recipes (Publish 106, game/features/aquariums/_data.ts), and High Seas' King's Collection instruments.
+    extra: [...AQUARIUM_RECIPES, ...KINGS_INSTRUMENT_RECIPES],
     // The data lists these in every era: the small display cases are of a later day.
     // (Stygian Abyss's incubator and chicken coop breed and keep battle chickens: game/features/battle-chickens/index.ts. Its snake charmer
     // flute charms snakes to Medusa's serpents' nests: game/features/peerless/sa.ts.)
@@ -656,6 +701,7 @@ export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
         .map((recipe) => ({
           ...recipe,
           label: 'gargish kotl black rod',
+          nameCliloc: 1156994,
           graphic: 0x48b8,
           alsoGraphics: [0x48b9],
         })),
@@ -666,6 +712,7 @@ export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
         .map((recipe) => ({
           ...recipe,
           label: 'pirate shield',
+          nameCliloc: 1159585,
           graphic: 0xa649,
           alsoGraphics: [0xa64a],
           skill: [70, 90] as const,
@@ -702,6 +749,7 @@ export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
     tools: [0x1eb8, 0x1eb9, 0x1ebc],
     sound: 0x241,
     exceptional: 'less sixty to forty-five',
+    exceptionalBefore: { era: 'ml', exceptional: 'less sixty' },
     repairs: 'own',
     alters: true,
     // The jewels set with a gem, which the content folder leaves out (_gem-jewels.ts); from Endless Journey the
@@ -1093,6 +1141,8 @@ const needSortOf = (graphics: readonly number[], woods: boolean): Sort | undefin
  * a carpenter's forge deed is then plain iron), then metal by its ingots,
  * leather by its hides, stone by its granite.
  */
+/** What the crafting window calls a recipe: the client's words for it where the content has them, else its label. */
+const wordsOf = (recipe: Recipe): number | string => recipe.nameCliloc ?? recipe.label;
 const recipeSortOf = (recipe: Recipe, woods: boolean): Sort | undefined => {
   const sorts = recipe.needs.map((need) => needSortOf(need.graphics, woods));
   if (sorts.includes('wood')) return 'wood';
@@ -1101,13 +1151,6 @@ const recipeSortOf = (recipe: Recipe, woods: boolean): Sort | undefined => {
 /** The colours a sort comes in: granite in every metal's. */
 const choicesOf = (sort: Sort): readonly Material[] =>
   sort === 'leather' ? LEATHERS : sort === 'wood' ? WOODS : METALS;
-/** What the plain one of a sort is called. */
-const PLAIN: Readonly<Record<Sort, string>> = {
-  metal: 'iron',
-  leather: 'leather',
-  stone: 'granite',
-  wood: 'plain wood',
-};
 /** What is said to one without the skill to work a material: the client's words for stone and wood. */
 const NO_IDEA: Readonly<Record<Sort, string>> = {
   metal: 'You have no idea how to work this metal.',
@@ -1137,6 +1180,12 @@ export interface Crafting {
   recipes(trade: string): readonly Recipe[];
   /** How likely someone is to make a thing, from 0 to 1: nothing at all below the least skill it asks. */
   chance(by: Being, trade: string, recipe: Recipe): number;
+  /**
+   * How likely someone is to make a thing exceptional, as the trade works it out from the chance of making it before
+   * that is held to certainty: above 1 where it is sure, 0 or below where there is no chance (and for what is never
+   * exceptional). What a bulk order asking for exceptional things is offered by (game/features/bulk-orders).
+   */
+  exceptionalChance(by: Being, trade: string, recipe: Recipe): number;
   /** Whether someone has the skill to try a thing at all: as much of every skill it takes as it asks (staff always). */
   canTry(by: Being, trade: string, recipe: Recipe): boolean;
   /** Whether someone may make a thing that must be learnt from a recipe scroll: they have learnt it, it needs none in this era, or they are staff. */
@@ -1185,10 +1234,7 @@ interface OldMagicItems {
   name?(thing: Thing): void;
 }
 
-// ---- the trade's windows ---------------------------------------------------------------
-
-/** One kind for the trade's windows: a group's list takes the place of its menu, and back. */
-const TRADE_WINDOW = windowKind(0x7dc0, import.meta.url, "a trade's menu");
+// ---- the trade's windows (_craft-gump.ts) -------------------------------------------
 
 /**
  * Whether a maker's mark goes on what a grandmaster makes exceptional, kept
@@ -1210,338 +1256,58 @@ const MARKING_TRADES: ReadonlySet<string> = new Set([
   'Tinkering',
 ]);
 
-/** From Stygian Abyss, the things being made one after another: so many tried of so many. */
-interface Making {
-  done: number;
-  total: number;
-}
-
-/** What a trade's menu shows: its skill, the materials it is worked in, its groups, and what else it does. */
-interface TradeView {
-  title: string;
-  skill: string;
-  points: number;
-  /** Each sort of material it works in, and what is worked in now. */
-  working: readonly { sort: Sort; now: string }[];
-  groups: readonly string[];
-  repair: boolean;
-  smelt: boolean;
-  /** Whether a maker's mark goes on what is made exceptional, where the trade lets it be chosen. */
-  mark?: MarkChoice;
-  enhance: boolean;
-  alter: boolean;
-  /** Whether what is made is made as quest items, where that is offered (Mondain's Legacy on). */
-  questItems?: boolean;
-  /** From Stygian Abyss, how far the making of a number of things has gone: nothing being made is 0 of 1, as the game shows it. */
-  making?: Making;
-}
-
-type TradePress =
-  | { sort: Sort }
-  | { group: number }
-  | 'repair'
-  | 'smelt'
-  | 'mark'
-  | 'enhance'
-  | 'alter'
-  | 'quest item'
-  | 'make last'
-  | 'cancel make';
-
-/** From Stygian Abyss, CANCEL MAKE and how many of so many have been made ("~1_DONE~/~2_TOTAL~ COMPLETED"). */
-const makingRow = <T>(cancel: T, making: Making | undefined): Child<T> =>
-  making !== undefined &&
-  row<T>(
-    { gap: 'm', align: 'center', width: 'grow' },
-    button(cancel, { label: { cliloc: 1112698 }, width: 150 }), // CANCEL MAKE
-    text({ cliloc: 1079443, args: `${making.done}\t${making.total}` }, { width: 'grow' }),
-  );
+/** Each trade's window's title, in the client's words ("<CENTER>BLACKSMITHING MENU</CENTER>"); any other's is its name. */
+const TRADE_TITLES: Readonly<Record<string, number>> = {
+  Alchemy: 1044001,
+  Blacksmithy: 1044002,
+  Cooking: 1044003,
+  Carpentry: 1044004,
+  Tailoring: 1044005,
+  BowFletching: 1044006,
+  Tinkering: 1044007,
+  Cartography: 1044008,
+  Inscription: 1044009,
+  Masonry: 1044500,
+  Glassblowing: 1044622,
+};
 
 /**
- * A trade's menu: its skill, a choice of each material, its groups, then
- * what the game's window has beside them in the order it has them: mending,
- * smelting, the maker's mark, enhancing, altering, quest items and MAKE
- * LAST, and from Stygian Abyss CANCEL MAKE with how far a making has gone.
+ * The client's words for each material of a sort, the plain one first, as
+ * the window lists them with how much is carried ("IRON (~1_AMT~)"): the
+ * metals, the leathers and hides, the woods, and granite (plain, then of
+ * each metal's colour).
  */
-function tradeWindow(view: TradeView): Laid<TradePress> {
-  const choice = (value: TradePress, label: Words): Node<TradePress> =>
-    button(value, {
-      label: typeof label === 'string' ? text(label, { crop: true, width: 'grow' }) : label,
-      width: 'grow',
-    });
-  return window<TradePress>(
-    { title: view.title, width: 360, gap: 's', kind: TRADE_WINDOW },
-    text(`Your ${view.skill}: ${view.points.toFixed(1)}`, { tone: 'muted' }),
-    view.working.map(({ sort, now }) => choice({ sort }, `Working in ${now}: change`)),
-    divider(),
-    view.groups.map((group, i) => choice({ group: i }, group)),
-    divider(),
-    view.repair && choice('repair', 'Repair something'),
-    view.smelt && choice('smelt', 'Smelt something'),
-    // MARK ITEM, DO NOT MARK or PROMPT FOR MARK: what is chosen now, pressed for the next.
-    view.mark !== undefined &&
-      choice('mark', { cliloc: 1044017 + MARK_CHOICES.indexOf(view.mark) }),
-    view.enhance && choice('enhance', 'Enhance something'),
-    view.alter && choice('alter', 'Alter an item (gargoyle)'),
-    view.questItems !== undefined &&
-      choice('quest item', `Make quest items: ${view.questItems ? 'yes' : 'no'} (change)`),
-    choice('make last', { cliloc: 1044013 }), // MAKE LAST
-    makingRow<TradePress>('cancel make', view.making),
-  );
-}
+const MATERIAL_CLILOCS: Readonly<Record<Sort, readonly number[]>> = {
+  metal: [1044022, 1044023, 1044024, 1044025, 1044026, 1044027, 1044028, 1044029, 1044030],
+  leather: [1049150, 1049151, 1049152, 1049153],
+  wood: [1072643, 1072644, 1072645, 1072646, 1072647, 1072648, 1072649],
+  stone: [1044525, 1044023, 1044024, 1044025, 1044026, 1044027, 1044028, 1044029, 1044030],
+};
+/** What is said, in the window, to one choosing a material they have not the skill to work: the client's words. */
+const CANNOT_WORK: Readonly<Record<Sort, number>> = {
+  metal: 1044268, // You cannot work this strange and unusual metal.
+  leather: 1049311, // You cannot work this strange and unusual leather.
+  wood: 1072652, // You cannot work this strange and unusual wood.
+  stone: 1044527, // You cannot work this strange and unusual stone.
+};
+/** What a sort of material is, by its graphics: for counting what is carried. */
+const SORT_GRAPHICS: Readonly<Record<Sort, readonly number[]>> = {
+  metal: [INGOTS],
+  leather: LEATHER_GRAPHICS,
+  stone: [GRANITE],
+  wood: WOOD_GRAPHICS,
+};
 
-/** One thing of a group, as its list shows it: its name, what it takes and the chance, or that it is not learnt. */
-interface RecipeLine {
-  label: string;
-  needs: string;
-  /** The chance of making it, from 0 to 1. */
-  odds: number;
-  learnt: boolean;
-}
+/** What a trade's window shows on its right, kept for each trade while its maker is in the game: a group by its place, or the last ten. */
+type Shown = number | 'last ten';
 
-type RecipesPress =
-  { make: number } | { details: number } | { page: number } | 'back' | 'make last' | 'cancel make';
-
-/** A chance as the lists show it: a share in a hundred, or beyond the skill. */
-const oddsText = (odds: number): Node<never> =>
-  text(odds <= 0 ? 'beyond your skill' : `${Math.round(odds * 100)}%`, {
-    ...(odds <= 0 ? { tone: 'bad' as const } : {}),
-  });
-
-/**
- * What a group holds, over pages: each thing to make, with the game's
- * button beside it for what it is (`details`); then Back to the menu and,
- * as the game's window has them along its foot, CANCEL MAKE (from Stygian
- * Abyss), MAKE LAST and how far a making has gone.
- */
-function recipesWindow(
-  title: string,
-  recipes: readonly RecipeLine[],
-  page: number,
-  making?: Making,
-): Laid<RecipesPress> {
-  return window<RecipesPress>(
-    { title, width: 530, gap: 's', kind: TRADE_WINDOW },
-    list<RecipeLine, RecipesPress>({
-      items: recipes,
-      page,
-      gap: 'xs',
-      pager: { turn: (to) => ({ page: to }) },
-      row: (recipe, i) => [
-        button<RecipesPress>({ make: i }),
-        text(recipe.label, { width: 120, crop: true }),
-        // One not learnt says so in place of what it takes.
-        recipe.learnt
-          ? text(recipe.needs, { crop: true, width: 'grow', tone: 'muted' })
-          : text('You have not learned this recipe.', { width: 'grow', crop: true, tone: 'bad' }),
-        recipe.learnt && oddsText(recipe.odds),
-        button<RecipesPress>({ details: i }, { art: [4011, 4012] }),
-      ],
-      empty: text('Nothing here.', { tone: 'muted' }),
-    }),
-    divider(),
-    row<RecipesPress>(
-      { justify: 'between', align: 'start', width: 'grow' },
-      column<RecipesPress>(
-        { gap: 's', width: 200 },
-        button<RecipesPress>('back', { look: 'back', label: 'Back' }),
-        making !== undefined &&
-          button<RecipesPress>('cancel make', { label: { cliloc: 1112698 }, width: 150 }), // CANCEL MAKE
-      ),
-      column<RecipesPress>(
-        { gap: 's', width: 180 },
-        button<RecipesPress>('make last', { label: { cliloc: 1044013 }, width: 150 }), // MAKE LAST
-        making !== undefined &&
-          text({ cliloc: 1079443, args: `${making.done}\t${making.total}` }, { width: 'grow' }), // ~1_DONE~/~2_TOTAL~ COMPLETED
-      ),
-    ),
-  );
-}
-
-/** One thing of a group by itself, as the game's window for it has it. */
-interface RecipeView extends RecipeLine {
-  title: string;
-  /** From Stygian Abyss, MAKE NUMBER and MAKE MAX. */
-  batches: boolean;
-}
-
-type RecipePress = 'back' | 'max' | 'number' | 'now';
-
-/**
- * One thing to make, by itself: what it takes and the chance of it, then
- * along the foot as the game's window has them, BACK, from Stygian Abyss
- * MAKE MAX and MAKE NUMBER, and MAKE NOW.
- */
-function recipeWindow(view: RecipeView): Laid<RecipePress> {
-  return window<RecipePress>(
-    { title: view.title, width: 530, gap: 's', kind: TRADE_WINDOW },
-    text(view.label, { tone: 'label' }),
-    view.learnt
-      ? text(view.needs, { wrap: true, tone: 'muted' })
-      : text('You have not learned this recipe.', { tone: 'bad' }),
-    view.learnt &&
-      row<RecipePress>(
-        { gap: 's', align: 'center', width: 'grow' },
-        text({ cliloc: 1044057 }, { width: 120 }), // Success Chance:
-        oddsText(view.odds),
-      ),
-    divider(),
-    row<RecipePress>(
-      { justify: 'between', align: 'center', width: 'grow' },
-      button<RecipePress>('back', { look: 'back', label: { cliloc: 1044150 }, width: 80 }), // BACK
-      view.batches && button<RecipePress>('max', { label: { cliloc: 1112624 }, width: 110 }), // MAKE MAX
-      view.batches && button<RecipePress>('number', { label: { cliloc: 1112623 }, width: 130 }), // MAKE NUMBER
-      button<RecipePress>('now', { label: { cliloc: 1044151 }, width: 110 }), // MAKE NOW
-    ),
-  );
-}
-
-/**
- * The game's question, once a grandmaster has made something exceptional
- * and asks to be asked: whether to put the maker's mark on it. CONTINUE
- * marks it; CANCEL, or closing it, does not. Placed as the game sends it.
- */
-const markQuery = (): Sheet<boolean> =>
-  classicConfirm({
-    kind: TRADE_WINDOW,
-    width: 220,
-    height: 170,
-    at: [100, 200],
-    parts: [
-      { x: 10, y: 10, panel: [200, 150], art: 3000 },
-      { x: 20, y: 20, cliloc: 1018317, width: 180, height: 80 }, // Do you wish to place your maker's mark on this item?
-      { x: 55, y: 100, cliloc: 1011011, width: 140, height: 25 }, // CONTINUE
-      { x: 20, y: 100, agree: true, art: [4005, 4007] },
-      { x: 55, y: 125, cliloc: 1011012, width: 140, height: 25 }, // CANCEL
-      { x: 20, y: 125, agree: false, art: [4005, 4007] },
-    ],
-  });
-
-/** The materials of a sort to choose among: the plain one, then each with the skill it takes; the one worked in lit. */
-function materialWindow(
-  sort: Sort,
-  choices: readonly { name: string; skill: number }[],
-  now: number,
-): Laid<number> {
-  return window<number>(
-    { title: `Choose the ${sort} to work`, width: 300, gap: 's', kind: TRADE_WINDOW },
-    menu<number>({
-      now,
-      items: [
-        { value: -1, label: PLAIN[sort] },
-        ...choices.map((one, i) => ({
-          value: i,
-          label: `${one.name}${sort === 'stone' ? ' granite' : ''} (${one.skill} skill)`,
-          width: 260,
-        })),
-      ],
-    }),
-  );
-}
-
-/** A sample smith's menu. */
-const sampleTrade = (more: Partial<TradeView> = {}): TradeView => ({
-  title: 'Blacksmithy',
-  skill: 'Blacksmithy',
-  points: 87.4,
-  working: [{ sort: 'metal', now: 'iron' }],
-  groups: ['Metal Armor', 'Helmets', 'Shields', 'Bladed', 'Axes', 'Polearms', 'Bashing'],
-  repair: true,
-  smelt: true,
-  mark: 'mark',
-  enhance: true,
-  alter: false,
-  ...more,
-});
-
-/** A sample group of so many things, some beyond the skill, one not learnt. */
-const sampleRecipes = (count: number): RecipeLine[] =>
-  sample.names(count).map((name, i) => ({
-    label: `${name}'s blade`.toLowerCase(),
-    needs: `${8 + (i % 5) * 4} iron ingot`,
-    odds: i % 7 === 6 ? 0 : 0.35 + (i % 6) / 10,
-    learnt: i !== 3,
-  }));
-
-previews(
-  'trade menu',
-  {
-    "a smith's": {
-      draw: () => tradeWindow(sampleTrade()),
-      leads: (pressed) =>
-        typeof pressed === 'object' && pressed !== null
-          ? 'sort' in pressed
-            ? 'the metal to work'
-            : 'a group'
-          : undefined,
-    },
-    "a tailor's, quest items on, asked to mark, three of five made": () =>
-      tradeWindow(
-        sampleTrade({
-          title: 'Tailoring',
-          skill: 'Tailoring',
-          points: 120,
-          working: [{ sort: 'leather', now: 'barbed leather' }],
-          groups: ['Hats', 'Shirts and Pants', 'Miscellaneous', 'Footwear', 'Leather Armor'],
-          smelt: false,
-          mark: 'ask',
-          alter: true,
-          questItems: true,
-          making: { done: 3, total: 5 },
-        }),
-      ),
-    "a fletcher's": () =>
-      tradeWindow(
-        sampleTrade({
-          title: 'Bowcraft and Fletching',
-          skill: 'Bowcraft and Fletching',
-          points: 42,
-          working: [],
-          groups: ['Materials', 'Ammunition', 'Weapons'],
-          repair: false,
-          smelt: false,
-          enhance: false,
-        }),
-      ),
-    'a group': {
-      draw: () => recipesWindow('Blacksmithy: Bladed', sampleRecipes(9), 0),
-      leads: (pressed) =>
-        pressed === 'back'
-          ? "a smith's"
-          : typeof pressed === 'object' && pressed !== null && 'details' in pressed
-            ? 'one thing, from Stygian Abyss'
-            : undefined,
-    },
-    'a long group, its last page, seven of a hundred made': () =>
-      recipesWindow('Blacksmithy: Metal Armor', sampleRecipes(60), 9, { done: 7, total: 100 }),
-    'one thing, from Stygian Abyss': {
-      draw: () =>
-        recipeWindow({
-          ...sampleRecipes(1)[0]!,
-          title: 'Blacksmithy: Bladed',
-          batches: true,
-        }),
-      leads: { back: 'a group' },
-    },
-    'one thing, before it': () =>
-      recipeWindow({ ...sampleRecipes(1)[0]!, title: 'Blacksmithy: Bladed', batches: false }),
-    "the maker's mark asked": () => markQuery(),
-    'the metal to work': {
-      draw: () =>
-        materialWindow(
-          'metal',
-          METALS.map((one) => ({ name: one.name, skill: one.craftSkill })),
-          2,
-        ),
-      leads: () => "a smith's",
-    },
-  },
-  {
-    description:
-      "A trade's menu, opened with its tool: its groups, what each holds over pages, one thing by itself, the material worked in, and the maker's mark asked.",
-    file: import.meta.url,
-  },
-);
+/** The groups of a carpenter's that may be exceptional though neither arms nor clothing: instruments in every era, and from Time of Legends furniture and containers. */
+const INSTRUMENT_GROUP = 'Instruments';
+const FURNITURE_GROUPS: readonly string[] = ['Furniture', 'Containers'];
+/** A shovel: a tool of gathering, of fifty uses, which a tinker makes. */
+const SHOVELS = [0x0f39, 0x0f3a];
+/** The clippers, a tool of its own (staining.ts), and scissors: what else a tinker makes that may be exceptional as a tool. */
+const OTHER_TOOLS = [0x0dfc, 0x0dfd, 0x0f9e, 0x0f9f];
 
 export default system(
   'crafting',
@@ -1552,7 +1318,7 @@ export default system(
     const mine = settings({
       toolUses: {
         label: 'Uses a tool has',
-        help: 'A tool is the worse for each thing tried with it, and worn out after this many. Tools already in use keep what they have left.',
+        help: 'A tool is the worse for each thing tried with it, and worn out after this many. One a tinker makes has from half to one and a half times this many (twice that where exceptional). Tools already in use keep what they have left.',
         type: 'number',
         default: 50,
         min: 1,
@@ -1615,8 +1381,11 @@ export default system(
         return [
           {
             label: `${spell.name} scroll`,
+            // The spell's name (Reactive Armor 1044381 ... Summon Water Elemental 1044444) and its circle (First Circle 1044369 ...).
+            nameCliloc: 1044381 + spell.id - 1,
             graphic,
             group: `${CIRCLES[circle - 1] ?? 'Eighth'} circle`,
+            groupCliloc: 1044369 + Math.min(7, Math.max(0, circle - 1)),
             skill: [least, Math.round((least + 50) * 10) / 10],
             needs: [
               { label: 'blank scrolls', graphics: BLANK_SCROLLS, amount: 1 },
@@ -1646,8 +1415,10 @@ export default system(
      */
     const RUNEBOOK: Offer = {
       label: 'runebook',
+      nameCliloc: 1041267,
       graphic: 0x22c5,
       group: 'Other',
+      groupCliloc: 1044294,
       skill: [45, 95],
       alsoSkills: [],
       all: false,
@@ -1659,14 +1430,26 @@ export default system(
         { label: 'unmarked runes', graphics: RUNES, amount: 1 },
       ],
       made(book, by) {
-        // A fine one, by a scribe's chance of the exceptional (sixty points under the chance of making it), holds a charge more.
+        // A fine one, by a scribe's chance of the exceptional (sixty points under the chance of making it, not held to
+        // certainty first: half at a hundred), holds a charge more.
         const skill = by.skill('Inscription');
-        const fine = Math.min(1, (skill - 45) / 50) - 0.6 > Math.random();
+        const inscription = WORKSHOPS['Inscription']!;
+        const fine =
+          exceptionalChance(
+            by,
+            inscription,
+            skill,
+            rawChance(by, 'Inscription', RUNEBOOK),
+            'Inscription',
+          ) > Math.random();
         if (fine) book.set('quality', 'exceptional');
         const most = Math.min(10, 5 + (fine ? 2 : 1) + Math.floor(skill / 30));
         book.set('maxCharges', engine.era.atLeast('se') ? most * 2 : most);
         book.set('charges', 0);
         book.set('maker', by.name);
+        // Blessed, and of a runebook's weight, as one made any other way (game/magic/runebook.ts).
+        book.set('blessed', true);
+        book.set('weight', engine.era.atLeast('se') ? 1 : 3);
         // Before Age of Shadows, in a spellbook's look, a runebook still (game/magic/runebook.ts).
         if (!engine.era.atLeast('aos')) engine.setGraphic(book, OLD_RUNEBOOK);
         // In its own colour, as every runebook is.
@@ -1680,8 +1463,10 @@ export default system(
      */
     const BULK_ORDER_BOOK: Offer = {
       label: 'bulk order book',
+      nameCliloc: 1028793,
       graphic: 0x2259,
       group: 'Other',
+      groupCliloc: 1044294,
       skill: [65, 115],
       alsoSkills: [],
       all: false,
@@ -1702,8 +1487,10 @@ export default system(
         return [
           {
             label: `${name} scroll`,
+            nameCliloc: 1060509 + index, // Animate Dead ... Exorcism
             graphic: 0x2260 + index,
             group: 'Necromancy',
+            groupCliloc: 1061677, // Spells of Necromancy
             skill: [least, least + 1],
             needs: [
               ...reagents.map((reagent) => ({
@@ -1737,8 +1524,10 @@ export default system(
         return [
           {
             label: `${spell.name.toLowerCase()} scroll`,
+            nameCliloc: 1031678 + spell.id - 678, // Nether Bolt ... Rising Colossus
             graphic: 0x2d9e + spell.id - 678,
             group: 'Mysticism',
+            groupCliloc: 1111671, // Spells of Mysticism
             skill: [least, least + 1],
             needs: [
               ...spell.reagents.map((reagent) => ({
@@ -1761,8 +1550,10 @@ export default system(
     /** A necromancer's book, from Mondain's Legacy on: ten blank scrolls, 50 to 100 Inscription, made empty; Time of Legends' scribes' bulk orders ask for it. */
     const NECROMANCER_BOOK_RECIPE: Offer = {
       label: 'necromancer spellbook',
+      nameCliloc: 1074909,
       graphic: 0x2253,
       group: 'Other',
+      groupCliloc: 1044294,
       skill: [50, 100],
       alsoSkills: [],
       all: false,
@@ -1777,8 +1568,10 @@ export default system(
     /** A mystic's book, from Stygian Abyss on: ten blank scrolls, 50 to 100 Inscription, made empty. */
     const MYSTIC_BOOK_RECIPE: Offer = {
       label: 'mysticism book',
+      nameCliloc: 1031677,
       graphic: 0x2d9d,
       group: 'Other',
+      groupCliloc: 1044294,
       skill: [50, 100],
       alsoSkills: [],
       all: false,
@@ -1799,8 +1592,10 @@ export default system(
      */
     const SPELLBOOK_RECIPE: Offer = {
       label: 'spellbook',
+      nameCliloc: 1023834,
       graphic: 0x0efa,
       group: 'Other',
+      groupCliloc: 1044294,
       skill: [50, 126],
       alsoSkills: [],
       all: false,
@@ -2073,7 +1868,14 @@ export default system(
       );
     }
 
-    function chance(by: Being, tradeName: string, recipe: Recipe, known?: Trade): number {
+    /**
+     * The chance of making a thing as it is worked out, before it is held to
+     * certainty: past the most skill a thing asks it runs on above 1 (a
+     * talisman's success bonus too), and the chance of an exceptional thing
+     * is taken from that (`exceptionalChance`), so a grandmaster's dagger is
+     * always exceptional. Nothing below the least skill it asks.
+     */
+    function rawChance(by: Being, tradeName: string, recipe: Recipe, known?: Trade): number {
       const trade = known ?? tradeNamed(tradeName);
       if (!trade) return 0;
       if (by.isStaff) return 1;
@@ -2081,16 +1883,25 @@ export default system(
       const min = leastOf(recipe, shown);
       const skill = by.skill(trade.skill);
       if (!canTry(by, tradeName, recipe, trade)) return 0;
-      if (max <= min) return 1;
+      // At just the most skill it asks, sure and no more: past it, the chance runs on above 1.
+      if (max <= min || skill === max) return 1;
       // Some things have a chance of their own at the least skill: a hollow prism half.
       const atMin = recipe.chanceAtMin ?? trade.chanceAtMin;
-      return Math.min(
-        1,
+      return (
         atMin +
-          ((skill - min) / (max - min)) * (1 - atMin) +
-          talismanBonus(by, tradeName).success / 100,
+        ((skill - min) / (max - min)) * (1 - atMin) +
+        talismanBonus(by, tradeName).success / 100
       );
     }
+
+    /** The chance of making a thing, from 0 to 1: what the success roll and the window go by. */
+    function chance(by: Being, tradeName: string, recipe: Recipe, known?: Trade): number {
+      return Math.min(1, rawChance(by, tradeName, recipe, known));
+    }
+
+    /** How far someone's skill is between the least a thing asks and the most, from 0 to 1 (or past it): what a try teaches by, as the game rolls it apart from the success. */
+    const skillShare = (skill: number, min: number, max: number): number =>
+      max <= min ? 1 : (skill - min) / (max - min);
 
     /** What a talisman worn adds for its craft, from Mondain's Legacy on (game/items/talismans.ts), in a hundred. */
     const talismanBonus = (
@@ -2121,17 +1932,81 @@ export default system(
       success: number,
       tradeName?: string,
     ): number {
+      const before = workshop.exceptionalBefore;
+      const rule =
+        before && !engine.era.atLeast(before.era) ? before.exceptional : workshop.exceptional;
       const chance =
-        workshop.exceptional === 'half less ten'
+        rule === 'half less ten'
           ? success * 0.5 - 0.1
           : success -
-            (workshop.exceptional === 'less sixty'
+            (rule === 'less sixty'
               ? 0.6
               : Math.min(0.6, Math.max(0.45, 0.6 - (skill - 95) * 0.03)));
       // A talisman's exceptional bonus, where there was any chance of it.
       return chance > 0 && tradeName
         ? chance + talismanBonus(by, tradeName).exceptional / 100 + wornBonus(by, tradeName) / 100
         : chance;
+    }
+
+    /**
+     * What a thing made that is not arms takes the quality roll as, beside
+     * clothing: a craftsman's tool (one that opens a trade, its maker's mark
+     * and twice the uses where it is exceptional); a shovel, clippers or
+     * scissors; an instrument (a carpenter's, in every era: twice the uses and
+     * easier to play where exceptional); or, from Time of Legends (whose
+     * carpenters' bulk orders ask for exceptional ones), a carpenter's
+     * furniture and containers. Nothing for anything else.
+     */
+    function qualityOf(
+      thing: Thing,
+      recipe: Recipe,
+      tradeName: string,
+    ): 'tool' | 'shovel' | 'other tool' | 'instrument' | 'furniture' | undefined {
+      if (tradeOf(thing) !== undefined && stationTrade(thing) === undefined) return 'tool';
+      return qualityByLook(recipe, tradeName, thing.graphic);
+    }
+    /** The same, for what a recipe makes, by its look and group alone (`qualityOf`). */
+    function qualityByLook(
+      recipe: Recipe,
+      tradeName: string,
+      graphic = recipe.graphic,
+    ): 'tool' | 'shovel' | 'other tool' | 'instrument' | 'furniture' | undefined {
+      if (
+        Object.values(WORKSHOPS).some((one) => one.tools.includes(graphic)) &&
+        !recipe.label.includes(PROSPECTORS_TOOL)
+      )
+        return 'tool';
+      if (SHOVELS.includes(graphic)) return 'shovel';
+      if (OTHER_TOOLS.includes(graphic)) return 'other tool';
+      if (tradeName !== 'Carpentry') return undefined;
+      if (recipe.group === INSTRUMENT_GROUP) return 'instrument';
+      if (FURNITURE_GROUPS.includes(recipe.group) && engine.era.atLeast('tol')) return 'furniture';
+      return undefined;
+    }
+    /**
+     * Whether what a recipe makes may come out exceptional, for its window
+     * (the Exceptional Chance, "This item may hold its maker's mark"): arms,
+     * a tailor's clothing, a tool, an instrument or furniture as above, or
+     * what the trade makes fine besides; never what is plain.
+     */
+    function mayBeFine(recipe: Recipe, tradeName: string): boolean {
+      const workshop = WORKSHOPS[tradeName];
+      if (!workshop || recipe.plain) return false;
+      const arms = engine.armsGraphics();
+      const graphics = [recipe.graphic, ...(recipe.alsoGraphics ?? [])];
+      return (
+        graphics.some(
+          (graphic) =>
+            arms.weapons.includes(graphic) ||
+            arms.ranged.includes(graphic) ||
+            arms.armour.includes(graphic) ||
+            arms.shields.includes(graphic),
+        ) ||
+        (tradeName === 'Tailoring' && recipe.group !== 'Materials') ||
+        qualityByLook(recipe, tradeName) !== undefined ||
+        workshop.withUses?.includes(recipe.label) === true ||
+        workshop.fineToo?.includes(recipe.label) === true
+      );
     }
 
     /** A tool is the worse for each use, and at last worn out. False if that was the end of it. */
@@ -2281,7 +2156,9 @@ export default system(
         !use<{ factionOf(who: Being): string | undefined }>('factions')?.factionOf(by)
       )
         return by.tellCliloc(1044573); // You have to be in a faction to do that.
-      const odds = chance(by, tradeName, recipe, trade);
+      // The chance of making it, and as it is worked out before it is held to certainty, for the exceptional.
+      const raw = rawChance(by, tradeName, recipe, trade);
+      const odds = Math.min(1, raw);
       if (odds <= 0) return by.tell('You do not have the skill to make that.');
       // From Endless Journey, an Anvil of Artifacts' buff (game/features/store-items/anvil-of-artifacts.ts): a piece of armour (no shield) that may come
       // out exceptional takes ten times its materials, and if it does, the resistances its maker chose.
@@ -2293,7 +2170,7 @@ export default system(
         recipe.group !== 'Shields' &&
         engine.armourMaterial(recipe.graphic) !== undefined &&
         anvil?.ready(by) === true &&
-        exceptionalChance(by, workshop, by.skill(trade.skill), odds, tradeName) > 0;
+        exceptionalChance(by, workshop, by.skill(trade.skill), raw, tradeName) > 0;
       const needed = (need: { amount: number; aosAmount?: number }): number =>
         amountOf(need) * (anvilled ? 10 : 1);
       // The skill comes first, and then whether it has been learnt.
@@ -2389,7 +2266,7 @@ export default system(
       }
 
       // What is begun is the last thing made, for MAKE LAST, whether it comes out or not.
-      lastMade.set(by, tradeName, recipe);
+      lastTen.add(by, tradeName, recipe);
       by.data['crafting'] = true;
       by.sound(workshop.sound);
       by.animate(9);
@@ -2412,13 +2289,18 @@ export default system(
         if (mana > 0 && !by.isStaff && by.mana < mana)
           return by.tell('You do not have enough mana to inscribe that spell.');
         const skill = by.skill(trade.skill);
+        // Each skill it takes is learnt from by how far it is between the least the thing asks and the most;
+        // whether it is made is a roll of its own, on the chance of making it (a talisman's bonus and all).
         for (const also of recipe.alsoSkills)
           by.checkSkill(
             also.skill,
-            (by.skill(also.skill) - leastOf(recipe, also.min)) /
-              Math.max(1, also.max - leastOf(recipe, also.min)),
+            skillShare(by.skill(also.skill), leastOf(recipe, also.min), also.max),
           );
-        const made = by.checkSkill(trade.skill, odds) || by.isStaff;
+        by.checkSkill(
+          trade.skill,
+          skillShare(skill, leastOf(recipe, recipe.skill[0]), recipe.skill[1]),
+        );
+        const made = by.isStaff || odds >= 1 || odds > Math.random();
         went = true;
         wearTool(by, tool);
         // An alchemist's potion goes into a bottle; what is made of no bottle (Samurai Empire's smoke bomb) is made as anything is.
@@ -2437,7 +2319,7 @@ export default system(
             if (bottled)
               by.tellCliloc(500287); // You fail to create a useful potion.
             else by.tell('You failed to create the item, but no materials were lost.');
-            return reopen(by, tool, tradeName, recipe.group);
+            return reopen(by, tool, tradeName, bottled ? 500287 : 1044157);
           }
           // Half of everything is wasted, and never less than one of it.
           for (const need of recipe.needs)
@@ -2456,10 +2338,10 @@ export default system(
           if (bottled) {
             by.give(BOTTLE, 1);
             by.tellCliloc(500287); // You fail to create a useful potion.
-            return reopen(by, tool, tradeName, recipe.group);
+            return reopen(by, tool, tradeName, 500287);
           }
           by.tell('You failed to create the item, and some of your materials are lost.');
-          return reopen(by, tool, tradeName, recipe.group);
+          return reopen(by, tool, tradeName, 1044043);
         }
         // As many as there is material for, of what is made that way.
         const times = recipe.all
@@ -2499,7 +2381,7 @@ export default system(
           const problem = locks ? locks.trapProblem(trapOn, by) : 1005638;
           if (problem !== undefined || !locks) {
             by.tellCliloc(problem ?? 1005638);
-            return reopen(by, tool, tradeName, recipe.group);
+            return reopen(by, tool, tradeName);
           }
           locks.layTrap(trapOn, recipe.trap, Math.floor(by.skill(trade.skill) / 10));
           by.tellCliloc(1005639); // Trap is disabled until you lock the chest.
@@ -2513,7 +2395,7 @@ export default system(
             trap: recipe.trap,
             on: trapOn.serial,
           });
-          return reopen(by, tool, tradeName, recipe.group);
+          return reopen(by, tool, tradeName);
         }
         if (!by.pack) return by.tell('You have nowhere to put what you made.');
         // What is made by the handful goes on a pile of the same; a single thing is its own, and may be a fine one.
@@ -2536,11 +2418,15 @@ export default system(
                   : by.give(makesAs, handful);
         if (thing && infused !== undefined && thing.infused === undefined)
           thing.setInfused(infused);
+        // Its own colour, as it is made: what DO NOT COLOR keeps it in.
+        let ownHue = thing?.hue ?? 0;
         if (thing && colour !== undefined && !scaled) staining?.colour(thing, colour);
         if (thing && withUses) thing.set('uses', times);
         if (thing && lens) {
           thing.set('lens', lens.light ? 'enhanced' : 'regular');
           thing.setHue(lens.light ? LIGHT_SCALES_HUE : DARK_SCALES_HUE);
+          // A lens's colour is the lens's, not its scales'.
+          ownHue = thing.hue;
         }
         // The weapon's recipe is Age of Shadows' (before it the sledge hammer of the same name is the tool).
         if (thing && engine.era.atLeast('aos') && workshop.weapons?.includes(recipe.label))
@@ -2564,16 +2450,29 @@ export default system(
           thing.arms === undefined &&
           workshop.name === 'Tailoring' &&
           thing.wornOn !== undefined;
+        // A tool, an instrument or (from Time of Legends) a piece of furniture takes the quality roll as arms do.
+        const crafted =
+          thing && thing.arms === undefined ? qualityOf(thing, recipe, tradeName) : undefined;
         const fine =
           thing !== undefined &&
           !recipe.plain &&
           (thing.arms !== undefined ||
             clothing ||
             withUses ||
+            crafted !== undefined ||
             workshop.fineToo?.includes(recipe.label) === true) &&
-          exceptionalChance(by, workshop, skill, odds, tradeName) > Math.random();
+          exceptionalChance(by, workshop, skill, raw, tradeName) > Math.random();
         // An exceptional shuriken or pile of darts holds twice as many.
         if (thing && fine && withUses) thing.set('uses', times * 2);
+        // A craftsman's tool is made with 25 to 75 uses (as many more or fewer as the shard's tools have more or fewer
+        // than fifty), an exceptional one twice as many; an exceptional shovel a hundred, twice its fifty. An
+        // exceptional instrument lasts twice as long as it is first played (game/skills/barding.ts).
+        if (thing && crafted === 'tool')
+          thing.set(
+            'uses',
+            Math.max(1, Math.round((between(25, 75) * mine.toolUses) / 50)) * (fine ? 2 : 1),
+          );
+        if (thing && fine && crafted === 'shovel') thing.set('uses', 100);
         /**
          * Resistance an exceptional piece of armour or hat is given from Age of
          * Shadows on, each point to one of the five kinds at random: fourteen,
@@ -2674,6 +2573,9 @@ export default system(
         // A smith's armour of a dragon's scales takes their colour and what it is proof against.
         const scaleColour = scaled && tradeName === 'Blacksmithy' ? colour : undefined;
         if (thing && scaleColour !== undefined) ofScales(thing, scaleColour);
+        // DO NOT COLOR, from Age of Shadows: what is made keeps its own colour, not its metal's, leather's, wood's,
+        // granite's, scales' or plants'; what else the material gives it, it has.
+        if (thing && doesNotColour(by, tradeName) && thing.hue !== ownHue) thing.setHue(ownHue);
         // An ancient smithy hammer held while another tool does the work is the worse for it too.
         if (tradeName === 'Blacksmithy') wearHeldHammer(by, tool);
         // A deed for something placed in a house is blessed before Age of Shadows (game/housing/addons.ts).
@@ -2775,7 +2677,13 @@ export default system(
             ...(material ? { material: material.name } : {}),
             ...(asQuestItem ? { questItem } : {}),
           });
-          reopen(by, tool, tradeName, recipe.group);
+          // The window again, saying how it went: the game's words for it (a potion's were said as it was poured).
+          reopen(
+            by,
+            tool,
+            tradeName,
+            bottled ? undefined : fine ? (withMark ? 1044156 : 1044155) : 1044154,
+          );
         };
         if (!thing || !asking) return finish(thing !== undefined && marked);
         // Asked: CONTINUE marks it, CANCEL or closing the window does not.
@@ -2793,13 +2701,13 @@ export default system(
         // A container trap is laid on a lockable chest the tinker points at once the work is done; nothing is spent until then.
         by.tellCliloc(502921); // What would you like to set a trap on?
         by.pickThen((picked) => {
-          if (!picked) return (reopen(by, tool, tradeName, recipe.group), after?.(false));
+          if (!picked) return (reopen(by, tool, tradeName), after?.(false));
           const chest = picked.thing;
           const locks = use<Locks>('locks');
           const problem = locks ? locks.trapProblem(chest, by) : 1005638;
           if (problem !== undefined || !chest) {
             by.tellCliloc(problem ?? 1005638);
-            return (reopen(by, tool, tradeName, recipe.group), after?.(false));
+            return (reopen(by, tool, tradeName), after?.(false));
           }
           complete(chest);
         });
@@ -2982,21 +2890,6 @@ export default system(
       }
       if (Object.keys(resists).length > 0) thing.set('resists', resists);
       if (Object.keys(properties).length > 0) thing.set('properties', properties);
-    }
-
-    /** Lets someone choose what they work in, of the sorts the trade uses, from what they have and can work. */
-    function chooseMaterial(by: Being, tool: Thing, tradeName: string, sort: Sort): void {
-      const choices = sort !== 'leather' || engine.era.atLeast('aos') ? choicesOf(sort) : [];
-      const now = choices.findIndex((one) => one.name === workingIn(by, sort)?.name);
-      materialWindow(
-        sort,
-        choices.map((one) => ({ name: one.name, skill: one.craftSkill })),
-        now,
-      ).showThen(by, (answer) => {
-        if (!answer) return reopen(by, tool, tradeName);
-        by.data[`craft ${sort}`] = choices[answer.pressed]?.name;
-        reopen(by, tool, tradeName);
-      });
     }
 
     // ---- mending --------------------------------------------------------------
@@ -3510,11 +3403,16 @@ export default system(
      * Whether a thing is one that may be altered: a plain one, made by its
      * look or of the very kind the alteration names (an elven quiver), never
      * an artifact or reward of a kind of its own, nor a piece of an item set,
-     * nor a quest's.
+     * nor a quest's; nor one that is Antique (High Seas' negative property),
+     * a Vice vs Virtue reward (game/features/vice-vs-virtue/index.ts) or a
+     * veteran's reward (game/features/veteran-rewards/index.ts).
      */
     const alterable = (thing: Thing, alteration: Alteration): boolean =>
       (thing.madeAs === undefined || thing.kind === alteration.from) &&
       !thing.questItem &&
+      !(thing.data['properties'] as Record<string, unknown> | undefined)?.['antique'] &&
+      use<{ isVvVItem?(thing: Thing): boolean }>('vvv')?.isVvVItem?.(thing) !== true &&
+      thing.data['rewardYear'] === undefined &&
       !use<{ setOf?(thing: Thing): unknown }>('item-sets')?.setOf?.(thing);
 
     /** What a thing has of each resistance of its own, without what it has been given. */
@@ -3679,23 +3577,60 @@ export default system(
     };
 
     /**
-     * The last thing someone began to make in each trade, for MAKE LAST:
-     * kept while they are in the game, and gone when they leave and at a
-     * restart, as the game keeps it only in memory.
+     * The last ten things someone began to make in each trade, the latest
+     * first: LAST TEN, whose first is MAKE LAST's. Saved with the character,
+     * by name and group; one no longer made in the shard's era is passed over.
      */
-    const lastMade = {
-      set(by: Being, tradeName: string, recipe: Recipe): void {
-        by.data['craftLast'] = {
-          ...((by.data['craftLast'] as Record<string, unknown> | undefined) ?? {}),
-          [tradeName]: { label: recipe.label, group: recipe.group },
-        };
+    interface Recent {
+      label: string;
+      group: string;
+    }
+    const lastTen = {
+      kept(by: Being): Record<string, readonly Recent[]> {
+        return (by.saved['craftLastTen'] as Record<string, readonly Recent[]> | undefined) ?? {};
       },
-      of(by: Being, tradeName: string): Offer | undefined {
-        const last = (
-          by.data['craftLast'] as Record<string, { label: string; group: string }> | undefined
-        )?.[tradeName];
-        return last ? recipeNamed(tradeName, last) : undefined;
+      of(by: Being, tradeName: string): Offer[] {
+        return (lastTen.kept(by)[tradeName] ?? []).flatMap((one) => {
+          const recipe = recipeNamed(tradeName, one);
+          return recipe ? [recipe] : [];
+        });
       },
+      add(by: Being, tradeName: string, recipe: Recipe): void {
+        const was = (lastTen.kept(by)[tradeName] ?? []).filter(
+          (one) => one.label !== recipe.label || one.group !== recipe.group,
+        );
+        by.save('craftLastTen', {
+          ...lastTen.kept(by),
+          [tradeName]: [{ label: recipe.label, group: recipe.group }, ...was].slice(0, 10),
+        });
+      },
+    };
+
+    /**
+     * DO NOT COLOR, from Age of Shadows: whether what someone makes in a trade
+     * keeps its own colour rather than its material's, as they have chosen it
+     * in the trade's window. Saved with the character, for each trade.
+     */
+    const doesNotColour = (by: Being, tradeName: string): boolean =>
+      engine.era.atLeast('aos') &&
+      (by.saved['craftDoNotColor'] as Record<string, boolean> | undefined)?.[tradeName] === true;
+    const turnColour = (by: Being, tradeName: string): void => {
+      const all = {
+        ...((by.saved['craftDoNotColor'] as Record<string, boolean> | undefined) ?? {}),
+      };
+      if (all[tradeName]) delete all[tradeName];
+      else all[tradeName] = true;
+      by.save('craftDoNotColor', Object.keys(all).length > 0 ? all : undefined);
+    };
+
+    /** What a trade's window shows on its right, kept for each trade while its maker is in the game: nothing until a group is chosen. */
+    const shownOf = (by: Being, tradeName: string): Shown | undefined =>
+      (by.data['craftShown'] as Record<string, Shown> | undefined)?.[tradeName];
+    const setShown = (by: Being, tradeName: string, shown: Shown): void => {
+      by.data['craftShown'] = {
+        ...((by.data['craftShown'] as Record<string, Shown> | undefined) ?? {}),
+        [tradeName]: shown,
+      };
     };
 
     /** A thing of a trade's list in this era, by its name and group. */
@@ -3761,12 +3696,12 @@ export default system(
       if (run.done >= run.total) endRun(by, run);
       const begun = make(by, tool, run.trade, recipe, undefined, (went) => {
         if (runOf(by) !== run) return;
-        if (!went) return (endRun(by, run), reopen(by, tool, run.trade, run.group));
+        if (!went) return (endRun(by, run), reopen(by, tool, run.trade));
         engine.later(1, () => runOn(by, tool, run));
       });
       if (begun === undefined && runOf(by) === run) {
         endRun(by, run);
-        reopen(by, tool, run.trade, run.group);
+        reopen(by, tool, run.trade);
       }
     }
 
@@ -3777,126 +3712,188 @@ export default system(
         if (by.gone) return;
         if (typed === undefined) {
           by.tellCliloc(501806); // Request cancelled.
-          return reopen(by, tool, tradeName, recipe.group);
+          return reopen(by, tool, tradeName);
         }
         const amount = /^\s*[+-]?\d+\s*$/.test(typed) ? Number.parseInt(typed, 10) : 0;
         if (amount < 1 || amount > 100) {
           by.tellCliloc(1112587); // Invalid entry.
-          return reopen(by, tool, tradeName, recipe.group);
+          return reopen(by, tool, tradeName);
         }
         startRun(by, tool, tradeName, recipe, amount);
       });
     }
 
+    /** Makes a thing chosen in the trade's windows: the window again, where it could not be begun. */
+    function makeChosen(by: Being, tool: Thing, tradeName: string, recipe: Offer): void {
+      if (make(by, tool, tradeName, recipe) === undefined) reopen(by, tool, tradeName);
+    }
+
     /** MAKE LAST: the last thing begun in the trade, made again; or that nothing has been yet. */
-    function makeLast(by: Being, tool: Thing, tradeName: string, group?: string): void {
-      const recipe = lastMade.of(by, tradeName);
+    function makeLast(by: Being, tool: Thing, tradeName: string): void {
+      const recipe = lastTen.of(by, tradeName)[0];
       if (!recipe) {
         by.tellCliloc(1044165); // You haven't made anything yet.
-        return reopen(by, tool, tradeName, group);
+        return reopen(by, tool, tradeName, 1044165);
       }
-      make(by, tool, tradeName, recipe);
+      makeChosen(by, tool, tradeName, recipe);
     }
 
-    /** CANCEL MAKE: the making of a number stopped; the list again unless a thing is still being made, which brings it back. */
-    function cancelMake(by: Being, tool: Thing, tradeName: string, group?: string): void {
+    /** CANCEL MAKE: the making of a number stopped; the window again unless a thing is still being made, which brings it back. */
+    function cancelMake(by: Being, tool: Thing, tradeName: string): void {
       const run = runOf(by);
       if (run) endRun(by, run);
-      if (by.data['crafting'] !== true) reopen(by, tool, tradeName, group);
+      if (by.data['crafting'] !== true) reopen(by, tool, tradeName);
     }
 
-    // ---- the list -------------------------------------------------------------
+    // ---- the window -----------------------------------------------------------
 
-    const needsOf = (recipe: Recipe): string =>
-      recipe.needs.map((need) => `${amountOf(need)} ${need.label}`).join(', ');
+    /** The sorts of material a trade works in, as its window lists them: the first its recipes ask, then the next. */
+    const sortsOf = (tradeName: string, recipes: readonly Recipe[]): Sort[] =>
+      [
+        ...new Set(
+          recipes
+            .map((recipe) => sortOf(recipe, tradeName))
+            .filter((sort): sort is Sort => sort !== undefined),
+        ),
+      ].filter((sort) => sort !== 'leather' || engine.era.atLeast('aos'));
+    /** A material as the window shows it: the client's words for it, and how much of it someone carries. */
+    const materialLine = (by: Being, sort: Sort, material: Material | undefined): MaterialLine => {
+      const words = MATERIAL_CLILOCS[sort];
+      const index = material ? choicesOf(sort).indexOf(material) + 1 : 0;
+      return {
+        cliloc: words[index] ?? words[0]!,
+        count: has(by, SORT_GRAPHICS[sort], material, undefined, sort === 'wood'),
+      };
+    };
+    /** The client's words for a skill, as the window of one thing names what it takes. */
+    const skillCliloc = (name: string): number => {
+      const id = client.skills.indexOf(name);
+      return name === 'Evaluating Intelligence'
+        ? 1002070
+        : name === 'Forensic Evaluation'
+          ? 1002078
+          : name === 'Lockpicking'
+            ? 1002097
+            : 1044060 + Math.max(0, id);
+    };
 
-    /** Shows a trade's groups, or what one group holds (at a page of it). */
-    function reopen(by: Being, tool: Thing, tradeName: string, group?: string, page = 0): void {
+    /**
+     * Shows a trade's window: its groups, and on its right what was last
+     * chosen to be shown (a group's things, or the last ten made), or the
+     * materials of one of its sorts to choose among (`picking`); under
+     * NOTICES what is to be said.
+     */
+    function reopen(
+      by: Being,
+      tool: Thing,
+      tradeName: string,
+      notice?: number | string,
+      picking?: 0 | 1,
+    ): void {
       const [workshop, trade] = [WORKSHOPS[tradeName], tradeNamed(tradeName)];
       if (!workshop || !trade || by.gone || !tool.exists) return;
       const recipes = trade.recipes;
-      if (group === undefined) {
-        const groups = [...new Set(recipes.map((recipe) => recipe.group))];
-        // A trade worked in metal, leather or granite says which, and lets it be changed.
-        const sorts = [
-          ...new Set(
-            recipes
-              .map((recipe) => sortOf(recipe, tradeName))
-              .filter((sort): sort is Sort => sort !== undefined),
-          ),
-        ].filter((sort) => sort !== 'leather' || engine.era.atLeast('aos'));
-        const view: TradeView = {
-          title: workshop.name,
-          skill: trade.skill,
-          points: by.skill(trade.skill),
-          working: sorts.map((sort) => {
-            const colour = workingIn(by, sort)?.name;
-            return {
-              sort,
-              now: colour ? `${colour}${sort === 'stone' ? ' granite' : ''}` : PLAIN[sort],
-            };
-          }),
-          groups,
-          repair: mends(workshop) || mendsAutomatons(tradeName),
-          smelt: workshop.resmelts === true,
-          ...(MARKING_TRADES.has(tradeName) ? { mark: marks.of(by, tradeName) } : {}),
-          enhance: enhancesWith(tradeName) !== undefined,
-          // From Stygian Abyss on, altering into a gargoyle's at a soul forge.
-          alter: alteringTrades().includes(tradeName),
-          // From Mondain's Legacy on, whether what is made is made as quest items.
-          ...(engine.era.atLeast('ml') && use<object>('ml-quests') !== undefined
-            ? { questItems: by.data['craftQuestItem'] === true }
-            : {}),
-          ...withMaking(by),
-        };
-        return void tradeWindow(view).showThen(by, (answer) => {
-          if (!answer) return;
-          const pressed = answer.pressed;
-          // While a number of things is being made, only CANCEL MAKE does anything.
-          if (pressed === 'cancel make') return cancelMake(by, tool, tradeName);
-          if (runOf(by)) return;
-          if (pressed === 'make last') return makeLast(by, tool, tradeName);
-          if (pressed === 'mark') {
-            if (MARKING_TRADES.has(tradeName)) marks.turn(by, tradeName);
-            return reopen(by, tool, tradeName);
-          }
-          if (typeof pressed === 'object')
-            return 'sort' in pressed
-              ? chooseMaterial(by, tool, tradeName, pressed.sort)
-              : groups[pressed.group] !== undefined &&
-                  reopen(by, tool, tradeName, groups[pressed.group]);
-          if (pressed === 'quest item') {
-            by.data['craftQuestItem'] = by.data['craftQuestItem'] !== true;
-            return reopen(by, tool, tradeName);
-          }
-          if (pressed === 'repair')
-            return by.pickThen(
-              (picked) => picked && repairPicked(by, tool, picked),
-              'What would you mend? (A blank scroll is written into a repair service contract.)',
-              { ground: false },
-            );
-          if (pressed === 'smelt') {
-            by.tellCliloc(1044273); // Target an item to recycle.
-            return by.pickThen(
-              (picked) =>
-                picked?.thing && (resmelt(by, tool, picked.thing), reopen(by, tool, tradeName)),
-              undefined,
-              { ground: false },
-            );
-          }
-          if (pressed === 'alter') {
-            if (!byForge(by)) return (by.tellCliloc(1111867), reopen(by, tool, tradeName)); // You must be near a soulforge to alter an item.
-            by.tellCliloc(1094730); // Target the item to altar
-            return by.pickThen(
-              (picked) =>
-                picked?.thing ? alter(by, { tool }, picked.thing) : reopen(by, tool, tradeName),
-              undefined,
-              { ground: false },
-            );
-          }
-          // Enhancing.
+      const groups = [...new Set(recipes.map((recipe) => recipe.group))];
+      const sorts = sortsOf(tradeName, recipes).slice(0, 2);
+      const recent = lastTen.of(by, tradeName);
+      const shown = shownOf(by, tradeName);
+      const listed =
+        typeof shown === 'number' ? recipes.filter((recipe) => recipe.group === groups[shown]) : [];
+      const pickSort = picking === undefined ? undefined : sorts[picking];
+      // The plain one first, then each colour.
+      const choices: readonly (Material | undefined)[] = pickSort
+        ? [undefined, ...choicesOf(pickSort)]
+        : [];
+      const selections: Selections =
+        pickSort !== undefined
+          ? {
+              kind: 'materials',
+              slot: picking!,
+              choices: choices.map((one) => materialLine(by, pickSort, one)),
+              ...(engine.era.atLeast('aos') ? { doNotColor: doesNotColour(by, tradeName) } : {}),
+            }
+          : shown === 'last ten'
+            ? { kind: 'last ten', items: recent.map(wordsOf) }
+            : typeof shown === 'number' && groups[shown] !== undefined
+              ? { kind: 'group', items: listed.map(wordsOf) }
+              : undefined;
+      const view: CraftView = {
+        title: TRADE_TITLES[tradeName] ?? workshop.name,
+        // Each group by the client's words where one of its recipes has them.
+        groups: groups.map(
+          (group) =>
+            recipes.find((recipe) => recipe.group === group && recipe.groupCliloc)?.groupCliloc ??
+            group,
+        ),
+        selections,
+        materials: sorts.map((sort) => materialLine(by, sort, workingIn(by, sort))),
+        doNotColor: doesNotColour(by, tradeName),
+        repair: mends(workshop) || mendsAutomatons(tradeName),
+        smelt: workshop.resmelts === true,
+        ...(MARKING_TRADES.has(tradeName)
+          ? { mark: MARK_CHOICES.indexOf(marks.of(by, tradeName)) as 0 | 1 | 2 }
+          : {}),
+        enhance: enhancesWith(tradeName) !== undefined,
+        // From Stygian Abyss on, altering into a gargoyle's at a soul forge.
+        alter: alteringTrades().includes(tradeName),
+        // From Mondain's Legacy on, whether what is made is made as quest items.
+        ...(engine.era.atLeast('ml') && use<object>('ml-quests') !== undefined
+          ? { questItems: by.data['craftQuestItem'] === true }
+          : {}),
+        ...withMaking(by),
+        ...(notice !== undefined ? { notice } : {}),
+      };
+      craftSheet(view).showThen(by, (answer) => {
+        if (!answer || answer.pressed === 'exit') return;
+        const pressed = answer.pressed;
+        // While a number of things is being made, only CANCEL MAKE does anything.
+        if (pressed === 'cancel make') return cancelMake(by, tool, tradeName);
+        if (runOf(by)) return;
+        if (pressed === 'make last') return makeLast(by, tool, tradeName);
+        if (pressed === 'last ten') {
+          setShown(by, tradeName, 'last ten');
+          return reopen(by, tool, tradeName);
+        }
+        if (pressed === 'mark') {
+          if (MARKING_TRADES.has(tradeName)) marks.turn(by, tradeName);
+          return reopen(by, tool, tradeName, undefined, picking);
+        }
+        if (pressed === 'do not color') {
+          if (engine.era.atLeast('aos')) turnColour(by, tradeName);
+          return reopen(by, tool, tradeName, undefined, picking);
+        }
+        if (pressed === 'quest item') {
+          by.data['craftQuestItem'] = by.data['craftQuestItem'] !== true;
+          return reopen(by, tool, tradeName, undefined, picking);
+        }
+        if (pressed === 'repair')
+          return by.pickThen(
+            (picked) => picked && repairPicked(by, tool, picked),
+            'What would you mend? (A blank scroll is written into a repair service contract.)',
+            { ground: false },
+          );
+        if (pressed === 'smelt') {
+          by.tellCliloc(1044273); // Target an item to recycle.
+          return by.pickThen(
+            (picked) =>
+              picked?.thing && (resmelt(by, tool, picked.thing), reopen(by, tool, tradeName)),
+            undefined,
+            { ground: false },
+          );
+        }
+        if (pressed === 'alter') {
+          if (!byForge(by)) return (by.tellCliloc(1111867), reopen(by, tool, tradeName, 1111867)); // You must be near a soulforge to alter an item.
+          by.tellCliloc(1094730); // Target the item to altar
+          return by.pickThen(
+            (picked) =>
+              picked?.thing ? alter(by, { tool }, picked.thing) : reopen(by, tool, tradeName),
+            undefined,
+            { ground: false },
+          );
+        }
+        if (pressed === 'enhance') {
           const material = workingIn(by, enhancesWith(tradeName));
-          if (!material) return (by.tellCliloc(1061010), reopen(by, tool, tradeName)); // You must select a special material in order to enhance an item with its properties.
+          if (!material) return (by.tellCliloc(1061010), reopen(by, tool, tradeName, 1061010)); // You must select a special material in order to enhance an item with its properties.
           by.tellCliloc(1061004); // Target an item to enhance with the properties of your selected material.
           return by.pickThen(
             (picked) =>
@@ -3904,56 +3901,89 @@ export default system(
             undefined,
             { ground: false },
           );
-        });
-      }
-      // Everything of the group: what must first be learnt from a scroll among it, saying so where it is not.
-      const listed = recipes.filter((recipe) => recipe.group === group);
-      const lineOf = (recipe: Offer): RecipeLine => ({
-        label: recipe.label,
-        needs: needsOf(recipe),
-        odds: chance(by, tradeName, recipe, trade),
-        learnt: knows(by, recipe),
+        }
+        if ('group' in pressed) {
+          if (groups[pressed.group] !== undefined) setShown(by, tradeName, pressed.group);
+          return reopen(by, tool, tradeName);
+        }
+        if ('choose' in pressed)
+          return sorts[pressed.choose] !== undefined
+            ? reopen(by, tool, tradeName, undefined, pressed.choose)
+            : undefined;
+        if ('material' in pressed) {
+          if (pickSort === undefined || pressed.material >= choices.length) return;
+          const material = choices[pressed.material];
+          // A material beyond their skill is not chosen: the game's words for it, in the window.
+          if (material && by.baseSkill(trade.skill) < material.craftSkill && !by.isStaff)
+            return reopen(by, tool, tradeName, CANNOT_WORK[pickSort]);
+          by.data[`craft ${pickSort}`] = material?.name;
+          return reopen(by, tool, tradeName);
+        }
+        const chosen =
+          'make' in pressed
+            ? { recipe: listed[pressed.make], now: true }
+            : 'details' in pressed
+              ? { recipe: listed[pressed.details], now: false }
+              : 'makeRecent' in pressed
+                ? { recipe: recent[pressed.makeRecent], now: true }
+                : { recipe: recent[pressed.detailsRecent], now: false };
+        if (!chosen.recipe) return;
+        if (chosen.now) return makeChosen(by, tool, tradeName, chosen.recipe);
+        showRecipe(by, tool, tradeName, chosen.recipe);
       });
-      recipesWindow(`${workshop.name}: ${group}`, listed.map(lineOf), page, makingOf(by)).showThen(
-        by,
-        (answer) => {
-          if (!answer) return;
-          const pressed = answer.pressed;
-          if (pressed === 'cancel make') return cancelMake(by, tool, tradeName, group);
-          if (runOf(by)) return;
-          if (pressed === 'make last') return makeLast(by, tool, tradeName, group);
-          if (pressed === 'back') return reopen(by, tool, tradeName);
-          if ('page' in pressed) return reopen(by, tool, tradeName, group, pressed.page);
-          if ('details' in pressed) {
-            const recipe = listed[pressed.details];
-            return void (recipe && showRecipe(by, tool, tradeName, recipe, lineOf(recipe)));
-          }
-          const recipe = listed[pressed.make];
-          if (recipe) make(by, tool, tradeName, recipe);
-        },
-      );
     }
 
-    /** One thing by itself: MAKE NOW, and from Stygian Abyss MAKE NUMBER and MAKE MAX; BACK to its group. */
-    function showRecipe(
-      by: Being,
-      tool: Thing,
-      tradeName: string,
-      recipe: Offer,
-      line: RecipeLine,
-    ): void {
-      const workshop = WORKSHOPS[tradeName];
-      if (!workshop) return;
+    /** One thing by itself, as the game's window of it: MAKE NOW, and from Stygian Abyss MAKE NUMBER and MAKE MAX; BACK (or closing it) to the trade's window. */
+    function showRecipe(by: Being, tool: Thing, tradeName: string, recipe: Offer): void {
+      const [workshop, trade] = [WORKSHOPS[tradeName], tradeNamed(tradeName)];
+      if (!workshop || !trade) return;
       const batches = engine.era.atLeast('sa');
-      recipeWindow({
-        ...line,
-        title: `${workshop.name}: ${recipe.group}`,
+      const woods = worksWoods(tradeName);
+      const material = workingIn(by, sortOf(recipe, tradeName));
+      const fine = mayBeFine(recipe, tradeName);
+      // A scroll's blank scroll is said, not listed.
+      const needs =
+        recipe.spell !== undefined
+          ? recipe.needs.filter((need) => !need.graphics.some((one) => BLANK_SCROLLS.includes(one)))
+          : recipe.needs;
+      craftItemSheet({
+        title: TRADE_TITLES[tradeName] ?? workshop.name,
+        label: wordsOf(recipe),
+        graphic: recipe.graphic,
+        skills: [
+          { cliloc: skillCliloc(trade.skill), min: recipe.skill[0] },
+          ...recipe.alsoSkills.map((also) => ({ cliloc: skillCliloc(also.skill), min: also.min })),
+        ],
+        success: chance(by, tradeName, recipe, trade),
+        ...(fine
+          ? {
+              exceptional: exceptionalChance(
+                by,
+                workshop,
+                by.skill(trade.skill),
+                rawChance(by, tradeName, recipe, trade),
+                tradeName,
+              ),
+            }
+          : {}),
+        materials: needs.map((need) => {
+          const sorted = needSortOf(need.graphics, woods) !== undefined;
+          return {
+            label: sorted && material ? `${material.name} ${need.label}` : need.label,
+            amount: amountOf(need),
+            ...(sorted ? { colours: true } : {}),
+          };
+        }),
+        all: recipe.all,
+        markable: fine,
+        scroll: recipe.spell !== undefined,
+        learnt: knows(by, recipe),
         batches,
       }).showThen(by, (answer) => {
-        if (!answer || runOf(by)) return;
-        const pressed = answer.pressed;
-        if (pressed === 'back') return reopen(by, tool, tradeName, recipe.group);
-        if (pressed === 'now') return void make(by, tool, tradeName, recipe);
+        if (runOf(by)) return;
+        const pressed = answer?.pressed ?? 'back';
+        if (pressed === 'back') return reopen(by, tool, tradeName);
+        if (pressed === 'now') return makeChosen(by, tool, tradeName, recipe);
         if (!batches) return;
         if (pressed === 'number') return askNumber(by, tool, tradeName, recipe);
         // MAKE MAX: as many as can be made, which the game counts as 9999.
@@ -4029,6 +4059,17 @@ export default system(
       useAlterContract,
       alterationOf,
       recipes: (trade) => tradeNamed(trade)?.recipes ?? [],
+      exceptionalChance(by, tradeName, recipe) {
+        const [workshop, trade] = [WORKSHOPS[tradeName], tradeNamed(tradeName)];
+        if (!workshop || !trade || recipe.plain) return 0;
+        return exceptionalChance(
+          by,
+          workshop,
+          by.skill(trade.skill),
+          rawChance(by, tradeName, recipe, trade),
+          tradeName,
+        );
+      },
     } satisfies Crafting);
   },
   'The trades: making things from materials with a tool and a skill; mending what is worn (a smith always, and from Age of Shadows on a tailor, carpenter or bowyer too), and repair service contracts; smelting arms back to ingots; and from Age of Shadows on enhancing them with coloured metal (from Mondain’s Legacy on, leather too).',

@@ -210,6 +210,20 @@ describe('Clean Up Britannia: the trash barrels', () => {
     assert.ok(s.events.some((e) => e.type === 'cleanup.points' && e.data['why'] === 'turned in'));
   });
 
+  test('dropped into a bag already in a barrel, it counts as if dropped into the barrel', async () => {
+    const { s, cleanup, being, later, put } = await world();
+    const m = s.person(1, 'Ann', 10, 10);
+    const barrel = being(m).drop('cleanup trash barrel')!;
+    const bag = s.give(m, BAG);
+    put(m, bag, barrel);
+    s.clock.advance(100);
+    const gold = s.give(m, GOLD, 1000);
+    put(m, gold, s.scripts.thing(bag));
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(m)), 10, "the gold in the barrel's bag counted");
+  });
+
   test('taken out again, it counts for nothing; fifty things empty it at once', async () => {
     const { s, cleanup, being, later, put } = await world();
     const m = s.person(1, 'Ann', 10, 10);
@@ -319,6 +333,7 @@ describe('Clean Up Britannia: the trash barrels', () => {
     ).thingMenu(being(m), barrel);
     assert.equal(menu[0]?.cliloc, 1151298);
     menu[0]!.run();
+    assert.equal(s.clilocs(m).at(-1), 1151299, 'how it is done, and that Escape ends it');
     s.pick(m, s.give(m, GOLD, 1000));
     assert.equal(s.clilocs(m).at(-1), 1151274, 'worth approximately 10 points');
     s.pick(m, s.give(m, 0x0f0e));
@@ -429,6 +444,7 @@ describe("Clean Up Britannia: the rewards' own ways", () => {
     helm.putIn(who.pack!);
     assert.equal(helm.hue, 2010);
     assert.equal(cleanup().berserkOf(who), 0);
+    assert.equal(s.clilocs(m).at(-1), 1151535, 'Your berserk rage has subsided.');
   });
 
   test('a pigment dyes an artifact in the pack, five times', async () => {
@@ -531,8 +547,31 @@ describe('Clean Up Britannia: the steward', () => {
     assert.equal(cleanup().storageIn(house.serial), 125);
     // Its keyword, and a thing in its pack.
     const menu = (
-      cleanup() as unknown as { menu(v: Being, t: Being): { cliloc: number; run(): void }[] }
+      cleanup() as unknown as {
+        menu(v: Being, t: Being): { cliloc: number; range: number; run(): void }[];
+      }
     ).menu(being(owner), placed);
+    // Customize Body first, from four tiles; the rest from two; clothes switched only among a people who share them.
+    assert.deepEqual(
+      menu.map((one) => [one.cliloc, one.range]),
+      [
+        [1151585, 4],
+        [1155203, 2],
+        [1153254, 2],
+        [3006145, 2],
+        [1151606, 2],
+        [1151586, 2],
+        [1151601, 2],
+      ],
+    );
+    placed.setBody(666);
+    assert.ok(
+      !(cleanup() as unknown as { menu(v: Being, t: Being): { cliloc: number }[] })
+        .menu(being(owner), placed)
+        .some((one) => one.cliloc === 1151606),
+      'a human does not switch clothes with a gargoyle steward',
+    );
+    placed.setBody(400);
     menu.find((one) => one.cliloc === 1153254)!.run();
     type(owner, 'gift');
     placed.pack!.add(0x0f0e, 1);

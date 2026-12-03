@@ -10,6 +10,8 @@ import type { PacketReader } from '@uojs/protocol';
 import { sendStatus } from '../../world/status.ts';
 import { atLeast } from '../../world/eras.ts';
 import type { TimerHandle } from '../../world/game-loop.ts';
+import { acted, readyToAct } from '../../world/action-delay.ts';
+import { clilocMessage } from '../outgoing/items.ts';
 
 function player(conn: Connection): Mobile {
   if (!conn.mobile) throw new ProtocolError('no character in the world');
@@ -37,8 +39,25 @@ function mobileQuery(conn: Connection, reader: PacketReader): void {
     conn.ctx.world.inViewOf(mobile, other.map, other.x, other.y) &&
     canSee(mobile, other, conn.ctx.world)
   ) {
-    conn.send(out.mobileHealth(other));
+    conn.send(out.mobileHealth(other, canRename(conn, mobile, other)));
   }
+}
+
+/**
+ * Whether someone may give a mobile a new name from its health bar: staff one of lower standing,
+ * a creature's master their own, but not from jail, and anyone a creature's kind lets (the scripts'
+ * `mayRename`: a perched parrot, by a co-owner of its house).
+ */
+function canRename(conn: Connection, by: Mobile, other: Mobile): boolean {
+  const scripts = conn.ctx.scripts as
+    { mayRename?(by: Mobile, other: Mobile): boolean } | undefined;
+  if (scripts?.mayRename) return scripts.mayRename(by, other);
+  if (other === by) return false;
+  if (by.accessLevel > 0 && by.accessLevel > other.accessLevel) return true;
+  if (!other.npc || other.npc.master !== by.serial) return false;
+  const regions = (conn.ctx.world.handleOf?.(by) as { regions?: readonly string[] } | undefined)
+    ?.regions;
+  return !(regions ?? []).some((region) => region.toLowerCase().includes('jail'));
 }
 
 /**
@@ -55,10 +74,12 @@ const warModeSpam = new WeakMap<
   { changes: number; nextAt: number; held?: { on: boolean; timer: TimerHandle } }
 >();
 
-/** 0x72 */
+/** 0x72. It waits on the action clock (action-delay.ts), which from Stygian Abyss on a change of war mode also sets. */
 function setWarMode(conn: Connection, reader: PacketReader): void {
   const mobile = player(conn);
   const on = reader.u8() !== 0;
+  if (!readyToAct(mobile, conn.ctx.loop.now(), (cliloc) => conn.send(clilocMessage(cliloc))))
+    return;
   const { catchMs, delayMs } = warModeTiming(atLeast(conn.ctx.world.era, 'se'));
   const now = conn.ctx.loop.now();
   const spam = warModeSpam.get(mobile) ?? { changes: 0, nextAt: 0 };
@@ -94,6 +115,8 @@ function changeWarMode(conn: Connection, mobile: Mobile, on: boolean): void {
   conn.send(out.warMode(mobile.warMode));
   if (mobile.dead && was !== mobile.warMode) showChange(conn.ctx.world, mobile);
   else announceUpdate(conn.ctx.world, mobile);
+  if (was !== mobile.warMode && atLeast(conn.ctx.world.era, 'sa'))
+    acted(mobile, conn.ctx.loop.now());
   if (was !== mobile.warMode)
     conn.ctx.world.events.emit('player.warmode', { ...who(mobile), on: mobile.warMode });
 }

@@ -1,5 +1,6 @@
 import { creature, lootPack, poisonBite } from '@uojs/server/scripting';
 import { setPieceDrop } from '../../items/_item-sets.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Lady Sabrix, from Mondain's Legacy on. Goes for people on sight, poisons with its blows (deadly).
@@ -35,7 +36,7 @@ export default creature('lady sabrix', {
   poisonImmune: 3,
   sound: 904,
   abilities: [poisonBite({ level: 3, chance: 0.5 })],
-  loot: [...lootPack('ultra rich', 2), { item: 'pet parrot', chance: 0.1 }],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2), { item: 'pet parrot', chance: 0.1 }],
   // Its body holds Lady Sabrix's eye, for the Twisted Weald's altar: 20 times in a hundred.
   onDeath(_self, _killer, corpse) {
     if (Math.random() < 0.2) corpse?.add('sabrixs eye');

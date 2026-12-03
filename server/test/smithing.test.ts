@@ -116,11 +116,11 @@ describe('smelting down, enhancing, and repair service contracts', () => {
   test("the smith's menu offers smelting in every era, and enhancing only from Age of Shadows on", async () => {
     const before = await smithy();
     before.s.scripts.use(before.smith, before.s.world.items.get(before.tongs.serial)!);
-    // What the smith's window says, its words decoded from the packet.
+    // What the smith's window offers, from its layout in the packet: SMELT ITEM (1044259), ENHANCE ITEM (1061001).
     const buttons = (s: typeof before.s, who: Mobile): string =>
       (s.packets(who, 0xb0).at(-1)?.toString('latin1') ?? '').replace(/\0/g, '');
-    assert.match(buttons(before.s, before.smith), /Smelt something/);
-    assert.doesNotMatch(buttons(before.s, before.smith), /Enhance something/);
+    assert.match(buttons(before.s, before.smith), / 1044259 /);
+    assert.doesNotMatch(buttons(before.s, before.smith), / 1061001 /);
     before.crafting.enhance(
       before.being,
       before.s.scripts.thing(before.tongs),
@@ -129,7 +129,7 @@ describe('smelting down, enhancing, and repair service contracts', () => {
     assert.equal(before.said(), 1061011, 'nothing is enhanced before Age of Shadows');
     const after = await smithy('aos');
     after.s.scripts.use(after.smith, after.s.world.items.get(after.tongs.serial)!);
-    assert.match(buttons(after.s, after.smith), /Enhance something/);
+    assert.match(buttons(after.s, after.smith), / 1061001 /);
   });
 
   test('from Age of Shadows on a smith enhances plain arms with coloured metal: success takes its colour and all it gives; a failure loses half the metal; a catastrophe the thing too', async () => {

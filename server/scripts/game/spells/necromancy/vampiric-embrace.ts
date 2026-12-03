@@ -1,5 +1,5 @@
 import { spell } from '@uojs/server/scripting';
-import { formProblem, necromancy } from './_necro.ts';
+import { embraceProblem, necromancy } from './_necro.ts';
 
 /** The caster becomes a vampire: a fifth of all harm they do comes back as life, stamina and mana come back faster, poison short of lethal is shrugged off, but fire and garlic burn. Cast again, it is undone. A necromancer's spell, from Age of Shadows on. */
 export default spell('Vampiric Embrace', {
@@ -11,6 +11,6 @@ export default spell('Vampiric Embrace', {
   mana: 23,
   castSeconds: 2.25,
   since: 'aos',
-  canCast: formProblem,
+  canCast: embraceProblem,
   cast: (caster) => necromancy(caster)?.transform(caster, 'vampiric embrace'),
 });

@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { between, died, dropIf, howlOfCacophony, peerless, random } from './_peerless.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * The Monstrous Interred Grizzle, the peerless master of Bedlam, from
@@ -57,7 +58,7 @@ export default creature('monstrous interred grizzle', {
   sound: 589,
   sounds: { idle: 0x581, anger: 0x582, attack: 0x580, hurt: 0x583, death: 0x57f },
   abilities: [castsSpells()],
-  loot: [...lootPack('super boss', 8)],
+  loot: [arcanistScrolls(1, 6), ...lootPack('super boss', 8)],
   onHit(self, target) {
     howlOfCacophony(self, target);
   },

@@ -193,7 +193,8 @@ export default system(
       caster.effect(0x376a, { speed: 6, duration: 1 });
       caster.sound(0x204);
       caster.tellCliloc(500111); // You are frozen and cannot move.
-      after(15, () => {
+      // On the game's clock, that a reading of the scripts meanwhile does not leave them walking for good.
+      engine.later(15, () => {
         walking.delete(caster.serial);
         if (!caster.gone) caster.setSpeed('normal');
       });
@@ -211,7 +212,8 @@ export default system(
       near.setFrozen(true);
       // Terror slices into your very being, destroying any chance of resisting ~1_name~ you might have had
       near.tellCliloc(1080342, undefined, { args: title, hue: 33 });
-      after(5, () => {
+      // On the game's clock, that a reading of the scripts meanwhile does not leave them frozen.
+      engine.later(5, () => {
         terrified.delete(near.serial);
         if (near.gone) return;
         near.setFrozen(false);

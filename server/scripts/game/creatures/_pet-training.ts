@@ -10,13 +10,13 @@ import type { EraKey } from '@uojs/server/scripting';
  * of Tokuno, sticky-skinned, clawed, tailed, insectoid), the schools of
  * magic and fighting masteries it may learn (one at a time), the special
  * abilities, special moves and area effects it may be given, and its least
- * and most slots. The reference servers disagree in a few places, and the
- * one that holds together is taken:
+ * and most slots. Where accounts of it disagree, the one that holds together
+ * is taken:
  *
  * - The kinds whose weaker ones take a slot fewer when tamed (the
- *   nightmare, najasaurus, rune beetle, greater dragon, white wyrm,
- *   reptalon, dragon turtle hatchling, phoenix, frost mite, skree, high
- *   plains boura, lesser hiryu, dragon wolf and blood fox) have their least
+ *   nightmare, najasaurus, rune beetle, greater dragon, frost dragon, white
+ *   wyrm, reptalon, dragon turtle hatchling, phoenix, frost mite, skree, high
+ *   plains boura, lesser hiryu, dire wolf, dragon wolf and blood fox) have their least
  *   slots one above where a weak one comes: a greater dragon takes five, or
  *   four for a weak one, not three. One server lowers a least already
  *   lowered.
@@ -1328,7 +1328,7 @@ export const TRAINING: Readonly<Record<string, TrainingDefinition>> = {
   coconutcrab: def([], MAGIC.CoconutCrab, SPECIAL.CoconutCrab, MOVES[2], AREA.Area2, 1, 3, {
     since: 'ej',
   }),
-  // Vice vs Virtue's war steeds: the war ostard clawed, the war horse not (the reference server builds this and drops it).
+  // Vice vs Virtue's war steeds: the war ostard clawed, the war horse not.
   vvvwarostard: def(['clawed'], [], SPECIAL.Clawed, [], [], 1, 3),
   vvvwarhorse: def([], [], [], [], [], 1, 3),
 };
@@ -1339,7 +1339,8 @@ export const TRAINING: Readonly<Record<string, TrainingDefinition>> = {
  * Tsuki Wolf, Dragon Wolf, Frost Drake, Frost Dragon, Palamino Horse,
  * Sabre-Toothed Tiger, Triceratops, Lion, Blood Fox, Frost Mite, Ossein Ram,
  * Platinum Drake, Crimson Drake, Stygian Drake". Before Time of Legends none
- * of them may be tamed.
+ * of them may be tamed; nor the raptor, which Time of Legends made a tamer's
+ * (its animal training has a table for it).
  */
 export const TAMEABLE_FROM_TOL: ReadonlySet<string> = new Set([
   'shadowwyrm',
@@ -1364,14 +1365,20 @@ export const TAMEABLE_FROM_TOL: ReadonlySet<string> = new Set([
   'platinumdrake',
   'crimsondrake',
   'stygiandrake',
+  'raptor',
 ]);
 
-/** The kinds a weak one of which takes a slot fewer when it is tamed: its numbers as it was made, a third of the way or less from its kind's least to its most. */
+/**
+ * The kinds a weak one of which takes a slot fewer when it is tamed: its numbers as it was made (each that is drawn
+ * within a range, as its hit points and resistances are), on average a third of the way or less from its kind's least
+ * to its most (a white wyrm's a quarter).
+ */
 export const SLOT_LOWERABLE: ReadonlySet<string> = new Set([
   'nightmare',
   'najasaurus',
   'runebeetle',
   'greaterdragon',
+  'frostdragon',
   'whitewyrm',
   'reptalon',
   'dragonturtlehatchling',
@@ -1380,10 +1387,13 @@ export const SLOT_LOWERABLE: ReadonlySet<string> = new Set([
   'skree',
   'highplainsboura',
   'lesserhiryu',
+  'direwolf',
   'dragonwolf',
   'bloodfox',
 ]);
 export const AVERAGE_THRESHOLD = 0.33;
+/** Kinds whose weak ones must be weaker still to take a slot fewer. */
+export const AVERAGE_THRESHOLDS: Readonly<Record<string, number>> = { whitewyrm: 0.25 };
 
 /**
  * What some of Publish 97's creatures have of their own beyond their kinds'

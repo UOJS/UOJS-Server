@@ -267,6 +267,23 @@ export const ARMOUR_STRENGTH: ReadonlyMap<number, readonly [old: number, aos: nu
       [0x27d6, 30, 30],
       [0x27ca, 30, 30],
       [0x27e8, 30, 30],
+      // The Virtue Armor Set (game/items/_item-sets.ts), each piece both ways it lies.
+      [0x2b04, 10, 10], // Cloak of Humility
+      [0x2b05, 10, 10],
+      [0x2b06, 70, 70], // Legs of Honor
+      [0x2b07, 70, 70],
+      [0x2b08, 65, 65], // Breastplate of Justice
+      [0x2b09, 65, 65],
+      [0x2b0a, 60, 60], // Arms of Compassion
+      [0x2b0b, 60, 60],
+      [0x2b0c, 50, 50], // Gauntlets of Valor
+      [0x2b0d, 50, 50],
+      [0x2b0e, 45, 45], // Gorget of Honesty
+      [0x2b0f, 45, 45],
+      [0x2b10, 25, 25], // Helm of Spirituality
+      [0x2b11, 25, 25],
+      [0x2b12, 10, 10], // Sollerets of Sacrifice
+      [0x2b13, 10, 10],
     ] as const
   ).map(([graphic, old, aos]): [number, readonly [number, number]] => [graphic, [old, aos]]),
 );

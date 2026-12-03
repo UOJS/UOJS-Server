@@ -1,10 +1,11 @@
 import type { Being } from '@uojs/server/scripting';
 import { buffIcons } from '../combat/_buff-icons.ts';
+import { propertiesOf } from '../items/_properties.ts';
 
 /**
  * Stealth: moving while hidden, by the pre-AOS rules.
  *
- * It takes 80 Hiding to try at all (50 from Samurai Empire on, 30 from Mondain's Legacy), and cannot be done in heavy armour,
+ * It takes 80 Hiding (learnt, not added by what they wear) to try at all (50 from Samurai Empire on, 30 from Mondain's Legacy), and cannot be done in heavy armour,
  * nor by a gargoyle on the wing.
  * Armour makes it harder in proportion: every point of rating is two of
  * skill. A success is a step unseen for every ten points of Stealth; the
@@ -49,11 +50,12 @@ const POSITION: Readonly<Record<number, number>> = {
   5: 5,
 };
 
-/** What someone's armour weighs against moving quietly, from Age of Shadows on. */
+/** What someone's armour weighs against moving quietly, from Age of Shadows on: a piece of mage armour weighs nothing. */
 function aosArmour(by: Being): number {
   let total = 0;
   for (const { thing, layer } of by.worn()) {
     const at = POSITION[layer];
+    if (at === undefined || (propertiesOf(thing)['mageArmour'] ?? 0) > 0) continue;
     const material = at === undefined ? undefined : by.engine.armourMaterial(thing.graphic);
     total += (material && at !== undefined ? AOS_ARMOUR[material]?.[at] : 0) ?? 0;
   }
@@ -74,7 +76,8 @@ export function tryStealth(by: Being): void {
   const band = later ? 80 : 100;
   const problem = by.flying
     ? 1113415 // You cannot use this ability while flying.
-    : by.skill('Hiding') <
+    : // What they have learnt of Hiding, not what their things add to it.
+      by.baseSkill('Hiding') <
         (by.engine.era.atLeast('ml')
           ? NEEDS_HIDING_ML
           : by.engine.era.atLeast('se')

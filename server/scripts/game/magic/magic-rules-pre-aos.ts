@@ -1,6 +1,9 @@
 import { system, type Being } from '@uojs/server/scripting';
 import { dice, type MagicRules } from './_magic-rules.ts';
 
+/** The bodies the client counts among people's that are not living people: ghosts. */
+const GHOSTLY: ReadonlySet<number> = new Set([402, 403, 607, 608, 970]);
+
 /**
  * The numbers of Magery before Age of Shadows.
  *
@@ -16,6 +19,9 @@ export default system(
   'magic-rules',
   ({ provide }) => {
     const magery = (who: Being): number => who.skill('Magery');
+    /** Whether someone has a person's body: the client's human bodies, less the ghosts', and the gargoyles' two. */
+    const humanBody = (who: Being): boolean =>
+      (who.bodyType === 'human' && !GHOSTLY.has(who.body)) || who.body === 694 || who.body === 695;
 
     /** How much harder or softer a spell lands for the caster's Evaluating Intelligence and Magery against the target's resistance. */
     function damageScalar(caster: Being, target: Being): number {
@@ -23,8 +29,8 @@ export default system(
       const resist = target.skill('Resisting Spells');
       let scalar = 1 + (evaluation - resist) / (evaluation > resist ? 500 : 200);
       scalar += (magery(caster) - 100) / 400;
-      // Beasts and monsters take spells twice as hard as people do.
-      if (!target.isPlayer && target.body < 400) scalar *= 2;
+      // Beasts and monsters take spells twice as hard as people do: any body but a person's, as the client sorts bodies.
+      if (!target.isPlayer && !humanBody(target)) scalar *= 2;
       return Math.max(0, scalar);
     }
 
@@ -65,10 +71,13 @@ export default system(
         return total >= 200 && Math.random() < 0.1 ? 3 : total > 170 ? 2 : total > 130 ? 1 : 0;
       },
 
-      /** Almost always resisted, and ruinous when not: up to a hundred points of mana gone, or all of it to a vampire. */
-      drain(caster, target, toCaster, resistChance) {
-        if (Math.random() < resistChance)
-          return target.tell('You feel yourself resisting magical energy.');
+      /**
+       * Almost always resisted (at the spell's own chance, which tests and
+       * trains Resisting Spells as any resist does), and ruinous when not: up
+       * to a hundred points of mana gone, or all of it to a vampire.
+       */
+      drain(caster, target, toCaster, _resistChance, resisted) {
+        if (resisted()) return;
         const taken = toCaster
           ? Math.min(target.mana, caster.manaMax - caster.mana)
           : target.mana >= 100

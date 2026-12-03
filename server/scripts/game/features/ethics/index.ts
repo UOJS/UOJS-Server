@@ -135,8 +135,8 @@ const SUMMON_SECONDS = 60 * 60;
 const BLESS_SECONDS = 30 * 60;
 const ANKHS = new Set([0x0002, 0x0003, 0x0004, 0x0005, 0x1d97, 0x1d98, 0x1e5c, 0x1e5d]);
 const SPELLBOOKS = new Set([0x0efa, 0x2252, 0x2253, 0x238c, 0x23a0, 0x2d50]);
-/** What is worn and is not clothing, arms or a book: hair, a beard, jewels, the pack, a mount, the bank. */
-const NOT_IMBUABLE_LAYERS = new Set([8, 11, 14, 16, 18, 21, 25, 29]);
+/** What is worn and is not clothing, arms or a book: a ring, a talisman, hair, a bracelet, a beard, earrings, the pack, a mount, the bank. */
+const NOT_IMBUABLE_LAYERS = new Set([8, 9, 11, 14, 16, 18, 21, 25, 29]);
 
 /** One who follows an ethic, as kept. */
 interface Follower {
@@ -222,6 +222,9 @@ export default system(
     function followerOf(who: Being | number): Follower | undefined {
       const kept = store.get<Follower>(`player:${serialOf(who)}`);
       if (!kept) return undefined;
+      // Without the factions (not loaded, or failed to load) nobody's eligibility can be known: what
+      // is kept is left as it is, not taken away.
+      if (!use<Factions2>('factions')) return kept;
       if (typeof who !== 'number' && !eligible(who, kept.ethic)) {
         leave(who, 'no longer eligible');
         return undefined;
@@ -627,7 +630,7 @@ export default system(
     });
     /** PlayerMobile's ValidateEquipment: what another ethic's follower may not wear goes into the pack. */
     function validate(who: Being): void {
-      if (!who.isPlayer || who.isStaff) return;
+      if (!mine.enabled || !who.isPlayer || who.isStaff) return;
       const pack = who.pack;
       if (!pack) return;
       const ethic = ethicOf(who);

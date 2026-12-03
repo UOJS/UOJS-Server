@@ -587,10 +587,9 @@ describe('hair', () => {
     assert.equal(worn(being(s, customer), 11)?.hue, 1102, 'its colour kept');
     assert.equal(being(s, customer).bankBox.gold, 10000);
     void stylist;
-    // Hair dye: the first range, its third shade.
+    // Hair dye: one window, the first range's page, its third shade.
     const dye = s.give(customer, 0x0eff, 1);
     s.scripts.use(customer, dye);
-    press(customer, 1);
     press(customer, 1, [3]);
     assert.equal(worn(being(s, customer), 11)?.hue, 1604);
     assert.ok(s.clilocs(customer).includes(501199), 'You dye your hair.');
@@ -610,27 +609,27 @@ describe('the Sphynx', () => {
     const sphynx = spawn(s, 'sphynx', 30, 30);
     const seeker = s.person(1, 'Seeker', 31, 30);
     const fortunes = s.world.services.get('sphynx') as unknown as {
-      menu(viewer: Being, target: Being): { cliloc: number; run(): void }[];
+      menu(viewer: Being, target: Being): { cliloc: number; enabled?: boolean; run(): void }[];
       fortuneOf(who: Being): { what: string; value: number } | undefined;
     };
     const [ask] = fortunes.menu(being(s, seeker), sphynx);
     assert.equal(ask?.cliloc, 3006199);
     ask!.run();
-    // Pay, without the gold.
-    press(seeker, 1, [1]);
+    // Pay (the round button 1) and OKAY (2), without the gold.
+    press(seeker, 2, [1]);
     assert.ok(s.clilocs(seeker).includes(1061006));
     s.give(seeker, GOLD, 5000);
     fortunes.menu(being(s, seeker), sphynx)[0]!.run();
-    withLuck(0, () => press(seeker, 1, [1]));
+    withLuck(0, () => press(seeker, 2, [1]));
     const fortune = fortunes.fortuneOf(being(s, seeker));
     assert.deepEqual(fortune && [fortune.what, fortune.value], ['physical', 1]);
     assert.equal(being(s, seeker).resistMod('sphynx fortune')?.physical, 1);
     assert.ok(s.clilocs(seeker).includes(1060886));
     assert.equal(being(s, seeker).gold, 0);
     assert.deepEqual(
-      fortunes.menu(being(s, seeker), sphynx),
-      [],
-      'not again while it is upon them',
+      fortunes.menu(being(s, seeker), sphynx).map((e) => [e.cliloc, e.enabled]),
+      [[3006199, false]],
+      'not again while it is upon them: the entry is greyed',
     );
     // A day later it wears off.
     const saved = being(s, seeker).saved['sphynxFortune'] as { until: number };

@@ -36,6 +36,8 @@ export interface EjChoice {
   readonly cliloc: number;
   /** The kinds made, into the gift's bag. */
   readonly kinds: readonly string[];
+  /** The look of each piece made, where it is not its kind's own: the 22nd's second copper portrait. */
+  readonly looks?: readonly (number | undefined)[];
 }
 
 export interface EjAnniversary {
@@ -60,7 +62,13 @@ export const EJ_ANNIVERSARIES: readonly EjAnniversary[] = [
     cardLine: 1159155,
     choices: [
       { key: 'copper wings', cliloc: 1159146, kinds: ['copper wings'] },
-      { key: 'copper portraits', cliloc: 1159147, kinds: ['copper portrait', 'copper portrait'] },
+      // Two portraits, each its own: the second of the other look.
+      {
+        key: 'copper portraits',
+        cliloc: 1159147,
+        kinds: ['copper portrait', 'copper portrait'],
+        looks: [undefined, 0xa3e3],
+      },
       { key: 'copper ship relief', cliloc: 1159148, kinds: ['copper ship relief deed'] },
       { key: 'copper sunflower', cliloc: 1159149, kinds: ['copper sunflower'] },
     ],

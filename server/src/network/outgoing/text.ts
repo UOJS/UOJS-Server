@@ -139,12 +139,12 @@ export function clilocAffix(
   cliloc: number,
   affix: string,
   where: number,
-  options: { serial?: number; graphic?: number; hue?: number; args?: string } = {},
+  options: { serial?: number; graphic?: number; hue?: number; args?: string; type?: number } = {},
 ): Buffer {
   const w = new PacketWriter(0xcc);
   w.u32(options.serial ?? 0xffffffff)
     .u16(options.graphic ?? 0xffff)
-    .u8(0)
+    .u8(options.type ?? 0)
     .u16(options.hue ?? 0x3b2)
     .u16(3)
     .u32(cliloc)

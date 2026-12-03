@@ -271,7 +271,11 @@ const CRYSTALS = {
   blue: [0x2a3a, 0x2a30],
   green: [0x2a4e, 0x2a44],
 } as const;
-const MAZE_PRIZES: readonly (readonly [kind: string, amount: number])[] = [
+/** The puzzle board's prizes, one drawn: how many of it, or between how few and how many. */
+const MAZE_PRIZES: readonly (readonly [
+  kind: string,
+  amount: number | readonly [number, number],
+])[] = [
   ['void essence', 30],
   ['silver serpent venom', 30],
   ['scouring toxin', 1],
@@ -283,6 +287,7 @@ const MAZE_PRIZES: readonly (readonly [kind: string, amount: number])[] = [
   ['large diamond pillow', 1],
   ['dusty pillow', 1],
   ['statue pedestal', 1],
+  ['lucky coin', [2, 6]],
 ];
 /** The five cylinders' eight colours, by graphic: Khaldun's chests'. */
 const CYLINDERS = [0x186f, 0x186a, 0x186b, 0x186c, 0x186d, 0x186e, 0x1869, 0x1870] as const;
@@ -1249,8 +1254,13 @@ export default system(
         }
         if (button === 'submit') {
           if (!solved(now, puzzle.goal)) return usePuzzleBoard(board, by, row);
-          const [kind, amount] = oneOf(MAZE_PRIZES);
-          by.give(kind, amount) ?? by.drop(kind, amount);
+          const [kind, many] = oneOf(MAZE_PRIZES);
+          const amount =
+            typeof many === 'number'
+              ? many
+              : many[0] + Math.floor(Math.random() * (many[1] - many[0] + 1));
+          // A pack too full sends it to the bank; only with no bank either is it set at their feet.
+          by.give(kind, amount) ?? by.bankBox.add(kind, amount) ?? by.drop(kind, amount);
           by.sound(0x3d);
           by.tellCliloc(1113579); // Correct Code Entered. Crystal Lock Disengaged.
           board.remove();
@@ -1630,7 +1640,7 @@ export default system(
     for (const [serial, state] of Object.entries(
       store.get<Record<string, GemState>>('gems') ?? {},
     )) {
-      // Its moment is by the game's own clock, which begins again with the shard: each gem kept begins its count afresh,
+      // Its moment's timers end with the shard: each gem kept begins its count afresh, five seconds on,
       // and one that was waiting to turn turns then.
       state.due = engine.now() + 5;
       gems.set(Number(serial), state);
@@ -1646,7 +1656,9 @@ export default system(
         if (answer?.pressed !== true || !gem.exists || gem.data['active'] === true) return;
         gem.set('active', true);
         gem.set('owner', gem.data['owner'] ?? by.serial);
-        gem.set('expires', Date.now() + MAZE_LIFESPAN * 1000);
+        // Its half hour begins with its first use, and never again: expelled, the same count runs on.
+        if (typeof gem.data['expires'] !== 'number')
+          gem.set('expires', Date.now() + MAZE_LIFESPAN * 1000);
         const state: GemState = {
           owner: by.serial,
           room: 0,
@@ -1729,7 +1741,8 @@ export default system(
         const next = revertedBy(state.hue, floor);
         if (next !== undefined) {
           if (state.extreme && next !== HUES.neutral) {
-            state.done += 0.5;
+            // Brought back from its extreme colour: a whole step, as putting it right is.
+            state.done += 1;
             state.hue = next;
             state.extreme = false;
             state.last = ROOM_HUES[state.room]!.indexOf(next);
@@ -1737,7 +1750,7 @@ export default system(
             gem.setHue(next);
             who.sound(0x51);
           } else {
-            state.done += state.extreme ? 1 : 1;
+            state.done += 1;
             state.extreme = false;
             state.holding = true;
             state.hue = HUES.neutral;

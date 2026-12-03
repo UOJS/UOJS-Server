@@ -156,6 +156,12 @@ const MIGRATIONS: readonly Migration[] = [
   ) STRICT;
 `,
   },
+  {
+    about: 'how long things have lain on the ground',
+    sql: `
+  ALTER TABLE items ADD COLUMN ground_since INTEGER;   -- on the game's clock, in milliseconds: when it was put where it lies; null off the ground
+`,
+  },
 ];
 
 /** The version a world database is brought to when opened. */
@@ -183,6 +189,13 @@ interface ItemRow {
   extra: number;
   flags: number;
   data: string | null;
+  ground_since: number | null;
+}
+
+/** When a thing on the ground was put there, in whole milliseconds of the game's clock (the column holds whole numbers only). */
+function groundSinceOf(world: World, serial: number): number | null {
+  const since = world.items.groundSince.get(serial);
+  return since === undefined ? null : Math.floor(since);
 }
 
 /** What opening a database changed in its structure, for the log. */
@@ -265,6 +278,7 @@ export class SqliteStore {
       'extra',
       'flags',
       'data',
+      'ground_since',
     ]);
     this.dropItem = db.prepare('DELETE FROM items WHERE serial = ?');
     this.putCharacter = upsert('characters', 'serial', [
@@ -428,6 +442,9 @@ export class SqliteStore {
         ...(row.flags & FLAG_FIXED ? { fixed: true } : {}),
         ...(row.data ? { data: JSON.parse(row.data, once) as ItemData } : {}),
       });
+      // When it was put where it lies, by the game's clock: decay counts on from it (world/decay.ts).
+      if (row.kind === KIND_WORLD && row.ground_since !== null)
+        world.savedGroundSince.set(row.serial, row.ground_since);
     }
 
     for (const row of this.db.prepare('SELECT * FROM spawners').all() as Record<
@@ -804,6 +821,7 @@ export class SqliteStore {
         place.map,
         flags,
         data,
+        groundSinceOf(world, serial),
       );
     else if (place.kind === 'container')
       this.putItem.run(
@@ -819,6 +837,7 @@ export class SqliteStore {
         0,
         flags,
         data,
+        null,
       );
     else if (place.kind === 'equipped')
       this.putItem.run(
@@ -834,6 +853,7 @@ export class SqliteStore {
         place.layer,
         flags,
         data,
+        null,
       );
   }
 

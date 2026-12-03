@@ -569,8 +569,9 @@ describe('bandages in simulated time', () => {
       assert.equal(s.clilocs(healer).at(-1), 500295);
       assert.equal(bandages.amount, 3);
 
-      // The healer dies with the work in hand.
+      // The healer dies with the work in hand (half a second on: a bandage waits on the action clock).
       s.world.relocate(patient, { x: 31, y: 30, z: 0 });
+      s.clock.advance(500);
       s.healing.useOn(healer, bandages.serial, patient.serial);
       s.combat.kill(healer);
       s.clock.advance(4100);
@@ -664,6 +665,8 @@ describe('bandages in simulated time', () => {
     withLuck(0, () => {
       // Begun on themselves, then on the cow instead: the first bandage is gone and does nothing.
       s.healing.useOn(vet, bandages.serial, vet.serial);
+      // Half a second on, as the action clock allows.
+      s.clock.advance(500);
       s.healing.useOn(vet, bandages.serial, cow.serial);
       assert.equal(bandages.amount, 3);
       s.clock.advance(4100);

@@ -89,7 +89,7 @@ const INSTRUMENTS: ReadonlyMap<number, readonly [well: number, badly: number]> =
   [0x403b, [0x392, 0x44]], // aud-char, from Stygian Abyss on
 ]);
 const random = (n: number): number => Math.floor(Math.random() * n);
-/** How often an instrument that replenishes gets a use back (BaseInstrument's ChargeReplenishRate). */
+/** How often an instrument that replenishes gets a use back (once in five minutes). */
 const REPLENISH_MS = 5 * 60_000;
 /** From Endless Journey, how long a player's discord lasts: five seconds, eight from a bard on the Discordance mastery (Publish 108). */
 const PVP_DISCORD_SECONDS = { plain: 5, focused: 8 } as const;
@@ -128,10 +128,21 @@ export interface Barding {
   ): boolean;
 }
 
+/** Stats lowered under a name, beside the curse spells (combat/afflictions.ts). */
+interface Lowerer {
+  lower(
+    who: Being,
+    name: string,
+    offsets: Readonly<Partial<Record<'str' | 'dex' | 'int', number>>> | undefined,
+  ): void;
+}
+
 export default system(
   'barding',
-  ({ engine, shard, provide, use, every, after, forbid, onHurt }) => {
+  ({ engine, shard, provide, use, every, forbid, onHurt }) => {
     const mastery = (): MasteryShare | undefined => use<MasteryShare>('masteries');
+    /** What lowers stats beside the curse spells (combat/afflictions.ts). */
+    const lowerer = (): Lowerer | undefined => use<Lowerer>('afflictions');
     /** A bard's wait after a skill: from Stygian Abyss ten seconds are eight; a mastery takes its seconds off. */
     const wait = (by: Being, skill: string, seconds: number): void => {
       let left = seconds === 10 && engine.era.atLeast('sa') ? 8 : seconds;
@@ -153,7 +164,7 @@ export default system(
       const start = 350 + random(101);
       return instrument.data['quality'] === 'exceptional' ? start * 2 : start;
     };
-    /** BaseInstrument.CheckReplenishUses: one that gets its uses back (the Flute of Renewal, game/features/treasures-of-tokuno/index.ts) has one more for every five minutes since it last did, up to its most. */
+    /** One that gets its uses back (the Flute of Renewal, game/features/treasures-of-tokuno/index.ts) has one more for every five minutes since it last did, up to its most. */
     function replenish(instrument: Thing): void {
       const since = instrument.data['replenishedAt'];
       const left = instrument.data['uses'];
@@ -229,8 +240,8 @@ export default system(
       if (abilities.includes('fire breath')) value += 100;
       if (nature?.poisonImmune !== undefined) value += 100;
       if (bare(target.kind) === 'vampirebat') value += 100;
-      // The poison its blows carry, told from 1 (lesser) to 5 (lethal): twenty for each step past lesser.
-      if (nature?.poisonLevel !== undefined) value += (nature.poisonLevel - 1) * 20;
+      // The poison its blows carry, told from 1 (lesser) to 5 (lethal): twenty for each step, lesser's too.
+      if (nature?.poisonLevel !== undefined) value += nature.poisonLevel * 20;
       if (value > 700) value = 700 + Math.trunc((value - 700) * (3 / 11));
       value /= 10;
       // A paragon (game/creatures/paragons.ts) is harder.
@@ -247,8 +258,8 @@ export default system(
       for (const key of ['slayer', 'slayer2']) {
         const name = instrument.data[key];
         if (typeof name !== 'string') continue;
-        if (slays(name, bare(target.kind))) value -= 10;
-        else if (opposes(name, bare(target.kind))) value += 10;
+        if (slays(name, bare(target.kind), (era) => engine.era.atLeast(era))) value -= 10;
+        else if (opposes(name, bare(target.kind), (era) => engine.era.atLeast(era))) value += 10;
       }
       // From Endless Journey, Forsaken Foes' Tincture of Silver plays the Soulbound as a slayer does (game/features/forsaken-foes/index.ts).
       if (
@@ -262,8 +273,8 @@ export default system(
       if (music > 100) value -= (music - 100) * 0.5;
       return value;
     }
-    /** A skill check whose chance runs from nothing at `low` to certain at `high`, and a mastery's share added. */
-    const between = (by: Being, skill: string, low: number, high: number): boolean =>
+    /** A skill check whose chance runs from nothing at `low` to certain at `high`, and a mastery's share added; on `about`, the one played to. */
+    const between = (by: Being, skill: string, low: number, high: number, about?: Being): boolean =>
       by.checkSkill(
         skill,
         Math.min(
@@ -271,6 +282,7 @@ export default system(
           Math.max(0, (by.skill(skill) - low) / (high - low)) +
             (by.isPlayer ? (mastery()?.bardBonus(by, skill).chance ?? 0) : 0),
         ),
+        about,
       );
 
     /** Deaf to every bard's skill: by kind and era, the Kotl automatons of every metal, and a clockwork scorpion that is someone's pet. */
@@ -287,6 +299,23 @@ export default system(
     const mayHarm = (by: Being, target: Being): boolean =>
       engine.forbidden('harm', by, target) === undefined;
     const reach = (by: Being, skill: string): number => 8 + Math.trunc(by.skill(skill) / 15);
+    /**
+     * A bard's cursor reaches as far as their song, and not through walls:
+     * true when the one picked may be played at, else the bard is told why
+     * ("That is too far away." or "Target cannot be seen.").
+     */
+    const inReach = (by: Being, target: Being, skill: string): boolean => {
+      if (target.is(by)) return true;
+      if (target.map !== by.map || by.distanceTo(target) > reach(by, skill)) {
+        by.tellCliloc(500446); // That is too far away.
+        return false;
+      }
+      if (!by.lineTo(target)) {
+        by.tellCliloc(500237); // Target cannot be seen.
+        return false;
+      }
+      return true;
+    };
 
     // ---- Peacemaking ------------------------------------------------------------------
 
@@ -310,6 +339,7 @@ export default system(
             by.reveal();
             const target = picked?.being;
             if (!target) return by.tellCliloc(1049528); // You cannot calm that!
+            if (!inReach(by, target, 'Peacemaking')) return;
             if (!inPack(instrument, by)) return by.tellCliloc(1062488);
             if (target.is(by)) return calmAll(by, instrument);
             if (!mayHarm(by, target)) return by.tellCliloc(1049528);
@@ -323,7 +353,7 @@ export default system(
               return wait(by, 'Peacemaking', 5);
             }
             const diff = difficultyWith(instrument, target, by) - 10;
-            if (!between(by, 'Peacemaking', diff - 25, diff + 25)) {
+            if (!between(by, 'Peacemaking', diff - 25, diff + 25, target)) {
               by.tellCliloc(1049531); // You attempt to calm your target, but fail.
               playBadly(instrument, by);
               consumeUse(instrument, by);
@@ -336,7 +366,7 @@ export default system(
             (target as Creature).stopFighting?.();
             target.setWarMode(false);
             if (target.isPlayer) return target.tellCliloc(500616); // You hear lovely music, and forget to continue battling!
-            calmed.set(target.serial, engine.now() + Math.min(120, Math.max(10, 100 - diff / 1.5)));
+            calm(target, engine.now() + Math.min(120, Math.max(10, 100 - diff / 1.5)));
             mastery()?.played(by, 'Peacemaking', target);
           },
           undefined,
@@ -370,14 +400,15 @@ export default system(
           (!who.isPlayer &&
             (UNCALMABLE.has(bare(who.kind)) ||
               AREA_PEACE_IMMUNE.has(bare(who.kind)) ||
-              onceDeaf(who)))
+              onceDeaf(who) ||
+              deaf(who)))
         )
           continue;
         any = true;
         if (who.isPlayer) who.tellCliloc(500616);
         (who as Creature).stopFighting?.();
         who.setWarMode(false);
-        if (!who.isPlayer && !pacified(who)) calmed.set(who.serial, engine.now() + 1);
+        if (!who.isPlayer && !pacified(who)) calm(who, engine.now() + 1);
       }
       by.tellCliloc(any ? 500615 : 1049648); // You play your hypnotic music, stopping the battle. / …nothing in range for you to calm.
     }
@@ -394,6 +425,7 @@ export default system(
             const creature = first?.being as Creature | undefined;
             if (!creature || creature.isPlayer || !mayHarm(by, creature))
               return by.tellCliloc(501589); // You can't incite that!
+            if (!inReach(by, creature, 'Provocation')) return;
             if (!inPack(instrument, by)) return by.tellCliloc(1062488);
             if (creature.master) return by.tellCliloc(501590); // They are too loyal to their master to be provoked.
             // Nor a paragon as hard as a creature gets.
@@ -409,6 +441,7 @@ export default system(
                 by.reveal();
                 const target = second?.being;
                 if (!target || target.isPlayer) return by.tellCliloc(501589);
+                if (!inReach(by, target, 'Provocation')) return;
                 if (!inPack(instrument, by)) return by.tellCliloc(1062488);
                 if (
                   UNPROVOKABLE.has(bare(creature.kind)) ||
@@ -438,7 +471,7 @@ export default system(
                     difficultyWith(instrument, target, by)) *
                     0.5 -
                   5;
-                if (!between(by, 'Provocation', diff - 25, diff + 25)) {
+                if (!between(by, 'Provocation', diff - 25, diff + 25, target)) {
                   by.tellCliloc(501599); // Your music fails to incite enough anger.
                   playBadly(instrument, by);
                   return consumeUse(instrument, by);
@@ -461,7 +494,10 @@ export default system(
       });
     }
 
-    /** Each is set upon the other for half a minute, and it is the bard's doing (but for a quest's). */
+    /**
+     * Each is set upon the other, and it is the bard's doing (but for a
+     * quest's). Before Mondain's Legacy the first is seen to look furious.
+     */
     function provoke(by: Being, creature: Creature, target: Being, quest = false): void {
       calmed.delete(creature.serial);
       calmed.delete(target.serial);
@@ -469,30 +505,100 @@ export default system(
         engine.harmed(by, creature);
         engine.harmed(by, target);
       }
-      creature.attack(target);
-      if (!target.isPlayer) (target as Creature).attack(creature);
+      if (!engine.era.atLeast('ml')) creature.emote('looks furious');
+      setUpon(creature, target, by);
+      if (!target.isPlayer) setUpon(target as Creature, creature, by);
       if (creature.natural?.sound !== undefined) creature.sound(creature.natural.sound + 3);
-      after(30, () => {
-        const one = shard.being(creature.serial) as Creature | undefined;
-        if (one?.target?.is(target) && !one.dead) one.stopFighting();
-      });
     }
+
+    /**
+     * A provoked creature fights the one it was set upon and no other, for
+     * half a minute at least; after that, until its bard is gone (another
+     * map, or out of the creature's sight, sixteen tiles). It gives up
+     * sooner only as the one it fights is lost the same way. Calmed, it
+     * stands still, and its half minute is the calm's. Kept with the
+     * creature, so a restart does not end it.
+     */
+    const PROVOKED = 'provoked';
+    const PROVOKED_SIGHT = 16;
+    interface Provoked {
+      bard: number;
+      target: number;
+      until: number;
+    }
+    const provokedOf = (who: Being): Provoked | undefined => {
+      const entry = who.data[PROVOKED] as Partial<Provoked> | undefined;
+      return typeof entry?.bard === 'number' &&
+        typeof entry.target === 'number' &&
+        typeof entry.until === 'number'
+        ? (entry as Provoked)
+        : undefined;
+    };
+    /** Who is provoked now, by serial; what is so is kept with each creature. */
+    const provoked = new Set<number>();
+    function setUpon(creature: Creature, target: Being, by: Being): void {
+      creature.data[PROVOKED] = {
+        bard: by.serial,
+        target: target.serial,
+        until: engine.now() + 30,
+      };
+      provoked.add(creature.serial);
+      creature.attack(target);
+    }
+    function unprovoke(creature: Being): void {
+      provoked.delete(creature.serial);
+      if (creature.data[PROVOKED] === undefined) return;
+      delete creature.data[PROVOKED];
+      if (creature.dead || creature.gone) return;
+      (creature as Creature).stopFighting?.();
+      creature.setWarMode(false);
+    }
+    /** Calms a creature until a time; one that was provoked waits out the calm before fighting on. */
+    function calm(who: Being, until: number): void {
+      calmed.set(who.serial, until);
+      const entry = provokedOf(who);
+      if (entry) who.data[PROVOKED] = { ...entry, until };
+    }
+    const apart = (one: Being, other: Being): number =>
+      Math.hypot(one.x - other.x, one.y - other.y);
+    const lost = (creature: Being, other: Being | undefined): boolean =>
+      !other ||
+      other.gone ||
+      other.dead ||
+      other.map !== creature.map ||
+      apart(creature, other) > PROVOKED_SIGHT;
+    every(1, () => {
+      for (const serial of provoked) {
+        const creature = shard.being(serial) as Creature | undefined;
+        const entry = creature && provokedOf(creature);
+        if (!creature || creature.dead || !entry) {
+          provoked.delete(serial);
+          continue;
+        }
+        const bard = shard.being(entry.bard);
+        const target = shard.being(entry.target);
+        if (engine.now() >= entry.until && lost(creature, bard)) unprovoke(creature);
+        else if (lost(creature, target)) unprovoke(creature);
+        else if (!pacified(creature) && !creature.target?.is(target!)) creature.attack(target!);
+      }
+    });
+    // Those provoked before the scripts were read again, or before a restart, fight on.
+    for (const creature of engine.creatures())
+      if (provokedOf(creature)) provoked.add(creature.serial);
 
     // ---- Discordance ------------------------------------------------------------------
 
     /** Who is in discord, by serial: the bard, and what was taken from them. */
-    const discorded = new Map<
-      number,
-      {
-        bard: number;
-        stats?: Record<string, number>;
-        skills: string[];
-        resists: boolean;
-        ending?: number;
-        /** From Endless Journey, a player discorded by a player: until when (the game's seconds). */
-        pvpUntil?: number;
-      }
-    >();
+    interface Discord {
+      bard: number;
+      stats?: Record<string, number>;
+      skills: string[];
+      resists: boolean;
+      ending?: number;
+      /** From Endless Journey, a player discorded by a player: until when (the game's seconds). */
+      pvpUntil?: number;
+    }
+    const discorded = new Map<number, Discord>();
     /** Puts on again what a player's things add to their skills, as Discordance takes it or gives it back. */
     const regear = (who: Being): void =>
       use<{ refresh(who: Being): void }>('item-properties')?.refresh(who);
@@ -522,7 +628,7 @@ export default system(
               (target.isPlayer && !mayDiscordPlayer(by, target))
             )
               return by.tellCliloc(1049535); // A song of discord would have no effect on that.
-            if (by.distanceTo(target) > reach(by, 'Discordance')) return by.tellCliloc(1049535);
+            if (!inReach(by, target, 'Discordance')) return;
             if (discorded.has(target.serial)) return by.tellCliloc(1049537); // Your target is already in discord.
             const diff = difficultyWith(instrument, target, by) - 10;
             if (by.isPlayer && !musicianship(by)) {
@@ -531,7 +637,7 @@ export default system(
               consumeUse(instrument, by);
               return wait(by, 'Discordance', 5);
             }
-            if (!between(by, 'Discordance', diff - 25, diff + 25)) {
+            if (!between(by, 'Discordance', diff - 25, diff + 25, target)) {
               by.tellCliloc(1049540); // You attempt to disrupt your target, but fail.
               if (target.isPlayer) target.tellCliloc(1072064); // You hear jarring music, but it fails to disrupt you.
               playBadly(instrument, by);
@@ -555,7 +661,8 @@ export default system(
     function discord(by: Being, target: Being): void {
       const skills = engine.skillNames().filter((name) => target.skill(name) > 0);
       if (engine.era.atLeast('aos')) {
-        let effect = Math.max(-28, by.skill('Discordance') / -4);
+        // A whole number: a quarter of the bard's Discordance, at most 28.
+        let effect = Math.trunc(Math.max(-28, by.skill('Discordance') / -4));
         // From Samurai Empire on, half as much on a creature as hard as there is (160).
         if (engine.era.atLeast('se') && difficulty(target) >= 160)
           effect = Math.trunc(Math.trunc(effect) / 2);
@@ -568,7 +675,7 @@ export default system(
         });
         for (const name of skills)
           target.setSkillMod('discordance', name, target.skill(name) * (effect / 100));
-        discorded.set(target.serial, { bard: by.serial, skills, resists: true });
+        setDiscord(target, { bard: by.serial, skills, resists: true });
         return;
       }
       const scalar = Math.trunc(by.skill('Discordance') / -5) / 100;
@@ -578,12 +685,11 @@ export default system(
         dex: Math.trunc(raw.dex * scalar),
         int: Math.trunc(raw.int * scalar),
       };
-      for (const [stat, offset] of Object.entries(stats) as ['str' | 'dex' | 'int', number][])
-        target.setStatMod(stat, 'curse', target.statMod(stat, 'curse') + offset);
-      target.recomputeStats();
+      // Its own lowering, beside a curse spell's: neither replaces nor weakens the other.
+      lowerer()?.lower(target, 'discordance', stats);
       for (const name of skills)
         target.setSkillMod('discordance', name, Math.max(100, target.skill(name)) * scalar);
-      discorded.set(target.serial, { bard: by.serial, stats, skills, resists: false });
+      setDiscord(target, { bard: by.serial, stats, skills, resists: false });
     }
 
     /**
@@ -606,11 +712,38 @@ export default system(
         resists: false,
         pvpUntil: engine.now() + seconds,
       };
-      discorded.set(target.serial, entry);
+      setDiscord(target, entry);
       regear(target);
       engine.later(seconds, () => {
         if (discorded.get(target.serial) === entry) undiscord(target.serial);
       });
+    }
+
+    /**
+     * Who is in discord is noted on them too, with what was taken, so that
+     * when the scripts are read again (which takes down the songs' timing)
+     * what was taken is given back rather than left on them for good.
+     */
+    const DISCORDED = 'discorded';
+    function setDiscord(target: Being, entry: Discord): void {
+      discorded.set(target.serial, entry);
+      target.data[DISCORDED] = {
+        skills: entry.skills,
+        resists: entry.resists,
+        stats: entry.stats !== undefined,
+        pvp: entry.pvpUntil !== undefined,
+      };
+    }
+    /** Gives back what a discord took. */
+    function lift(
+      target: Being,
+      entry: Pick<Discord, 'skills' | 'resists'> & { stats: boolean; pvp: boolean },
+    ): void {
+      delete target.data[DISCORDED];
+      if (entry.pvp) return regear(target);
+      if (entry.resists) target.setResistMod('discordance', undefined);
+      for (const name of entry.skills) target.setSkillMod('discordance', name, undefined);
+      if (entry.stats) lowerer()?.lower(target, 'discordance', undefined);
     }
 
     function undiscord(serial: number): void {
@@ -618,17 +751,27 @@ export default system(
       discorded.delete(serial);
       const target = shard.being(serial);
       if (!entry || !target) return;
-      if (entry.pvpUntil !== undefined) return regear(target);
-      if (entry.resists) target.setResistMod('discordance', undefined);
-      for (const name of entry.skills) target.setSkillMod('discordance', name, undefined);
-      if (entry.stats) {
-        for (const [stat, offset] of Object.entries(entry.stats) as [
-          'str' | 'dex' | 'int',
-          number,
-        ][])
-          target.setStatMod(stat, 'curse', target.statMod(stat, 'curse') - offset);
-        target.recomputeStats();
-      }
+      lift(target, {
+        skills: entry.skills,
+        resists: entry.resists,
+        stats: entry.stats !== undefined,
+        pvp: entry.pvpUntil !== undefined,
+      });
+    }
+
+    // A discord laid before the scripts were read again has lost its timing: it ends here.
+    for (const who of shard.everyone()) {
+      const noted = who.data[DISCORDED] as
+        { skills?: unknown; resists?: unknown; stats?: unknown; pvp?: unknown } | undefined;
+      if (!noted) continue;
+      lift(who, {
+        skills: Array.isArray(noted.skills)
+          ? noted.skills.filter((name): name is string => typeof name === 'string')
+          : [],
+        resists: noted.resists === true,
+        stats: noted.stats === true,
+        pvp: noted.pvp === true,
+      });
     }
 
     // Discord lasts while the bard stays within reach, and fifteen seconds after they leave it.
@@ -640,12 +783,15 @@ export default system(
           undiscord(serial);
           continue;
         }
+        // A bard or target who hides is as good as out of reach.
         const away =
-          bard.map !== target.map || bard.distanceTo(target) > reach(bard, 'Discordance');
+          bard.map !== target.map ||
+          bard.distanceTo(target) > reach(bard, 'Discordance') ||
+          bard.hidden ||
+          target.hidden;
         // A player's discord ends as its time is up, or at once as either hides or the bard is out of reach.
         if (entry.pvpUntil !== undefined) {
-          if (away || target.hidden || bard.hidden || engine.now() >= entry.pvpUntil)
-            undiscord(serial);
+          if (away || engine.now() >= entry.pvpUntil) undiscord(serial);
           continue;
         }
         if (!away) {
@@ -694,7 +840,7 @@ export default system(
           badly();
           return true;
         }
-        if (!between(bard, 'Discordance', diff - 25, diff + 25)) {
+        if (!between(bard, 'Discordance', diff - 25, diff + 25, target)) {
           if (target.isPlayer) target.tellCliloc(1072064); // You hear jarring music, but it fails to disrupt you.
           badly();
           return true;
@@ -708,7 +854,7 @@ export default system(
         if (pacified(target)) return false;
         if (!target.isPlayer && (UNCALMABLE.has(bare(target.kind)) || deaf(target))) return false;
         const diff = eased(target, music) - 10;
-        if (!between(bard, 'Peacemaking', diff - 25, diff + 25)) {
+        if (!between(bard, 'Peacemaking', diff - 25, diff + 25, target)) {
           badly();
           return true;
         }
@@ -717,8 +863,7 @@ export default system(
         target.setWarMode(false);
         if (target.isPlayer)
           target.tellCliloc(500616); // You hear lovely music, and forget to continue battling!
-        else
-          calmed.set(target.serial, engine.now() + Math.min(120, Math.max(10, 100 - diff / 1.5)));
+        else calm(target, engine.now() + Math.min(120, Math.max(10, 100 - diff / 1.5)));
         return true;
       }
       // Provocation: a creature (a pet too) upon another within reach of it, a player or a creature.
@@ -744,7 +889,7 @@ export default system(
       const second = others[random(others.length)];
       if (!second) return false;
       const diff = (eased(target, music) + eased(second, music)) * 0.5 - 5;
-      if (!between(bard, 'Provocation', diff - 25, diff + 25)) {
+      if (!between(bard, 'Provocation', diff - 25, diff + 25, second)) {
         badly();
         return true;
       }

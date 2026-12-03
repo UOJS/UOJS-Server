@@ -11,7 +11,7 @@ import {
   spanInWords,
   type EraKey,
 } from '../world/eras.ts';
-import { startCitiesNow } from '../world/definitions.ts';
+import { DEFAULT_MAPS, startCitiesNow } from '../world/definitions.ts';
 import {
   SPAWNER_LIMITS,
   checkSpawnerSpec,
@@ -31,7 +31,8 @@ import { buildScheduleApi } from './schedule-api.ts';
 import { buildWindowsApi } from './windows-api.ts';
 import type { WebhookSender } from '../api/webhooks.ts';
 import { clientDataDir } from '../config.ts';
-import { artSummary } from '../world/client-art.ts';
+import { artSummary, clientArtOf } from '../world/client-art.ts';
+import { translate } from '@uojs/protocol/gump-render';
 import { havenProblem } from '../world/haven.ts';
 import { maginciaOf, maginciaProblem } from '../world/magincia.ts';
 import { ACCOUNT_KINDS, type AccountKind } from '../accounts/account-store.ts';
@@ -1725,6 +1726,25 @@ export function buildApi(deps: AdminDeps): {
           const found = jail?.jailed?.()[record.serial];
           return found ? { by: found.by, since: new Date(found.at).toISOString() } : null;
         })(),
+        // A thief's victims, who may attack them freely until they die (game/law/crime.ts, kept with the thief as
+        // `permaFlags`): by the law's own reading where they are in the game, else as kept with them.
+        permaFlaggedBy: (() => {
+          const law = world.services.get('law') as
+            { permaFlagged?(thief: unknown): number[] } | undefined;
+          const handle = mobile && world.handleOf ? world.handleOf(mobile) : undefined;
+          const kept =
+            handle && law?.permaFlagged ? law.permaFlagged(handle) : record.props?.['permaFlags'];
+          return (Array.isArray(kept) ? kept : [])
+            .filter((serial): serial is number => typeof serial === 'number')
+            .map((serial) => ({ serial, name: world.characters.get(serial)?.name ?? null }));
+        })(),
+        // Released while logged out, and let out of the jail as they next log in: by whom, and when it was said.
+        releaseOwed: (() => {
+          const jail = world.services.get('jail') as
+            { owed?(): Record<string, { by: string; at: number }> } | undefined;
+          const found = jail?.owed?.()[record.serial];
+          return found ? { by: found.by, since: new Date(found.at).toISOString() } : null;
+        })(),
         str: record.str,
         dex: record.dex,
         int: record.int,
@@ -2076,6 +2096,49 @@ export function buildApi(deps: AdminDeps): {
             world.services.get('cleanup-britannia') as
               { of(saved: Readonly<Record<string, unknown>>): number } | undefined
           )?.of(record.props ?? {}) ?? null,
+        // From High Seas on: their New Magincia messages (the new-magincia script), soonest to expire first: each one's
+        // `id` (to delete it by), its `title` and `body` (the client's words by number, or words), the `args` that fill
+        // the body's blanks, the `text` as the client shows it where the server has the client's words, and when it came
+        // (`at`) and goes (`expires`); null where the script is not running.
+        maginciaMessages: (() => {
+          const lottery = world.services.get('new-magincia') as
+            | {
+                messages?(serial: number): {
+                  id?: number;
+                  title?: number | string;
+                  body: number | string;
+                  args?: string;
+                  at: number;
+                  expires?: number;
+                }[];
+              }
+            | undefined;
+          if (!lottery?.messages) return null;
+          // The client's words, read only where a message is in them.
+          let art: ReturnType<typeof clientArtOf> | null | undefined;
+          const words = (said: number | string, args?: string): string | null => {
+            if (typeof said === 'string') return said;
+            if (art === undefined) {
+              const folder = clientDataDir(config, world.era).dir;
+              art = folder ? clientArtOf(folder) : null;
+            }
+            return art?.cliloc(said) !== undefined
+              ? translate(art, said, args ?? '').replace(/<[^>]*>/g, '')
+              : null;
+          };
+          return lottery.messages(record.serial).map((one) => ({
+            id: one.id ?? null,
+            title: one.title ?? null,
+            body: one.body,
+            args: one.args?.split('	') ?? [],
+            text: {
+              title: one.title === undefined ? null : words(one.title),
+              body: words(one.body, one.args),
+            },
+            at: new Date(one.at).toISOString(),
+            expires: one.expires === undefined ? null : new Date(one.expires).toISOString(),
+          }));
+        })(),
         // From High Seas on: their Vice vs Virtue standing (the vvv script): whether a member, their silver, the end of their quitting, whether a participant, and their score, kills, deaths, assists, sigils stolen and returned and traps disarmed; null if never in it, or before.
         vvv:
           (world.services.get('vvv') as { of(serial: number): unknown } | undefined)?.of(
@@ -3803,6 +3866,19 @@ export function buildApi(deps: AdminDeps): {
         return on
           ? `${record.name} can no longer page staff.`
           : `${record.name} may page staff again.`;
+      },
+    },
+    // One of a character's New Magincia messages deleted, as they can delete it themselves in the game.
+    '/api/characters/magincia-message': {
+      run: (body) => {
+        const { record } = character(body);
+        const id = whole(body, 'id', 0, Number.MAX_SAFE_INTEGER, 'The message number');
+        const lottery = service<{ deleteMessage(serial: number, id: number): boolean }>(
+          'new-magincia',
+        );
+        if (!lottery.deleteMessage(record.serial, id))
+          throw new HttpError(404, `${record.name} has no New Magincia message ${id}.`);
+        return `Deleted ${record.name}'s New Magincia message ${id}.`;
       },
     },
 
@@ -7153,7 +7229,9 @@ export function buildApi(deps: AdminDeps): {
         if (body['release'] === true) {
           const problem = jail.release(record.serial, admin);
           if (problem) throw new HttpError(400, `${record.name}: ${problem}`);
-          return `${record.name} is released from jail.`;
+          return mobile
+            ? `${record.name} is released from jail.`
+            : `${record.name} is released, and will be let out of the jail at their next login.`;
         }
         if (!mobile || !world.handleOf)
           throw new HttpError(400, `${record.name} is not in the game.`);
@@ -7526,7 +7604,11 @@ export function buildApi(deps: AdminDeps): {
               ? 'No spot of open country was found on that facet for its treasure.'
               : 'There is nowhere for its treasure to lie: the content has no treasure spots.',
           );
-        return `Put ${made.name} in ${record.name}'s pack.`;
+        // A map's name no longer says its facet, so the reply does: by the game's name for it, as a map's words have it.
+        const facetName =
+          DEFAULT_MAPS.find((map) => map.id === facet)?.name ??
+          (world.maps.has(facet) ? world.map(facet).name : `facet ${facet}`);
+        return `Put ${made.name} for ${facetName} in ${record.name}'s pack.`;
       },
     },
 

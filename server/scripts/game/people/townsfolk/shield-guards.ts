@@ -1,4 +1,10 @@
-import { creature, type Being, type Creature, type CreatureScript } from '@uojs/server/scripting';
+import {
+  creature,
+  type Being,
+  type Creature,
+  type CreatureScript,
+  type Thing,
+} from '@uojs/server/scripting';
 import { bePerson, clothesToCorpse, hue, oneOf, sayCliloc, wear } from '../_people.ts';
 
 /**
@@ -9,7 +15,7 @@ import { bePerson, clothesToCorpse, hue, oneOf, sayCliloc, wear } from '../_peop
  *
  * Asked within two paces for an "order shield" or a "chaos shield", the
  * guard of that side hands one to a member of a guild of its side, unless
- * they have one in their pack or in hand already ("Why dost thou ask about
+ * they have one in their pack (in a bag in it too) or in hand already ("Why dost thou ask about
  * virtue guards when thou art one?"); anyone else is told to sign up with
  * such a guild. Their sword and shield are not to be had from their bodies:
  * they cannot be moved. What the shields themselves do is
@@ -78,8 +84,11 @@ function guard(side: keyof typeof SIDES): CreatureScript {
       )
         return;
       if (guildType(speaker) !== side) return sayCliloc(self, signup);
+      // Anywhere in the pack, its bags and pouches too, or in hand.
+      const within = (box: Thing): boolean =>
+        box.contents().some((thing) => thing.graphic === shield || within(thing));
       const has =
-        speaker.pack?.contents().some((thing) => thing.graphic === shield) ||
+        (speaker.pack !== undefined && within(speaker.pack)) ||
         speaker.inHands.some((thing) => thing.graphic === shield);
       if (has) return sayCliloc(self, 1007110); // Why dost thou ask about virtue guards when thou art one?
       if (!speaker.pack?.fits(shield, 1)) return speaker.tellCliloc(502868); // Your backpack is too full.

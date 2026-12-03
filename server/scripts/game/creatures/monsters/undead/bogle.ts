@@ -1,9 +1,10 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { randomWeapon } from './_random-weapon.ts';
 
 /**
  * A bogle. Goes for people on sight, casts spells.
  * No poison up to lethal harms it.
- * It carries a bone.
+ * It carries a bone and a weapon.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -26,4 +27,7 @@ export default creature('bogle', {
   sound: 1154,
   abilities: [castsSpells()],
   loot: [...lootPack('meager'), { item: 'bone' }],
+  onDeath(self, _killer, corpse) {
+    randomWeapon(self, corpse);
+  },
 });

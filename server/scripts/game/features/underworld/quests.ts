@@ -101,7 +101,7 @@ mlQuest({
 
 mlQuest({
   key: 'scraping the bottom',
-  title: 1095059, // SomethingFishy
+  title: 1095059, // Scraping the Bottom
   description: 1095061,
   refuse: 1095062,
   uncomplete: 1095063,
@@ -113,7 +113,7 @@ mlQuest({
 
 mlQuest({
   key: 'something fishy',
-  title: 1095041, // SomethingFishy
+  title: 1095041, // Something Fishy
   description: 1095043,
   refuse: 1095044,
   uncomplete: 1095045,

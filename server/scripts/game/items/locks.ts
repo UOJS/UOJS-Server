@@ -22,7 +22,7 @@ import { system, type Being, type Thing } from '@uojs/server/scripting';
  * disarms a trap, checked from its harm to ten above it. Who picked a lock
  * is kept on the chest (`pickedBy`), for Forensic Evaluation, until it is
  * locked again. A skeleton key (items/lockpick.ts) adds its bonus to the
- * skill for each try and spends a use on it, never breaking.
+ * skill for each try and spends a use on each lock it opens, never breaking.
  *
  * A lock of no strength (0) is not one that Unlock
  * opens ("You can't unlock that!"), and a chest so made, once open, is not
@@ -82,6 +82,8 @@ export interface Locks {
    */
   lock(chest: Thing, strength?: number, hardest?: number, required?: number): void;
   unlock(chest: Thing): void;
+  /** Opens a lock by solving it (a puzzle chest's): unlocked, its opener known to Forensic Evaluation as a picker is, and the watchers told it is open. */
+  solved(chest: Thing, by: Being): void;
   isTrapped(thing: Thing): boolean;
   /**
    * Lays a trap on a chest that does so much harm to whoever opens it, or, given a poison's level (0 lesser to 4 lethal), poisons them.
@@ -275,7 +277,9 @@ export default system(
       }
       const hardest =
         typeof chest.data['lockHardest'] === 'number' ? chest.data['lockHardest'] : strength + 50;
-      if (by.checkSkill('Lockpicking', (skill - strength) / Math.max(1, hardest - strength))) {
+      if (
+        by.checkSkill('Lockpicking', (skill - strength) / Math.max(1, hardest - strength), chest)
+      ) {
         by.tellCliloc(502076); // The lock quickly yields to your skill.
         by.sound(0x4a);
         spend();
@@ -287,9 +291,8 @@ export default system(
         if (isTrapped(chest) && chest.data['trapOnPick'] === true) spring(chest, by);
         return true;
       }
-      // One time in four the pick breaks; a skeleton key does not, but the try has spent a use.
-      if (charged) spend();
-      else if (Math.random() < 0.25) {
+      // One time in four the pick breaks; a skeleton key never does, and spends a use only on a lock that gives way.
+      if (!charged && Math.random() < 0.25) {
         by.tellCliloc(502074); // You broke the lockpick.
         by.sound(0x3a4);
         tool.consume(1);
@@ -332,6 +335,12 @@ export default system(
         chest.set('lockRequired', undefined);
         if (was) for (const watcher of watchers) watcher.unlocked?.(chest);
       },
+      solved(chest, by) {
+        const was = isLocked(chest);
+        chest.set('locked', undefined);
+        chest.set('pickedBy', { serial: by.serial, name: by.name });
+        if (was) for (const watcher of watchers) watcher.unlocked?.(chest);
+      },
       trap(chest, harm, poison, magic) {
         clearTrap(chest);
         chest.set('trap', Math.max(1, Math.round(harm)));
@@ -348,7 +357,7 @@ export default system(
       made(chest, by) {
         if (!isChest(chest)) return;
         const tinkering = by.skill('Tinkering');
-        if (!by.checkSkill('Tinkering', Math.min(1, Math.max(0, (tinkering + 5) / 20)))) {
+        if (!by.checkSkill('Tinkering', Math.min(1, Math.max(0, (tinkering + 5) / 20)), chest)) {
           by.tellCliloc(500637); // Your tinker skill was insufficient to make the item lockable.
           return;
         }

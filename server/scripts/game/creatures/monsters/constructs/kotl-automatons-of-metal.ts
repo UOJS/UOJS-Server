@@ -37,6 +37,8 @@ export default METAL_AUTOMATONS.map(({ kind, metal }) =>
     bleedImmune: true,
     poisonImmune: 4,
     petSlots: 4,
+    // A made thing: it takes no food from the hand.
+    eats: [],
     loot: [...lootPack('rich', 4)],
     since: 'tol',
   }),

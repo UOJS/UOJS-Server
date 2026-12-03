@@ -99,6 +99,8 @@ export interface AddonType {
   readonly since?: EraKey;
   /** A deed named by the client's words, by number, in place of `name`, and blessed: a collection's reward. */
   readonly cliloc?: number;
+  /** False for a deed named by the client's words that is not blessed for it: one a trade makes (the King's Collection's instruments). */
+  readonly blessed?: false;
   /** The colour its deed is made in, and so its pieces (the Valley of One's black and white tiger rugs). */
   readonly hue?: number;
   /** The colour its deed alone is made in, its pieces keeping their own (the crystal and shadow furniture). */
@@ -506,6 +508,37 @@ export const ADDONS: readonly AddonType[] = [
       ],
     ] as const
   ).map(([deed, name, parts]): AddonType => ({ deed, name, parts, since: 'sa' })),
+  // The King's Collection's instruments (Publish 82, High Seas), which carpenters make (game/crafting/crafting.ts): each
+  // one piece that plays when used (game/items/playable-instruments.ts), a wall mounted bell ten above the floor. Their
+  // deeds go by the client's words and are not blessed; the pieces take the deed's colour.
+  ...(
+    [
+      ['cello deed', 'cello', 1098390, 'cello component', 0],
+      ['cow bell deed', 'cow bell', 1098418, 'cow bell component', 0],
+      ['trumpet deed', 'trumpet', 1098388, 'trumpet component', 0],
+      [
+        'wall mounted bell south deed',
+        'Wall Mounted Bell (South)',
+        1154162,
+        'wall mounted bell south component',
+        10,
+      ],
+      [
+        'wall mounted bell east deed',
+        'Wall Mounted Bell (East)',
+        1154163,
+        'wall mounted bell east component',
+        10,
+      ],
+    ] as const
+  ).map(([deed, name, cliloc, piece, dz]): AddonType => ({
+    deed,
+    name,
+    cliloc,
+    blessed: false,
+    parts: [{ what: piece, dx: 0, dy: 0, ...(dz ? { dz } : {}) }],
+    since: 'hs',
+  })),
   // Medusa's floor, one of her artifacts (game/items/sa-artifacts.ts): five tiles by five round the first, each its own piece of her likeness.
   {
     deed: 'medusa floor tile deed',

@@ -2,6 +2,7 @@ import { client, system, type Being, type Creature, type Thing } from '@uojs/ser
 import { checksIn, worthOf, writeCheck } from './bank-check.ts';
 import { platinumAndGold, type AccountGold } from './account-gold.ts';
 import { sayCliloc } from '../people/_people.ts';
+import type { Guards } from '../law/guards.ts';
 
 /**
  * Shops and the bank: everything where gold changes hands with the world.
@@ -18,8 +19,8 @@ import { sayCliloc } from '../people/_people.ts';
  *   for every thousand bought from that vendor and down a gold for every
  *   thousand sold to it (never below two), and the vendor buys it back at
  *   three quarters of what it asks. What a vendor has bought and sold is
- *   kept while the server runs: after a restart, as for a vendor spawned
- *   afresh, its prices start again from its list.
+ *   saved with the vendor, so its prices hold over a restart; a vendor
+ *   spawned afresh starts from its list.
  * - Things sold to a vendor are destroyed, not put up for resale.
  * - Every purchase and sale is checked thing by thing against what the server
  *   knows: the client names serials and amounts, and nothing else it says is
@@ -34,6 +35,11 @@ import { sayCliloc } from '../people/_people.ts';
  *   5000" has a banker write a check of so much (5,000 to 1,000,000) into
  *   the bank box, from its gold. A banker does no business with a criminal:
  *   no balance, withdrawal or check (500389), nor their bank box (500378).
+ * - A murderer is not served where guards keep the peace, in the vendor's
+ *   town or their own: "I shall not treat with scum like thee!" (501522),
+ *   and the menu's Buy and Sell are greyed out. A banker there pays them no
+ *   heed and greys out Open Bankbox, but on a map of Felucca's rules, where
+ *   a murderer's bank is open to them.
  *   A vendor buys nothing that is blessed, insured or not to be moved. Gold paid
  *   into the bank (a player vendor's takings) goes in so: a pile under 5,000, a check from there up to
  *   a million, and checks of a million for more.
@@ -123,6 +129,8 @@ const MENU_SYSTEMS = [
   'town-cryer',
   // Endless Journey's Fellowship Adept: Browse the Fellowship Shop (game/features/forsaken-foes/index.ts).
   'forsaken-foes',
+  // Justice's protection: Cancel Protection on a protected player's own menu (game/social/virtues.ts).
+  'virtues',
 ];
 /** The systems asked what can be done with a thing: a treasure map, a dug-up chest. */
 const THING_MENU_SYSTEMS = [
@@ -155,6 +163,8 @@ const THING_MENU_SYSTEMS = [
   'city-trades',
   // A dungeon's hitching post's Stable and Claim All (game/creatures/stables.ts).
   'stables',
+  // The Solen hives' Strange Contraption switch's Use This Device (features/solen-hives/contraption.ts).
+  'strange-contraption',
   // High Seas' revamped dungeons: a wisp orb's Release and Conscript (game/features/despise/index.ts), the Exodus tome altar's ritual (game/features/exodus/index.ts).
   'despise',
   'exodus-encounter',
@@ -196,6 +206,8 @@ const THING_MENU_SYSTEMS = [
   'house-hitching-posts',
   // Mondain's Legacy's salvage bag: Salvage All, Salvage Ingots and Salvage Cloth (game/items/bags.ts).
   'salvage-bag',
+  // New Magincia's bazaar: a stall sign's Shop Recall Rune (game/features/new-magincia/bazaar.ts).
+  'magincia-bazaar',
 ];
 
 /** What a thing's menu offers; `ghosts` for an entry the dead may choose too (an ankh's Resurrect), which is all a ghost is shown. */
@@ -313,16 +325,26 @@ export default system(
       },
     });
 
-    /** What each vendor has had bought from it and sold to it, by line, while prices follow trade. */
-    const ledgers = new Map<number, Map<string, { bought: number; sold: number }>>();
+    /**
+     * What a vendor has had bought from it and sold to it, by line, while
+     * prices follow trade: kept in the vendor's own data, saved with it.
+     */
+    type Ledger = Readonly<Record<string, { readonly bought: number; readonly sold: number }>>;
+    const LEDGER = 'tradeLedger';
     const lineKey = (what: Named): string =>
       `${what.graphic}:${what.kind ?? ''}${what.hue ? `:${what.hue}` : ''}`;
     const ledgerOf = (vendor: Being, what: Named): { bought: number; sold: number } => {
-      let ledger = ledgers.get(vendor.serial);
-      if (!ledger) ledgers.set(vendor.serial, (ledger = new Map()));
-      let line = ledger.get(lineKey(what));
-      if (!line) ledger.set(lineKey(what), (line = { bought: 0, sold: 0 }));
-      return line;
+      const line = (vendor.data[LEDGER] as Ledger | undefined)?.[lineKey(what)];
+      return { bought: line?.bought ?? 0, sold: line?.sold ?? 0 };
+    };
+    /** Counts so many of a line bought from a vendor or sold to it: the vendor's ledger set anew, so the save sees it. */
+    const enter = (vendor: Being, what: Named, side: 'bought' | 'sold', amount: number): void => {
+      const line = ledgerOf(vendor, what);
+      line[side] += amount;
+      vendor.data[LEDGER] = {
+        ...((vendor.data[LEDGER] as Ledger | undefined) ?? {}),
+        [lineKey(what)]: line,
+      };
     };
     /** Whether a line's price follows trade: with the economy on, for what piles up. */
     const economic = (entry: Named): boolean => mine.economy && engine.stacks(entry.graphic);
@@ -369,7 +391,8 @@ export default system(
 
       if (!/\b(bank|balance|withdraw|check)\b/.test(said)) return;
       const banker = speaker.nearby(BANK_RANGE).find((one) => !one.isPlayer && one.banker);
-      if (!banker) return;
+      // A murderer in a guarded town is not heard, but on Felucca's rules.
+      if (!banker || bankScum(speaker, banker)) return;
       const withdrawal = /\bwithdraw\s+(\d{1,9})\b/.exec(said);
       const check = /\bcheck\s+(\d{1,9})\b/.exec(said);
       const accounts = accountGold();
@@ -403,6 +426,17 @@ export default system(
 
     // ---- context menus -------------------------------------------------------------
 
+    /**
+     * Whether a vendor will not deal with someone: a murderer, where guards keep the peace, in the
+     * vendor's town or theirs. Never staff, and never at a faction's own shopkeeper. The guards judge
+     * it (game/law/guards.ts), so the menu, speech and the shop windows all agree with their rules.
+     */
+    const scum = (who: Being, vendor: Being): boolean =>
+      use<Guards>('guards')?.vendorAccess(who, vendor) === false;
+    /** Whether a banker will not deal with someone: as a vendor will not, but never on a map of Felucca's rules. */
+    const bankScum = (who: Being, banker: Being): boolean =>
+      scum(who, banker) && engine.maps().find((one) => one.id === who.map)?.trammelRules === true;
+
     /** What clicking on someone offers, in the order shown, an entry greyed out where `enabled` is false. Speech and the menu lead to the same thing. */
     function menuOf(
       viewer: Being,
@@ -420,20 +454,43 @@ export default system(
       );
       if (target.isPlayer) return others;
       if (target.shop) {
+        const served = !scum(viewer, target);
         return [
           ...others,
-          { cliloc: CLILOC_BUY, range: MENU_VENDOR_RANGE, run: () => showWares(viewer, target) },
-          { cliloc: CLILOC_SELL, range: MENU_VENDOR_RANGE, run: () => offerToBuy(viewer, target) },
+          {
+            cliloc: CLILOC_BUY,
+            range: MENU_VENDOR_RANGE,
+            enabled: served,
+            run: () => showWares(viewer, target),
+          },
+          {
+            cliloc: CLILOC_SELL,
+            range: MENU_VENDOR_RANGE,
+            enabled: served,
+            run: () => offerToBuy(viewer, target),
+          },
           // A banker who sells (contracts, commodity deeds) still keeps the bank.
           ...(target.banker
-            ? [{ cliloc: CLILOC_BANK, range: BANK_RANGE, run: () => bankFor(viewer, target) }]
+            ? [
+                {
+                  cliloc: CLILOC_BANK,
+                  range: BANK_RANGE,
+                  enabled: !bankScum(viewer, target),
+                  run: () => bankFor(viewer, target),
+                },
+              ]
             : []),
         ];
       }
       if (target.banker)
         return [
           ...others,
-          { cliloc: CLILOC_BANK, range: BANK_RANGE, run: () => bankFor(viewer, target) },
+          {
+            cliloc: CLILOC_BANK,
+            range: BANK_RANGE,
+            enabled: !bankScum(viewer, target),
+            run: () => bankFor(viewer, target),
+          },
         ];
       return others;
     }
@@ -668,6 +725,7 @@ export default system(
       const listing = vendor.shop;
       if (!listing || !buyer.isPlayer) return;
       // A rule of the shard's own may keep this vendor from dealing with them; the vendor says why.
+      if (scum(buyer, vendor)) return sayCliloc(vendor, 501522); // I shall not treat with scum like thee!
       const forbidden = engine.forbidden('buy', buyer, vendor);
       if (forbidden !== undefined) return vendor.say(forbidden);
       const shop = shopOf(vendor, listing);
@@ -697,6 +755,8 @@ export default system(
       const done = (): void => engine.endTrade(buyer, vendor);
       // One who keeps no shop ends the trade as any other refusal does.
       if (!listing) return done();
+      // Turned murderer while the shop was open, in a guarded town.
+      if (scum(buyer, vendor)) return (sayCliloc(vendor, 501522), done()); // I shall not treat with scum like thee!
       if (
         buyer.dead ||
         vendor.map !== buyer.map ||
@@ -767,7 +827,7 @@ export default system(
       let atFeet = false;
       for (const { thing, entry, amount } of chosen) {
         thing.setAmount(thing.amount - amount);
-        if (economic(entry)) ledgerOf(vendor, entry).bought += amount;
+        if (economic(entry)) enter(vendor, entry, 'bought', amount);
         if (entry.creature) {
           for (let i = 0; i < amount; i++) {
             const made = engine.makeCreature(
@@ -864,6 +924,7 @@ export default system(
     function offerToBuy(seller: Being, vendor: Being): void {
       const listing = vendor.shop;
       if (!listing || !seller.isPlayer) return;
+      if (scum(seller, vendor)) return sayCliloc(vendor, 501522); // I shall not treat with scum like thee!
       const forbidden = engine.forbidden('sell', seller, vendor);
       if (forbidden !== undefined) return vendor.say(forbidden);
 
@@ -891,6 +952,7 @@ export default system(
       if (!vendor || !seller.isPlayer) return;
       const done = (): void => engine.endTrade(seller, vendor);
       if (!listing) return done();
+      if (scum(seller, vendor)) return (sayCliloc(vendor, 501522), done()); // I shall not treat with scum like thee!
       if (
         seller.dead ||
         vendor.map !== seller.map ||
@@ -914,7 +976,7 @@ export default system(
         total += price * amount;
         // Sold back to a vendor that sells it, it makes it that much cheaper.
         const selling = waresOf(vendor, listing).find((entry) => isOne(entry, thing));
-        if (selling && economic(selling)) ledgerOf(vendor, selling).sold += amount;
+        if (selling && economic(selling)) enter(vendor, selling, 'sold', amount);
         sold.push({ itemId: thing.graphic, amount });
         thing.consume(amount);
       }
@@ -953,6 +1015,7 @@ export default system(
 
     /** A banker asked for someone's bank box: opened, but not to a criminal. */
     function bankFor(owner: Being, banker: Being): void {
+      if (bankScum(owner, banker)) return;
       if (owner.criminal) return banker.say('Thou art a criminal and cannot access thy bank box.');
       openBank(owner);
     }

@@ -33,4 +33,5 @@ export default creature('deadly imp', {
   fame: 2500,
   karma: -2500,
   onSpawn: (self) => self.setHome(undefined, 0),
+  since: 'se',
 });

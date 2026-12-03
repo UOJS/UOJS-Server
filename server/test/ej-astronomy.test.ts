@@ -180,7 +180,12 @@ describe('astronomy: the constellations and the night', () => {
     // Taken away and placed again by staff; and nothing at all before Endless Journey.
     assert.match(String(w.astro().staff('remove')), /Took the tent away/);
     assert.equal(w.astro().status().placed, false);
+    // It stays away: the minute's look over the world does not set it up again.
+    w.s.clock.advance(61_000);
+    assert.equal(w.astro().status().placed, false, 'not set up again of itself');
+    assert.equal(w.astro().status().removed, true);
     assert.match(String(w.astro().staff('place')), /Placed/);
+    assert.equal(w.astro().status().removed, false);
     const before = await world('tol');
     assert.equal(before.service<Astronomy | undefined>('astronomy'), undefined);
   });

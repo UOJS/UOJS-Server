@@ -28,10 +28,9 @@ import {
 
 /**
  * The effects that come with the game: the elements' explosions and waves,
- * a tornado and a fire pentagram (as Vita-Nex's Core has them, its art and
- * timing kept), a fire spiral (which it began and left unfinished), and
- * some of our own: a holy nova, a frost ring, a meteor shower, a lightning
- * storm, fireworks.
+ * a tornado and a fire pentagram (with the art and timing shards have long
+ * played them with), a fire spiral, and some of our own: a holy nova, a
+ * frost ring, a meteor shower, a lightning storm, fireworks.
  *
  * Each is a function of its numbers, for scripts to use as they are
  * (`explosion('fire', { range: 3 })`), and named for staff and the panel.
@@ -72,9 +71,9 @@ const rocks = Array.from({ length: 11 }, (_, i) => 4963 + i);
 const poisonHue = { range: [550, 580] } as const;
 
 /**
- * Each element's looks for a tile of an explosion, as Vita-Nex has them.
- * Its blending is named here for what ClassicUO draws: what Vita-Nex calls
- * "darken" (4) the client draws lightening a little, and so it is named.
+ * Each element's looks for a tile of an explosion. Each blending is named
+ * for what the client draws: the blend numbered 4, often called "darken",
+ * the client draws lightening a little, and so it is named.
  */
 export const EXPLOSION_LOOKS: Readonly<Record<Element, readonly Look[]>> = {
   smoke: [look(14120, { blend: 'half transparent' })],

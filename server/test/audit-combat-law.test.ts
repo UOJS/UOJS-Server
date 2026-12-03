@@ -108,6 +108,8 @@ describe('the fight, as the audit left it', () => {
       const c = s.person(3, 'C', 30, 31);
       const d = s.person(4, 'D', 29, 30);
       for (const one of [b, c, d]) one.hits = one.hitsMax = 200;
+      // Those near are struck in passing only when they may be: innocents are spared, criminals are not.
+      for (const one of [c, d]) being(one).setCriminal(true);
       a.mana = a.manaMax = 100;
       specials.choose(being(a), WHIRLWIND_ATTACK);
       assert.equal(specials.chosen(being(a)), 'WhirlwindAttack');

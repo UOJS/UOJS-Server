@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Flurry, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -33,6 +34,7 @@ export default creature('flurry', {
   sound: 655,
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('rich', 10),
     ...lootPack('meager'),
     ...lootPack('low scrolls'),

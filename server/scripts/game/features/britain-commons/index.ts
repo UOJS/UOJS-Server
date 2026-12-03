@@ -69,8 +69,12 @@ export default system(
     const personOf = (key: string): Being | undefined =>
       shard.everyone().find((who) => !who.isPlayer && who.data['britainCommons'] === key);
 
+    /** Whether staff took the people away: kept, so that nothing places them again until staff do. */
+    const removedByStaff = (): boolean => store.get<boolean>('removed') === true;
+
     function place(): number {
       if (placed() || !ofEra()) return 0;
+      store.delete('removed');
       const spawners = COMMONS_PEOPLE.map(
         (person) =>
           engine.addSpawner({
@@ -98,6 +102,7 @@ export default system(
       }
       const was = placed();
       store.delete('placed');
+      store.set('removed', true);
       if (was) shard.emit('removed', { taken });
       return taken;
     }
@@ -127,6 +132,7 @@ export default system(
       return {
         era: ofEra(),
         placed: placed() !== undefined,
+        removed: removedByStaff(),
         map: COMMONS_MAP,
         region: COMMONS_REGION,
         bounds: COMMONS_BOUNDS,
@@ -174,12 +180,13 @@ export default system(
       },
     });
 
-    if (ofEra()) after(1, () => void place());
+    // Of themselves the people are placed at a start, and as Trammel opens, unless staff took them away.
+    if (ofEra()) after(1, () => void (removedByStaff() || place()));
     // Trammel opened while the shard runs: its Commons' people come within a minute.
     let wasOfEra = ofEra();
     every(60, () => {
       const now = ofEra();
-      if (now && !wasOfEra) place();
+      if (now && !wasOfEra && !removedByStaff()) place();
       wasOfEra = now;
     });
 

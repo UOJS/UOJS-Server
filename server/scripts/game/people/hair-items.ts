@@ -28,17 +28,22 @@ const HAIR_DYE = item('hair dye', {
     const at = dye.holder ?? dye.spot;
     if (!dye.holder?.is(by) && (!at || by.distanceTo(at) > 1)) return by.tellCliloc(1019045, by); // I can't reach that.
     const stylists = by.engine.service<HairStylists>('hair-stylists');
-    stylists?.chooseColour(by, 'regular', (hue) => {
-      if (!dye.exists) return;
-      if (!by.pack || !dye.isWithin(by.pack)) return by.tellCliloc(1042010); // You must have the object in your backpack to use it.
-      if (hue === undefined) return by.tellCliloc(501200); // You decide not to dye your hair
-      const { hair, beard } = stylists.hairOf(by);
-      if (!hair && !beard) return by.tellCliloc(502623); // You cannot use this. You have no hair to dye.
-      stylists.setColour(by, hue, { hair: true, beard: true });
-      by.tellCliloc(501199); // You dye your hair.
-      dye.consume(1);
-      by.sound(0x4e);
-    });
+    stylists?.chooseColour(
+      by,
+      'regular',
+      (hue) => {
+        if (!dye.exists) return;
+        if (!by.pack || !dye.isWithin(by.pack)) return by.tellCliloc(1042010); // You must have the object in your backpack to use it.
+        if (hue === undefined) return by.tellCliloc(501200); // You decide not to dye your hair
+        const { hair, beard } = stylists.hairOf(by);
+        if (!hair && !beard) return by.tellCliloc(502623); // You cannot use this. You have no hair to dye.
+        stylists.setColour(by, hue, { hair: true, beard: true });
+        by.tellCliloc(501199); // You dye your hair.
+        dye.consume(1);
+        by.sound(0x4e);
+      },
+      'hair dye',
+    );
   },
 });
 
@@ -54,16 +59,21 @@ const specialDye = (name: string, which: 'hair' | 'beard') =>
       const at = dye.holder ?? dye.spot;
       if (!dye.holder?.is(by) && (!at || by.distanceTo(at) > 1)) return by.tellCliloc(1019045, by); // I can't reach that.
       const stylists = by.engine.service<HairStylists>('hair-stylists');
-      stylists?.chooseColour(by, 'bright', (hue) => {
-        if (!dye.exists) return;
-        if (!by.pack || !dye.isWithin(by.pack)) return by.tellCliloc(1042010); // You must have the object in your backpack to use it.
-        if (hue === undefined) return by.tellCliloc(501200); // You decide not to dye your hair
-        if (!stylists.hairOf(by)[which]) return by.tellCliloc(502623); // You cannot use this. You have no hair to dye.
-        stylists.setColour(by, hue, which === 'hair' ? { hair: true } : { beard: true });
-        by.tellCliloc(501199); // You dye your hair.
-        dye.consume(1);
-        by.sound(0x4e);
-      });
+      stylists?.chooseColour(
+        by,
+        'bright',
+        (hue) => {
+          if (!dye.exists) return;
+          if (!by.pack || !dye.isWithin(by.pack)) return by.tellCliloc(1042010); // You must have the object in your backpack to use it.
+          if (hue === undefined) return by.tellCliloc(501200); // You decide not to dye your hair
+          if (!stylists.hairOf(by)[which]) return by.tellCliloc(502623); // You cannot use this. You have no hair to dye.
+          stylists.setColour(by, hue, which === 'hair' ? { hair: true } : { beard: true });
+          by.tellCliloc(501199); // You dye your hair.
+          dye.consume(1);
+          by.sound(0x4e);
+        },
+        which === 'hair' ? 'special hair dye' : 'special beard dye',
+      );
     },
   });
 const SPECIAL_HAIR_DYE = specialDye('special hair dye', 'hair');
@@ -160,7 +170,12 @@ previews(
 const HAIR_RESTYLING_DEED = item('hair restyling deed', {
   name: 'a coupon for a free hair restyling',
   graphic: 0x14f0,
+  // Blessed from the moment it is made, so an unused one stays with its owner at death.
+  onCreate(deed) {
+    deed.set('blessed', true);
+  },
   onUse(deed, by) {
+    // One made before it was blessed so is blessed when first used.
     if (!deed.data['blessed']) deed.set('blessed', true);
     if (!by.pack || !deed.isWithin(by.pack)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
     const f = by.female ? 0 : 1;

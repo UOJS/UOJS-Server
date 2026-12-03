@@ -250,7 +250,8 @@ describe("the Gargoyle Queen's loyalty", () => {
       QUEST_POINTS['the exchange']!,
       'quest',
     );
-    assert.equal(service<QueensLoyalty>('queens-loyalty').points(being(who)), 50);
+    // The Exchange is worth 35 loyalty (A Worthy Proposition the 50).
+    assert.equal(service<QueensLoyalty>('queens-loyalty').points(being(who)), 35);
   });
 
   test('only a Noble may build on Ter Mur, and nobody needs to elsewhere', async () => {

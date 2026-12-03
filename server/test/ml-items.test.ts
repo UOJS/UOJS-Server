@@ -221,7 +221,8 @@ describe("runic tools and magic shields from Mondain's Legacy on", () => {
       const m = s.person(1, 'Who', 30, 30);
       const shield = thing(s.give(m, BUCKLER));
       void packOf;
-      withLuck(0.4, () =>
+      // The fourth of seven (after Spell Channeling, Defense Chance and Lower Requirements).
+      withLuck(0.5, () =>
         service<MagicItems>('magic-items').enchant(
           shield,
           'shield',
@@ -400,7 +401,9 @@ describe("crafting from Mondain's Legacy on", () => {
       const tailor = s.person(1, 'Taylor', 30, 30, { [TAILORING]: 100 });
       const kit = thing(s.give(tailor, 0x0f9d));
       service<Crafting>('crafting').open(being(tailor), kit);
-      assert.equal(windowLines(s, tailor).includes('Enhance something'), ml, era);
+      // ENHANCE ITEM (1061001), in the window's layout.
+      const layout = (s.packets(tailor, 0xb0).at(-1)?.toString('latin1') ?? '').replace(/\0/g, '');
+      assert.equal(/ 1061001 /.test(layout), ml, era);
       const cloth = thing(s.give(tailor, 0x1766));
       service<Crafting>('crafting').enhance(being(tailor), kit, cloth);
       // You must select a special material... / You cannot enhance this type of item...

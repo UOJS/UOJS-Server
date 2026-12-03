@@ -3,16 +3,18 @@ import { fromEra, library } from '../../_monster-abilities.ts';
 import { satyrThink } from './_fey.ts';
 
 /**
- * An enslaved satyr. Fights only when it is attacked, runs when badly hurt.
+ * An enslaved satyr, from Mondain's Legacy on, Lady Melisande's (in the Blighted Grove). Fights
+ * only when it is attacked, runs when badly hurt.
  * Its body yields 1 meat. Its blows may burn with Angry
  * Fire (game/creatures/_monster-abilities.ts).
  * In a fight it plays songs of discord, of peace and of provocation (_fey.ts).
- * From Mondain's Legacy one in ten leaves a pet parrot.
+ * One in ten leaves a pet parrot.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 export default creature('enslaved satyr', {
   name: 'an enslaved satyr',
+  since: 'ml',
   bodies: [271],
   hits: [350, 400],
   damage: [13, 24],
@@ -42,10 +44,6 @@ export default creature('enslaved satyr', {
   carves: { meat: 1 },
   sound: 1414,
   abilities: [fromEra('se', library('AngryFire'))],
-  loot: [
-    ...lootPack('rich'),
-    ...lootPack('medium scrolls'),
-    { item: 'pet parrot', chance: 0.1, since: 'ml' },
-  ],
+  loot: [...lootPack('rich'), ...lootPack('medium scrolls'), { item: 'pet parrot', chance: 0.1 }],
   onThink: satyrThink,
 });

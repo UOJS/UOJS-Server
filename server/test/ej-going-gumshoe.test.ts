@@ -245,13 +245,18 @@ describe('Going Gumshoe', () => {
     assert.equal(w.ml().offer(me, 'going gumshoe'), false);
   });
 
-  test('a trap door found is hidden again twenty minutes on; one passing near may notice one', async () => {
+  test('a trap door found is hidden again twenty minutes on; one passing near may sense one', async () => {
     const w = await world();
     const trail = TRAILS[0]!;
     const door = w.thingAt('gumshoe trap door', trail.door);
     assert.equal(door.hidden, true);
+    // Passing near, the hero senses something hidden, but the door stays hidden.
     withLuck(0, () => w.step(w.hero, at(trail.door.x + 2, trail.door.y)));
-    assert.equal(door.hidden, false, 'noticed');
+    assert.equal(door.hidden, true, 'only sensed');
+    assert.ok(w.s.clilocs(w.hero).includes(1153493), 'Your keen senses detect something hidden...');
+    // Detecting Hidden finds it.
+    assert.equal(w.gg().reveal(w.being(w.hero), trail.door, 2), 1);
+    assert.equal(door.hidden, false, 'found');
     assert.ok(w.s.clilocs(w.hero).includes(1158556));
     w.s.clock.advance(20 * 60_000 + 6000);
     assert.equal(door.hidden, true);

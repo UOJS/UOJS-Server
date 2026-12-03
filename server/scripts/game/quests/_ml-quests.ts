@@ -48,6 +48,8 @@ export interface SlayObjective {
   seconds?: number;
   /** Which of those creatures count, where not every one: the men alone, of the Black Order's sects. */
   which?(victim: Being): boolean;
+  /** Told after each kill that counts while more are still wanted, after the count: "Blood from the creature goes into Jaacar's barrel." */
+  killMessage?: number;
 }
 
 /**
@@ -376,7 +378,12 @@ export const slay = (
   name: string,
   amount: number,
   creatures: string | readonly string[],
-  options: { region?: string; seconds?: number; which?: (victim: Being) => boolean } = {},
+  options: {
+    region?: string;
+    seconds?: number;
+    which?: (victim: Being) => boolean;
+    killMessage?: number;
+  } = {},
 ): SlayObjective => ({
   kind: 'slay',
   creatures: typeof creatures === 'string' ? [creatures] : creatures,

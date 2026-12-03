@@ -408,6 +408,52 @@ describe('the Artisan Festival in Time of Legends', () => {
     }
   });
 
+  test('no city is begun that could not finish before the season ends; one under way as it ends has its days and its gift bag', async () => {
+    const real = Date.now;
+    try {
+      // Three and a half days left of Time of Legends' 31: not enough for three days and seventeen hours.
+      Date.now = () => Date.UTC(2026, 11, 28, 12);
+      const late = await world('tol');
+      late.loyalty().setTreasury('yew', 1_000_000);
+      late.s.scripts.setSetting('system:artisan-festival', 'running', 'in season');
+      late.tick();
+      const lateRound = late.s.world.scriptData.get('artisan-festival')!.get('round') as {
+        done: boolean;
+        city: string | null;
+      };
+      assert.equal(lateRound.done, true, 'the round is over');
+      assert.equal(lateRound.city, null, 'no city begun');
+      assert.equal(late.loyalty().treasuryOf('yew'), 1_000_000, 'its treasury not spent');
+      // Four and a half days left: Yew begins, and has its days though the season ends.
+      Date.now = () => Date.UTC(2026, 11, 27, 12);
+      const w = await world('tol');
+      w.s.scripts.setSetting('system:artisan-festival', 'cityGold', 0);
+      w.s.scripts.setSetting('system:artisan-festival', 'running', 'in season');
+      w.tick();
+      assert.equal(w.af().status().round!.city, 'yew');
+      const kept = (): Record<string, unknown> =>
+        w.s.world.scriptData.get('artisan-festival')!.get('round') as Record<string, unknown>;
+      const set = (key: string, value: number): void =>
+        w.s.world.setScriptData('artisan-festival', 'round', { ...kept(), [key]: value });
+      // The season over (by the scheduler's clock), the city's festival still runs...
+      Date.now = () => Date.UTC(2027, 0, 1, 6);
+      w.tick();
+      assert.equal(w.af().status().round!.city, 'yew', 'still under way');
+      // ...and its gift bag stands after the three days, the raffle drawn.
+      set('festivalEnds', 0);
+      w.tick();
+      assert.equal(w.af().status().round!.claiming, true);
+      assert.ok(w.af().status().round!.bag);
+      // Its seventeen hours over: the festival ends, and no other city begins.
+      set('claimEnds', 0);
+      w.tick();
+      assert.equal(kept()['done'], true);
+      assert.equal(w.af().status().round!.city, null);
+    } finally {
+      Date.now = real;
+    }
+  });
+
   test('a world before Time of Legends has none', async () => {
     const w = await world('hs');
     assert.equal(w.s.world.services.get('artisan-festival'), undefined);

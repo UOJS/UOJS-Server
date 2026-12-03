@@ -69,6 +69,12 @@ export const QUIVERS: ReadonlyMap<string, QuiverKind> = new Map(
   ).map((kind) => [kind.key, kind]),
 );
 
+/** Which of the quivers a thing is, if it is one: made as one of them (`quiver`), or by its kind. */
+export function quiverKindOf(thing: Thing | undefined): QuiverKind | undefined {
+  const key = thing?.data['quiver'] ?? thing?.kind;
+  return typeof key === 'string' ? QUIVERS.get(key) : undefined;
+}
+
 /** The most a quiver holds, in stones, as any small container does not: fifty. */
 export const QUIVER_HOLDS = 50;
 

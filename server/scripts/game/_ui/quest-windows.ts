@@ -261,7 +261,7 @@ export type QuestPlace<T> = QuestMessage | Child<T>;
 export interface QuestLogPage<T = never> {
   /** What is to be done: in the box at 70, 130, 300 by 100. */
   message: QuestPlace<T>;
-  /** How far along it is: in the box at 70, 260, 270 by 100; the game's is "completed" (1049077) or "in progress" (1049078). */
+  /** How far along it is: in the box at 70, 260, 270 by 100; the game's is "This objective has been completed." (1049077) or "This objective has not yet been met." (1049078). */
   progress: QuestPlace<T>;
 }
 

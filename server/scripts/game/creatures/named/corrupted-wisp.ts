@@ -33,6 +33,8 @@ export default creature('corrupted wisp', {
   aggroRange: 0,
   // Red, as its evil overlord is.
   notoriety: 'murderer',
+  fame: 8000,
+  karma: -8000,
   sound: 466,
   gold: [800, 1000],
   loot: [...lootPack('filthy rich', 3)],

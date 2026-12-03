@@ -41,4 +41,5 @@ export default creature('abysmal horror', {
   ignoresYoungProtection: true,
   abilities: [castsSpells()],
   loot: [...lootPack('ultra rich', 2)],
+  since: 'aos',
 });

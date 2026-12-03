@@ -222,13 +222,16 @@ export function mobileStatus(
   return w.finish();
 }
 
-/** 0x11 in its short form: another mobile's name and health, with health scaled so real numbers are not given away. */
-export function mobileHealth(m: Mobile): Buffer {
+/**
+ * 0x11 in its short form: another mobile's name and health, with health scaled so real numbers are
+ * not given away. `renamable` lets the viewer type a new name on its health bar (a pet's master).
+ */
+export function mobileHealth(m: Mobile, renamable = false): Buffer {
   const w = new PacketWriter(0x11);
   w.u32(m.serial).ascii(m.name, 30);
   w.u16(Math.ceil((m.hits / Math.max(1, m.hitsMax)) * 25))
     .u16(25)
-    .u8(0)
+    .u8(renamable ? 1 : 0)
     .u8(0);
   return w.finish();
 }

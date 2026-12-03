@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * A saliva, from Mondain's Legacy on. Goes for people on sight.
@@ -35,6 +36,7 @@ export default creature('saliva', {
   sound: 402,
   sounds: { idle: 0x396, anger: 0x394, attack: 0x394, hurt: 0x397, death: 0x395 },
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 2),
     { item: 'salivas feather' },
     { item: 'pet parrot', chance: 0.1 },

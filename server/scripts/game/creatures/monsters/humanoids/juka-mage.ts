@@ -78,4 +78,6 @@ export default creature('juka mage', {
     { of: [{ item: REAGENTS }], times: [10, 20] },
   ],
   onThink: jukaMageThink,
+  // The juka and meer came with Lord Blackthorn's Revenge (2002): the scenario that heralded it, then the expansion.
+  since: 'lbr',
 });

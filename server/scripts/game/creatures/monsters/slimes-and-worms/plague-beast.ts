@@ -5,7 +5,8 @@ import { fromEra, poisonSpit } from '../../_monster-abilities.ts';
  * A plague beast. Goes for people on sight, sends back what is summoned against it.
  * No poison up to lethal harms it. From Samurai Empire
  * it spits poison at whoever strikes it (game/creatures/_monster-abilities.ts).
- * It carries one to three gems, and from Mondain's Legacy four in five a healthy gland.
+ * It carries one to three gems, and four in five a healthy gland, which a plague beast's
+ * dissection needs for its backup organ.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -38,6 +39,6 @@ export default creature('plague beast', {
   loot: [
     ...lootPack('filthy rich'),
     ...lootPack('gems', [1, 3]),
-    { item: 'plague beast gland', chance: 0.8, since: 'ml' },
+    { item: 'plague beast gland', chance: 0.8, since: 'lbr' },
   ],
 });

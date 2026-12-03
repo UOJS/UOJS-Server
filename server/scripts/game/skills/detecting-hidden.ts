@@ -1,5 +1,6 @@
 import { skill, type Being, type Spot } from '@uojs/server/scripting';
 import { between } from './_dice.ts';
+import { detectable, revealed } from './_detecting.ts';
 
 /**
  * Detecting Hidden: searching a spot for those who are hiding near it.
@@ -26,25 +27,13 @@ import { between } from './_dice.ts';
  */
 const SEARCH_RANGE = 12;
 
-/** Whether a searcher may find someone hidden at all: from High Seas, on Trammel's rules, a player only if fair game to them. */
-function detectable(by: Being, hidden: Being): boolean {
-  if (!by.engine.era.atLeast('hs') || !hidden.isPlayer || by.isStaff) return true;
-  const trammel = by.engine.maps().find((map) => map.id === hidden.map)?.trammelRules ?? false;
-  if (!trammel) return true;
-  return (
-    hidden.criminal ||
-    hidden.murderer ||
-    by.quarrels.aggressors.has(hidden.serial) ||
-    by.quarrels.aggressed.has(hidden.serial)
-  );
-}
-
 export default skill('Detecting Hidden', {
   use(by) {
+    by.tellCliloc(500819); // Where will you search?
     by.pickThen((picked) => {
       const at = picked?.being ?? picked?.spot;
       if (!at) return;
-      if (by.dead || by.distanceTo(at) > SEARCH_RANGE) return by.tell('That is too far away.');
+      if (by.dead || by.distanceTo(at) > SEARCH_RANGE) return by.tellCliloc(500446); // That is too far away.
       const points = by.skill('Detecting Hidden');
       let range = Math.max(2, Math.floor(points / 10));
       if (!by.checkSkill('Detecting Hidden', points / 100)) range = Math.floor(range / 2);
@@ -74,7 +63,7 @@ export default skill('Detecting Hidden', {
           by.engine.service<{ shadow(who: Being): number }>('mastery-abilities')?.shadow(hidden) ??
           0;
         if (shadow > 0 && Math.random() <= shadow) continue;
-        hidden.reveal('You have been revealed!');
+        revealed(hidden);
         found++;
       }
       // A faction member may find another faction's traps there (game/features/factions/).
@@ -109,8 +98,8 @@ export default skill('Detecting Hidden', {
           by.engine
             .service<{ reveal(by: Being, at: Spot, range: number): number }>(name)
             ?.reveal(by, at, range) ?? 0;
-      if (found === 0) by.tell('You can see nothing hidden there.');
-    }, 'Where will you search?');
+      if (found === 0) by.tellCliloc(500817); // You can see nothing hidden there.
+    });
     return 10;
   },
 });

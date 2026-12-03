@@ -201,8 +201,12 @@ export const STORE_ADDONS: readonly AddonType[] = [
   },
 ];
 
-/** What is water to draw from among them, and what is a fire: the wash basin's basin, the metal tub; the wood stove. */
-export const STORE_WATER = [41645, 41652, 0xa4e0, 0xa4e2];
+/**
+ * What is water to draw from among them, and what is a fire: the metal tub; the wood stove. The wash basin is
+ * water only while it holds some, and its full looks (41647, 41654) are among crafting's own; empty (41645, 41652)
+ * it is not.
+ */
+export const STORE_WATER = [0xa4e0, 0xa4e2];
 export const STORE_HEAT = [0xa2a8, 0xa2a4];
 
 /** The sets: each a container of its pieces, as the store sent them. */

@@ -111,6 +111,42 @@ export default system(
 
     // ---- stats ----------------------------------------------------------------
 
+    /**
+     * What lowers stats apart from the curse spells, by its name (a bard's
+     * discord before Age of Shadows): it stands beside a curse rather than
+     * in its place, so a curse neither replaces it nor is weakened by it, and
+     * lifting curses leaves it. It is held in the same lowered slot, which is
+     * the curses' share plus these.
+     */
+    const lowerings = new Map<number, Map<string, Partial<Record<Stat, number>>>>();
+    const loweredBy = (who: Being, stat: Stat): number => {
+      let sum = 0;
+      for (const offsets of lowerings.get(who.serial)?.values() ?? []) sum += offsets[stat] ?? 0;
+      return sum;
+    };
+    /** The curse spells' own share of how far a stat is lowered (a negative number). */
+    const cursedBy = (who: Being, stat: Stat): number =>
+      who.statMod(stat, 'curse') - loweredBy(who, stat);
+
+    /** Lowers someone's stats under a name, beside any curse, or with no offsets lifts what that name lowered. */
+    function lower(
+      who: Being,
+      name: string,
+      offsets: Readonly<Partial<Record<Stat, number>>> | undefined,
+    ): void {
+      const spells = Object.fromEntries(STATS.map((stat) => [stat, cursedBy(who, stat)]));
+      let mine = lowerings.get(who.serial);
+      if (offsets) {
+        if (!mine) lowerings.set(who.serial, (mine = new Map()));
+        mine.set(name, { ...offsets });
+      } else {
+        mine?.delete(name);
+        if (mine?.size === 0) lowerings.delete(who.serial);
+      }
+      for (const stat of STATS) who.setStatMod(stat, 'curse', spells[stat]! + loweredBy(who, stat));
+      if (!who.gone) who.recomputeStats();
+    }
+
     function setMod(
       who: Being,
       stat: Stat,
@@ -118,9 +154,10 @@ export default system(
       offset: number,
       seconds: number,
     ): void {
-      who.setStatMod(stat, kind, offset);
+      const beside = (): number => (kind === 'curse' ? loweredBy(who, stat) : 0);
+      who.setStatMod(stat, kind, offset + beside());
       later(who, `${stat}:${kind}`, seconds, () => {
-        who.setStatMod(stat, kind, 0);
+        who.setStatMod(stat, kind, beside());
         if (!who.gone) who.recomputeStats();
       });
     }
@@ -156,10 +193,9 @@ export default system(
     ): boolean {
       const by = (stat: Stat): number =>
         typeof offsets === 'number' ? offsets : (offsets[stat] ?? 0);
-      if (stats.every((stat) => by(stat) <= 0 || -who.statMod(stat, 'curse') > by(stat)))
-        return false;
+      if (stats.every((stat) => by(stat) <= 0 || -cursedBy(who, stat) > by(stat))) return false;
       for (const stat of stats)
-        if (by(stat) > 0 && by(stat) >= -who.statMod(stat, 'curse'))
+        if (by(stat) > 0 && by(stat) >= -cursedBy(who, stat))
           setMod(who, stat, 'curse', -by(stat), seconds);
       who.recomputeStats();
       return true;
@@ -169,8 +205,9 @@ export default system(
     function liftCurses(who: Being): boolean {
       let cursed = false;
       for (const stat of STATS) {
-        if (who.statMod(stat, 'curse') === 0) continue;
-        who.setStatMod(stat, 'curse', 0);
+        if (cursedBy(who, stat) === 0) continue;
+        callOff(who, `${stat}:curse`);
+        who.setStatMod(stat, 'curse', loweredBy(who, stat));
         cursed = true;
       }
       if (cursed) who.recomputeStats();
@@ -422,6 +459,7 @@ export default system(
       for (const stop of running.get(who.serial)?.values() ?? []) stop();
       running.delete(who.serial);
       poisonings.delete(who.serial);
+      lowerings.delete(who.serial);
       const wasPoisoned = who.poisonLevel !== undefined;
       const wasHeld = who.paralyzed;
       for (const stat of STATS) {
@@ -468,6 +506,7 @@ export default system(
       bless,
       curse,
       liftCurses,
+      lower,
       paralyze,
       free,
       poison,

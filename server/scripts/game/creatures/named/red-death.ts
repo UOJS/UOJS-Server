@@ -1,4 +1,5 @@
 import { creature, fireBreath, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Red Death, from Mondain's Legacy on. Fights only when it is attacked, breathes fire, and stands its ground however hurt.
@@ -30,6 +31,7 @@ export default creature('red death', {
   sound: 451,
   abilities: [fireBreath()],
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 3),
     ...lootPack('medium scrolls', 2),
     ...lootPack('high scrolls', 2),

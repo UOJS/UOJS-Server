@@ -122,8 +122,10 @@ import {
  *   claims it; anyone of another side stepping on it puts the flames out.
  * - The sigil: hidden at one of the city's spots one to three minutes in,
  *   and a minute after one is handed in. A member finds it by Detecting
- *   Hidden (their skill is their chance), or passes within four tiles of it
- *   with 80 or more (a chance of their skill in three hundred at each step).
+ *   Hidden (their skill is their chance); passing within four tiles of it
+ *   with 80 or more, from High Seas' Detecting Hidden in passing (a chance
+ *   of their skill in three hundred), they sense something hidden near, and
+ *   it stays hidden.
  *   It is taken only by Stealing, at 100 or more (1005225 otherwise), and
  *   taken thus from whoever carries it; the Priests of Vice and of Virtue
  *   come to the city as it is first taken. Its carrier may not leave the
@@ -153,8 +155,9 @@ import {
  * What the items do is `features/vice-vs-virtue/items.ts`'s to say, and is done here: the
  * potions (anti paralysis, supernova, stat loss removal, greater stamina),
  * the traps (laid in a battle's city, twenty at most, proximity or tripwire,
- * seen by their layer's side, found by Detecting Hidden, disarmed by Remove
- * Trap), the turrets (ten at most, twenty shots), the mana spike, the steeds
+ * seen by their layer's side, found by Detecting Hidden, noticed in passing
+ * by an enemy of 80 or more within six tiles ("[trapped]", a chance of their
+ * skill in six hundred), disarmed by Remove Trap), the turrets (ten at most, twenty shots), the mana spike, the steeds
  * (bonded, their battle readiness kept by the Essence of Courage).
  *
  * What is done differently: occupation is by who is in the city now, not by
@@ -1062,7 +1065,12 @@ export default system(
       });
     });
 
-    const inSkillLoss = new Set<number>();
+    /** Who is under skill loss, by serial, until when by the game's clock: kept, that a restart or a reload neither ends it early nor leaves it on. */
+    const skillLosses = (): Record<string, number> =>
+      store.get<Record<string, number>>('skillLoss') ?? {};
+    const inSkillLoss = {
+      has: (serial: number): boolean => (skillLosses()[String(serial)] ?? 0) > engine.now(),
+    };
     /** A third of every skill taken: laid afresh, on what they have without it. */
     function loseSkills(who: Being): void {
       for (const name of engine.skillNames()) who.setSkillMod(`vvv loss: ${name}`, name, undefined);
@@ -1073,22 +1081,47 @@ export default system(
     }
     function skillLoss(who: Being): void {
       if (inSkillLoss.has(who.serial)) return;
-      inSkillLoss.add(who.serial);
+      store.set('skillLoss', {
+        ...skillLosses(),
+        [String(who.serial)]: engine.now() + SKILL_LOSS_SECONDS,
+      });
       loseSkills(who);
-      after(SKILL_LOSS_SECONDS, () => clearSkillLoss(who.serial));
+      engine.later(SKILL_LOSS_SECONDS, () => endSkillLosses());
     }
-    // Skill loss is not shed by leaving the game and coming back.
+    // Skill loss is not shed by leaving the game and coming back; one whose time ran out meanwhile is let go.
     onLogin((who) => {
       if (inSkillLoss.has(who.serial)) loseSkills(who);
+      else clearSkillLoss(who.serial);
     });
     function clearSkillLoss(serial: number): boolean {
-      if (!inSkillLoss.delete(serial)) return false;
+      const all = skillLosses();
+      const was = (all[String(serial)] ?? 0) > engine.now();
+      if (all[String(serial)] !== undefined) {
+        const { [String(serial)]: _gone, ...rest } = all;
+        void _gone;
+        store.set('skillLoss', rest);
+      }
       const now = shard.being(serial);
       if (now)
         for (const name of engine.skillNames())
           now.setSkillMod(`vvv loss: ${name}`, name, undefined);
-      return true;
+      return was;
     }
+    /** Those whose time is up let go: the loss taken off those in the game now, and off the rest as they come back. */
+    function endSkillLosses(): void {
+      const now = engine.now();
+      for (const [serial, until] of Object.entries(skillLosses()))
+        if (until <= now) clearSkillLoss(Number(serial));
+    }
+    // As the scripts are read: the loss laid again on those in the game who are still under it (a restart lost
+    // it, a reload kept it), and taken from those whose time ran out while no timer was left to end it.
+    for (const serial of Object.keys(skillLosses())) {
+      const who = shard.being(Number(serial));
+      if (!who) continue;
+      if (inSkillLoss.has(who.serial)) loseSkills(who);
+      else clearSkillLoss(who.serial);
+    }
+    every(10, endSkillLosses);
 
     // ---- the battles -----------------------------------------------------------------
 
@@ -1672,6 +1705,15 @@ export default system(
       if (!sigil || !sigil.holder?.is(who)) return;
       sigil.place({ map: who.map, x: who.x, y: who.y, z: who.z });
     }
+    /** The sigil carried by nobody in the world (one held over a shutdown, its carrier not back) goes home, to be taken again. */
+    function sigilAstray(): void {
+      const sigil = sigilThing();
+      if (!sigil || sigil.spot) return;
+      const holder = sigil.holder;
+      if (!holder || !shard.being(holder.serial)) sendSigilHome();
+    }
+    after(0, sigilAstray);
+    every(10, sigilAstray);
     onLogout((who) => {
       const sigil = sigilThing();
       if (sigil && sigil.holder?.serial === who.serial) sendSigilHome();
@@ -1792,33 +1834,53 @@ export default system(
     }
     const showSigil = (sigil: Thing): void => sigil.setHidden(false);
 
-    onArrive((who) => {
-      if (!who.isPlayer || who.map !== FACET) return;
+    /**
+     * Detecting Hidden in passing (`skills/passive-detection.ts`, at most once in two seconds, from
+     * High Seas): a walker of 80 or more may sense the hidden sigil within four tiles, a roll out of
+     * three hundred against their skill; sensed, they are told something is hidden near, and it
+     * stays hidden. An enemy trap within six may be noticed, out of six hundred: "[trapped]" over it
+     * for the walker alone, and it shows (hidden traps are not drawn at all here, so it is shown for
+     * the words to stand over it).
+     */
+    function sense(who: Being, range: number): boolean {
       const b = battle();
-      if (!b || !isCombatant(who)) return;
+      if (!b || who.map !== FACET || !isVvV(who) || !isCombatant(who)) return false;
       const skill = who.skill('Detecting Hidden');
-      // The sigil found by one passing near it.
+      if (skill < 80) return false;
+      let sensed = false;
       const sigil = sigilThing();
       if (
         sigil &&
         sigil.hidden &&
         !sigil.holder &&
-        isVvV(who) &&
-        skill >= 80 &&
         sigil.spot &&
-        who.distanceTo({ map: FACET, ...sigil.spot }) <= 4 &&
+        who.distanceTo({ map: FACET, ...sigil.spot }) <= Math.min(range, 4) &&
         random(300) < skill
       )
-        showSigil(sigil);
+        sensed = true;
+      for (const serial of [...b.traps]) {
+        const trap = shard.thing(serial);
+        const spot = trap?.spot;
+        if (!trap || !spot || !trap.hidden || !trapFoe(trap, who)) continue;
+        if (who.distanceTo({ map: FACET, ...spot }) > Math.min(range, 6)) continue;
+        if (random(600) < skill) {
+          showTrap(trap);
+          who.tellCliloc(500813, trap, { hue: 0x21 }); // [trapped]
+        }
+      }
+      return sensed;
+    }
+
+    // A trap goes off for an enemy who comes near (proximity) or steps on it (tripwire).
+    onArrive((who) => {
+      if (!who.isPlayer || who.map !== FACET) return;
+      const b = battle();
+      if (!b || !isCombatant(who)) return;
       for (const serial of [...b.traps]) {
         const trap = shard.thing(serial);
         const spot = trap?.spot;
         if (!trap || !spot || !trapFoe(trap, who)) continue;
         const distance = who.distanceTo({ map: FACET, ...spot });
-        if (trap.hidden && isVvV(who) && skill >= 80 && distance <= 6 && random(600) < skill) {
-          showTrap(trap);
-          trap.sayCliloc(500813, undefined, 0x21); // [trapped]
-        }
         const proximity = trap.data['deploy'] !== 'tripwire';
         if ((proximity && distance <= 3) || (!proximity && distance === 0)) detonate(trap, who);
       }
@@ -2814,6 +2876,7 @@ export default system(
       showLeaderboard,
       stealSigil,
       reveal,
+      sense,
       disarmTrap,
       /** Begins a battle now, in a city by its key or one at random: the city's name, or nothing. */
       begin: (city?: string) => {

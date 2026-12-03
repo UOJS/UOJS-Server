@@ -202,6 +202,14 @@ const GHOST_BODIES: ReadonlySet<number> = new Set([402, 403, 607, 608, 694, 695]
 const TOOLTIPS_A_REQUEST = 15;
 /** How far a client keeps objects, in tiles; ClassicUO allows up to 24. */
 const VIEW_RANGE = 24;
+/**
+ * The server makes a player wait half a second between uses (0x06), lifts (0x07) and, from
+ * Stygian Abyss, war-mode changes (0x72), refusing one that comes too soon. Like a player who
+ * waits for the hand to be free, the client holds such a packet (and everything after it, to keep
+ * the order) until the half second has passed, with a little to spare for the trip.
+ */
+const PACED: ReadonlySet<number> = new Set([0x06, 0x07, 0x72]);
+const ACTION_SPACING_MS = 550;
 
 /** The server refused the login (packet 0x82). */
 export class LoginRejectedError extends Error {
@@ -383,10 +391,16 @@ export class UoClient {
   private readonly timeoutMs: number;
   private readonly clock: Clock;
   private stream: PacketStream | undefined;
+  /** When the next use, lift or war-mode change may go (see `PACED`), and what waits behind it. */
+  private actionReadyAt = 0;
+  private outbox: Buffer[] = [];
+  private outboxTimer: NodeJS.Timeout | undefined;
   private loggingIn = false;
   private closedError: Error | undefined;
   private closed = false;
   private rejection: number | undefined;
+  /** The client's popup message the server last sent (0x53), by its number: 5 is another character of the account still in the world. */
+  popup: number | undefined;
   /** Why the server last refused to delete a character (packet 0x85), if it did. */
   deleteRefusal: number | undefined;
   private relay: { host: string; port: number; key: number } | undefined;
@@ -493,16 +507,25 @@ export class UoClient {
 
   /** Creates a character in the first free slot and enters the world with it. */
   async createCharacter(character: out.NewCharacter): Promise<void> {
+    this.popup = undefined;
     this.send(out.createCharacter(character, this.version));
-    await this.until(() => this.inWorld, 'entering the world');
+    await this.enteredOrRefused();
   }
 
   /** Enters the world with the character in a slot. */
   async playCharacter(slot: number): Promise<void> {
     const name = this.characters[slot];
     if (!name) throw new Error(`no character in slot ${slot}`);
+    this.popup = undefined;
     this.send(out.playCharacter(slot, name));
-    await this.until(() => this.inWorld, 'entering the world');
+    await this.enteredOrRefused();
+  }
+
+  /** Waits to enter the world; fails if the server answers with one of the client's popups (0x53) instead. */
+  private async enteredOrRefused(): Promise<void> {
+    await this.until(() => this.inWorld || this.popup !== undefined, 'entering the world');
+    if (!this.inWorld && this.popup !== undefined)
+      throw new Error(`the server refused to enter the world (popup ${this.popup})`);
   }
 
   /**
@@ -1115,7 +1138,45 @@ export class UoClient {
 
   /** Sends raw bytes, for tests that need to send something a real client would not. */
   send(packet: Buffer): void {
+    if (
+      this.outbox.length === 0 &&
+      !(PACED.has(packet[0] ?? -1) && Date.now() < this.actionReadyAt)
+    ) {
+      this.transmit(packet);
+      return;
+    }
+    this.outbox.push(packet);
+    this.flushOutbox();
+  }
+
+  /** Sends what waits, in order, until a paced packet must wait for the action clock. */
+  private flushOutbox(): void {
+    if (this.outboxTimer) return;
+    while (this.outbox.length > 0) {
+      const next = this.outbox[0] as Buffer;
+      const wait = PACED.has(next[0] ?? -1) ? this.actionReadyAt - Date.now() : 0;
+      if (wait > 0) {
+        this.outboxTimer = setTimeout(() => {
+          this.outboxTimer = undefined;
+          this.flushOutbox();
+        }, wait);
+        return;
+      }
+      this.outbox.shift();
+      this.transmit(next);
+    }
+  }
+
+  private transmit(packet: Buffer): void {
+    if (PACED.has(packet[0] ?? -1)) this.actionReadyAt = Date.now() + ACTION_SPACING_MS;
     this.stream?.send(packet);
+  }
+
+  private dropOutbox(): void {
+    clearTimeout(this.outboxTimer);
+    this.outboxTimer = undefined;
+    this.outbox = [];
+    this.actionReadyAt = 0;
   }
 
   /**
@@ -1152,6 +1213,7 @@ export class UoClient {
 
   disconnect(): void {
     this.walker.stop();
+    this.dropOutbox();
     this.stream?.close();
   }
 
@@ -1177,6 +1239,7 @@ export class UoClient {
       events,
       this.timeoutMs,
     );
+    this.dropOutbox();
     this.stream = stream;
     this.closed = false;
     this.closedError = undefined;
@@ -1230,6 +1293,7 @@ export class UoClient {
 
     // Login
     on(0x82, (r) => (this.rejection = r.u8()));
+    on(0x53, (r) => (this.popup = r.u8()));
     on(0x85, (r) => (this.deleteRefusal = r.u8()));
     on(0xa8, (r) => {
       r.skip(1);

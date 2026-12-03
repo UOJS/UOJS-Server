@@ -45,15 +45,17 @@ export const FIZZLES = 'The spell fizzles.'; // 502632
 /**
  * Why a necromancer's or an arcanist's form may not be taken now, in the
  * order the game asks: a sigil, Polymorph, a disguise kit, Animal Form; under
- * Incognito it fizzles (`FIZZLES`). Another such form does not stand in the
- * way: it is undone as the new one is taken.
+ * Incognito it fizzles (`FIZZLES`). Not while flying, but for a form that
+ * allows it (`whileFlying`: Vampiric Embrace). Another such form does not
+ * stand in the way: it is undone as the new one is taken.
  */
-export function transformationProblem(who: Being): string | undefined {
+export function transformationProblem(who: Being, whileFlying = false): string | undefined {
   const g = guisesOf(who);
   if (g.sigil) return "You can't do that while carrying the sigil."; // 1061632
   if (g.disguise === 'polymorph') return "You can't do that while polymorphed."; // 1061628
   if (g.disguise === 'kit') return "You can't do that while disguised."; // 1061631
   if (g.animal) return 'You cannot cast that spell in this form.'; // 1061091
+  if (who.flying && !whileFlying) return 'You are flying.'; // 1112567
   if (g.disguise === 'incognito') return FIZZLES;
   return undefined;
 }

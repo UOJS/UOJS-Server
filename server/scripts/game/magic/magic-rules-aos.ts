@@ -47,6 +47,10 @@ export default system(
     const fixed = (who: Being, skill: string): number => Math.floor(who.skill(skill) * 10);
     /** Scales a whole number by a whole percentage, as AOS's sums do. */
     const scale = (input: number, percent: number): number => Math.trunc((input * percent) / 100);
+    /** Resisting Spells as a spell meets it: less what an Evil Omen takes off it (game/magic/necromancy.ts). */
+    const resistSkill = (who: Being): number =>
+      who.skill('Resisting Spells') -
+      (use<{ resistMalus(who: Being): number }>('necromancy')?.resistMalus(who) ?? 0);
     /** Who has had mana drained and not yet had it back: a second drain on them finds none. */
     const drained = new Set<number>();
     const foes = () =>
@@ -64,7 +68,9 @@ export default system(
         const names = [book.data['slayer'], book.data['slayer2']].filter(
           (name): name is string => typeof name === 'string',
         );
-        const hit = names.find((name) => !target.isPlayer && slays(name, bare));
+        const hit = names.find(
+          (name) => !target.isPlayer && slays(name, bare, (era) => engine.era.atLeast(era)),
+        );
         if (hit) {
           engine.glow(target, 0x37b9, 10, 5, 0);
           scalar = slayerMultiplier(hit, (era) => engine.era.atLeast(era));
@@ -87,7 +93,8 @@ export default system(
       // A slayer's enemies answer it twice as hard (the Eodon Tribe's half as hard again).
       const answered = theirs.find(
         (name): name is string =>
-          typeof name === 'string' && opposes(name, caster.kind.replace(/ /g, '')),
+          typeof name === 'string' &&
+          opposes(name, caster.kind.replace(/ /g, ''), (era) => engine.era.atLeast(era)),
       );
       return answered ? 1 + opposedBonus(answered) / 100 : 1;
     }
@@ -149,7 +156,7 @@ export default system(
         if (curse) target.checkSkill('Resisting Spells', target.skill('Resisting Spells') / 120);
         const percent = Math.max(
           0,
-          (curse ? 8 + evaluation - fixed(target, 'Resisting Spells') / 100 : 1 + evaluation) *
+          (curse ? 8 + evaluation - Math.floor(resistSkill(target) * 10) / 100 : 1 + evaluation) *
             0.01,
         );
         return {
@@ -184,9 +191,7 @@ export default system(
       },
 
       drain(caster, target, toCaster) {
-        const won = Math.trunc(
-          caster.skill('Evaluating Intelligence') - target.skill('Resisting Spells'),
-        );
+        const won = Math.trunc(caster.skill('Evaluating Intelligence') - resistSkill(target));
         if (toCaster) {
           // Mana Vampire: what Evaluating Intelligence wins, half of it from a creature, and no more than the caster can hold.
           let taken = target.isPlayer ? won : Math.trunc(won / 2);

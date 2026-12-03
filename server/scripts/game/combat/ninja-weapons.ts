@@ -212,7 +212,13 @@ export default system(
     function shoot(by: Being, target: Being, weapon: Thing, kind: NinjaWeapon): void {
       if (target.is(by) || target.dead || !canShoot(by, weapon, kind)) return;
       if (engine.forbidden('harm', by, target) !== undefined) return;
-      if (kind.minRange > 0 && by.distanceTo(target) < kind.minRange) return by.tellCliloc(1063303); // Your target is too close!
+      // As far as the weapon reaches and no farther, and only at what can be seen.
+      if (target.map !== by.map || by.distanceTo(target) > kind.maxRange)
+        return by.tellCliloc(500446); // That is too far away.
+      if (!by.lineTo(target)) return by.tellCliloc(500237); // Target cannot be seen.
+      // Within its least reach (two tiles for a belt) is too close.
+      if (kind.minRange > 0 && by.distanceTo(target) <= kind.minRange)
+        return by.tellCliloc(1063303); // Your target is too close!
       by.data['ninjaWeaponReadyAt'] = engine.now() + 2.5;
       by.face(directionTo(by, target));
       by.reveal();
@@ -276,7 +282,7 @@ export default system(
           return (
             kind !== undefined &&
             usesOf(thing) > 0 &&
-            apart >= kind.minRange &&
+            (kind.minRange === 0 || apart > kind.minRange) &&
             apart <= kind.maxRange
           );
         });

@@ -188,7 +188,18 @@ function raiseRocks(self: Creature): void {
 }
 
 function throwEggs(self: Creature): void {
-  const spawned = (self.data['eggSpawn'] as number[] | undefined) ?? [];
+  // Only those of her brood still living are kept: what is gone (or was gone at a restart, being passing) is let go.
+  const kinds = new Set(EGG_KINDS.map((kind) => kind.replaceAll(' ', '')));
+  const living = new Set(
+    self.engine
+      .creaturesOfKind((kind) => kinds.has(kind.replaceAll(' ', '')))
+      .filter((one) => !one.dead)
+      .map((one) => one.serial),
+  );
+  const spawned = ((self.data['eggSpawn'] as number[] | undefined) ?? []).filter((serial) =>
+    living.has(serial),
+  );
+  self.data['eggSpawn'] = spawned;
   let delay = 0;
   for (const [ox, oy] of DIRECTIONS) {
     const x = self.x + 27 * ox,
@@ -285,7 +296,8 @@ const queen = creature('myrmidex queen', {
     const spawned = (self.data['eggSpawn'] as number[] | undefined) ?? [];
     const engine = self.engine;
     engine.later(30, () => {
-      for (const one of engine.creatures())
+      const kinds = new Set(EGG_KINDS.map((kind) => kind.replaceAll(' ', '')));
+      for (const one of engine.creaturesOfKind((kind) => kinds.has(kind.replaceAll(' ', ''))))
         if (spawned.includes(one.serial) && !one.dead) one.slay();
     });
   },

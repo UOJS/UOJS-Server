@@ -7,7 +7,8 @@ import { webbing } from '../_stygian-creatures.ts';
  * Its body yields 1 meat. She webs those about her (game/creatures/_stygian-creatures.ts), and her lair keeps her
  * (game/features/underworld/index.ts): its three stone ruins, made hot together, bring the roof down on her.
  * Her body may hold an untranslated ancient tome (one time in two) and a tattered ancient scroll
- * (one in ten), for Axem's quests; one on "Green with Envy" is given one of her eyes.
+ * (one in ten), for Axem's quests; one on "Green with Envy" is given one of her eyes. One time in ten
+ * she leaves a lucky coin.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -48,6 +49,7 @@ export default creature('navrey', {
     ...lootPack('super boss', 3),
     { item: 'untranslated ancient tome', chance: 0.5 },
     { item: 'tattered ancient scroll', chance: 0.1 },
+    { item: 'lucky coin', chance: 0.1 },
   ],
   // Her artifacts (one time in forty) and a scroll of transcendence (one in ten): game/creatures/sa-bosses.ts.
   onDeath(self, _killer, corpse) {

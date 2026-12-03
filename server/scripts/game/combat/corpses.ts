@@ -72,18 +72,41 @@ export default system(
     });
 
     /** Sets the corpse's next change. A negative delay means it is already overdue by that much, as after a restart. */
-    const arm = (corpse: Thing, seconds: number): void =>
-      void after(Math.max(0, seconds), () => due(corpse, Math.max(0, -seconds)));
+    const arm = (corpse: Thing, seconds: number): void => {
+      // Only the last clock set for a corpse counts: bones made early leave the flesh's clock with nothing to do.
+      const clock = Symbol();
+      armed.set(corpse.serial, clock);
+      after(Math.max(0, seconds), () => {
+        if (armed.get(corpse.serial) !== clock) return;
+        armed.delete(corpse.serial);
+        due(corpse, Math.max(0, -seconds));
+      });
+    };
+    /** The clock that counts for each corpse, by its serial. */
+    const armed = new Map<number, symbol>();
+
+    /** Where a corpse keeps the time of day it became bones (milliseconds since 1970), so the bones' own time runs from then. */
+    const BONES_AT = 'bones at';
+    /** Seconds until a corpse's bones are due to go: from when it became bones, or from when it would have as flesh. */
+    function bonesLeft(corpse: Thing, died: number): number {
+      const at = corpse.data[BONES_AT];
+      const from = typeof at === 'number' ? at : died + mine.corpseMinutes * 60_000;
+      return (from - Date.now()) / 1000 + mine.bonesMinutes * 60;
+    }
+    /** Turns a corpse to bones now, and starts the bones' own time. `late` is how long it was overdue as flesh, which is spent as bones. */
+    function toBones(corpse: Thing, late = 0): void {
+      engine.turnToBones(corpse, FIRST_BONES + Math.floor(Math.random() * BONES_KINDS));
+      corpse.set(BONES_AT, Date.now() - late * 1000);
+      arm(corpse, mine.bonesMinutes * 60 - late);
+    }
 
     /** A corpse's time is up: flesh becomes bones, and bones are gone with whatever nobody came back for. */
     function due(corpse: Thing, late: number): void {
       const kept = engine.corpseOf(corpse);
       // Looted clean and deleted by staff, or cleared: there is nothing left to do.
       if (!kept || !corpse.exists || !corpse.spot) return;
-      if (kept.bones) return corpse.remove();
-      engine.turnToBones(corpse, FIRST_BONES + Math.floor(Math.random() * BONES_KINDS));
-      // Time it was overdue as flesh has already been spent as bones.
-      arm(corpse, mine.bonesMinutes * 60 - late);
+      if (!kept.bones) return toBones(corpse, late);
+      corpse.remove();
     }
 
     const cursed = (thing: Thing): boolean => thing.data['cursed'] === true;
@@ -97,6 +120,9 @@ export default system(
       // The young keep all they carry: what they wore goes into their pack (game/social/young.ts).
       const young = use<{ isYoung(who: Being): boolean }>('young')?.isYoung(victim) === true;
       if (!victim.isStaff) {
+        // What is insured or blessed in a bag in the pack, however deep, comes out onto the pack
+        // first, so the bag goes to the body without it (game/economy/insurance.ts).
+        use<{ gather(victim: Being): void }>('insurance')?.gather(victim);
         for (const { thing, layer } of victim.worn()) {
           if (
             layer === layers.hair ||
@@ -212,8 +238,8 @@ export default system(
       if (!left) {
         owner.sound(SOUND_GATHER);
         owner.tellCliloc(GATHERED_ALL);
-        if (!kept.bones)
-          engine.turnToBones(corpse, FIRST_BONES + Math.floor(Math.random() * BONES_KINDS));
+        // The bones lie their full time from now, with anything still among them.
+        if (!kept.bones) toBones(corpse);
       } else owner.tellCliloc(GATHERED_SOME);
       owner.refreshStatus();
       return true;
@@ -262,7 +288,11 @@ export default system(
       }));
       const top = Math.max(...rights.map((one) => one.harm));
       const hits = victim.hitsMax;
-      const least = Math.trunc(top / (hits >= 3000 ? 16 : hits >= 1000 ? 8 : hits >= 200 ? 4 : 2));
+      // From Stygian Abyss a share is earned by 6% of the most harm anyone did; before it, by a
+      // part of the most that is the smaller the stronger the creature.
+      const least = engine.era.atLeast('sa')
+        ? Math.trunc(top * 0.06)
+        : Math.trunc(top / (hits >= 3000 ? 16 : hits >= 1000 ? 8 : hits >= 200 ? 4 : 2));
       return rights.filter((one) => one.harm >= least).map((one) => one.serial);
     }
 
@@ -422,9 +452,9 @@ export default system(
       if (kept)
         arm(
           corpse,
-          (kept.died - Date.now()) / 1000 +
-            mine.corpseMinutes * 60 +
-            (kept.bones ? mine.bonesMinutes * 60 : 0),
+          kept.bones
+            ? bonesLeft(corpse, kept.died)
+            : (kept.died - Date.now()) / 1000 + mine.corpseMinutes * 60,
         );
     }
 

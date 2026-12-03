@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Lady Marai, from Mondain's Legacy on. Goes for people on sight.
@@ -33,6 +34,7 @@ export default creature('lady marai', {
   aggroRange: 10,
   sound: 451,
   loot: [
+    arcanistScrolls(0, 1),
     ...lootPack('ultra rich', 3),
     { item: 'disintegrating thesis notes', chance: 0.15 },
     { item: 'pet parrot', chance: 0.1 },

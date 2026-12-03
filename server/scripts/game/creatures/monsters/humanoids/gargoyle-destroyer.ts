@@ -1,9 +1,18 @@
-import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { creature, castsSpells, lootPack, type Being, type Creature } from '@uojs/server/scripting';
+import { harm } from '../../_tokuno-creatures.ts';
+
+/** Struck by a spell, or shot by an archer, four times in ten it throws a hatchet back: 50, all physical. */
+function throwHatchet(self: Creature, at: Being): void {
+  if (at.dead || at.gone || Math.random() >= 0.4) return;
+  self.shoot(at, 0x0f43, { speed: 10 });
+  harm(self, at, 50, { physical: 100 });
+}
 
 /**
  * Gargoyle Destroyer. Goes for people on sight, casts spells.
  * Its body yields 1 meat.
  * One in five carries a gargoyle's pickaxe.
+ * Struck by a spell, or shot by an archer, it may throw a hatchet back.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -47,4 +56,10 @@ export default creature('gargoyle destroyer', {
     ...lootPack('gems', 2),
     { item: "gargoyle's pickaxe", chance: 0.2 },
   ],
+  onOrder(self, what, about) {
+    if (!about) return;
+    if (what === 'damaged by spell' || (what === 'got melee attack' && about.weapon.ranged))
+      throwHatchet(self, about);
+  },
+  since: 'td',
 });

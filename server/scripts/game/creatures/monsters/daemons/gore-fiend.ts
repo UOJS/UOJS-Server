@@ -31,4 +31,5 @@ export default creature('gore fiend', {
   sound: 224,
   sounds: { death: 0x4c2 },
   loot: [...lootPack('average')],
+  since: 'aos',
 });

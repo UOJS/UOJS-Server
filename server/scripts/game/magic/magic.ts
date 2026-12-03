@@ -305,6 +305,8 @@ const DUNGEON_TRAVEL = [
   'shadowguard',
   // Endless Journey's camp before Khaldun: no magic into it, out of it or about it (game/features/treasures-of-khaldun/index.ts).
   'treasures-of-khaldun',
+  // A raised champion spawn: no recall or gate into it, none out of it, and no rune marked in it (game/features/champion-spawns/index.ts).
+  'champion-spawns',
 ] as const;
 
 /** What the necromancy and chivalry systems offer, as far as casting asks them. */
@@ -320,6 +322,7 @@ interface Necromancy {
   castProblem(caster: Being, spell: string, school?: string): string | undefined;
   castWith(caster: Being, reagents: readonly number[]): void;
   formOf(who: Being): string | undefined;
+  resistMalus(who: Being): number;
 }
 interface Chivalry {
   tithingOf(who: Being): number;
@@ -481,14 +484,17 @@ export default system(
     };
     /** From Stygian Abyss on, a mana phasing orb's phase: the caster's next uses of mana are free (game/features/treasure-maps/artifacts.ts). */
     const phasing = (): ManaPhase | undefined => use<ManaPhase>('treasure-artifacts');
-    /** What a spell costs this caster: its mana, made dearer by Mind Rot and cheaper by Lower Mana Cost, as the era has it; none in a mana phase. */
+    /** What a spell costs this caster: its mana, made dearer by Mind Rot and Purge Magic's curse and cheaper by Lower Mana Cost, as the era has it; none in a mana phase. */
     const costOf = (caster: Being, spell: SpellInfo): number =>
       phasing()?.phased(caster)
         ? 0
         : rules().manaCost(
             caster,
             manaFor(spell, caster),
-            use<Necromancy>('necromancy')?.manaScalar(caster) ?? 1,
+            (use<Necromancy>('necromancy')?.manaScalar(caster) ?? 1) +
+              (use<{ purgeCursed?(who: Being): boolean }>('mysticism')?.purgeCursed?.(caster)
+                ? 0.5
+                : 0),
           );
     /** A spell's mana spent: or, in a mana phase, one of its free uses. */
     const pay = (caster: Being, mana: number): void => {
@@ -1270,6 +1276,8 @@ export default system(
      * harm (`hurt`), from Stygian Abyss on, not if Casting Focus or Resonance keeps it (game/items/sa-properties.ts).
      */
     function disturb(who: Being, hurt = false): void {
+      // Only players are rattled: a creature's spell, a pet's among them, and a staff member's, go on through blows and curses.
+      if (!who.isPlayer || who.staffRank > 0) return;
       if (who.casting) {
         // Most of a paladin's spells are broken by nothing, nor are a ninja's.
         const now = castingNow.get(who.serial);
@@ -1515,16 +1523,28 @@ export default system(
       endPool(caster);
     }
 
-    /** Whether the target shrugs the spell off, by Resisting Spells against the caster's Magery and the spell's circle. Tells them if so. */
-    function resisted(casting: Cast, target: Being): boolean {
+    /** What an Evil Omen takes off the target's Resisting Spells against any spell. */
+    const omenMalus = (target: Being): number =>
+      use<Necromancy>('necromancy')?.resistMalus(target) ?? 0;
+
+    /**
+     * Whether the target shrugs the spell off, by Resisting Spells (less an
+     * Evil Omen's malus) against the caster's Magery and the spell's circle,
+     * or at a `fixed` percentage where the spell has one of its own (pre-AOS
+     * Mana Drain and Mana Vampire). Being tested trains it either way. Tells
+     * them if so.
+     */
+    function resisted(casting: Cast, target: Being, fixed?: number): boolean {
       if (schoolOf(casting.spell) === 'mysticism') return mysticResisted(casting, target);
-      const resist = target.skill('Resisting Spells');
+      const trained = target.skill('Resisting Spells');
+      const resist = trained - omenMalus(target);
       const circle = casting.spell.script.circle - 1;
       const percent =
+        fixed ??
         Math.max(resist / 5, resist - ((magery(casting.caster) - 20) / 5 + (1 + circle) * 5)) / 2;
       // Being tested is what trains it, up to what a spell of this circle can teach.
-      if (resist < (1 + circle) * 10 + (1 + Math.floor(circle / 6)) * 25)
-        target.checkSkill('Resisting Spells', resist / 120);
+      if (percent > 0 && trained < (1 + circle) * 10 + (1 + Math.floor(circle / 6)) * 25)
+        target.checkSkill('Resisting Spells', trained / 120);
       if (percent <= 0 || percent / 100 < Math.random()) return false;
       target.tell('You feel yourself resisting magical energy.');
       return true;
@@ -1536,15 +1556,16 @@ export default system(
      * nothing said of it here; each spell says what it says.
      */
     function mysticResisted(casting: Cast, target: Being): boolean {
-      const resist = target.skill('Resisting Spells');
+      const trained = target.skill('Resisting Spells');
+      const resist = trained - omenMalus(target);
       const circle = Math.max(5, casting.spell.script.circle);
       const percent =
         Math.max(resist / 5, resist - ((casting.caster.skill('Mysticism') - 20) / 5 + circle * 5)) /
         2;
       if (percent <= 0) return false;
       if (percent >= 100) return true;
-      if (resist < circle * 10 + Math.trunc(circle / 6) * 25)
-        target.checkSkill('Resisting Spells', resist / 120);
+      if (trained < circle * 10 + Math.trunc(circle / 6) * 25)
+        target.checkSkill('Resisting Spells', trained / 120);
       return percent / 100 >= Math.random();
     }
 
@@ -1737,7 +1758,9 @@ export default system(
       disturb(target);
       afflictions()?.free(target);
       engine.glow(target, 0x374a, 10, 15, toCaster ? 0x1f9 : 0x1f8);
-      rules().drain(caster, target, toCaster, resistChance, () => resisted(casting, target));
+      rules().drain(caster, target, toCaster, resistChance, () =>
+        resisted(casting, target, resistChance * 100),
+      );
     }
 
     // ---- help -----------------------------------------------------------------
@@ -1872,15 +1895,21 @@ export default system(
     function raise(casting: Cast, ghost: Being): void {
       const { caster } = casting;
       engine.glow(ghost, 0x376a, 10, 16, 0x214);
-      engine.offerResurrection(caster, ghost, () => {
-        if (ghost.gone || !ghost.dead || !engine.resurrect(ghost)) return;
-        engine.helped(caster, ghost);
-        // From Time of Legends, raising another player is Spirituality (game/social/virtues.ts).
-        use<{ raised(healer: Being, ghost: Being): void }>('virtues')?.raised(caster, ghost);
-        // Raised by a player, a murderer pays for it.
-        if (use<{ murdererPenalty(who: Being): boolean }>('law')?.murdererPenalty(ghost))
-          ghost.recomputeStats();
-      });
+      // The window gives no reason, whoever casts it (a creature's offer would otherwise read as a healer's).
+      engine.offerResurrection(
+        caster,
+        ghost,
+        () => {
+          if (ghost.gone || !ghost.dead || !engine.resurrect(ghost)) return;
+          engine.helped(caster, ghost);
+          // From Time of Legends, raising another player is Spirituality (game/social/virtues.ts).
+          use<{ raised(healer: Being, ghost: Being): void }>('virtues')?.raised(caster, ghost);
+          // Raised by a player, a murderer pays for it.
+          if (use<{ murdererPenalty(who: Being): boolean }>('law')?.murdererPenalty(ghost))
+            ghost.recomputeStats();
+        },
+        { message: 'generic' },
+      );
     }
 
     // ---- travel ---------------------------------------------------------------
@@ -1955,12 +1984,13 @@ export default system(
       }
       // A ship's rune or key leads to the ship, wherever it is now (game/world/boats.ts).
       const ship = leadsTo(rune, caster);
-      if (ship === undefined && !engine.isRune(rune)) return 'I can not recall from that object.';
+      if (ship === undefined && !engine.isRune(rune) && !writMark(rune))
+        return 'I can not recall from that object.';
       if (typeof ship === 'number') {
         caster.tellCliloc(ship);
         return ' ';
       }
-      const mark = ship ?? engine.runeMark(rune);
+      const mark = ship ?? markOf(rune);
       if (!mark) return 'That rune is not yet marked.';
       const gate = purpose === 'gate';
       // To another facet only from Age of Shadows on, and only to one this world has in its era.
@@ -2208,6 +2238,16 @@ export default system(
       return { map: to.map ?? caster.map, x: to.x, y: to.y, z: to.z ?? 0 };
     }
 
+    /** Where a New Magincia writ of lease leads, as a rune to its plot does (game/features/new-magincia/index.ts). */
+    const writMark = (thing: Thing): Spot | undefined =>
+      use<{ travelMark(thing: Thing): Spot | undefined }>('new-magincia')?.travelMark(thing);
+    /** Where a rune, or a writ of lease, was marked. */
+    function markOf(thing: Thing): { map: number; x: number; y: number; z: number } | undefined {
+      const writ = writMark(thing);
+      if (writ) return { map: writ.map ?? 0, x: writ.x, y: writ.y, z: writ.z ?? 0 };
+      return engine.runeMark(thing);
+    }
+
     /** Where magic may not carry someone (`who`, where it is known: staff go where they will in the revamped dungeons). */
     function travelForbidden(how: Travel, spot: Spot, who?: Being): string | undefined {
       // High Seas' Sea Market: nothing marked there, and magic takes one there only onto a ship (game/features/sea-market/index.ts).
@@ -2266,7 +2306,7 @@ export default system(
       const rune = runeAimedAt(aimed);
       if (!rune) return;
       const ship = leadsTo(rune, caster);
-      const marked = typeof ship === 'number' ? undefined : (ship ?? engine.runeMark(rune));
+      const marked = typeof ship === 'number' ? undefined : (ship ?? markOf(rune));
       const mark = marked && (ship ? marked : landingOf(marked));
       if (!mark) return;
       const from = here(caster);
@@ -2287,7 +2327,7 @@ export default system(
       const rune = runeAimedAt(aimed);
       if (!rune) return;
       const ship = leadsTo(rune, caster);
-      const marked = typeof ship === 'number' ? undefined : (ship ?? engine.runeMark(rune));
+      const marked = typeof ship === 'number' ? undefined : (ship ?? markOf(rune));
       const mark = marked && (ship ? marked : landingOf(marked));
       if (!mark) return;
       const near = here(caster);

@@ -1,5 +1,6 @@
 import { client, item, system, type Being, type EraKey, type Thing } from '@uojs/server/scripting';
-import { button, column, previews, tabs, window, windowKind, type Laid } from '../_ui/index.ts';
+import { Sheet, previews, windowKind } from '../_ui/index.ts';
+import { moonPhase } from '../items/clocks.ts';
 
 /**
  * Public moongates.
@@ -23,10 +24,19 @@ import { button, column, previews, tabs, window, windowKind, type Laid } from '.
  * none stands yet; one whose town the era no longer has (Haven's, from
  * Mondain's Legacy) is taken away then.
  *
- * Stepping into one, or double-clicking it from beside it, shows a list of
- * every gate on every facet the world has in its era; one chosen takes the
+ * Stepping into one, or double-clicking it from beside it, shows the
+ * game's "Pick your destination:" window: a button for each facet the world
+ * has in its era (the one they stand on first), that facet's gates as round
+ * buttons beside it, and OKAY and CANCEL. The gate picked, with OKAY, takes the
  * player there at once, with the pets beside them, out of war mode and out
- * of sight for the moment. Not for a criminal, nor in the heat of battle
+ * of sight for the moment. The window came in January 2001, within
+ * Renaissance's time; before Renaissance (a world of The Second Age, which
+ * has Britannia alone) the gates go by the moons instead: the eight of
+ * Britannia stand on a ring, clockwise Moonglow, Magincia, Skara Brae,
+ * Trinsic, Minoc, Yew, Jhelom and Britain, and a gate sends whoever steps
+ * into it as many gates clockwise as Trammel's phase is ahead of Felucca's
+ * (none, when they are level: it leads nowhere), the phases a spyglass shows
+ * (game/items/clocks.ts). Buccaneer's Den has no gate in The Second Age. Not for a criminal, nor in the heat of battle
  * (a fight with another player, and from Age of Shadows only one they began;
  * one with a creature keeps nobody back), while casting, or from Mondain's
  * Legacy while dragging something; not from further than a step away; not
@@ -39,6 +49,8 @@ import { button, column, previews, tabs, window, windowKind, type Laid } from '.
 
 interface Town {
   name: string;
+  /** Its name in the client's words, for the window; the name itself where the client has no words of the era's for it. */
+  cliloc?: number;
   x: number;
   y: number;
   z: number;
@@ -53,8 +65,15 @@ interface Town {
 interface Gates {
   map: number;
   facet: string;
+  /**
+   * The era its facet opens in, as the world's own list of maps has it. The game asks the world
+   * whether a map is open; this is for the window's previews, which have no world.
+   */
+  since?: EraKey;
+  /** The facet's name in the client's words, and as it is shown picked (in green); the name itself where the client has none of the era's. */
+  cliloc?: readonly [name: number, picked: number];
   /** What the list calls the facet from a later era: Ter Mur's "Ter Mur & Eodon" from Time of Legends. */
-  later?: { since: EraKey; facet: string };
+  later?: { since: EraKey; facet: string; cliloc?: readonly [name: number, picked: number] };
   towns: readonly Town[];
 }
 
@@ -62,80 +81,129 @@ interface Gates {
 export const GATES: readonly Gates[] = [
   {
     map: 1,
+    since: 'uor',
     facet: 'Trammel',
+    cliloc: [1012000, 1012012],
     towns: [
-      { name: 'Moonglow', x: 4467, y: 1283, z: 5 },
-      { name: 'Britain', x: 1336, y: 1997, z: 5 },
-      { name: 'Jhelom', x: 1499, y: 3771, z: 5 },
-      { name: 'Yew', x: 771, y: 752, z: 5 },
-      { name: 'Minoc', x: 2701, y: 692, z: 5 },
-      { name: 'Trinsic', x: 1828, y: 2948, z: -20 },
-      { name: 'Skara Brae', x: 643, y: 2067, z: 5 },
+      { name: 'Moonglow', cliloc: 1012003, x: 4467, y: 1283, z: 5 },
+      { name: 'Britain', cliloc: 1012004, x: 1336, y: 1997, z: 5 },
+      { name: 'Jhelom', cliloc: 1012005, x: 1499, y: 3771, z: 5 },
+      { name: 'Yew', cliloc: 1012006, x: 771, y: 752, z: 5 },
+      { name: 'Minoc', cliloc: 1012007, x: 2701, y: 692, z: 5 },
+      { name: 'Trinsic', cliloc: 1012008, x: 1828, y: 2948, z: -20 },
+      { name: 'Skara Brae', cliloc: 1012009, x: 643, y: 2067, z: 5 },
+      // The client's 1012010 now says New Magincia: Magincia of before is named in words.
       { name: 'Magincia', x: 3563, y: 2139, z: 31, until: 'hs' },
-      { name: 'New Magincia', x: 3563, y: 2139, z: 31, since: 'hs' },
-      { name: 'Haven', x: 3763, y: 2771, z: 50, until: 'ml', place: 'old haven' },
-      { name: 'New Haven', x: 3450, y: 2677, z: 25, since: 'ml', place: 'new haven' },
+      { name: 'New Magincia', cliloc: 1012010, x: 3563, y: 2139, z: 31, since: 'hs' },
+      {
+        name: 'Haven',
+        cliloc: 1046259,
+        x: 3763,
+        y: 2771,
+        z: 50,
+        until: 'ml',
+        place: 'old haven',
+      },
+      {
+        name: 'New Haven',
+        cliloc: 1078098,
+        x: 3450,
+        y: 2677,
+        z: 25,
+        since: 'ml',
+        place: 'new haven',
+      },
     ],
   },
   {
     map: 0,
     facet: 'Felucca',
+    cliloc: [1012001, 1012013],
     towns: [
-      { name: 'Moonglow', x: 4467, y: 1283, z: 5 },
-      { name: 'Britain', x: 1336, y: 1997, z: 5 },
-      { name: 'Jhelom', x: 1499, y: 3771, z: 5 },
-      { name: 'Yew', x: 771, y: 752, z: 5 },
-      { name: 'Minoc', x: 2701, y: 692, z: 5 },
-      { name: 'Trinsic', x: 1828, y: 2948, z: -20 },
-      { name: 'Skara Brae', x: 643, y: 2067, z: 5 },
+      { name: 'Moonglow', cliloc: 1012003, x: 4467, y: 1283, z: 5 },
+      { name: 'Britain', cliloc: 1012004, x: 1336, y: 1997, z: 5 },
+      { name: 'Jhelom', cliloc: 1012005, x: 1499, y: 3771, z: 5 },
+      { name: 'Yew', cliloc: 1012006, x: 771, y: 752, z: 5 },
+      { name: 'Minoc', cliloc: 1012007, x: 2701, y: 692, z: 5 },
+      { name: 'Trinsic', cliloc: 1012008, x: 1828, y: 2948, z: -20 },
+      { name: 'Skara Brae', cliloc: 1012009, x: 643, y: 2067, z: 5 },
       { name: 'Magincia', x: 3563, y: 2139, z: 31, until: 'hs' },
-      { name: 'New Magincia', x: 3563, y: 2139, z: 31, since: 'hs' },
-      { name: "Buccaneer's Den", x: 2711, y: 2234, z: 0 },
+      { name: 'New Magincia', cliloc: 1012010, x: 3563, y: 2139, z: 31, since: 'hs' },
+      // Not one of the moons' eight: from Renaissance, with the window.
+      { name: "Buccaneer's Den", cliloc: 1019001, x: 2711, y: 2234, z: 0, since: 'uor' },
     ],
   },
   {
     map: 2,
+    since: 'td',
     facet: 'Ilshenar',
+    cliloc: [1012002, 1012014],
     towns: [
-      { name: 'Compassion', x: 1215, y: 467, z: -13 },
-      { name: 'Honesty', x: 722, y: 1366, z: -60 },
-      { name: 'Honor', x: 744, y: 724, z: -28 },
-      { name: 'Humility', x: 281, y: 1016, z: 0 },
-      { name: 'Justice', x: 987, y: 1011, z: -32 },
-      { name: 'Sacrifice', x: 1174, y: 1286, z: -30 },
-      { name: 'Spirituality', x: 1532, y: 1340, z: -3 },
-      { name: 'Valor', x: 528, y: 216, z: -45 },
-      { name: 'Chaos', x: 1721, y: 218, z: 96 },
+      { name: 'Compassion', cliloc: 1012015, x: 1215, y: 467, z: -13 },
+      { name: 'Honesty', cliloc: 1012016, x: 722, y: 1366, z: -60 },
+      { name: 'Honor', cliloc: 1012017, x: 744, y: 724, z: -28 },
+      { name: 'Humility', cliloc: 1012018, x: 281, y: 1016, z: 0 },
+      { name: 'Justice', cliloc: 1012019, x: 987, y: 1011, z: -32 },
+      { name: 'Sacrifice', cliloc: 1012020, x: 1174, y: 1286, z: -30 },
+      { name: 'Spirituality', cliloc: 1012021, x: 1532, y: 1340, z: -3 },
+      { name: 'Valor', cliloc: 1012022, x: 528, y: 216, z: -45 },
+      { name: 'Chaos', cliloc: 1019000, x: 1721, y: 218, z: 96 },
     ],
   },
   {
     map: 3,
+    since: 'aos',
     facet: 'Malas',
+    cliloc: [1060643, 1062039],
     towns: [
-      { name: 'Luna', x: 1015, y: 527, z: -65 },
-      { name: 'Umbra', x: 1997, y: 1386, z: -85, hue: 0x497 },
+      { name: 'Luna', cliloc: 1060641, x: 1015, y: 527, z: -65 },
+      { name: 'Umbra', cliloc: 1060642, x: 1997, y: 1386, z: -85, hue: 0x497 },
     ],
   },
   {
     map: 4,
+    since: 'se',
     facet: 'Tokuno',
+    cliloc: [1063258, 1063415],
     towns: [
-      { name: 'Isamu-Jima', x: 1169, y: 998, z: 41 },
-      { name: 'Makoto-Jima', x: 802, y: 1204, z: 25 },
-      { name: 'Homare-Jima', x: 270, y: 628, z: 15 },
+      { name: 'Isamu-Jima', cliloc: 1063412, x: 1169, y: 998, z: 41 },
+      { name: 'Makoto-Jima', cliloc: 1063413, x: 802, y: 1204, z: 25 },
+      { name: 'Homare-Jima', cliloc: 1063414, x: 270, y: 628, z: 15 },
     ],
   },
   {
     map: 5,
+    since: 'sa',
+    // The client's 1113602 now says "Ter Mur & Eodon": Ter Mur of before is named in words.
     facet: 'Ter Mur',
-    later: { since: 'tol', facet: 'Ter Mur & Eodon' },
+    later: { since: 'tol', facet: 'Ter Mur & Eodon', cliloc: [1113602, 1113604] },
     towns: [
-      { name: 'Royal City', x: 850, y: 3525, z: -38 },
-      { name: 'Holy City', x: 926, y: 3989, z: -36 },
-      { name: 'Valley of Eodon', x: 719, y: 1863, z: 40, since: 'tol' },
+      { name: 'Royal City', cliloc: 1113603, x: 850, y: 3525, z: -38 },
+      { name: 'Holy City', cliloc: 1112572, x: 926, y: 3989, z: -36 },
+      { name: 'Valley of Eodon', cliloc: 1156262, x: 719, y: 1863, z: 40, since: 'tol' },
     ],
   },
 ];
+
+/** Britannia's eight gates of the moons, clockwise round their ring: a gate leads as many on as Trammel's phase is ahead of Felucca's. */
+export const MOON_RING = [
+  'Moonglow',
+  'Magincia',
+  'Skara Brae',
+  'Trinsic',
+  'Minoc',
+  'Yew',
+  'Jhelom',
+  'Britain',
+] as const;
+
+/** Where the moons send one from a gate of the ring: the gate so many on clockwise, or nothing when the moons are level (or the gate is none of the ring's). */
+export function moonGateFrom(town: string, trammel: number, felucca: number): string | undefined {
+  const at = MOON_RING.indexOf(town as (typeof MOON_RING)[number]);
+  const steps = (((trammel - felucca) % 8) + 8) % 8;
+  if (at < 0 || steps === 0) return undefined;
+  return MOON_RING[(at + steps) % 8];
+}
 
 const KIND = 'public moongate';
 
@@ -162,37 +230,90 @@ export const publicMoongate = item(KIND, {
 /** The list of gates: a window of its own. */
 const GATES_WINDOW = windowKind(0x5307, import.meta.url, 'public moongates');
 
-/** A facet's gates as the list shows them: its map, its name in the era, and its towns' names. */
+/** Words in the window: the client's by number, or words of the server's where the client has none of the era's. */
+export type Label = number | string;
+
+/** A facet's gates as the window shows them: its map, its name (and as it is shown picked), and its towns' names. */
 export interface FacetGates {
   map: number;
-  facet: string;
-  towns: readonly string[];
+  name: Label;
+  picked: Label;
+  towns: readonly Label[];
 }
 
-/** A gate chosen: its facet's map, and its town's place in the facet's list. */
-export type GatePress = { map: number; town: number };
+/** What the window answers: OKAY or CANCEL. The gate picked is its round button on. */
+export type GatePress = 'okay' | 'cancel';
 
-/** The list of gates, a tab for each facet, its towns' gates beneath: the one chosen. */
-export function gatesSheet(view: readonly FacetGates[]): Laid<GatePress> {
-  return window<GatePress>(
-    { title: 'Pick your destination:', width: 360, kind: GATES_WINDOW, gap: 'm' },
-    tabs<GatePress>({
-      side: 'left',
-      tabs: view.map((gates) => ({
-        title: gates.facet,
-        body: column<GatePress>(
-          { gap: 's' },
-          gates.towns.map((town, i) =>
-            button<GatePress>({ map: gates.map, town: i }, { label: town }),
-          ),
-        ),
-      })),
-    }),
-  );
+/** The name of a gate's round button: its facet's map and its place in the facet's list. */
+const gateButton = (map: number, town: number): string => `gate:${map}:${town}`;
+/** The gate a round button stands for. */
+export function gatePicked(checked: readonly string[]): { map: number; town: number } | undefined {
+  const [, map, town] = /^gate:(\d+):(\d+)$/.exec(checked[0] ?? '') ?? [];
+  return map === undefined || town === undefined
+    ? undefined
+    : { map: Number(map), town: Number(town) };
 }
 
-/** The gates as the list has them in an era, every facet open. */
-const gatesIn = (era: EraKey): FacetGates[] => {
+/**
+ * The game's "Pick your destination:" window: on a 380 by 280 frame, a
+ * button for each facet (2117), down the left in the facets' own order, each
+ * turning to its page; on a facet's page its name in green and its gates as
+ * round buttons down the right, numbered by the page and the gate (the
+ * page's hundreds); OKAY (1) and CANCEL (0) at the foot. The facet the player
+ * stands on is the first page, the one shown first: it changes places with the
+ * facet that was first.
+ */
+export function gatesSheet(view: readonly FacetGates[], here: number): Sheet<GatePress> {
+  const sheet = new Sheet<GatePress>({
+    width: 380,
+    height: 280,
+    frame: 5054,
+    kind: GATES_WINDOW,
+    at: [100, 100],
+  });
+  const words = (x: number, y: number, width: number, label: Label): void =>
+    void (typeof label === 'number'
+      ? sheet.cliloc(x, y, width, 20, label)
+      : sheet.html(x, y, width, 20, label));
+  const pages = [...view];
+  const first = pages.findIndex((one) => one.map === here);
+  if (first > 0) [pages[0], pages[first]] = [pages[first]!, pages[0]!];
+  sheet.button(10, 210, 'okay', [4005, 4007], { id: 1 });
+  sheet.cliloc(45, 210, 140, 25, 1011036); // OKAY
+  sheet.button(10, 235, 'cancel', [4005, 4007], { id: 0 });
+  sheet.cliloc(45, 235, 140, 25, 1011012); // CANCEL
+  sheet.cliloc(5, 5, 200, 20, 1012011); // Pick your destination:
+  view.forEach((facet, row) => {
+    sheet.turn(10, 35 + row * 25, pages.indexOf(facet) + 1, [2117, 2118]);
+    words(30, 35 + row * 25, 150, facet.name);
+  });
+  pages.forEach((facet, index) => {
+    const row = view.indexOf(facet);
+    sheet.page(index + 1);
+    sheet.turn(10, 35 + row * 25, index + 1, [2117, 2118]);
+    words(30, 35 + row * 25, 150, facet.picked);
+    facet.towns.forEach((town, i) => {
+      sheet.radio(200, 35 + i * 25, gateButton(facet.map, i), {
+        on: false,
+        art: [210, 211],
+        id: index * 100 + i,
+      });
+      words(225, 35 + i * 25, 150, town);
+    });
+  });
+  return sheet;
+}
+
+/** A facet's name as the window shows it, picked or not, in an era. */
+const facetLabels = (gates: Gates, reached: (key: EraKey) => boolean): [Label, Label] => {
+  const later = gates.later && reached(gates.later.since) ? gates.later : undefined;
+  const cliloc = later ? later.cliloc : gates.cliloc;
+  const facet = later ? later.facet : gates.facet;
+  return cliloc ? [cliloc[0], cliloc[1]] : [facet, `<BASEFONT COLOR=#2DDC1B>${facet}</BASEFONT>`];
+};
+
+/** The gates as the window has them in an era, every facet of the era open. */
+export const gatesIn = (era: EraKey): FacetGates[] => {
   const order: readonly EraKey[] = [
     't2a',
     'uor',
@@ -207,30 +328,42 @@ const gatesIn = (era: EraKey): FacetGates[] => {
     'ej',
   ];
   const reached = (key: EraKey): boolean => order.indexOf(key) <= order.indexOf(era);
-  return GATES.map((gates) => ({
-    map: gates.map,
-    facet: gates.later && reached(gates.later.since) ? gates.later.facet : gates.facet,
-    towns: gates.towns
-      .filter(
-        (town) =>
-          (town.since === undefined || reached(town.since)) &&
-          (town.until === undefined || !reached(town.until)),
-      )
-      .map((town) => town.name),
-  }));
+  return GATES.filter((gates) => gates.since === undefined || reached(gates.since)).map((gates) => {
+    const [name, picked] = facetLabels(gates, reached);
+    return {
+      map: gates.map,
+      name,
+      picked,
+      towns: gates.towns
+        .filter(
+          (town) =>
+            (town.since === undefined || reached(town.since)) &&
+            (town.until === undefined || !reached(town.until)) &&
+            town.place !== 'old haven',
+        )
+        .map((town) => town.cliloc ?? town.name),
+    };
+  });
 };
 
 previews(
   'public moongates',
   {
-    'every facet, Time of Legends': () => gatesSheet(gatesIn('tol')),
-    'Felucca alone': () => gatesSheet(gatesIn('t2a').filter((gates) => gates.map === 0)),
+    'every facet, Time of Legends': () => gatesSheet(gatesIn('tol'), 0),
+    'Felucca alone': () =>
+      gatesSheet(
+        gatesIn('uor').filter((gates) => gates.map === 0),
+        0,
+      ),
     "for one of the young, Mondain's Legacy": () =>
-      gatesSheet(gatesIn('ml').filter((gates) => gates.map !== 0)),
+      gatesSheet(
+        gatesIn('ml').filter((gates) => gates.map !== 0),
+        1,
+      ),
   },
   {
     description:
-      'A public moongate: every gate on every facet the world has in its era, one chosen to step through to.',
+      "A public moongate's Pick your destination: a page for each facet the world has in its era, its gates to pick from, then OKAY.",
     file: import.meta.url,
   },
 );
@@ -300,10 +433,35 @@ export default system(
         ? who.tellCliloc(cliloc, undefined, { hue: 0x22 })
         : who.tellCliloc(cliloc);
 
+    /** Takes someone through to a gate, with their pets, out of war mode and out of sight. */
+    function goThrough(who: Being, map: number, town: Town): boolean {
+      const from = { map: who.map, x: who.x, y: who.y, z: who.z };
+      who.setWarMode(false);
+      if (!engine.teleport(who, { map, x: town.x, y: town.y, z: town.z })) return false;
+      use<Pets>('pets')?.bringAlong(who, from);
+      who.hide();
+      engine.soundAt({ map, x: town.x, y: town.y, z: town.z }, 0x1fe);
+      return true;
+    }
+
+    /** Before Renaissance: the gate the moons lead to from this one now, if any. */
+    function byTheMoons(who: Being, gate: Thing): void {
+      const spot = gate.spot;
+      const britannia = open().find((gates) => gates.map === gate.map);
+      const here = spot && britannia?.towns.find((one) => one.x === spot.x && one.y === spot.y);
+      if (!spot || !britannia || !here) return;
+      const to = moonGateFrom(here.name, moonPhase(1, spot.x), moonPhase(0, spot.x));
+      const town = to && britannia.towns.find((one) => one.name === to);
+      if (!town) return; // The moons are level: it leads nowhere.
+      engine.soundAt({ map: gate.map!, ...spot }, 0x20e);
+      goThrough(who, britannia.map, town);
+    }
+
     function offer(who: Being, gate: Thing): void {
       if (!who.isPlayer || who.dead) return;
       const no = problem(who);
       if (no !== undefined) return refuse(who, no);
+      if (!engine.era.atLeast('uor')) return byTheMoons(who, gate);
       engine.soundAt({ map: gate.map, ...(gate.spot ?? { x: who.x, y: who.y }) }, 0x20e);
       // The young are not offered Felucca (game/social/young.ts).
       const young = use<{ isYoung(who: Being): boolean }>('young')?.isYoung(who) === true;
@@ -311,31 +469,31 @@ export default system(
         open().filter(
           (gates) => !(young && gates.map === 0) && !(gates.map !== 0 && feluccaOnly(who)),
         );
-      const view = offered().map((gates) => ({
-        map: gates.map,
-        facet: facetOf(gates),
-        towns: gates.towns.map((town) => town.name),
-      }));
-      gatesSheet(view).showThen(who, (answer) => {
-        if (!answer) return;
-        const gates = offered().find((one) => one.map === answer.pressed.map);
-        const town = gates?.towns[answer.pressed.town];
+      const view: FacetGates[] = offered().map((gates) => {
+        const [name, picked] = facetLabels(gates, (key) => engine.era.atLeast(key));
+        return {
+          map: gates.map,
+          name,
+          picked,
+          towns: gates.towns.map((town) => town.cliloc ?? town.name),
+        };
+      });
+      const sheet = gatesSheet(view, who.map);
+      sheet.showThen(who, (answer) => {
+        if (answer?.pressed !== 'okay') return;
+        const picked = gatePicked(answer.checked);
+        if (!picked) return;
+        const gates = offered().find((one) => one.map === picked.map);
+        const town = gates?.towns[picked.town];
         // A facet no longer offered them: a sigil picked up, or a fifth murder, while the list was open.
-        if (!gates && open().some((one) => one.map === answer.pressed.map))
-          return who.tellCliloc(1019004); // You are not allowed to travel there.
+        if (!gates && open().some((one) => one.map === picked.map)) return who.tellCliloc(1019004); // You are not allowed to travel there.
         if (!gates || !town) return;
         if (who.map === gates.map && who.distanceTo({ map: gates.map, x: town.x, y: town.y }) <= 1)
           return who.tellCliloc(1019003); // You are already there.
         if (!who.isStaff && !beside(who, gate)) return who.tellCliloc(1019002); // You are too far away to use the gate.
         const again = problem(who);
         if (again !== undefined) return refuse(who, again);
-        const from = { map: who.map, x: who.x, y: who.y, z: who.z };
-        who.setWarMode(false);
-        if (!engine.teleport(who, { map: gates.map, x: town.x, y: town.y, z: town.z }))
-          return who.tellCliloc(1019004); // You are not allowed to travel there.
-        use<Pets>('pets')?.bringAlong(who, from);
-        who.hide();
-        engine.soundAt({ map: gates.map, x: town.x, y: town.y, z: town.z }, 0x1fe);
+        if (!goThrough(who, gates.map, town)) return who.tellCliloc(1019004); // You are not allowed to travel there.
       });
     }
 
@@ -375,5 +533,5 @@ export default system(
       gates: () => open().map((gates) => ({ ...gates, facet: facetOf(gates) })),
     });
   },
-  "Public moongates: a gate in each town of every facet the world's era has, offering a list of them all.",
+  "Public moongates: a gate in each town of every facet the world's era has, offering a list of them all (before Renaissance, going by the moons).",
 );

@@ -6,7 +6,7 @@ import { scene } from './support/scene.ts';
 
 const bare = (key: string): string => key.toLowerCase().replaceAll(' ', '');
 
-/** A few of Mondain's Legacy's creatures, and a few that look as if they were but came before it. */
+/** A few of Mondain's Legacy's creatures, and a few that look as if they were but came before it (the gibberling with the Doom Gauntlet, of Age of Shadows). */
 const OF_ML = ['changeling', 'hydra', 'cu sidhe', 'minotaur', 'travesty', 'lady melisande'];
 const BEFORE_ML = ['pixie', 'treefellow', 'gibberling'];
 const IGNORE_YOUNG = [
@@ -49,7 +49,8 @@ describe("Mondain's Legacy's creatures", () => {
         .filter((kind) => kind.key === bare(key))
         .map((kind) => (kind as { script?: { since?: string } }).script?.since ?? 'always');
     for (const key of OF_ML) assert.deepEqual(since(key), ['ml'], key);
-    for (const key of BEFORE_ML) assert.deepEqual(since(key), ['always'], key);
+    for (const key of BEFORE_ML)
+      assert.deepEqual(since(key), key === 'gibberling' ? ['aos'] : ['always'], key);
     assert.deepEqual(since('ilhenir'), ['sa']);
   });
 

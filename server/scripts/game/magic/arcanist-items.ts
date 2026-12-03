@@ -1,4 +1,5 @@
 import { item } from '@uojs/server/scripting';
+import { blessBook } from './spellbook.ts';
 
 /**
  * An arcanist's things, from Mondain's Legacy on.
@@ -20,6 +21,7 @@ const spellweavingBook = item('spellweaving book', {
   graphic: 0x2d50,
   hue: 0x8a2,
   since: 'ml',
+  onCreate: blessBook,
   onUse: (book, by) => by.engine.openSpellbook(by, book),
   tooltip: (book) => [{ cliloc: 1042886, args: String(book.engine.spellsIn(book).length) }],
   onReceive(book, scroll, by) {

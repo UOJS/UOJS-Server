@@ -1,10 +1,5 @@
-import {
-  castsSpells,
-  creature,
-  type Being,
-  type Creature,
-  type CreatureScript,
-} from '@uojs/server/scripting';
+import { creature, type Being, type Creature, type CreatureScript } from '@uojs/server/scripting';
+import { guardFights, packGuard, waysOf } from './_guard-mind.ts';
 
 /**
  * The guards a town's sheriff hires for the faction that holds it
@@ -15,8 +10,9 @@ import {
  *
  * What a guard does is the faction system's: whom it attacks or warns off,
  * and the orders a sheriff gives it ("orders", then "attack minax", "warn
- * civilians", "ignore council", "patrol", "follow"). They fight to the death
- * and are not looted.
+ * civilians", "ignore council", "patrol", "follow"). How each fights, with
+ * the bandages and potions it is made with and its spells, is _guard-mind.ts.
+ * They fight to the death and leave no body to loot.
  */
 interface GuardMind {
   guardThink(self: Creature): void;
@@ -71,8 +67,15 @@ function guard(
     skills,
     aggroRange: 0,
     wears,
-    ...(skills['Magery'] ? { abilities: [castsSpells()] } : {}),
-    onThink: (self) => mind(self)?.guardThink(self),
+    onSpawn: (self) => packGuard(self),
+    onThink: (self) => {
+      mind(self)?.guardThink(self);
+      guardFights(self, waysOf(self.kind));
+    },
+    onSwing: (self) => {
+      self.data['swungAt'] = self.engine.now();
+    },
+    onDeath: (_self, _killer, corpse) => corpse?.remove(),
     onSpeech: (self, speaker, text) => mind(self)?.guardHeard(self, speaker, text),
     onNotice: (self, who) => mind(self)?.guardNotice(self, who),
   };

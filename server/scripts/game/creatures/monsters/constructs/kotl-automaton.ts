@@ -36,4 +36,6 @@ export default creature('kotl automaton', {
   // As a pet, of a Kotl automaton head of iron (game/features/kotl-city/), it takes four of its master's hands.
   petSlots: 4,
   since: 'tol',
+  // A made thing: it takes no food from the hand.
+  eats: [],
 });

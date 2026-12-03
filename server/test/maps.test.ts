@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { creature, type Being } from '../src/scripting/index.ts';
 import { attachMovement, teleport } from '../src/network/handlers/movement.ts';
+import { answerGump } from '../src/world/interaction.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { RUNE } from '../src/world/spellbook.ts';
 import { SKILL_NAMES } from '../src/world/skills.ts';
@@ -144,8 +145,9 @@ describe('maps', () => {
     s.scripts.use(m, gate);
     const [serial, open] = [...m.gumps.entries()].at(-1) ?? [];
     assert.ok(serial !== undefined && open, 'the list is shown');
-    // Trammel's nine are listed first (as ServUO lists them): Moonglow is the first button.
-    s.answer(m, serial, open.typeId, 1);
+    // The game's own window: the facet one stands on is the first page (Felucca), Trammel the second, whose
+    // first gate, Moonglow, is radio 100; chosen, then OKAY.
+    answerGump(m, serial, open.typeId, { button: 1, switches: [100], text: new Map() });
     assert.deepEqual([m.map, m.x, m.y], [1, 4467, 1283]);
   });
 });

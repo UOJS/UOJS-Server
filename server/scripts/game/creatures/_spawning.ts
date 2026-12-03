@@ -83,6 +83,11 @@ interface Kept {
   out: Map<number, number>;
   items: Set<number>;
   nextAt: number;
+  /**
+   * Steady (and stages): when each one gone may be made again, earliest first. Each one gone has its own wait,
+   * drawn afresh; what it is short beyond these (as it is first filled) it makes at once.
+   */
+  due: number[];
   kills: number;
   left: number;
   stage: number;
@@ -144,8 +149,26 @@ export function spawning(tools: SpawningTools) {
   const entriesOf = (spawner: Record_): SpawnEntry[] =>
     effectiveEntries(spawner, (name) => groups()?.entriesOf(name));
 
+  /** A spawner of stages' stage, kills toward the next and last kill (by the game's clock), kept over a restart. */
+  type Staged = { stage: number; stageKills: number; lastKillAt: number };
+  const staged = (): Record<string, Staged> => store.get<Record<string, Staged>>('stages') ?? {};
+  /** Keeps where a spawner of stages is, as it changes. */
+  function keepStage(id: number, one: Kept): void {
+    const all = { ...staged() };
+    if (one.stage === 0 && one.stageKills === 0) delete all[id];
+    else all[id] = { stage: one.stage, stageKills: one.stageKills, lastKillAt: one.lastKillAt };
+    store.set('stages', all);
+  }
+  function forgetStage(id: number): void {
+    if (!(id in staged())) return;
+    const all = { ...staged() };
+    delete all[id];
+    store.set('stages', all);
+  }
+
   const keptOf = (id: number): Kept => {
     let one = kept.get(id);
+    const was = one ? undefined : staged()[id];
     if (!one)
       kept.set(
         id,
@@ -153,11 +176,12 @@ export function spawning(tools: SpawningTools) {
           out: new Map(),
           items: new Set(),
           nextAt: 0,
+          due: [],
           kills: 0,
           left: 0,
-          stage: 0,
-          stageKills: 0,
-          lastKillAt: 0,
+          stage: was?.stage ?? 0,
+          stageKills: was?.stageKills ?? 0,
+          lastKillAt: was?.lastKillAt ?? 0,
           triggered: false,
           filling: false,
           coolsAt: 0,
@@ -478,20 +502,24 @@ export function spawning(tools: SpawningTools) {
   function clearOut(id: number): void {
     const one = kept.get(id);
     if (!one) return;
-    for (const serial of [...one.out.keys()]) {
+    // No longer its own before they go: what it takes away itself is not counted as gone of itself, nor waited for.
+    const serials = [...one.out.keys()];
+    one.out.clear();
+    one.items.clear();
+    one.due = [];
+    withItems.delete(id);
+    for (const serial of serials) {
       const being = shard.being(serial);
       if (being) engine.remove(being);
       else shard.thing(serial)?.remove();
     }
-    one.out.clear();
-    one.items.clear();
-    withItems.delete(id);
   }
 
   /** Removes a spawner's creatures and forgets it, as when the spawner itself is deleted. */
   function clearSpawner(id: number): void {
     clearOut(id);
     kept.delete(id);
+    forgetStage(id);
   }
 
   /** Something a spawner made is no longer its to count: killed, tamed, taken away, or (an item) picked up. */
@@ -503,13 +531,18 @@ export function spawning(tools: SpawningTools) {
     one.items.delete(serial);
     if (one.items.size === 0) withItems.delete(id);
     const spec = spawner.spec ?? {};
+    let advanced = false;
     if (killed) {
       one.kills++;
       one.lastKillAt = now();
       if (spec.mode === 'stages') {
         one.stageKills++;
         const stage = spec.stages?.[one.stage];
-        if (stage && one.stageKills >= stage.kills) advance(spawner, one);
+        if (stage && one.stageKills >= stage.kills) {
+          advance(spawner, one);
+          advanced = true;
+        }
+        keepStage(id, one);
       }
     } else one.left++;
     // Steady: a new one after its wait. A wave, or what was set off: only when all are gone.
@@ -523,7 +556,12 @@ export function spawning(tools: SpawningTools) {
           one.coolsAt = now() + (spec.trigger.cooldown ?? 0) * 1000;
         }
       }
-    } else one.nextAt = Math.max(one.nextAt, now() + delayOf(spawner));
+    } else if (!advanced) {
+      // Steady: this one is made again after a wait of its own, whatever else is gone or comes.
+      one.due.push(now() + delayOf(spawner));
+      one.due.sort((a, b) => a - b);
+      one.nextAt = one.due[0]!;
+    }
     needy.add(id);
   }
 
@@ -536,16 +574,19 @@ export function spawning(tools: SpawningTools) {
       const entries = entriesOf(spawner);
       for (const [serial, index] of [...one.out]) {
         if ((entries[index]?.stage ?? 0) !== from) continue;
+        // No longer its own before it goes: taken away by the stage's end, not counted as gone of itself.
+        one.out.delete(serial);
+        one.items.delete(serial);
         const being = shard.being(serial);
         if (being) engine.remove(being);
         else shard.thing(serial)?.remove();
-        one.out.delete(serial);
-        one.items.delete(serial);
       }
     }
     one.stage = from + 1 < stages.length ? from + 1 : 0;
     one.stageKills = 0;
+    // The next stage comes at once.
     one.nextAt = 0;
+    one.due = [];
     engine.announce('spawner.stage', { id: spawner.id, from, to: one.stage, reason: 'kills' });
   }
 
@@ -560,6 +601,9 @@ export function spawning(tools: SpawningTools) {
     one.stage = stage.resetTo ?? 0;
     one.stageKills = 0;
     one.lastKillAt = now();
+    one.due = [];
+    one.nextAt = 0;
+    keepStage(spawner.id, one);
     engine.announce('spawner.stage', { id: spawner.id, from, to: one.stage, reason: 'reset' });
   }
 
@@ -591,6 +635,9 @@ export function spawning(tools: SpawningTools) {
       one.endsAt = 0;
       one.triggered = false;
       one.nextAt = at + delayOf(spawner);
+      // Steady, it waits that long before any comes again.
+      if (spec.mode !== 'wave' && !spec.trigger)
+        one.due = Array<number>(spawner.count).fill(one.nextAt);
       if (spec.trigger) one.coolsAt = at + (spec.trigger.cooldown ?? 0) * 1000;
     }
     if (one.asleep) {
@@ -618,9 +665,19 @@ export function spawning(tools: SpawningTools) {
       needy.delete(id);
       return 0;
     }
-    if (at < one.nextAt) return 0;
     // A wave (and what is set off) comes all at once, and again only when the last of it is gone.
     const wave = spec.mode === 'wave' || spec.trigger !== undefined;
+    // Steady: what it is short beyond those waiting their turn it makes now, and each of those once its wait is up.
+    let free = 0;
+    let ready = 0;
+    if (!wave) {
+      const missing = cap - one.out.size;
+      if (one.due.length > missing) one.due.length = missing;
+      free = missing - one.due.length;
+      while (ready < one.due.length && one.due[ready]! <= at) ready++;
+      one.nextAt = free > 0 || ready > 0 ? 0 : (one.due[0] ?? 0);
+      if (free + ready === 0) return 0;
+    } else if (at < one.nextAt) return 0;
     if (wave && !one.filling) {
       if (one.out.size > 0) {
         needy.delete(id);
@@ -629,8 +686,13 @@ export function spawning(tools: SpawningTools) {
       one.filling = true;
     }
     const wasEmpty = one.out.size === 0;
-    const want = wave ? cap - one.out.size : Math.min(spec.perSpawn ?? 1, cap - one.out.size);
+    const want = wave ? cap - one.out.size : Math.min(spec.perSpawn ?? 1, free + ready);
     const made = spawnSome(spawner, one, Math.min(want, Math.max(1, room)));
+    if (!wave) {
+      // Those made fill what it was short first, and then the turns that were up.
+      one.due.splice(0, Math.max(0, made - free));
+      one.nextAt = one.due[0] !== undefined && one.due[0] > at ? one.due[0] : 0;
+    }
     if (made > 0) one.problem = undefined;
     else if (entriesOf(spawner).length === 0) one.problem = 'It has nothing to make.';
     if (wasEmpty && made > 0 && spec.duration) {
@@ -852,6 +914,7 @@ export function spawning(tools: SpawningTools) {
     const one = keptOf(id);
     Object.assign(one, {
       nextAt: 0,
+      due: [],
       stage: 0,
       stageKills: 0,
       triggered: false,
@@ -862,6 +925,7 @@ export function spawning(tools: SpawningTools) {
       aloneSince: 0,
       unplaceableUntil: 0,
     });
+    forgetStage(id);
     needy.add(id);
     return true;
   }
@@ -916,6 +980,7 @@ export function spawning(tools: SpawningTools) {
           one.items.delete(serial);
         }
         one.nextAt = 0;
+        one.due = [];
       }
     }
     needy.add(id);
@@ -961,11 +1026,22 @@ export function spawning(tools: SpawningTools) {
       const spawner = engine.spawner(id);
       if (!spawner) return;
       const entries = entriesOf(spawner);
-      const index = Math.max(
-        0,
-        entries.findIndex((entry) => !entry.item && keyOf(entry.kind) === creature.kind),
-      );
-      keptOf(id).out.set(creature.serial, index);
+      const one = keptOf(id);
+      const ofKind = (entry: SpawnEntry): boolean =>
+        !entry.item && keyOf(entry.kind) === creature.kind;
+      // Of the stage it is on (kept over the restart), where one of its kind is; else the first of its kind.
+      const onStage =
+        spawner.spec?.mode === 'stages'
+          ? entries.findIndex((entry) => ofKind(entry) && (entry.stage ?? 0) === one.stage)
+          : -1;
+      const index = onStage >= 0 ? onStage : Math.max(0, entries.findIndex(ofKind));
+      one.out.set(creature.serial, index);
+      // What it made for so long has its time afresh after a restart.
+      const duration = spawner.spec?.duration;
+      if (duration && one.endsAt === 0) {
+        one.endsAt = now() + duration * 1000;
+        after(duration, () => void needy.add(id));
+      }
     },
     clearSpawner,
     holdSpawners,

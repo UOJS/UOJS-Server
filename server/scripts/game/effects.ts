@@ -307,13 +307,21 @@ export default system(
           error: `${preset.name} could not be made: ${error instanceof Error ? error.message : String(error)}`,
         };
       }
-      const playing = play(engine, fx, at, {
-        most: Number(mine.most),
-        seed: Math.floor(Math.random() * 0x7fffffff),
-        label: preset.name,
-        ...(asked.facing !== undefined ? { facing: asked.facing } : {}),
-        ...(asked.target !== undefined ? { target: asked.target } : {}),
-      });
+      let playing;
+      try {
+        playing = play(engine, fx, at, {
+          most: Number(mine.most),
+          seed: Math.floor(Math.random() * 0x7fffffff),
+          label: preset.name,
+          ...(asked.facing !== undefined ? { facing: asked.facing } : {}),
+          ...(asked.target !== undefined ? { target: asked.target } : {}),
+        });
+      } catch (error) {
+        // One too big at these numbers (`EffectTooBigError`) is refused, not planned.
+        return {
+          error: `${preset.name} could not be played: ${error instanceof Error ? error.message : String(error)}`,
+        };
+      }
       return {
         name: preset.name,
         lasts: playing.lasts,

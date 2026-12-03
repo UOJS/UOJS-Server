@@ -141,7 +141,8 @@ describe("Tokuno's creatures, from Samurai Empire on", () => {
       being(near).engine.adjusted('spellDamage', being(near), being(dancer), 10);
       s.clock.advance(100);
     });
-    assert.equal(far.hits, 250, 'the fan, 50 harm');
+    // The fan's 50, and the dancer's Repel turns 5 of the 10 back on the one who struck it.
+    assert.equal(far.hits, 245, 'the fan, 50 harm, and 5 repelled');
     assert.equal(near.hits, 300, 'none at one beside it');
     // One blow in twenty fans its foe with fire, for ten seconds.
     near.hits = 300;
@@ -377,7 +378,8 @@ describe("Tokuno's creatures, from Samurai Empire on", () => {
       s.clock.advance(3000);
       combat.stop(being(kitsune));
       combat.stop(being(p));
-      // Out of its sight, so that it does not set upon them again.
+      // Out of its sight, so that it does not set upon them again (cured first: poison reveals).
+      being(p).cure(being(p));
       being(p).hide();
       s.clock.advance(3000);
     });

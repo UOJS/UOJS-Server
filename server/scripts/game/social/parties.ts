@@ -1,4 +1,5 @@
 import { system, type Being } from '@uojs/server/scripting';
+import type { Factions } from '../features/factions/index.ts';
 
 /**
  * Parties, in every era.
@@ -11,6 +12,15 @@ import { system, type Being } from '@uojs/server/scripting';
  * the leader leaving, or the last but one, ends the party. Logging out
  * leaves it.
  *
+ * Players of opposing factions are not in one party: neither asked
+ * ("You cannot have players from opposing factions in the same party!"),
+ * nor let in by an answer to an older invitation.
+ *
+ * Members see each other's health, mana and stamina on their bars: a new
+ * member's are sent to the others as they join, a member's mana and
+ * stamina to those near as they change (each a share of 25, as the client
+ * shows another's bar), and asking for a member's status sends them all.
+ *
  * Members talk to the party, or to one of them, wherever they are. A member may let the party loot their corpse
  * without it being a crime: before Mondain's Legacy each lets it from the
  * moment they join, until they say otherwise; from it on, only once they say so. The fame and karma of a creature a member kills
@@ -22,6 +32,10 @@ import { system, type Being } from '@uojs/server/scripting';
  */
 
 const CAPACITY = 10;
+/** How far apart two may be for one to be told of the other's bar: the client's own view. */
+const UPDATE_RANGE = 18;
+/** What a bar is drawn out of for another: each of hits, mana and stamina as a share of 25. */
+const SHARES = 25;
 const DECLINE_SECONDS = 30;
 
 interface Party {
@@ -58,6 +72,24 @@ const u32 = (n: number): number[] => [
 /** Big-endian two-byte text, ended by a zero. */
 const unicode = (text: string): number[] =>
   [...text].flatMap((c) => [(c.charCodeAt(0) >> 8) & 0xff, c.charCodeAt(0) & 0xff]).concat([0, 0]);
+const u16 = (n: number): number[] => [(n >> 8) & 0xff, n & 0xff];
+/** A value and its most as another's bar takes them: the most as 25, the value its share. */
+const share = (value: number, most: number): number[] =>
+  most > 0
+    ? [...u16(SHARES), ...u16(Math.trunc((value * SHARES) / most))]
+    : [...u16(0), ...u16(value)];
+/** 0x2D, someone's hits, mana and stamina, for another's bar. */
+const attributesPacket = (who: Being): Uint8Array =>
+  Uint8Array.from([
+    0x2d,
+    ...u32(who.serial),
+    ...share(who.hits, who.hitsMax),
+    ...share(who.mana, who.manaMax),
+    ...share(who.stam, who.stamMax),
+  ]);
+/** 0xA2 (mana) or 0xA3 (stamina), one of them for another's bar. */
+const onePacket = (id: 0xa2 | 0xa3, who: Being, value: number, most: number): Uint8Array =>
+  Uint8Array.from([id, ...u32(who.serial), ...share(value, most)]);
 const readUnicode = (bytes: Uint8Array, at: number): string => {
   let text = '';
   for (let i = at; i + 1 < bytes.length; i += 2) {
@@ -70,7 +102,7 @@ const readUnicode = (bytes: Uint8Array, at: number): string => {
 
 export default system(
   'parties',
-  ({ engine, shard, provide, onPacket, onLogout, onDeath, after }) => {
+  ({ engine, shard, provide, use, every, onPacket, onLogout, onDeath, after }) => {
     /** Whether a member lets the party loot their corpse from the moment they join: before Mondain's Legacy. */
     const lootsAtFirst = (): boolean => !engine.era.atLeast('ml');
     /** Each party, by each member's and candidate's serial. */
@@ -95,6 +127,15 @@ export default system(
     const memberList = (party: Party): Uint8Array =>
       partyPacket(0x01, [party.members.length, ...party.members.flatMap(u32)]);
     const emptyList = (who: number): Uint8Array => partyPacket(0x02, [0, ...u32(who)]);
+    /** Whether two players are of opposing factions. */
+    const opposed = (a: Being, b: Being): boolean => {
+      const factions = use<Factions>('factions');
+      const [mine, theirs] = [factions?.factionOf(a), factions?.factionOf(b)];
+      return mine !== undefined && theirs !== undefined && mine !== theirs;
+    };
+    /** Whether one member is near enough another to be told of their bar. */
+    const near = (a: Being, b: Being): boolean =>
+      a.map === b.map && a.distanceTo(b) <= UPDATE_RANGE && a.canSee(b);
 
     function invite(leader: Being, target: Being): void {
       let party = partyOf(leader);
@@ -105,6 +146,11 @@ export default system(
         return leader.tellCliloc(1008095); // You may only have 10 in your party (this includes candidates).
       if (!target.isPlayer)
         return leader.tellCliloc(target.body >= 400 && target.body <= 401 ? 1005443 : 1005444); // Nobody / The creature ignores your offer.
+      if (opposed(leader, target)) {
+        leader.tellCliloc(1008088); // You cannot have players from opposing factions in the same party!
+        target.tellCliloc(1008093); // The party cannot have members from opposing factions.
+        return;
+      }
       // From High Seas' Publish 74, a duellist in an arena is not to be asked in by anyone outside the duel (game/features/arenas/index.ts).
       if (
         engine
@@ -161,6 +207,9 @@ export default system(
       const party = byMember.get(who.serial);
       if (leader === undefined || !party || !party.candidates.includes(who.serial))
         return who.tellCliloc(3000222); // No one has invited you to be in a party.
+      // One who has joined an opposing faction since they were asked is not let in.
+      const asker = shard.being(party.leader);
+      if (asker && opposed(asker, who)) return;
       forget(who.serial);
       for (const member of online(party)) member.tell(`${who.name}: joins the party.`);
       who.tellCliloc(1005445); // You have been added to the party.
@@ -168,7 +217,54 @@ export default system(
       if (lootsAtFirst()) party.canLoot.add(who.serial);
       byMember.set(who.serial, party);
       sendAll(party, memberList(party));
+      // The others see the newcomer's bar whole.
+      const bar = attributesPacket(who);
+      for (const member of online(party)) if (!member.is(who)) member.send(bar);
+      for (const member of online(party))
+        if (!seen.has(member.serial))
+          seen.set(member.serial, { mana: member.mana, stam: member.stam });
     }
+
+    /** Each member's mana and stamina as last told to the others, to tell them again as they change. */
+    const seen = new Map<number, { mana: number; stam: number }>();
+    every(1, () => {
+      for (const [serial, was] of seen) {
+        const who = shard.being(serial);
+        const party = who ? partyOf(who) : undefined;
+        if (!who || !party) {
+          seen.delete(serial);
+          continue;
+        }
+        if (who.mana === was.mana && who.stam === was.stam) continue;
+        const others = online(party).filter((one) => !one.is(who) && near(one, who));
+        if (who.mana !== was.mana) {
+          const packet = onePacket(0xa2, who, who.mana, who.manaMax);
+          for (const one of others) one.send(packet);
+        }
+        if (who.stam !== was.stam) {
+          const packet = onePacket(0xa3, who, who.stam, who.stamMax);
+          for (const one of others) one.send(packet);
+        }
+        seen.set(serial, { mana: who.mana, stam: who.stam });
+      }
+    });
+
+    // A member asking for another's status (0x34, type 4) is sent their bar whole; the server answers the rest.
+    onPacket(0x34, (player, packet) => {
+      if (packet.length < 10 || packet[5] !== 4) return false;
+      const serial =
+        ((packet[6]! << 24) | (packet[7]! << 16) | (packet[8]! << 8) | packet[9]!) >>> 0;
+      const party = partyOf(player);
+      const beheld = party?.members.includes(serial) ? shard.being(serial) : undefined;
+      if (
+        beheld &&
+        !beheld.is(player) &&
+        beheld.map === player.map &&
+        player.distanceTo(beheld) <= UPDATE_RANGE
+      )
+        after(0, () => player.send(attributesPacket(beheld)));
+      return false;
+    });
 
     function decline(who: Being): void {
       const leaderSerial = invitedBy.get(who.serial);

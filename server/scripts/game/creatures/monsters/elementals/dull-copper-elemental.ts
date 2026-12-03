@@ -34,4 +34,5 @@ export default creature('dull copper elemental', {
   dispels: true,
   loot: [...lootPack('average'), ...lootPack('gems', 2), { item: 'dull copper ore', amount: 2 }],
   onDeath: (self) => burst(self),
+  since: 'uor',
 });

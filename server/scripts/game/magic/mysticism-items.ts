@@ -1,5 +1,5 @@
 import { item } from '@uojs/server/scripting';
-import { SPELLBOOK } from './spellbook.ts';
+import { SPELLBOOK, blessBook } from './spellbook.ts';
 
 /**
  * A mystic's things, from Stygian Abyss on.
@@ -23,6 +23,7 @@ import { SPELLBOOK } from './spellbook.ts';
 const mysticismBook = item('mysticism book', {
   graphic: 0x2d9d,
   since: 'sa',
+  onCreate: blessBook,
   ...SPELLBOOK,
 });
 

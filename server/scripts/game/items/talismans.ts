@@ -28,7 +28,9 @@ import { SLAYERS } from './_slayers.ts';
  * - A summoner calls up one of seventeen creatures for ten minutes (one at a
  *   time, taking a follower's place like any pet, and gone as the talisman is
  *   taken off) or gives ten boards, ingots or bandages; ten to fifty charges,
- *   and a minute (a thing) or half an hour (a creature) to recharge.
+ *   and a minute (a thing) or half an hour (a creature) to recharge. The
+ *   Birds of Britannia library talisman calls up any one of them by chance,
+ *   a thing one at a time.
  * - A talisman of Ward Removal, Lasting Damage Removal or Curse Removal is
  *   aimed at someone within twelve tiles: it ends their Magic Reflection,
  *   Reactive Armor and Protection (and from Time of Legends the Barrab and
@@ -208,20 +210,27 @@ export default system(
         if (phasing?.beginPhase(by)) spent(thing);
         return;
       }
+      // One made before it was a random summoner is one all the same.
+      const random =
+        state.randomSummoner === true ||
+        (thing.madeAs ?? thing.kind) === 'birds of britannia talisman';
       const summons =
         state.summoner !== undefined
           ? SUMMONS[state.summoner]
-          : state.totem
-            ? {
-                what: TOTEM_SUMMONS[Math.floor(Math.random() * TOTEM_SUMMONS.length)]!,
-                cliloc: 0,
-              }
-            : undefined;
+          : random
+            ? SUMMONS[Math.floor(Math.random() * SUMMONS.length)]
+            : state.totem
+              ? {
+                  what: TOTEM_SUMMONS[Math.floor(Math.random() * TOTEM_SUMMONS.length)]!,
+                  cliloc: 0,
+                }
+              : undefined;
       if (summons?.item) {
+        // Called up by chance, a thing comes one at a time.
+        const amount = random ? 1 : summons.item.amount;
         const graphic = engine.named(summons.what)?.graphic;
-        if (graphic === undefined || !by.pack?.fits(graphic, summons.item.amount))
-          return by.tellCliloc(500720); // You don't have enough room in your backpack!
-        by.give(summons.what, summons.item.amount);
+        if (graphic === undefined || !by.pack?.fits(graphic, amount)) return by.tellCliloc(500720); // You don't have enough room in your backpack!
+        by.give(summons.what, amount);
         by.tellCliloc(summons.item.told);
         spent(thing);
       } else if (summons) {

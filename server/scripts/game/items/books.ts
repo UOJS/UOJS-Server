@@ -1,4 +1,5 @@
 import { item, system, type Being, type Thing } from '@uojs/server/scripting';
+import { withinReach } from './_reach.ts';
 
 /**
  * Books to read and write in, in every era: the blank books sold by
@@ -8,10 +9,13 @@ import { item, system, type Being, type Thing } from '@uojs/server/scripting';
  * Opened (double-clicked), a book shows its cover and pages in the client's
  * own book window. A blank one that has never been opened is called "a book"
  * and its author is whoever first opens it. One that may be
- * written in may be written in by whoever has it within a pace of them: the
+ * written in may be written in by whoever has it within a pace of them (and,
+ * locked down in a house, has the access its Set Access gives: its owner's
+ * until set otherwise): the
  * cover's title (up to 60 bytes) and author (30), and its pages, eight lines
  * each, under 80 characters a line (packets 0x93 and 0xD4 for the cover, 0x66
- * for the pages, which also asks for a page to be shown). A blue book has 40
+ * for the pages, which also asks for a page to be shown: only of a book
+ * carried, or within eighteen paces and nobody else's). A blue book has 40
  * pages, the others 20; from Stygian Abyss on a scribe makes gargoyle books of
  * 100 and of 200.
  *
@@ -101,11 +105,20 @@ function write(
   else book.set('name', undefined);
 }
 
-/** Whether someone is within a pace of a book: carrying it, or beside where it lies. */
+/** How far off a book's pages may be asked for: as far as it can be seen to be opened. */
+const READING_REACH = 18;
+
+/**
+ * Whether someone may write in a book: within a pace of it (carrying it, or beside where it lies, a
+ * chest beside them as well as the ground), and, where it is locked down in a house, of the access
+ * its Set Access gives (its owner's alone, until set otherwise).
+ */
 const within = (by: Being, book: Thing): boolean =>
-  book.holder
-    ? book.holder.is(by)
-    : book.spot !== undefined && book.map === by.map && by.distanceTo(book.spot) <= 1;
+  withinReach(by, book, 1) &&
+  (by.engine
+    .service<{ lockedAccess(by: Being, thing: Thing, atFirst?: 'owner'): boolean }>('houses')
+    ?.lockedAccess(by, book, 'owner') ??
+    true);
 
 function open(book: Thing, by: Being): void {
   const contents = read(book);
@@ -128,6 +141,8 @@ function request(by: Being, book: Thing, asked: Parameters<Books['request']>[2])
   const contents = read(book);
   if (!contents) return;
   if (asked.kind === 'pages') {
+    // Nothing is shown of a book out of their sight's reach, or another's (one in someone else's pack or bank).
+    if (!withinReach(by, book, READING_REACH)) return;
     // A page asked for is shown; pages written are kept, if it may be written in and is near.
     const written = asked.pages.filter((page) => page.lines !== undefined);
     for (const { page, lines } of asked.pages)

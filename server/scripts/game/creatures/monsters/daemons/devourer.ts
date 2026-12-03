@@ -47,4 +47,5 @@ export default creature('devourer', {
     if (self.engine.era.atLeast('aos') && !self.summoned && self.masterSerial === undefined)
       packEach(corpse, NECRO_REAGENTS, roll(24, 45));
   },
+  since: 'aos',
 });

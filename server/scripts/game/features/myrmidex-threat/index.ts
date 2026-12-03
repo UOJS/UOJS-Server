@@ -163,8 +163,8 @@ previews(
  *   wakes and Zipactriotl with it; each chamber's generator may then be
  *   struck down (4,600 hit points; one blow in thirty zaps its striker for
  *   50 to 100 energy, 1156855), and each standing brings an Ignis Fatalis
- *   two tiles off every thirty seconds a player is near, up to seven, who
- *   fall with it. Half an hour after Zipactriotl falls the chambers go dark.
+ *   two tiles off every thirty seconds a player is near, seven in all while
+ *   the chamber is awake (one slain is not replaced), who fall with it. Half an hour after Zipactriotl falls the chambers go dark.
  * - **The villages.** In the villages of the five other tribes, each step a
  *   player takes one time in two hundred raises a myrmidex hill within five
  *   tiles, up to so many in a village; each brings six to nine myrmidex
@@ -318,9 +318,10 @@ const things = [
     alsoGraphics: [IDOLS.myrmidex.graphic],
     since: 'tol',
     reach: IDOL_REACH,
-    onLook: (idol) => ({
+    // Both idols are named for the two sides together: "Myrmidex vs Eodonian Allegiance Idol".
+    onLook: () => ({
       cliloc: 1156640, // ~1_TEAMS~ Allegiance Idol
-      args: `#${SIDE_CLILOC[(idol.data['side'] as Side | undefined) ?? 'eodonians']}`,
+      args: '#1156638', // Myrmidex vs Eodonian
     }),
     tooltip: () => [{ cliloc: 1156639 }], // Double click to declare or check allegiance
     onUse: (idol, by) => service(by)?.useIdol(idol, by),
@@ -523,8 +524,30 @@ const threat = system(
 
     // ---- the pits: their region, credit and waves ---------------------------------------------
 
-    /** Each player's points in the pits, by serial. */
-    const credit = new Map<number, number>();
+    /** Each player's points in the pits, by serial: kept in the store, so that they go on through a restart. */
+    const credit = {
+      all: (): Record<string, number> => store.get<Record<string, number>>('credit') ?? {},
+      get(serial: number): number | undefined {
+        return this.all()[String(serial)];
+      },
+      has(serial: number): boolean {
+        return this.get(serial) !== undefined;
+      },
+      set(serial: number, points: number): void {
+        store.set('credit', { ...this.all(), [String(serial)]: points });
+      },
+      delete(serial: number): void {
+        if (!this.has(serial)) return;
+        const rest = { ...this.all() };
+        delete rest[String(serial)];
+        store.set('credit', rest);
+      },
+      clear(): void {
+        store.delete('credit');
+      },
+      entries: (): [number, number][] =>
+        Object.entries(credit.all()).map(([serial, points]) => [Number(serial), points]),
+    };
     const waves: Record<Side, Wave[]> = { myrmidex: [], eodonians: [] };
     const waveOf = new Map<number, { side: Side; slot: number }>();
     const lastWave: Record<Side, number> = { myrmidex: -Infinity, eodonians: -Infinity };
@@ -986,6 +1009,7 @@ const threat = system(
       boss.data['quest'] = true;
       store.set('zipactriotl', boss.serial);
       store.delete('zipactriotlRun');
+      store.delete('ignisMade');
       morph();
       setDarkAt(undefined);
       engine.announce('myrmidex-threat.awake', { zipactriotl: boss.serial });
@@ -1034,7 +1058,14 @@ const threat = system(
         if (one && !one.dead) one.slay();
       }
       ignis.delete(generator);
+      const made = { ...ignisMade() };
+      if (made[String(generator)] === undefined) return;
+      delete made[String(generator)];
+      store.set('ignisMade', made);
     }
+    /** How many Ignis Fatalis each generator has brought forth since the chamber woke: seven at most, slain or not. Kept, as a restart does not wake it anew. */
+    const ignisMade = (): Record<string, number> =>
+      store.get<Record<string, number>>('ignisMade') ?? {};
 
     const damageable = () =>
       use<{
@@ -1109,7 +1140,8 @@ const threat = system(
         for (const serial of out)
           if (!shard.being(serial) || shard.being(serial)!.dead) out.delete(serial);
         ignis.set(generator.serial, out);
-        if (out.size >= IGNIS_MOST) continue;
+        const count = ignisMade()[String(generator.serial)] ?? 0;
+        if (count >= IGNIS_MOST) continue;
         const near = engine
           .beingsNear(spot, IGNIS_RANGE)
           .some((one) => !one.dead && (one.isPlayer || one.master?.isPlayer === true));
@@ -1118,7 +1150,10 @@ const threat = system(
           y = spot.y + (Math.random() < 0.5 ? 2 : -2);
         const z = engine.standableZ({ map: TER_MUR, x, y }) ?? spot.z ?? 0;
         const made = shard.spawn('ignis fatalis', { map: TER_MUR, x, y, z }, { passing: true });
-        if (made) out.add(made.serial);
+        if (made) {
+          out.add(made.serial);
+          store.set('ignisMade', { ...ignisMade(), [String(generator.serial)]: count + 1 });
+        }
       }
     });
 
@@ -1455,7 +1490,7 @@ const threat = system(
               of: wave.size,
             })),
           },
-          credit: [...credit].map(([serial, points]) => {
+          credit: credit.entries().map(([serial, points]) => {
             const who = shard.being(serial);
             return {
               serial,

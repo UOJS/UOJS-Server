@@ -30,10 +30,10 @@ import { TAMEABLE_FROM_TOL } from '../creatures/_pet-training.ts';
  * the first time), each time it is tamed. One that must be beaten into
  * submission first (its kind's `subdueBeforeTame`: a fire beetle, a giant
  * beetle, a giant ice worm) cannot be tamed above a tenth of its health
- * unless it has had a master before (MustBeSubdued, 1054025), and one whose
+ * unless it has had a master before (1054025), and one whose
  * kind says so (`statLossAfterTame`: those, and the hiryu and lesser hiryu)
  * loses half its strength, dexterity, intelligence and most hit points each
- * time it is tamed (OnAfterTame's ScaleStats: Time of Legends' pet training
+ * time it is tamed (Time of Legends' pet training
  * spares one tamed before, which is not Samurai Empire's). Only an elf may
  * tame a cu sidhe (a creature of Mondain's Legacy).
  *
@@ -135,11 +135,16 @@ function scaleStats(animal: Being, scalar: number): void {
   animal.setMana(Math.min(mana, animal.manaMax));
 }
 
+/** How long other skills are held while the cursor is up, or a taming goes on: freed the moment either ends. */
+const HOLD_SECONDS = 40;
+
 export default skill('Animal Taming', {
   use(by) {
     by.tellCliloc(502789); // Tame which animal?
     by.pickThen(
       (picked) => {
+        // Other skills wait while the cursor is up; a cursor cancelled or refused frees them at once.
+        if (!by.data['taming']) by.waitBeforeSkill(0);
         if (!picked) return;
         by.reveal();
         const pets = by.engine.service<Pets>('pets');
@@ -184,6 +189,8 @@ export default skill('Animal Taming', {
         const needed = least + mastersOf(animal) * 6 - 0.1;
 
         by.data['taming'] = true;
+        // While the taming lasts other skills wait, and as it ends, however it ends, they are free.
+        by.waitBeforeSkill(HOLD_SECONDS);
         animal.data['tamedBy'] = { serial: by.serial, until: by.engine.now() + PAUSE * 6 };
         const animalHits = animal.hits;
         let left = 3 + Math.floor(Math.random() * 2);
@@ -194,12 +201,13 @@ export default skill('Animal Taming', {
         /** The taming is over: with a line over the animal, or one from the server, or none. */
         const end = (cliloc?: number, over = true): void => {
           delete by.data['taming'];
+          if (!by.gone) by.waitBeforeSkill(0);
           if (!animal.gone && tamerOf(animal) === by.serial) delete animal.data['tamedBy'];
           if (cliloc) by.tellCliloc(cliloc, over && !animal.gone ? animal : undefined);
         };
         /** Speaking to an animal that was never theirs exercises a tamer's Animal Lore. */
         const lore = (): void => {
-          if (!former) by.checkSkill('Animal Lore', by.skill('Animal Lore') / 120);
+          if (!former) by.checkSkill('Animal Lore', by.skill('Animal Lore') / 120, animal);
         };
         const coax = (): void => {
           if (by.gone) return end();
@@ -223,7 +231,7 @@ export default skill('Animal Taming', {
           lore();
           if (
             !former &&
-            !by.checkSkill('Animal Taming', (by.skill('Animal Taming') - needed) / 50) &&
+            !by.checkSkill('Animal Taming', (by.skill('Animal Taming') - needed) / 50, animal) &&
             !by.isStaff
           )
             return end(502798); // You fail to tame the creature.
@@ -257,6 +265,6 @@ export default skill('Animal Taming', {
       undefined,
       { ground: false },
     );
-    return 10;
+    return HOLD_SECONDS;
   },
 });

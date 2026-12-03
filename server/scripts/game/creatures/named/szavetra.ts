@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { lifeDrain } from '../_monster-abilities.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Szavetra, from Mondain's Legacy on. Goes for people on sight, casts spells, drains the life of those about it.
@@ -38,5 +39,5 @@ export default creature('szavetra', {
   carves: { meat: 1 },
   sound: 1200,
   abilities: [castsSpells(), lifeDrain()],
-  loot: [...lootPack('filthy rich', 2), ...lootPack('medium scrolls', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich', 2), ...lootPack('medium scrolls', 2)],
 });

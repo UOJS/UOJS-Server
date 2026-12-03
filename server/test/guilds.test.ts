@@ -95,20 +95,24 @@ describe('guilds', () => {
         (item) => item.data?.kind === 'guildstone' && item.data?.name === name,
       )!;
     s.scripts.use(a, stoneOf('Order of the Rose'));
-    // Loyal to, display, roster, recruit, charter, resign, wars, guildmaster: the candidates line is no button when there are none.
-    press(a, 8); // Access guildmaster functions.
-    press(a, 6); // Go to the WAR menu.
+    // The game's own windows, their buttons numbered as the game numbers them.
+    const choose = (who: Mobile, place: number): void => {
+      const [serial, open] = [...who.gumps.entries()].at(-1)!;
+      answerGump(who, serial, open.typeId, { button: 1, switches: [place], text: new Map() });
+    };
+    press(a, 9); // Access guildmaster functions.
+    press(a, 7); // Go to the WAR menu.
     press(a, 1); // Declare war through guild name search.
     await settle();
     const [serial, open] = [...a.gumps.entries()].at(-1)!;
     answerGump(a, serial, open.typeId, { button: 1, switches: [], text: new Map([[1, 'black']]) });
     await settle();
-    press(a, 1); // Black Hand
+    choose(a, 0); // Black Hand: Send the challenge!
     s.scripts.use(b, stoneOf('Black Hand'));
-    press(b, 8);
-    press(b, 6);
-    press(b, 2); // Accept war invitations.
-    press(b, 1);
+    press(b, 9);
+    press(b, 7);
+    press(b, 3); // Accept war invitations.
+    choose(b, 0); // Order of the Rose: Accept war invitations.
     assert.equal(guilds.relation(s.scripts.being(a), s.scripts.being(b)), 'enemy');
     const law = s.world.services.get('law') as unknown as {
       notoriety(viewer: Being, target: Being): number;

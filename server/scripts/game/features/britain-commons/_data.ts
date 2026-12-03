@@ -86,6 +86,8 @@ export interface CommonsStatus {
   /** Whether the world's era has the Commons, and its Trammel is open. */
   era: boolean;
   placed: boolean;
+  /** Whether staff took the people away: they are not placed again of themselves (at a start, or as Trammel opens) until staff place them. */
+  removed: boolean;
   map: number;
   region: string;
   bounds: readonly (readonly [number, number, number, number])[];

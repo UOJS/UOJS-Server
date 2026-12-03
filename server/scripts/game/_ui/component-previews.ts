@@ -823,7 +823,7 @@ previews(
   {
     'ten to a page, and more': () =>
       selectionGrid({
-        title: 1063394, // <center>Polymorph Selection Menu</center>
+        title: 1063394, // <center>Animal Form Selection Menu</center>
         entries: FORMS,
         cancel: { value: 'cancel', cliloc: 1011012 },
       }),

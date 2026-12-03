@@ -9,6 +9,7 @@ import { poisonSortOf, poisonWith } from './_poison-sorts.ts';
 import type { Throwing } from './throwing.ts';
 import { CREATURE_MOVE_CHANCE, CREATURE_MOVES } from '../creatures/_creature-moves.ts';
 import { icyWind } from '../creatures/_monster-abilities.ts';
+import { sparedByArea } from '../magic/_indirect.ts';
 
 const random = (n: number): number => Math.floor(Math.random() * n);
 
@@ -306,6 +307,24 @@ const SA_FIGHTING_SKILLS = ['Throwing'];
 const HAND_SKILLS = ['Swordsmanship', 'Mace Fighting', 'Fencing'];
 /** The moves that, from Mondain's Legacy on, need no Tactics. */
 const NO_TACTICS = new Set(['InfectiousStrike', 'ShadowStrike']);
+/** The moves that, struck bare-handed, need no Tactics: a wrestler's own. */
+const WRESTLERS_OWN = new Set(['Disarm', 'ParalyzingBlow']);
+/**
+ * From Time of Legends (Publish 96), the second skill a move asks in place of
+ * Tactics, where it is not Tactics: Samurai Empire's moves the better of
+ * Bushido and Ninjitsu, Serpent Arrow Poisoning.
+ */
+const TOL_SECOND: Readonly<Record<string, 'either' | 'Poisoning'>> = {
+  Block: 'either',
+  DefenseMastery: 'either',
+  Feint: 'either',
+  FrenziedWhirlwind: 'either',
+  DualWield: 'either',
+  DoubleShot: 'either',
+  ArmorPierce: 'either',
+  TalonStrike: 'either',
+  SerpentArrow: 'Poisoning',
+};
 /** Samurai Empire's moves that still want their own 50 in Bushido from Mondain's Legacy on. */
 const KEEPS_BUSHIDO = new Set(['NerveStrike', 'RidingSwipe']);
 /** A lance and a gargish lance, by graphic: the one weapon a rider may Dismount with, and only another who holds one. */
@@ -528,8 +547,14 @@ export default system(
       const total = skills.reduce((sum, skill) => sum + who.skill(skill), 0);
       if (total >= 300) mana -= 10;
       else if (total >= 200) mana -= 5;
+      // Mind Rot raises it as it raises a spell's, and Purge Magic's curse by a half more; Lower Mana Cost takes its share off.
       // (A Psychic Attack may take Lower Mana Cost below none: it costs no more for that.)
-      mana = Math.trunc(mana * (1 - lowerManaCostOf(who) / 100));
+      const rotted = use<{ manaScalar(who: Being): number }>('necromancy')?.manaScalar(who) ?? 1;
+      const purged =
+        use<{ purgeCursed?(who: Being): boolean }>('mysticism')?.purgeCursed?.(who) === true
+          ? 0.5
+          : 0;
+      mana = Math.trunc(mana * (rotted + purged - lowerManaCostOf(who) / 100));
       if ((recently.get(who.serial) ?? 0) > engine.now()) mana *= 2;
       // From Time of Legends a pet pays a player's cost and never less than fifteen: "Pet special move cost increased to
       // match player cost or a minimum of 15 mana" (Publish 97).
@@ -575,18 +600,32 @@ export default system(
       }
       const needs = at === 0 ? 70 : 90;
       const weapon = who.weapon;
-      // From Time of Legends' Publish 96 the Tactics asked is 30 for the primary and 60 for the secondary, the weapon skill still 70 and 90.
+      // From Time of Legends' Publish 96 the second skill asked is 30 for the primary and 60 for the secondary, the weapon skill still 70 and 90.
+      // Disarm and Paralyzing Blow struck bare-handed ask none.
       const tactics =
         mlPlayer &&
         !NO_TACTICS.has(move.name) &&
-        !(move.name === 'Disarm' && weapon.skill === 'Wrestling')
+        !(WRESTLERS_OWN.has(move.name) && weapon.skill === 'Wrestling')
           ? tol()
             ? at === 0
               ? TOL_TACTICS.primary
               : TOL_TACTICS.secondary
             : needs
           : 0;
-      if (tactics > 0 && who.skill('Tactics') < tactics) {
+      // That second skill is Tactics, but from Time of Legends Samurai Empire's moves ask the better of Bushido and Ninjitsu
+      // in its place, and Serpent Arrow asks Poisoning.
+      const tolSecond = mlPlayer && tol() ? TOL_SECOND[move.name] : undefined;
+      if (tactics > 0 && tolSecond === 'either') {
+        if (Math.max(who.skill('Bushido'), who.skill('Ninjitsu')) < tactics) {
+          who.tellCliloc(1063347, undefined, { args: String(tactics) }); // You need ~1_SKILL_REQUIREMENT~ Bushido or Ninjitsu skill to perform that attack!
+          return false;
+        }
+      } else if (tactics > 0 && tolSecond === 'Poisoning') {
+        if (who.skill('Poisoning') < tactics) {
+          who.tellCliloc(1060184); // You lack the required poisoning to perform that attack
+          return false;
+        }
+      } else if (tactics > 0 && who.skill('Tactics') < tactics) {
         if (tol()) who.tellCliloc(1157351, undefined, { args: String(tactics) });
         // You need ~1_SKILL_REQUIREMENT~ tactics skill to perform that attack
         else who.tellCliloc(1079308, undefined, { args: String(tactics) }); // You need ~1_SKILL_REQUIREMENT~ weapon and tactics skill to perform that attack
@@ -660,10 +699,27 @@ export default system(
       return (move === BLADEWEAVE && weaving.get(who.serial)) || move;
     }
 
-    /** A Bladeweave weaves, as a swing begins, into one of its nine moves. */
+    /**
+     * A Bladeweave weaves, as a swing begins, into one of its nine moves; a
+     * player weaves into Block and Feint only with the Bushido or Ninjitsu
+     * those moves ask of the Bladeweave's place on the weapon (70 for the
+     * primary, 90 for the secondary; from Time of Legends 30 and 60).
+     */
     function weave(who: Being): void {
-      const into = WOVEN[Math.floor(Math.random() * WOVEN.length)]!;
-      weaving.set(who.serial, into);
+      let can = WOVEN;
+      if (!creatureMoves(who)) {
+        const at = movesOf(who).indexOf(BLADEWEAVE.name);
+        const asked = tol()
+          ? at === 0
+            ? TOL_TACTICS.primary
+            : TOL_TACTICS.secondary
+          : at === 0
+            ? 70
+            : 90;
+        if (Math.max(who.skill('Bushido'), who.skill('Ninjitsu')) < asked)
+          can = WOVEN.filter((move) => move.name !== 'Block' && move.name !== 'Feint');
+      }
+      weaving.set(who.serial, can[Math.floor(Math.random() * can.length)]!);
     }
 
     const specials: Specials = {
@@ -925,15 +981,15 @@ export default system(
             engine.glow(attacker, 0x3728, 10, 15, 0x2a1);
             const reach = weapon.ranged?.range ?? 1;
             const fight = combat();
-            const others = engine
-              .beingsNear(attacker, reach)
-              .filter(
-                (other) =>
-                  !other.is(attacker) &&
-                  !other.is(target) &&
-                  other.masterSerial !== attacker.serial &&
-                  fight?.canFight(attacker, other) === true,
-              );
+            const others = engine.beingsNear(attacker, reach).filter(
+              (other) =>
+                !other.is(attacker) &&
+                !other.is(target) &&
+                other.masterSerial !== attacker.serial &&
+                // As any harm struck all about: not the attacker's party, guild allies, the innocent, nor a wild creature's kin.
+                !sparedByArea(attacker, other) &&
+                fight?.canFight(attacker, other) === true,
+            );
             // From Samurai Empire on a samurai's whirlwind is the harder the more it strikes: by the square of a
             // sixtieth of Bushido for each of them, in per cent, to twice as hard at the most.
             const bonus = se()
@@ -1072,6 +1128,7 @@ export default system(
             other.masterSerial !== attacker.serial &&
             attacker.distanceTo(other) <= reach &&
             attacker.lineTo(other) &&
+            !sparedByArea(attacker, other) &&
             fight?.canFight(attacker, other) === true,
         );
       target.lightning();
@@ -1285,6 +1342,7 @@ export default system(
               (other) =>
                 !other.is(attacker) &&
                 other.masterSerial !== attacker.serial &&
+                !sparedByArea(attacker, other) &&
                 fight?.canFight(attacker, other) === true,
             );
           if (caught.length > 0 && pay(attacker, move)) whirl(attacker, caught, target);

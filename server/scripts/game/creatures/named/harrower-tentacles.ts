@@ -9,6 +9,8 @@ import { reflectsSpells } from '../../magic/_spell-wards.ts';
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 export default creature('harrower tentacles', {
+  // A champion, of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'tentacles of the harrower',
   bodies: [129],
   hits: [541, 600],

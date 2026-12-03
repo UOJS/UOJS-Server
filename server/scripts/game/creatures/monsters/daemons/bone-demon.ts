@@ -38,4 +38,5 @@ export default creature('bone demon', {
   sound: 1165,
   abilities: [castsSpells()],
   loot: [...lootPack('filthy rich', 8)],
+  since: 'aos',
 });

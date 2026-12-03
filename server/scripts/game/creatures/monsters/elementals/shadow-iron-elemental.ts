@@ -33,4 +33,5 @@ export default creature('shadow iron elemental', {
   sound: 268,
   dispels: true,
   loot: [...lootPack('average'), ...lootPack('gems', 2), { item: 'shadow iron ore', amount: 25 }],
+  since: 'uor',
 });

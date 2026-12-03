@@ -1,5 +1,6 @@
 import { system, type Being, type Weapon } from '@uojs/server/scripting';
 import {
+  bareKind,
   between,
   defence,
   trainByWaiting,
@@ -66,7 +67,8 @@ export default system(
       if (weapon.axe) {
         const lumberjacking = attacker.skill('Lumberjacking');
         if (train) attacker.checkSkill('Lumberjacking', lumberjacking / 100);
-        bonus += Math.min(0.2, lumberjacking / 500);
+        // As Anatomy: a fifth of the skill in percent, and a tenth more at a grandmaster.
+        bonus += Math.min(0.2, lumberjacking / 500) + (lumberjacking >= 100 ? 0.1 : 0);
       }
       // A weapon of exceptional make hits a fifth harder, and one of low quality a fifth softer.
       const quality = weapon.thing?.data['quality'];
@@ -96,11 +98,19 @@ export default system(
           true,
         );
         const slayer = weapon.thing?.data['slayer'];
-        if (typeof slayer === 'string' && !target.isPlayer && slays(slayer, target.kind))
+        if (
+          typeof slayer === 'string' &&
+          !target.isPlayer &&
+          slays(slayer, bareKind(target), (era) => engine.era.atLeast(era))
+        )
           dealt = Math.floor(dealt * (SLAYERS.get(slayer)?.superior ? 2 : 3));
         // A slayer's enemies answer it: a creature of a group opposed to the slayer's hits its bearer twice as hard.
         const theirs = target.weapon.thing?.data['slayer'];
-        if (typeof theirs === 'string' && !attacker.isPlayer && opposes(theirs, attacker.kind))
+        if (
+          typeof theirs === 'string' &&
+          !attacker.isPlayer &&
+          opposes(theirs, bareKind(attacker), (era) => engine.era.atLeast(era))
+        )
           dealt *= 2;
         if (more !== 0) dealt = Math.max(0, Math.floor((dealt * (100 + more)) / 100));
         return target.isPlayer || !attacker.isPlayer ? Math.floor(dealt / 2) : dealt;

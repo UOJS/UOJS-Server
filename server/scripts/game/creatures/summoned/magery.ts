@@ -1,4 +1,4 @@
-import { creature, type Creature } from '@uojs/server/scripting';
+import { castsSpells, creature, type Creature } from '@uojs/server/scripting';
 
 /**
  * What the summoning spells call up. They serve their summoner, or in the
@@ -8,9 +8,9 @@ import { creature, type Creature } from '@uojs/server/scripting';
  *
  * Their hit points, blows, skills, armour and resistances are the game's; how
  * quickly they step and swing is ours. The elementals and the daemon have a
- * mage's skills, which is their resistance to magic, but unlike the game's
- * they do not cast spells of their own: castsSpells() would make them, and
- * they have not been given it. No poison harms a blade spirit or an energy
+ * mage's skills, and the air, fire and water elementals and the daemon cast
+ * spells of their own as a mage does; the earth elemental only fights hand to
+ * hand. No poison harms a blade spirit or an energy
  * vortex, and none short of greater a daemon. A water elemental goes over
  * water as over ground. A daemon has its winged body (10) from Age of
  * Shadows on, and the plain one (9) before. A blade spirit and an energy
@@ -132,6 +132,7 @@ export const airElemental = creature('summoned air elemental', {
     energy: [70, 80],
   },
   damageTypes: { physical: 50, energy: 50 },
+  abilities: [castsSpells()],
 });
 export const earthElemental = creature('summoned earth elemental', {
   name: 'an earth elemental',
@@ -179,6 +180,7 @@ export const fireElemental = creature('summoned fire elemental', {
     energy: [50, 60],
   },
   damageTypes: { fire: 100 },
+  abilities: [castsSpells()],
 });
 export const waterElemental = creature('summoned water elemental', {
   name: 'a water elemental',
@@ -204,6 +206,7 @@ export const waterElemental = creature('summoned water elemental', {
   },
   damageTypes: { cold: 100 },
   swims: true,
+  abilities: [castsSpells()],
 });
 export const daemon = creature('summoned daemon', {
   name: 'a daemon',
@@ -234,6 +237,7 @@ export const daemon = creature('summoned daemon', {
     energy: [40, 50],
   },
   damageTypes: { poison: 100 },
+  abilities: [castsSpells()],
   onSpawn(self) {
     if (self.engine.era.atLeast('aos')) self.setBody(10);
   },

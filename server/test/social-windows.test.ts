@@ -74,6 +74,7 @@ const WINDOWS = [
   'embrace honor',
   'young player died',
   'young status renounced',
+  'young dungeon warning',
   'a laden mount',
   'guildstone',
   'guildmaster functions',
@@ -81,7 +82,8 @@ const WINDOWS = [
   'guildstone list',
   'guildstone pick',
   'guild type',
-  'guild candidate',
+  'guild charter',
+  'guild wars',
   'guildstone question',
 ];
 
@@ -297,7 +299,12 @@ describe('young players and Endless Journey accounts', () => {
     s.world.relocate(fresh, { x: 1490, y: 1612, z: 0, map: 1 });
     s.combat.kill(fresh);
     s.clock.advance(3000);
-    assert.ok(linesOf(s, fresh).join(' ').includes('You have died.'), 'told so');
+    const notice = readGump(s.packets(fresh, 0xb0).at(-1)!).layout;
+    assert.ok(notice.includes(' 1046287 '), 'told so, in the game’s own words: You have died.');
+    assert.ok(
+      notice.includes('resizepic 25 10 5054 425 444') || notice.includes(' 425 444'),
+      notice,
+    );
     press(fresh, 1); // OKAY
   });
 
@@ -339,13 +346,18 @@ async function hall() {
 }
 
 describe('the guildstone before Samurai Empire', () => {
-  test('its menus: the roster and whom to be loyal to over pages, the type chosen, a candidate accepted, a title granted', async () => {
+  test('its menus, the game’s own: the roster over pages, whom to be loyal to, the type chosen, a candidate accepted, a title granted', async () => {
     const { s, being, press, type, founder } = await hall();
     const leader = await founder(1, 'Leader', 40, 'Stormhold');
     const stone = [...s.world.items.all()].find((item) => item.data?.kind === 'guildstone')!;
     const guilds = s.world.services.get('guilds') as unknown as {
       details(id: string): { members: number[] } | undefined;
       guildOf(who: Being): { id: string } | undefined;
+    };
+    /** One of a list chosen by its round button (its place in the list), and the window's first button pressed. */
+    const choose = (who: Mobile, place: number, button = 1): void => {
+      const [serial, open] = [...who.gumps].at(-1)!;
+      answerGump(who, serial, open.typeId, { button, switches: [place], text: new Map() });
     };
     // Fourteen recruited by the leader, each joining at the stone.
     const recruits: Mobile[] = [];
@@ -355,47 +367,45 @@ describe('the guildstone before Samurai Empire', () => {
       press(leader, 4); // Recruit someone into the guild.
       s.pick(leader, recruit);
       s.scripts.use(recruit, stone);
-      press(recruit, 9); // EXIT
+      press(recruit, 0); // EXIT
       recruits.push(recruit);
     }
     const id = guilds.guildOf(being(leader))!.id;
     assert.equal(guilds.details(id)?.members.length, 15);
-    // The roster, over two pages.
+    // The roster, over two pages the client turns.
     s.scripts.use(leader, stone);
     press(leader, 3); // View the current roster.
-    assert.ok(linesOf(s, leader).includes('Recruit K'));
-    press(leader, 1); // the next page
-    assert.ok(linesOf(s, leader).includes('Recruit N'));
-    press(leader, 2); // Return to the main menu.
-    // Loyal to one on the second page of members.
-    press(leader, 1); // Loyal to: yourself
-    press(leader, 11); // the next page
-    press(leader, 1); // the eleventh member
-    assert.ok(linesOf(s, leader).includes('Loyal to: Recruit J'), 'loyal to them');
+    const roster = readGump(s.packets(leader, 0xb0).at(-1)!).layout;
+    assert.ok(linesOf(s, leader).includes('Recruit K') && linesOf(s, leader).includes('Recruit N'));
+    assert.ok(roster.includes('{ page 2 }'), 'a second page');
+    press(leader, 1); // Return to the main menu.
+    // Loyal to the eleventh member.
+    press(leader, 1); // Loyal to
+    choose(leader, 10); // I have selected my new lord.
+    assert.ok(linesOf(s, leader).includes('Recruit J'), 'loyal to them');
     // The guild's type: Chaos.
-    press(leader, 8); // Access guildmaster functions.
-    press(leader, 3); // Change the type of the guild.
-    press(leader, 3); // Chaos
+    press(leader, 9); // Access guildmaster functions.
+    press(leader, 4); // Change guild type
+    press(leader, 3); // Chaos guild
     assert.ok(s.clilocs(leader).includes(1018022), 'Your guild type has changed');
     // A member's recruit is a candidate, accepted by the guildmaster.
     const candidate = s.person(40, 'Candidate', 41, 41);
     s.scripts.use(recruits[0]!, stone);
     press(recruits[0]!, 4);
     s.pick(recruits[0]!, candidate);
-    press(recruits[0]!, 10); // EXIT, below the candidates now listed
+    press(recruits[0]!, 0); // EXIT
     s.scripts.use(leader, stone);
-    press(leader, 9); // Access guildmaster functions (the candidates are a choice now)
-    press(leader, 7); // Administer the list of candidates.
-    press(leader, 1); // Candidate
-    press(leader, 1); // Accept
+    press(leader, 9); // Access guildmaster functions
+    press(leader, 8); // Administer the list of candidates (a choice now there are some)
+    choose(leader, 0); // Candidate: Accept
     s.scripts.use(candidate, stone);
     assert.equal(guilds.guildOf(being(candidate))?.id, id, 'accepted, and joined at the stone');
-    press(candidate, 9); // EXIT
+    press(candidate, 0); // EXIT
     // A title granted.
     s.scripts.use(leader, stone);
-    press(leader, 8);
-    press(leader, 9); // Grant a title to another member.
-    press(leader, 2); // the second member
+    press(leader, 9);
+    press(leader, 10); // Grant a title to another member.
+    choose(leader, 1); // the second member: I dub thee...
     await type(leader, 'Squire');
     assert.ok(s.clilocs(recruits[0]!).includes(1018026), 'Your guild title has changed');
   });

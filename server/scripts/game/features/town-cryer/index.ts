@@ -76,7 +76,9 @@ import { momentOf, partsOf, scheduleOf } from '../../schedule/_api.ts';
  * greeting the shard's administrators have written (a headline, three
  * paragraphs, a link and its words, lasting 1 to 30 days), which is shown
  * to everyone coming in wherever they are. "Close and do not show this
- * version again" spares them until a new greeting is written.
+ * version again" spares them until a new greeting is written, the shard's
+ * or the game's (a later publish's, the Artisan Festival's while it runs);
+ * one running out or taken away shows nothing again.
  *
  * Everything posted is kept with the world; the panel and the API read and
  * post it (GET /api/world's townCryer, POST /api/world/town-cryer).
@@ -1421,8 +1423,35 @@ export default system(
         ...GREETINGS.map((game) => ({ game })),
       ];
     };
-    /** The greeting's version: the newest of the shard's own, which a player may be spared until another is written. */
-    const version = (): number => Math.max(0, ...live<Greeting>('greetings').map((one) => one.id));
+    /**
+     * The greeting's version, which a player may be spared until it moves on: on with each greeting the shard
+     * writes, and with each of the game's never shown before (a publish's, the Artisan Festival's while it runs).
+     * One running out or taken away moves nothing.
+     */
+    /** Where the version stands; until it was kept, the newest of the shard's own greetings, as it once was. */
+    const versionAt = (): number =>
+      store.get<number>('greetingVersion') ??
+      Math.max(0, ...(store.get<Greeting[]>('greetings') ?? []).map((one) => one.id));
+    function version(): number {
+      if (store.get<number>('greetingVersion') === undefined)
+        store.set('greetingVersion', versionAt());
+      const known = store.get<string[]>('greetingKeys') ?? [];
+      const now = allGreetings().flatMap((one) =>
+        'game' in one ? [`${one.game.key}:${one.game.body}`] : [],
+      );
+      const fresh = now.filter((key) => !known.includes(key));
+      const at = versionAt();
+      if (fresh.length === 0) return at;
+      store.set('greetingKeys', [...known, ...fresh]);
+      // The first look of all only learns the game's greetings: nobody has been spared anything yet.
+      if (known.length === 0) return at;
+      store.set('greetingVersion', at + 1);
+      return at + 1;
+    }
+    const versionOn = (): void => {
+      version();
+      store.set('greetingVersion', versionAt() + 1);
+    };
     const spared = (): Record<string, number> => store.get<Record<string, number>>('spared') ?? {};
 
     function greet(who: Being, crier?: Being, page = 0): void {
@@ -1532,6 +1561,8 @@ export default system(
         expires: lasting === undefined ? was!.expires : now() + lasting * DAY,
       };
       store.set('greetings', [...list.filter((one) => one.id !== entry.id), entry]);
+      // A new greeting is shown again to those who had been spared the old.
+      if (!was) versionOn();
       announce(was ? 'changed' : 'posted', {
         section: 'greeting',
         id: entry.id,

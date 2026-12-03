@@ -21,7 +21,9 @@ export type { FontOptions, Insets, MeasuredLine } from './metrics.ts';
 export type {
   CharacterBooks,
   Engine,
+  EquipmentLabel,
   EraInfo,
+  LookLabel,
   Quarrel,
   StrikeOptions,
   SystemOptions,
@@ -99,6 +101,7 @@ export type {
   ItemHooks,
   ItemKind,
   ItemScript,
+  Dice,
   Loot,
   Spot,
   Thing,

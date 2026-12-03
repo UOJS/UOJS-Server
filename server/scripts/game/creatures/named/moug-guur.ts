@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Moug-Guur, from Mondain's Legacy on. Goes for people on sight.
@@ -31,5 +32,10 @@ export default creature('moug guur', {
   rummages: true,
   carves: { meat: 4 },
   sound: 367,
-  loot: [...lootPack('meager'), ...lootPack('average'), ...lootPack('potions')],
+  loot: [
+    arcanistScrolls(0, 1),
+    ...lootPack('meager'),
+    ...lootPack('average'),
+    ...lootPack('potions'),
+  ],
 });

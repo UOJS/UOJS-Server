@@ -1917,7 +1917,11 @@ export default system(
       const left = maxOf(o) - progress();
       if (left <= 0)
         who.tellCliloc(1075050); // You have killed all the required quest creatures of this type.
-      else who.tellCliloc(1075051, undefined, { args: String(left) }); // You have killed a quest creature. ~1_val~ more left.
+      else {
+        who.tellCliloc(1075051, undefined, { args: String(left) }); // You have killed a quest creature. ~1_val~ more left.
+        // A quest's own word for each kill that still counts: the blood going into Jaacar's barrel.
+        if (o.kind === 'slay' && o.killMessage !== undefined) who.tellCliloc(o.killMessage);
+      }
     }
 
     // ---- objectives: things marked as quest items ("Toggle Quest Item") ----

@@ -1,4 +1,10 @@
-import { system, type Being, type Creature, type ResistKind } from '@uojs/server/scripting';
+import {
+  system,
+  type Being,
+  type Creature,
+  type EraKey,
+  type ResistKind,
+} from '@uojs/server/scripting';
 
 /**
  * The tribes of the wilds: the savages, and the orcs they war with, and how
@@ -13,9 +19,11 @@ import { system, type Being, type Creature, type ResistKind } from '@uojs/server
  * - An orcish kin mask on the head does as much among orcs: they do not go
  *   for its wearer, and attacking one burns the mask away, with fifty points
  *   of fire.
- * - Savages and orcs are enemies:
- *   a savage that is not already fighting goes for any orc it sees within
- *   ten tiles, and the orc fights back.
+ * - Peoples at war with each other (`OPPOSED`): savages and orcs, terathans
+ *   and ophidians; from Mondain's Legacy the fey and the undead; and from
+ *   Time of Legends the gray goblins and the green. One of either side that is
+ *   nobody's and not already fighting goes for the nearest of the other it
+ *   sees within ten tiles, while a player is near enough to see it.
  * - Savages strike dragons, drakes, white wyrms, swamp dragons, nightmares
  *   and daemons three times as hard.
  *
@@ -34,6 +42,77 @@ export const ORCS = new Set([
   'orcscout',
   'spawnedorcishlord',
 ]);
+/** The peoples at war with each other: two sides each, by kind, and the era the war is from. */
+export const OPPOSED: readonly {
+  readonly sides: readonly [ReadonlySet<string>, ReadonlySet<string>];
+  readonly since?: EraKey;
+}[] = [
+  { sides: [ORCS, SAVAGES] },
+  {
+    sides: [
+      new Set(['terathanavenger', 'terathandrone', 'terathanmatriarch', 'terathanwarrior']),
+      new Set([
+        'ophidianarchmage',
+        'ophidianknight',
+        'ophidianmage',
+        'ophidianmatriarch',
+        'ophidianwarrior',
+      ]),
+    ],
+  },
+  {
+    sides: [
+      new Set([
+        'centaur',
+        'etherealwarrior',
+        'kirin',
+        'lordoaks',
+        'pixie',
+        'silvani',
+        'unicorn',
+        'wisp',
+        'treefellow',
+        'mldryad',
+        'satyr',
+      ]),
+      new Set([
+        'ancientlich',
+        'bogle',
+        'boneknight',
+        'bonemagi',
+        'darknightcreeper',
+        'ghoul',
+        'ladyofthesnow',
+        'lich',
+        'lichlord',
+        'mummy',
+        'revenantlion',
+        'rottingcorpse',
+        'shade',
+        'shadowknight',
+        'skeletaldragon',
+        'skeletaldrake',
+        'skeletalknight',
+        'skeletalmage',
+        'skeleton',
+        'spectre',
+        'wraith',
+        'zombie',
+      ]),
+    ],
+    since: 'ml',
+  },
+  {
+    sides: [
+      new Set(['graygoblin', 'graygoblinkeeper', 'graygoblinmage']),
+      new Set(['greengoblin', 'greengoblinalchemist', 'greengoblinscout']),
+    ],
+    since: 'tol',
+  },
+];
+/** How near one must see the other side to go for it, and a player must be for it to look. */
+const WAR_RANGE = 10;
+
 /** What savages strike three times as hard. */
 const BIG_GAME = new Set([
   'dragon',
@@ -148,28 +227,34 @@ export default system(
         if (who.saved['savagePaint'] !== undefined && !painted(who)) unpaint(who);
     });
 
-    // A savage at rest goes for the nearest orc it can see.
+    /** The other side of the war one of this kind is in, in this era, if it is in one. */
+    function enemiesOf(kind: string): ReadonlySet<string> | undefined {
+      for (const war of OPPOSED) {
+        if (war.since && !engine.era.atLeast(war.since)) continue;
+        if (war.sides[0].has(kind)) return war.sides[1];
+        if (war.sides[1].has(kind)) return war.sides[0];
+      }
+      return undefined;
+    }
+    const atWar = (who: Being): boolean =>
+      !who.isPlayer && !who.dead && who.masterSerial === undefined && !who.summoned;
+
+    // One at rest goes for the nearest of the other side it can see: looked for about the players, who keep them awake.
     every(2, () => {
-      for (const savage of engine.creaturesOfKind((kind) => SAVAGES.has(kind))) {
-        if (
-          !SAVAGES.has(savage.kind) ||
-          savage.kind === 'savageridgeback' ||
-          savage.fighting ||
-          savage.dead ||
-          savage.masterSerial !== undefined
-        )
-          continue;
-        if (!engine.playerNear(savage, 10)) continue;
-        const orc = engine
-          .beingsNear(savage, 10)
-          .find(
-            (other) =>
-              ORCS.has(other.kind) &&
-              !other.dead &&
-              other.masterSerial === undefined &&
-              savage.lineTo(other),
-          ) as Creature | undefined;
-        if (orc) savage.attack(orc);
+      const looked = new Set<number>();
+      for (const player of shard.players()) {
+        for (const one of engine.beingsNear(player, WAR_RANGE)) {
+          if (looked.has(one.serial)) continue;
+          looked.add(one.serial);
+          if (!atWar(one) || one.fighting) continue;
+          const enemies = enemiesOf(one.kind);
+          if (!enemies) continue;
+          const foe = engine
+            .beingsNear(one, WAR_RANGE)
+            .filter((other) => enemies.has(other.kind) && atWar(other) && one.lineTo(other))
+            .sort((a, b) => one.distanceTo(a) - one.distanceTo(b))[0];
+          if (foe) (one as Creature).attack(foe);
+        }
       }
     });
 

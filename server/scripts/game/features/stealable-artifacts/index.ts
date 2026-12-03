@@ -10,7 +10,8 @@ import { STEALABLE_REGIONS, type StealableRegion } from './_data.ts';
  * gives it into their pack); once taken, back in its place after its own
  * while, drawn between its least and most.
  *
- * Doom's are laid while Doom is raised (game/features/doom/index.ts) and taken away with it;
+ * Doom's are laid while Doom is raised (game/features/doom/index.ts) and taken away with it,
+ * one stolen still coming back at its own time when Doom is raised again;
  * from Time of Legends six more, and four stand elsewhere (those standing in
  * the old places are moved). The other dungeons' (the Yomotsu Mines and the
  * Fan Dancer's Dojo, Bedlam, the Abyss and the Underworld, the BMV Ararat,
@@ -130,7 +131,8 @@ export default system(
         .filter((one) => !one.withDoom && (!only || one.key === only))
         .map((one) => one.key);
       store.set('placed', [...new Set([...placedRegions(), ...wanted])]);
-      return wanted.reduce((sum, key) => sum + lay(true, key), 0);
+      // What was stolen before it was taken away comes back when its while is up, not at once.
+      return wanted.reduce((sum, key) => sum + lay(false, key), 0);
     }
 
     function remove(only?: string): number {
@@ -143,7 +145,9 @@ export default system(
           there.remove();
           taken++;
         }
-        delete all[key];
+        // One stolen keeps the time it comes back at, for when the place is laid again.
+        if ((slot.nextAt ?? 0) > Date.now()) all[key] = { nextAt: slot.nextAt! };
+        else delete all[key];
       }
       save(all);
       store.set('placed', only ? placedRegions().filter((key) => key !== only) : []);
@@ -184,7 +188,11 @@ export default system(
       lay();
       // Doom taken away takes its stealables.
       const doom = regionNamed('doom')!;
-      if (!doomRaised() && Object.keys(slots()).some((key) => key.startsWith('doom:')))
+      const all = slots();
+      if (
+        !doomRaised() &&
+        Object.keys(all).some((key) => key.startsWith('doom:') && all[key]?.serial !== undefined)
+      )
         remove(doom.key);
     });
 

@@ -1,6 +1,6 @@
 import type { PacketReader } from '@uojs/protocol';
 import { who } from '../../events.ts';
-import { reveal } from '../../world/hiding.ts';
+import { canSee, reveal } from '../../world/hiding.ts';
 import type { Mobile } from '../../world/mobile.ts';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
 import { MessageType, tellRefusal, unicodeMessage } from '../outgoing/items.ts';
@@ -83,7 +83,15 @@ function say(
       name: mobile.name,
       text: words,
     });
-  const hearers = conn.ctx.world.mobilesInRange(mobile.map, mobile.x, mobile.y, speechRange(type));
+  // Heard by those near who can see the speaker and have a clear line to them: not through walls, and not a hidden one's words.
+  const world = conn.ctx.world;
+  const hearers = world
+    .mobilesInRange(mobile.map, mobile.x, mobile.y, speechRange(type))
+    .filter(
+      (listener) =>
+        listener.npc !== undefined ||
+        (canSee(listener, mobile, world) && world.sees(listener, mobile)),
+    );
   // Not everyone may hear the words as they were said: a ghost's are moans to the living. Whose to say is a script's.
   const garbled = conn.ctx.world.garbled?.(mobile, hearers, text);
   const packet = spoken(text);

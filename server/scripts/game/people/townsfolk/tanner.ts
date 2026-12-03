@@ -4,7 +4,7 @@ import { STYGIAN_WARES, offTerMur } from '../shopkeepers/_stygian-wares.ts';
 
 /**
  * The tanner: sells and buys a tanner's wares, each ware by its graphic, and
- * the taxidermy kit (game/items/taxidermy.ts). On
+ * the taxidermy kit (game/items/taxidermy.ts), on Ter Mur as well. On
  * Ter Mur, from Stygian Abyss on, bags, leather and the gargoyles' leather
  * armour in their place.
  */

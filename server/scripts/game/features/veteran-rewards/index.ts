@@ -423,6 +423,15 @@ export interface WallDecoration {
   /** How many looks a page of the choice shows, and where on it the first look and its button are, across. */
   readonly perPage: readonly number[];
   readonly firstAt: { readonly item: number; readonly button: number };
+  /** Its choice window, as the game places it: where on the screen, how wide its frame, and where its page turns stand across. */
+  readonly window: {
+    readonly at: readonly [number, number];
+    readonly width: number;
+    readonly back: number;
+    readonly next: number;
+  };
+  /** The art of the facing window's two buttons, where not the usual 0x868. */
+  readonly facingArt?: readonly [number, number];
   /** Whether the deed may be used only inside a house its user owns. */
   readonly inHouse: boolean;
   readonly prompt: number;
@@ -456,6 +465,7 @@ export const WALL_DECORATIONS: readonly WallDecoration[] = [
     west: (south) => south + 1,
     perPage: [8, 8, 8, 8, 8],
     firstAt: { item: 50, button: 50 },
+    window: { at: [100, 200], width: 520, back: 75, next: 475 },
     inHouse: true,
     prompt: 1042037,
     noWall: 1042039,
@@ -473,6 +483,8 @@ export const WALL_DECORATIONS: readonly WallDecoration[] = [
     west: (south) => SHIELD_WEST[south] ?? south + 1,
     perPage: [8, 7],
     firstAt: { item: 40, button: 60 },
+    window: { at: [150, 50], width: 500, back: 70, next: 455 },
+    facingArt: [0x867, 0x869],
     inHouse: false,
     prompt: 1049780,
     noWall: 1049781,
@@ -490,6 +502,7 @@ export const WALL_DECORATIONS: readonly WallDecoration[] = [
     west: (south) => SKELETON_WEST[south] ?? south + 1,
     perPage: [5],
     firstAt: { item: 130, button: 150 },
+    window: { at: [100, 200], width: 500, back: 75, next: 475 },
     inHouse: true,
     prompt: 1049780,
     noWall: 1042039,
@@ -607,7 +620,7 @@ function choiceSheet(view: ChoiceView): Sheet<'close' | { reward: number }> {
       500,
       70,
       `<B>Ultima Online Rewards Program</B><BR>Thank you for being a part of the Ultima Online community for a full ${view.interval}.  As a token of our appreciation,  you may select from the following in-game reward items listed below.  The gift items will be attributed to the character you have logged-in with on the shard you are on when you chose the item(s).  The number of rewards you are entitled to are listed below and are for your entire account.`,
-      { scroll: true },
+      { back: true, scroll: true },
     )
     .cliloc(60, 105, 300, 35, 1006006) // Your current total of rewards to choose:
     .text(370, 107, String(view.most - view.chosen), 50)
@@ -671,13 +684,13 @@ const chosenSheet = (reward: number, name: string) =>
 /** A wall decoration's looks, on pages the client turns, each a button. */
 function lookSheet(wall: WallDecoration): Sheet<{ look: number }> {
   const sheet = new Sheet<{ look: number }>({
-    width: 560,
+    width: 25 + wall.window.width + 15,
     height: 240,
     frame: 0,
     kind: LOOK_WINDOW,
-    at: [100, 200],
+    at: [...wall.window.at],
   });
-  sheet.panel(25, 0, 520, 230, 0xa28);
+  sheet.panel(25, 0, wall.window.width, 230, 0xa28);
   if (wall.deed === 'banner deed') sheet.text(70, 12, 'Choose a Banner:', 0x3e3);
   let at = 0;
   wall.perPage.forEach((count, i) => {
@@ -688,8 +701,8 @@ function lookSheet(wall: WallDecoration): Sheet<{ look: number }> {
         .item(wall.firstAt.item + 60 * j, 70, look)
         .button(wall.firstAt.button + 60 * j, 50, { look }, [0x845, 0x846]);
     }
-    if (i > 0) sheet.turn(75, 198, i, [0x8af, 0x8af]);
-    if (i < wall.perPage.length - 1) sheet.turn(475, 198, i + 2, [0x8b0, 0x8b0]);
+    if (i > 0) sheet.turn(wall.window.back, 198, i, [0x8af, 0x8af]);
+    if (i < wall.perPage.length - 1) sheet.turn(wall.window.next, 198, i + 2, [0x8b0, 0x8b0]);
   });
   return sheet;
 }
@@ -700,8 +713,18 @@ const facingOfWall = (wall: WallDecoration, look: number) =>
     look: 'pictures',
     kind: FACING_WINDOW,
     facings: [
-      { value: 'east', button: [50, 35], items: [{ graphic: wall.west(look), x: 90, y: 30 }] },
-      { value: 'south', button: [145, 35], items: [{ graphic: look, x: 180, y: 30 }] },
+      {
+        value: 'east',
+        button: [50, 35],
+        ...(wall.facingArt ? { art: wall.facingArt } : {}),
+        items: [{ graphic: wall.west(look), x: 90, y: 30 }],
+      },
+      {
+        value: 'south',
+        button: [145, 35],
+        ...(wall.facingArt ? { art: wall.facingArt } : {}),
+        items: [{ graphic: look, x: 180, y: 30 }],
+      },
     ],
   });
 
@@ -1100,6 +1123,12 @@ export default system(
       });
       choiceSheet({ chosen, most, interval: intervalWords(), kinds }).showThen(who, (answer) => {
         const pressed = answer?.pressed;
+        // Closed with rewards still to choose, the notice of them comes again.
+        if (pressed === 'close') {
+          const now = rewardsOf(who);
+          if (now.chosen < now.most) notice(who);
+          return;
+        }
         const reward = typeof pressed === 'object' ? REWARDS[pressed.reward] : undefined;
         if (!reward || !mayHave(who, reward)) return;
         confirm(who, reward);
@@ -1118,8 +1147,9 @@ export default system(
     function claim(who: Being, reward: Reward): void {
       const { chosen, most } = rewardsOf(who);
       if (chosen >= most || !who.account) return;
+      // The point is spent only once the reward is made.
+      if (!give(who, reward)) return;
       store.set(`chosen:${who.account}`, chosen + 1);
-      give(who, reward);
       engine.announce('reward.claimed', {
         ...engine.describe(who),
         reward: reward.what,

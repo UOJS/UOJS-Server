@@ -932,7 +932,8 @@ export default system(
         table?.waiting?.();
         tables.delete(`${serial}:${game}`);
       }
-      drinksGiven.forEach((given) => given.delete(serial));
+      // What a drinks girl has given someone is kept while they are away: leaving the game does not
+      // give them their two drinks again before the hour is out.
     });
 
     // ---- the drinks girls (CasinoWaitress) -------------------------------------------------
@@ -948,8 +949,13 @@ export default system(
       const girls = engine.creaturesOfKind((kind) => bare(kind) === 'casinowaitress');
       // What is kept of a drinks girl who is gone goes with her.
       const standing = new Set(girls.map((girl) => girl.serial));
-      for (const serial of drinksGiven.keys())
+      for (const [serial, given] of drinksGiven) {
         if (!standing.has(serial)) drinksGiven.delete(serial);
+        // Forgotten once the hour is out.
+        else
+          for (const [who, had] of given)
+            if (now - had.since >= DRINKS_FORGOTTEN) given.delete(who);
+      }
       for (const serial of nextCall.keys()) if (!standing.has(serial)) nextCall.delete(serial);
       for (const girl of girls) {
         if (girl.dead) continue;

@@ -9,18 +9,21 @@ import { polymorphProblem } from '../../magic/_guises.ts';
  * reckoned a murderer, he goes for anyone near, and sends back whatever is
  * summoned against him, every time. No poison up to deadly harms him.
  *
- * One time in ten that he strikes, is struck or is harmed by a spell, he
+ * One time in ten that he strikes, is struck by a blow or is harmed by a spell, he
  * pipes for his rats: three to six ratmen, ratman archers and ratman mages
  * come beside him and go for whoever it was, unless sixteen are about him
  * already. Six times in ten the player it was is made a ratman for three
  * minutes, got down from their mount and out of the air first: not one
- * already disguised or in another form.
+ * already disguised or in another form. And one time in twenty he hides
+ * among his rats as a ratman himself, for three minutes (kept in his data,
+ * `ratman until`, by the game's clock, which runs on over a restart).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
 const RATS = ['ratman', 'ratman', 'ratman archer', 'ratman archer', 'ratman mage'] as const;
 const RAT_KINDS = new Set(['ratman', 'ratmanarcher', 'ratmanmage']);
 const RATMAN = 42;
+const RATMAN_UNTIL = 'ratman until';
 
 interface Disguises {
   kind(who: Being): string | undefined;
@@ -42,10 +45,23 @@ function ratify(self: Creature, target: Being): void {
   disguises.polymorph(target, RATMAN, 180);
 }
 
-/** What he does one who strikes him or is struck: a ratman's shape, and his rats. */
+/** What he does one who strikes him or is struck: a ratman's shape, his rats, and now and then a ratman's shape of his own. */
 function special(self: Creature, target: Being): void {
   ratify(self, target);
   pipe(self, target);
+  if (self.body === RATMAN || Math.random() >= 0.05) return;
+  self.setBody(RATMAN);
+  self.setHue(0);
+  self.data[RATMAN_UNTIL] = self.engine.now() + 180;
+}
+
+/** His own shape again, once his three minutes as a ratman are up. */
+function himself(self: Creature): void {
+  const until = self.data[RATMAN_UNTIL];
+  if (typeof until !== 'number' || self.engine.now() < until) return;
+  self.data[RATMAN_UNTIL] = undefined;
+  self.setBody(400);
+  self.setHue(0x83ec);
 }
 
 function pipe(self: Creature, target: Being): void {
@@ -60,6 +76,8 @@ function pipe(self: Creature, target: Being): void {
 }
 
 export default creature('barracoon', {
+  // A champion, of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'Barracoon',
   bodies: [400],
   hue: 0x83ec,
@@ -99,9 +117,11 @@ export default creature('barracoon', {
   onHit(self, target) {
     special(self, target);
   },
-  onHurt(self, by) {
-    if (by) special(self, by);
+  onOrder(self, what, about) {
+    if (about && (what === 'got melee attack' || what === 'damaged by spell')) special(self, about);
   },
+  onThink: himself,
+  onRestore: himself,
   onDeath(self, _killer, corpse) {
     clothesToCorpse(self, corpse);
   },

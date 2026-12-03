@@ -516,19 +516,19 @@ describe("Mondain's Legacy's quests: things made as quest items", () => {
     w.take(bowyer, w.giver('shaftgiver', 119, 120));
     assert.deepEqual(w.keys(bowyer), ['bows for the watch', 'shafts for the fletcher']);
 
-    // The list's row turns it on.
+    // The window's QUEST ITEM button (the game's 1 + 6 + 10 * 7) turns it on; it says NON QUEST ITEM while off.
     w.s.scripts.use(bowyer, w.record(tools));
-    // The quest item row comes just before MAKE LAST, the list's last.
-    const pressRow = (label: RegExp): void => {
-      const [serial, open] = [...bowyer.gumps.entries()].at(-1)!;
-      w.s.answer(
-        bowyer,
-        serial,
-        open.typeId,
-        lastRow(w.s.packets(bowyer, 0xb0).at(-1)!, label) - 1,
+    const pressRow = (label: number): void => {
+      const layout = (w.s.packets(bowyer, 0xb0).at(-1)?.toString('latin1') ?? '').replace(
+        /\0/g,
+        '',
       );
+      assert.match(layout, /button 270 422 4005 4007 1 0 77 /);
+      assert.match(layout, new RegExp(` ${label} `), `the button says ${label}`);
+      const [serial, open] = [...bowyer.gumps.entries()].at(-1)!;
+      w.s.answer(bowyer, serial, open.typeId, 77);
     };
-    pressRow(/Make quest items: no/);
+    pressRow(1112533); // NON QUEST ITEM
     assert.equal(w.being(bowyer).data['craftQuestItem'], true);
 
     withLuck(0.99, () => w.make(bowyer, tools, 'BowFletching', 'bow'));
@@ -562,33 +562,7 @@ describe("Mondain's Legacy's quests: things made as quest items", () => {
     );
     // Off again, nothing is marked.
     w.s.scripts.use(bowyer, w.record(tools));
-    pressRow(/Make quest items: yes/);
+    pressRow(1112534); // QUEST ITEM
     assert.equal(w.being(bowyer).data['craftQuestItem'], false);
   });
 });
-
-/** The last row's button of a list, once its words are seen to match among the window's lines. */
-function lastRow(packet: Buffer, label: RegExp): number {
-  const length = packet.readUInt16BE(19);
-  const layout = packet.subarray(21, 21 + length).toString('latin1');
-  let at = 21 + length;
-  const count = packet.readUInt16BE(at);
-  at += 2;
-  const lines: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const chars = packet.readUInt16BE(at);
-    at += 2;
-    lines.push(
-      Buffer.from(packet.subarray(at, at + chars * 2))
-        .swap16()
-        .toString('utf16le'),
-    );
-    at += chars * 2;
-  }
-  assert.ok(
-    lines.some((one) => label.test(one)),
-    `no row "${String(label)}" in ${lines.join(' / ')}`,
-  );
-  const buttons = [...layout.matchAll(/button (?:\S+ ){4}1 0 (\d+)/g)].map((m) => Number(m[1]));
-  return Math.max(...buttons);
-}

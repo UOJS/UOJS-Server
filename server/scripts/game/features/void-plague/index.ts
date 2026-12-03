@@ -65,6 +65,9 @@ export interface VoidPlague {
   spawnPoints(): readonly (typeof POINTS)[number][];
 }
 
+/** How near a player must be for a creature to be awake and thinking: the creatures' own reach of it. */
+const AWAKE_RANGE = 18 + 6;
+
 export default system(
   'void-plague',
   ({ engine, shard, provide, use, onDeath, onSpawn, every, command }) => {
@@ -164,6 +167,10 @@ export default system(
           due.delete(serial);
           continue;
         }
+        // One with no player near enough to wake it does not think, and so does not evolve, until one comes
+        // (but one on the path of killing, which is always about).
+        if (voidOf(creature.kind)?.path !== 'killing' && !engine.playerNear(creature, AWAKE_RANGE))
+          continue;
         const group = fellows(creature);
         if (group.length >= GROUP_AMOUNT) {
           mutate(creature, 'grouping');

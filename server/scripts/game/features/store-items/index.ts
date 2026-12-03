@@ -13,6 +13,7 @@ import type { Pets } from '../../creatures/pets.ts';
 import { VESSEL_HOLDS, WHISTLE_MOVES, WHISTLE_RELINK_MS } from './_data.ts';
 import { CASTLE_USES } from '../../housing/_hitching-posts.ts';
 import type { Addons } from '../../housing/addons.ts';
+import { warningSheet } from '../peerless/items-drops.ts';
 
 /**
  * Endless Journey's Ultima Store items, to be had from staff (the store
@@ -39,11 +40,15 @@ import type { Addons } from '../../housing/addons.ts';
  *   guild's name, abbreviation, the shard it was made on and its leader, or
  *   says the guild is no more (1159489). Shard Bound.
  * - **The Capybara** (Publish 109): its statuette, used from the pack (1010095
- *   otherwise), becomes a capybara, a mount, its user's and bonded.
+ *   otherwise), warns that it is spent and the creature gone if released
+ *   (1075084); broken, it becomes a capybara, a mount, its user's and bonded
+ *   (1114321 with too many followers), which vanishes when let go.
  * - **The Enchanted Soulstone Vessel** (Publish 110: "Can store up to 20
  *   large soulstones ... It becomes account-bound once secured in a house"):
- *   a container of soulstones alone; secured, it is the account's of the first
- *   who opens it, and no other account's (1151920).
+ *   a container of soulstones alone, "Account Bound Once Secured" (1159626);
+ *   opened or filled only once secured in a house (1159625), when it binds
+ *   to the account of the house's co-owner who first does so ("Owned by",
+ *   1072304), and no other account's (1159624).
  * - **The Pet Whistle** (Publish 107: "account bound ... can only be used by
  *   the account that purchases it. It can be rebound to a new pet after one
  *   week"): bound to the account of the first who uses it; linked to a bonded
@@ -87,7 +92,12 @@ const MILK_MS = 30_000;
 const ACCESS = windowKind(0x7e50, import.meta.url, "a store item's Set Access"),
   GUILD = windowKind(0x7e51, import.meta.url, 'a decorative guildstone'),
   WHISTLE = windowKind(0x7e52, import.meta.url, 'the pet whistle'),
-  CASTLE = windowKind(0x7e53, import.meta.url, "the pet castle's facing");
+  CASTLE = windowKind(0x7e53, import.meta.url, "the pet castle's facing"),
+  CAPYBARA = windowKind(0x7e54, import.meta.url, "the capybara statuette's warning");
+
+/** The statuette's warning, as a creature's crystal's: it is spent, and the capybara, bonded, is gone if released. */
+const capybaraWarning = (): Sheet<'confirm'> =>
+  warningSheet({ text: 1075084, color: 0x7fff, kind: CAPYBARA });
 
 /** What a decorative guildstone shows: its guild's name and abbreviation, the shard it was made on, its leader. */
 export interface GuildView {
@@ -197,11 +207,20 @@ previews(
   { asked: castleSheet },
   { description: "The pet castle's deed: whether it faces south or east.", file: import.meta.url },
 );
+previews(
+  'capybara statuette warning',
+  { asked: capybaraWarning },
+  {
+    description:
+      'The capybara statuette double-clicked: spend it for a bonded capybara, gone if released, or leave it.',
+    file: import.meta.url,
+  },
+);
 const SOULSTONES = new Set(['red soulstone', 'soulstone', 'blue soulstone', 'green soulstone']);
 
 export default system(
   'store-items',
-  ({ engine, shard, provide, use, forbid }) => {
+  ({ engine, shard, provide, use, forbid, on, after }) => {
     const houses = (): Houses | undefined => use<Houses>('houses');
     const inPack = (thing: Thing, by: Being): boolean =>
       by.pack !== undefined && thing.isWithin(by.pack);
@@ -284,25 +303,67 @@ export default system(
 
     function useCapybara(statuette: Thing, by: Being): void {
       if (!inPack(statuette, by)) return by.tellCliloc(1010095); // This must be on your person to use.
-      const pets = use<Pets>('pets');
-      const made = shard.spawn('capybara', { map: by.map, x: by.x, y: by.y, z: by.z });
-      if (!made || !pets) return;
-      if (pets.handsFull(by) + (made.natural?.petSlots ?? 1) > pets.hands) {
-        engine.remove(made);
-        return by.tellCliloc(1049607); // You have too many followers to control that creature.
-      }
-      pets.adopt(made, by);
-      pets.bond(made);
-      statuette.remove();
-      engine.announce('store-items.capybara', { ...engine.describe(by), capybara: made.serial });
+      // This statuette will be destroyed when its trapped creature is summoned. The creature will be bonded to you but will disappear if released. ...
+      capybaraWarning().showThen(by, (answer) => {
+        if (answer?.pressed !== 'confirm' || !answer.on('break')) return;
+        if (!statuette.exists || !inPack(statuette, by) || by.dead) return;
+        const pets = use<Pets>('pets');
+        const made = shard.spawn('capybara', { map: by.map, x: by.x, y: by.y, z: by.z });
+        if (!made || !pets) return;
+        if (pets.handsFull(by) + (made.natural?.petSlots ?? 1) > pets.hands) {
+          engine.remove(made);
+          return by.tellCliloc(1114321); // You have too many followers to control that pet.
+        }
+        pets.adopt(made, by);
+        pets.bond(made);
+        // Let go, it is gone.
+        made.data['vanishes'] = true;
+        statuette.remove();
+        after(1, () => {
+          if (made.dead || made.masterSerial !== by.serial) return;
+          by.tellCliloc(502799, made); // It seems to accept you as master.
+          by.tellCliloc(1049666); // Your pet has bonded with you!
+        });
+        engine.announce('store-items.capybara', { ...engine.describe(by), capybara: made.serial });
+      });
     }
+    on('pet.released', (data) => {
+      const serial = (data['pet'] as { serial?: unknown } | undefined)?.serial;
+      if (typeof serial !== 'number') return;
+      // Once the letting go is done.
+      after(0, () => {
+        const pet = shard.being(serial);
+        if (pet && pet.data['vanishes'] === true && pet.masterSerial === undefined)
+          engine.remove(pet);
+      });
+    });
 
     // ---- the soulstone vessel ------------------------------------------------------------------
 
     const isSoulstone = (thing: Thing): boolean =>
       SOULSTONES.has(thing.kind ?? '') && !(thing.kind ?? '').includes('fragment');
+    /**
+     * Why a vessel is not someone's to open or fill: not yet bound to an account by being secured in a
+     * house (it binds to the account of whoever secured it, a co-owner when they did), or another account's.
+     */
+    function vesselRefusal(vessel: Thing, by: Being): number | undefined {
+      if (by.isStaff) return undefined;
+      const bound = vessel.data['account'];
+      if (typeof bound === 'string') return bound === by.account ? undefined : 1159624; // This item does not belong to this account.
+      const securer = vessel.data['secure'] === undefined ? undefined : houses()?.securedBy(vessel);
+      const account = securer === undefined ? undefined : engine.accountOfCharacter(securer);
+      if (securer === undefined || account === undefined) return 1159625; // This item can only be used when secured within a house by its account owner.
+      vessel.set('account', account);
+      vessel.set('ownerName', shard.nameOf(securer) ?? '');
+      return account === by.account ? undefined : 1159624;
+    }
     forbid('put', (by, { thing, into }) => {
       if (!('graphic' in into) || into.kind !== 'enchanted soulstone vessel') return undefined;
+      const refused = vesselRefusal(into as Thing, by);
+      if (refused !== undefined) {
+        by.tellCliloc(refused);
+        return ' ';
+      }
       if (!isSoulstone(thing)) {
         by.tellCliloc(1074836); // The container cannot hold that type of object.
         return ' ';
@@ -313,19 +374,19 @@ export default system(
       }
       return undefined;
     });
-    /** A vessel's account: bound to the first who opens it while it is secure. */
+    /** Whether a whistle is bound to another account (it binds to its first user's when used). */
     function boundAway(thing: Thing, by: Being): boolean {
       const account = thing.data['account'];
-      if (typeof account === 'string') return account !== by.account && !by.isStaff;
-      if (thing.data['secure'] !== undefined && by.account) thing.set('account', by.account);
-      return false;
+      return typeof account === 'string' && account !== by.account && !by.isStaff;
     }
     forbid('use', (by, thing) => {
-      if (
-        (thing.kind !== 'enchanted soulstone vessel' && thing.kind !== 'pet whistle') ||
-        !boundAway(thing, by)
-      )
-        return undefined;
+      if (thing.kind === 'enchanted soulstone vessel') {
+        const refused = vesselRefusal(thing, by);
+        if (refused === undefined) return undefined;
+        by.tellCliloc(refused);
+        return ' ';
+      }
+      if (thing.kind !== 'pet whistle' || !boundAway(thing, by)) return undefined;
       by.tellCliloc(1151920); // This item is Account Bound, you are not permitted to take this action.
       return ' ';
     });
@@ -407,8 +468,9 @@ export default system(
         ): { quantity: number; vessel: { most: number; fillable: boolean } } | undefined;
         fill(thing: Thing, drink: string, quantity: number): void;
       }>('beverages');
+      // Only an empty vessel is filled: a drink is not turned to water (and an empty one carries no poison).
       const state = beverages?.stateOf(given);
-      if (!state || !state.vessel.fillable) return false;
+      if (!state || !state.vessel.fillable || state.quantity > 0) return false;
       beverages!.fill(given, 'water', state.vessel.most);
       by.tellCliloc(1010089); // You fill the container with water.
       return false;
@@ -483,7 +545,14 @@ export default system(
             cliloc: 1073841,
             args: `${thing.contents().length}\t${VESSEL_HOLDS}\t${Math.round(thing.contents().reduce((sum, one) => sum + one.weight, 0))}`,
           },
-          ...(thing.data['account'] !== undefined ? [{ cliloc: 1155526 }] : []),
+          ...(thing.data['account'] !== undefined
+            ? [
+                ...(typeof thing.data['ownerName'] === 'string'
+                  ? [{ cliloc: 1072304, args: thing.data['ownerName'] }] // Owned by ~1_name~
+                  : []),
+                { cliloc: 1155526 }, // Account Bound
+              ]
+            : [{ cliloc: 1159626 }]), // Account Bound Once Secured
         ];
       return [];
     }

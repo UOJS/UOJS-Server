@@ -53,8 +53,10 @@ import {
  *    Evaluation on a damaged headstone (1158561) shows its epitaph, a Caesar
  *    cipher of the passcode (1158562; Britain's, Vesper's, Moonglow's and
  *    Yew's: 1158607 to 1158610). By each town's cemetery is a trap door hid in
- *    false pavers: Detecting Hidden finds it (1158556), and one passing within
- *    four tiles may notice it; Forensic Evaluation, once its headstone is read,
+ *    false pavers: Detecting Hidden finds it (1158556), and from it one passing
+ *    within four tiles senses it one time in ten (passive Detecting Hidden's
+ *    "Your keen senses detect something hidden in the area...", which does not
+ *    find it); Forensic Evaluation, once its headstone is read,
  *    shows its combination lock (1158559, 1158611), for twenty minutes before
  *    it is hidden again. Used within two tiles, it asks the passcode
  *    (1158557): BOREAS (Britain), MORIENS (Vesper), CARTHAX (Moonglow),
@@ -527,6 +529,8 @@ export interface GoingGumshoe {
   forensics(by: Being, thing: Thing): boolean;
   /** Detecting Hidden at a spot: the trap doors found there, and for one who seeks it the cipher text. */
   reveal(by: Being, at: Spot, range: number): number;
+  /** Passive Detecting Hidden (skills/passive-detection.ts): whether a hidden trap door near a walker is sensed. */
+  sense(by: Being, range: number): boolean;
   /** Spirit Speak beside Sage Humbolt: true if it let them understand him. */
   spiritSpeak(by: Being): boolean;
   /** Inscription aimed at a thing: true if it was a mysterious book. */
@@ -941,7 +945,18 @@ const gumshoeSystem = system(
       return true;
     }
 
-    // Finding Jasper; noticing a trap door; sensing the cipher text.
+    /** A hidden trap door within four tiles of a walker is sensed one time in ten; it stays hidden. */
+    function sense(by: Being, range: number): boolean {
+      if (!ej() || by.map !== placed()?.map) return false;
+      return doors().some((door) => {
+        const spot = door.spot;
+        if (!spot || !door.hidden) return false;
+        const apart = Math.max(Math.abs(spot.x - by.x), Math.abs(spot.y - by.y));
+        return apart <= Math.min(4, range) && Math.random() < DOOR_NOTICE;
+      });
+    }
+
+    // Finding Jasper; sensing the cipher text.
     onArrive((who) => {
       if (!who.isPlayer || who.dead || !ej()) return;
       const map = placed()?.map;
@@ -951,12 +966,6 @@ const gumshoeSystem = system(
         Math.max(Math.abs(who.x - JASPER.x), Math.abs(who.y - JASPER.y)) <= FIND_JASPER
       )
         quests()?.progress(who, 'going gumshoe', 0, 1);
-      for (const door of doors()) {
-        const spot = door.spot;
-        if (!spot || !door.hidden) continue;
-        if (Math.max(Math.abs(spot.x - who.x), Math.abs(spot.y - who.y)) > 4) continue;
-        if (Math.random() < DOOR_NOTICE) revealDoor(door, who);
-      }
       const bookcase =
         holds(who, 'going gumshoe 3') && !kept(who).found ? bookcaseOf(who) : undefined;
       if (bookcase) {
@@ -1025,6 +1034,7 @@ const gumshoeSystem = system(
       remove,
       forensics,
       reveal,
+      sense,
       spiritSpeak,
       inscribe,
       useDoor,

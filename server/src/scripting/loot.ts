@@ -1,12 +1,15 @@
-import type { Loot } from './api.ts';
+import type { Dice, Loot } from './api.ts';
 
 /**
  * Loot by the pack: what a creature of a certain worth leaves on its body,
  * said in a word. `loot: [...lootPack('rich'), ...lootPack('gems', 2)]`.
  *
  * The packs are named as the game names them, from poor to super boss,
- * with gems and scrolls apart. What is in each is ours: gold by the pack's
- * worth, and a chance of gems, reagents and scrolls that grows with it. A
+ * with gems and scrolls apart. Gold is by the game's dice for each pack and
+ * era (before Age of Shadows, in it, and Samurai Empire's richer ones from
+ * that expansion on), and each pack has the game's small chance of a musical
+ * instrument that slays. The chance of gems, reagents and scrolls that grows
+ * with a pack's worth is ours. A
  * scroll is a mage's, and from Age of Shadows on a necromancer's one time in
  * five, as the game draws them (below, at `scrolls`); from Mondain's Legacy on
  * four in six a mage's and one in six a necromancer's, the last sixth being
@@ -19,9 +22,7 @@ import type { Loot } from './api.ts';
  * makes them. From Samurai Empire on the packs are that expansion's richer ones:
  * magic far likelier and stronger
  * (a rich creature's two chances of 20 and 10 in a hundred become 76.3 each,
- * and a third of 61.7), and gold more by as much as Samurai Empire's dice give
- * over Age of Shadows' (twice as much for a poor creature, half again for a
- * rich one), our own ranges scaled by that. The potions pack is one of six common potions. The
+ * and a third of 61.7). The potions pack is one of six common potions. The
  * wands pack is one wand, as the game chooses a wand at random, for the
  * treasure chests and creatures whose scripts give one (no pack of a
  * creature's worth has wands of its own).
@@ -45,30 +46,43 @@ const REAGENTS = [
   "spiders' silk",
   'sulfurous ash',
 ] as const;
-/** Scrolls by how hard they are to come by: the first three circles, the middle three, and the last two. */
+/**
+ * A mage's scrolls by how hard they are to come by, as the game draws them: any of the first three
+ * circles, any of the fourth to the seventh, and any of the eighth. Each circle's eight in the
+ * order of the book.
+ */
 const SCROLLS = {
   low: [
+    // The first circle.
+    'reactive armor',
     'clumsy',
     'create food',
     'feeblemind',
     'heal',
     'magic arrow',
     'night sight',
-    'reactive armor',
     'weaken',
+    // The second.
     'agility',
     'cunning',
     'cure',
     'harm',
+    'magic trap',
+    'magic untrap',
     'protection',
     'strength',
+    // The third.
     'bless',
     'fireball',
+    'magic lock',
     'poison',
+    'telekinesis',
     'teleport',
+    'unlock',
     'wall of stone',
   ],
   medium: [
+    // The fourth circle.
     'arch cure',
     'arch protection',
     'curse',
@@ -77,27 +91,44 @@ const SCROLLS = {
     'lightning',
     'mana drain',
     'recall',
+    // The fifth.
+    'blade spirits',
     'dispel field',
+    'incognito',
     'magic reflection',
     'mind blast',
     'paralyze',
     'poison field',
+    'summon creature',
+    // The sixth.
+    'dispel',
     'energy bolt',
     'explosion',
     'invisibility',
     'mark',
     'mass curse',
+    'paralyze field',
     'reveal',
-  ],
-  high: [
+    // The seventh.
     'chain lightning',
     'energy field',
     'flamestrike',
     'gate travel',
     'mana vampire',
+    'mass dispel',
     'meteor swarm',
+    'polymorph',
+  ],
+  high: [
+    // The eighth circle.
     'earthquake',
+    'energy vortex',
     'resurrection',
+    'air elemental',
+    'summon daemon',
+    'earth elemental',
+    'fire elemental',
+    'water elemental',
   ],
 } as const;
 /**
@@ -218,15 +249,21 @@ const se = (
   max: number,
   kinds: (typeof KINDS)[keyof typeof KINDS],
 ): Loot => magic(percent, properties, min, max, kinds, { since: 'se' });
-/** Gold: so much, and from Samurai Empire on so much more, by that expansion's dice against Age of Shadows'. */
-const gold = (amount: readonly [number, number], bySE: number): Loot[] => [
-  { item: 'gold', amount, until: 'se' },
-  {
-    item: 'gold',
-    amount: [Math.round(amount[0] * bySE), Math.round(amount[1] * bySE)],
-    since: 'se',
-  },
+/**
+ * Gold, by the game's dice for the era: before Age of Shadows, in Age of Shadows, and from Samurai
+ * Empire on.
+ */
+const gold = (before: Dice, aos: Dice, fromSE: Dice): Loot[] => [
+  { item: 'gold', amount: before, until: 'aos' },
+  { item: 'gold', amount: aos, since: 'aos', until: 'se' },
+  { item: 'gold', amount: fromSE, since: 'se' },
 ];
+/**
+ * A chance, in per cent, of a musical instrument that slays: before Age of Shadows of what the
+ * creature it lies in is akin to, from it one of the slayers at random. One that would slay nothing
+ * is not there. Made by the era's magic-items script.
+ */
+const instrument = (percent: number): Loot => ({ instrument: true, chance: percent / 100 });
 /** The magic things of before Age of Shadows: a jewel, armour, a weapon, a bow or a shield. */
 const OLD_KINDS = { weapon: 3, ranged: 1, armour: 4, shield: 1, jewel: 1 } as const;
 /** Before Age of Shadows: a chance, in per cent, of a magic thing whose levels are drawn from so much intensity. */
@@ -273,11 +310,16 @@ type Pack =
   | 'wands';
 
 const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
-  // Samurai Empire's gold over Age of Shadows': 2d10+20 over 1d10+10, and so on for each pack.
-  poor: [...gold([15, 40], 2), magic(0.02, 5, 0, 90, KINDS.poor), se(1, 5, 0, 100, KINDS.poor)],
+  poor: [
+    ...gold('1d25', '1d10+10', '2d10+20'),
+    instrument(0.02),
+    magic(0.02, 5, 0, 90, KINDS.poor),
+    se(1, 5, 0, 100, KINDS.poor),
+  ],
   // The magic of before Age of Shadows, line for line, follows each pack's own.
   meager: [
-    ...gold([40, 90], 1.7),
+    ...gold('5d10+25', '3d10+20', '4d10+40'),
+    instrument(0.1),
     { item: REAGENTS, amount: [1, 3], chance: 0.2 },
     magic(1, 2, 0, 10, KINDS.meager1),
     magic(0.2, 5, 0, 90, KINDS.meager2),
@@ -287,7 +329,8 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
     old(0.2, 10, 70),
   ],
   average: [
-    ...gold([100, 180], 1.86),
+    ...gold('10d10+50', '5d10+50', '8d10+100'),
+    instrument(0.4),
     { item: REAGENTS, amount: [2, 5], chance: 0.35 },
     { item: GEMS, chance: 0.15 },
     magic(5, 4, 0, 20, KINDS.average1),
@@ -301,7 +344,8 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
     old(0.5, 40, 100),
   ],
   rich: [
-    ...gold([220, 380], 1.5),
+    ...gold('10d10+250', '10d10+150', '15d10+225'),
+    instrument(1),
     { item: REAGENTS, amount: [3, 8], chance: 0.5 },
     { item: GEMS, chance: 0.35 },
     ...scrolls('low', { chance: 0.2 }),
@@ -316,7 +360,8 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
     old(1, 70, 100),
   ],
   'filthy rich': [
-    ...gold([420, 650], 1.83),
+    ...gold('2d125+400', '2d100+200', '3d100+400'),
+    instrument(2),
     { item: REAGENTS, amount: [5, 12], chance: 0.6 },
     { item: GEMS, amount: [1, 2], chance: 0.6 },
     ...scrolls('medium', { chance: 0.3 }),
@@ -333,7 +378,8 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
     old(5, 80, 100),
   ],
   'ultra rich': [
-    ...gold([750, 1200], 1.2),
+    ...gold('5d100+500', '5d100+500', '6d100+600'),
+    instrument(2),
     { item: REAGENTS, amount: [8, 16], chance: 0.7 },
     { item: GEMS, amount: [1, 3] },
     ...scrolls('medium', { chance: 0.5 }),
@@ -345,7 +391,8 @@ const PACKS: Readonly<Record<Pack, readonly Loot[]>> = {
     ...[40, 40, 50, 50, 60, 60].map((least) => old(100, least, 100)),
   ],
   'super boss': [
-    ...gold([1500, 2500], 1.73),
+    ...gold('5d100+500', '5d100+500', '10d100+800'),
+    instrument(2),
     { item: REAGENTS, amount: [12, 24] },
     { item: GEMS, amount: [2, 5] },
     ...scrolls('high', { chance: 0.6 }),

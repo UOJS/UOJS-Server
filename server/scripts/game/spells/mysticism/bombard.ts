@@ -1,5 +1,6 @@
 import { spell } from '@uojs/server/scripting';
 import { boostOf, dice } from './_mystic.ts';
+import { necromancy } from '../necromancy/_necro.ts';
 
 /**
  * Forty-one to forty-five of physical harm, a boulder seen to fly; then,
@@ -20,7 +21,10 @@ export default spell('Bombard', {
     magic.strike(being, dice(41, 5), { delayed: true, kinds: { physical: 100 } });
     magic.after(1.2, () => {
       if (being.dead || being.gone || magic.resisted(being)) return;
-      const seconds = Math.trunc(boostOf(caster) / 10 - being.skill('Resisting Spells') / 10);
+      const seconds = Math.trunc(
+        boostOf(caster) / 10 -
+          (being.skill('Resisting Spells') - (necromancy(being)?.resistMalus(being) ?? 0)) / 10,
+      );
       if (seconds > 0) being.paralyze(seconds);
     });
   },

@@ -192,10 +192,12 @@ describe('a hostile creature in simulated time', () => {
     combat.kill(orc);
     assert.equal(npcs.npcs.size, 0);
     const corpse = world.items.inRange(0, orc.x, orc.y, 0).find((i) => i.itemId === CORPSE);
-    assert.ok(corpse?.transient);
+    // A creature's body and its loot are saved, to lie on over a restart until their time is up.
+    assert.ok(corpse && !corpse.transient, 'a corpse');
     const [gold] = world.items.childrenOf(corpse.serial);
     assert.ok(gold && gold.itemId === GOLD && gold.amount >= 30 && gold.amount <= 70);
-    assert.equal(world.changes.items.size, 0, 'a corpse or its loot was marked for saving');
+    assert.ok(world.changes.items.has(corpse), 'the corpse was not marked for saving');
+    assert.ok(world.changes.items.has(gold), 'its loot was not marked for saving');
 
     // Seven minutes, as the game has it.
     clock.advance(419_000);

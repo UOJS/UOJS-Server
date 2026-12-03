@@ -618,6 +618,24 @@ export default system(
     // ---- primers, from Time of Legends ---------------------------------------------
 
     function givePrimer(to: Being, skill?: string, volume?: number): Thing | undefined {
+      return makePrimer(
+        () => to.give('mastery primer') ?? to.bankBox.add('mastery primer', 1),
+        skill,
+        volume,
+      );
+    }
+
+    /** A primer of a random skill and volume made in a container: a peerless boss's body when nobody earned its primer. */
+    function primerInto(container: Thing): Thing | undefined {
+      return makePrimer(() => container.add('mastery primer', 1));
+    }
+
+    /** A primer made where `make` puts it: of the skill and volume given, else of a random skill and volume (one in five the third, three in ten the second). */
+    function makePrimer(
+      make: () => Thing | undefined,
+      skill?: string,
+      volume?: number,
+    ): Thing | undefined {
       if (!inEra('tol')) return undefined;
       const mastery = skill
         ? PRIMER_MASTERIES.find((one) => one.skill.toLowerCase() === skill.toLowerCase())
@@ -629,7 +647,7 @@ export default system(
         level = roll <= 0.2 ? 3 : roll <= 0.5 ? 2 : 1;
       }
       level = Math.min(3, Math.max(1, Math.trunc(level)));
-      const primer = to.give('mastery primer') ?? to.bankBox.add('mastery primer', 1);
+      const primer = make();
       if (!primer) return undefined;
       primer.set('mastery', mastery.skill);
       primer.set('volume', level);
@@ -1010,7 +1028,7 @@ export default system(
       return (
         ['slayer', 'slayer2'].some((key) => {
           const name = instrument.data[key];
-          return typeof name === 'string' && slays(name, kind);
+          return typeof name === 'string' && slays(name, kind, (era) => engine.era.atLeast(era));
         }) ||
         // From Endless Journey, Forsaken Foes' Tincture of Silver on the Soulbound (game/features/forsaken-foes/index.ts).
         use<{ slays(thing: Thing | undefined, target: Being): boolean }>('forsaken-foes')?.slays(
@@ -1234,8 +1252,9 @@ export default system(
 
     // ---- read again ---------------------------------------------------------------
 
-    // What songs laid was taken down with the scripts: take it off, and its icons.
-    for (const who of shard.players()) {
+    // What songs laid was taken down with the scripts: take it off, and its icons: on players, and on creatures
+    // (a foe's Tribulation or Despair, a pet's Inspire and the rest).
+    for (const who of [...shard.players(), ...engine.creatures()]) {
       let body = false;
       for (const ability of ABILITIES.values()) {
         if (laidKey(ability) in who.data) {
@@ -1261,6 +1280,7 @@ export default system(
       switchWait,
       readPrimer,
       givePrimer,
+      primerInto,
       passive,
       tolerate: (who: Being, poison: number) => arts()?.tolerate(who, poison) ?? poison,
       /** The Book of Masteries' menu, from Time of Legends: Switch Mastery, while it is in the pack and the wait is over. */

@@ -4,7 +4,9 @@ import type { EraKey } from '@uojs/server/scripting';
  * Slayers, from Age of Shadows on: each group's super slayer, which slays every creature of the
  * group, and its lesser slayers, which slay a few of them. A creature is named by its kind, as this
  * server keys creatures (squashed to letters). The Fey group is here for completeness, but loot
- * never draws from it. Time of Legends' four (the Dinosaur, Myrmidex, Eodon and Eodon Tribe
+ * never draws from it. Before Age of Shadows the abyss group was as the game had it then (`before`):
+ * Exorcism slew fewer, and Daemon Dismissal and Balron Damnation were lesser slayers of it, both
+ * Exorcism from Age of Shadows on. Time of Legends' four (the Dinosaur, Myrmidex, Eodon and Eodon Tribe
  * slayers) come after it, of that era only; loot never draws from them either.
  *
  * Not a script itself: a file whose name begins with an underscore is a helper for the scripts
@@ -31,6 +33,11 @@ export interface SlayerGroup {
   readonly foundOn?: readonly string[];
   readonly super: Slayer;
   readonly entries: readonly Slayer[];
+  /**
+   * How the group was before Age of Shadows, where it differed: the creatures its super slayer slew
+   * then, and lesser slayers of those days alone, which from Age of Shadows on are its super slayer.
+   */
+  readonly before?: { readonly superKinds: readonly string[]; readonly entries: readonly Slayer[] };
 }
 
 export const SLAYER_GROUPS: readonly SlayerGroup[] = [
@@ -383,6 +390,60 @@ export const SLAYER_GROUPS: readonly SlayerGroup[] = [
         'virtuebane',
         'lesseroni',
         'lifestealer',
+      ],
+    },
+    // Before Age of Shadows Exorcism slew fewer, and Daemon Dismissal and Balron Damnation stood beside Gargoyle's Foe; Age of Shadows made both Exorcism.
+    before: {
+      superKinds: [
+        'abysmalhorror',
+        'balron',
+        'bonedemon',
+        'chaosdaemon',
+        'daemon',
+        'summoneddaemon',
+        'demonknight',
+        'devourer',
+        'gargoyle',
+        'firegargoyle',
+        'gibberling',
+        'hordeminion',
+        'icefiend',
+        'imp',
+        'impaler',
+        'ravager',
+        'stonegargoyle',
+        'arcanedaemon',
+        'enslavedgargoyle',
+        'gargoyledestroyer',
+        'gargoyleenforcer',
+        'moloch',
+      ],
+      entries: [
+        {
+          name: 'daemon dismissal',
+          title: 1060461,
+          kinds: [
+            'semidar',
+            'abyssalinfernal',
+            'abysmalhorror',
+            'balron',
+            'bonedemon',
+            'chaosdaemon',
+            'daemon',
+            'summoneddaemon',
+            'demonknight',
+            'devourer',
+            'gibberling',
+            'hordeminion',
+            'icefiend',
+            'imp',
+            'impaler',
+            'ravager',
+            'arcanedaemon',
+            'moloch',
+          ],
+        },
+        { name: 'balron damnation', title: 1060461, kinds: ['balron'] },
       ],
     },
     entries: [
@@ -748,7 +809,7 @@ export const CLASSIC_SLAYER_GROUPS: readonly SlayerGroup[] = SLAYER_GROUPS.filte
 );
 
 /** Every slayer there is, by name, with its group. */
-type Found = { slayer: Slayer; group: SlayerGroup; superior: boolean };
+export type Found = { slayer: Slayer; group: SlayerGroup; superior: boolean };
 /**
  * The slayer a weapon with no other magic may have in the loot of a creature of a kind, before Age of
  * Shadows: one of a group's, its super slayer or any of its lesser, where the creature is one that
@@ -758,37 +819,64 @@ export function lootSlayer(kind: string | undefined): string {
   const bare = (kind ?? '').replaceAll(' ', '');
   const group = CLASSIC_SLAYER_GROUPS.find((one) => one.foundOn?.includes(bare));
   if (!group) return 'silver';
-  const names = [group.super.name, ...group.entries.map((entry) => entry.name)];
+  const names = [
+    group.super.name,
+    ...group.entries.map((entry) => entry.name),
+    ...(group.before?.entries ?? []).map((entry) => entry.name),
+  ];
   return names[Math.floor(Math.random() * names.length)] ?? 'silver';
 }
 
 export const SLAYERS: ReadonlyMap<string, Found> = new Map(
   SLAYER_GROUPS.flatMap((group): [string, Found][] => [
     [group.super.name, { slayer: group.super, group, superior: true }],
-    ...group.entries.map((slayer): [string, Found] => [
+    ...[...group.entries, ...(group.before?.entries ?? [])].map((slayer): [string, Found] => [
       slayer.name,
       { slayer, group, superior: false },
     ]),
   ]),
 );
 
-/** Whether a slayer, by name, slays a creature of a kind. */
-export const slays = (name: string | undefined, kind: string): boolean =>
-  name ? (SLAYERS.get(name)?.slayer.kinds.includes(kind) ?? false) : false;
+/** The era's question, where a slayer's work changed with it: `engine.era.atLeast`. Without it, a slayer slays what it does from Age of Shadows on, its own of the days before alone as then. */
+type AtLeast = (era: EraKey) => boolean;
+
+/** A slayer by name as it is in the era: from Age of Shadows on, one of the days before it alone is its group's super slayer (Daemon Dismissal and Balron Damnation are Exorcism). */
+export function slayerOfName(name: string | undefined, atLeast?: AtLeast): Found | undefined {
+  const found = name ? SLAYERS.get(name) : undefined;
+  if (!found || !atLeast?.('aos')) return found;
+  return found.group.before?.entries.includes(found.slayer)
+    ? SLAYERS.get(found.group.super.name)
+    : found;
+}
+
+/** What a slayer slays in the era: before Age of Shadows a super slayer its own fewer, where they were fewer. */
+function kindsOf(found: Found, atLeast?: AtLeast): readonly string[] {
+  if (atLeast && !atLeast('aos') && found.superior && found.group.before)
+    return found.group.before.superKinds;
+  return found.slayer.kinds;
+}
+
+/** Whether a slayer, by name, slays a creature of a kind; in the era, given it. */
+export const slays = (name: string | undefined, kind: string, atLeast?: AtLeast): boolean => {
+  const found = slayerOfName(name, atLeast);
+  return found ? kindsOf(found, atLeast).includes(kind) : false;
+};
 
 /**
  * Whether a creature of a kind hits twice as hard at someone carrying a
  * slayer: true when the slayer's group stands opposed to a group whose super
  * slayer slays the creature (a lich at someone with a repond weapon, say).
  */
-export function opposes(name: string | undefined, kind: string): boolean {
-  const found = name ? SLAYERS.get(name) : undefined;
+export function opposes(name: string | undefined, kind: string, atLeast?: AtLeast): boolean {
+  const found = slayerOfName(name, atLeast);
   if (!found) return false;
   // What the slayer slays itself is no enemy answering it (an Eodon tribesman at an Eodon Tribe slayer).
-  if (found.slayer.kinds.includes(kind)) return false;
-  return found.group.opposition.some((other) =>
-    SLAYER_GROUPS.find((group) => group.group === other)?.super.kinds.includes(kind),
-  );
+  if (kindsOf(found, atLeast).includes(kind)) return false;
+  return found.group.opposition.some((other) => {
+    const group = SLAYER_GROUPS.find((one) => one.group === other);
+    const superior = group && SLAYERS.get(group.super.name);
+    return superior ? kindsOf(superior, atLeast).includes(kind) : false;
+  });
 }
 
 /** How much harder, in percent, an enemy that `opposes` a slayer hits its bearer: a hundred, or the Eodon Tribe's fifty. */
@@ -805,7 +893,7 @@ export const opposedBonus = (name: string | undefined): number =>
  * property that can be imbued, with the fey wings.
  */
 export const slayerMultiplier = (name: string, atLeast: (era: EraKey) => boolean): 2 | 3 =>
-  SLAYERS.get(name)?.superior && !(name === 'fey' && atLeast('tol')) ? 2 : 3;
+  slayerOfName(name, atLeast)?.superior && !(name === 'fey' && atLeast('tol')) ? 2 : 3;
 
 /** Whether a slayer, by name, is of the world's era: Time of Legends' from it. */
 export const slayerOfEra = (

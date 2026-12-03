@@ -158,8 +158,12 @@ interface Statue {
   plinth?: number;
   sculptedBy?: { serial: number; name: string };
   sculptedOn?: number;
-  /** Turned to its deed: the deed's serial, while it is one. */
+  /** Turned to its deed: the deed's serial, while it is one; -1 while it waits for one (a fallen house's), or is a backup. */
   deed?: number;
+  /** A deed's statue kept to restore while the new one it made is shaped: that new statue's id. */
+  backupFor?: number;
+  /** When its house fell, its deed still to be left. */
+  fallingAt?: number;
   rewardYear?: number;
 }
 
@@ -1559,7 +1563,7 @@ export default system(
       }
       // The statue a deed kept stays to be restored while the new one is shaped.
       const kept = backup !== undefined ? statueOf(backup) : undefined;
-      if (backup !== undefined && kept) keepStatue(backup, { ...kept, deed: -1 });
+      if (backup !== undefined && kept) keepStatue(backup, { ...kept, deed: -1, backupFor: id });
       maker.remove();
       sculpt(id, by);
       customise(id, by, kept ? backup : undefined);
@@ -1582,16 +1586,21 @@ export default system(
       });
     }
 
+    /** The statues whose shaping window is open now: a backup kept for one is wanted only while it is. */
+    const customising = new Set<number>();
+
     /** The window that sets a statue's pose, way and shade; with a backup (from a deed), Restore. */
     function customise(id: number, by: Being, backup?: number): void {
       const statue = statueOf(id);
       if (!statue) return;
+      customising.add(id);
       statueSheet({
         pose: POSES[statue.pose]!.cliloc,
         facing: FACINGS[statue.facing]!,
         material: MATERIAL_WORDS(statue.type, statue.material),
         restore: backup !== undefined && statueOf(backup) !== undefined,
       }).showThen(by, (answer) => {
+        customising.delete(id);
         const now = statueOf(id);
         if (!now || now.deed !== undefined) return;
         const change = (next: Partial<Statue>): void => {
@@ -1705,7 +1714,7 @@ export default system(
         standing.delete(id);
         const { plinth: _gone, ...rest } = statue;
         void _gone;
-        keepStatue(id, { ...rest, deed: -1 });
+        keepStatue(id, { ...rest, deed: -1, fallingAt: Date.now() });
       }
     }
 
@@ -1713,16 +1722,41 @@ export default system(
     function deedLeft(deed: Thing): void {
       const id = Number(deed.data['statue'] ?? 0);
       const statue = statueOf(id);
-      if (statue && statue.deed === -1) keepStatue(id, { ...statue, deed: deed.serial });
+      if (statue && statue.deed === -1 && statue.backupFor === undefined) {
+        const { fallingAt: _left, ...rest } = statue;
+        void _left;
+        keepStatue(id, { ...rest, deed: deed.serial });
+      }
     }
 
+    /** How long a fallen house's statue waits for its deed before it is forgotten. */
+    const FALLING_WAIT = 10 * 60 * 1000;
+
     /** Statues raised as the world starts; those whose plinth is gone and whose deed is gone forgotten. */
-    function tend(): void {
+    function tend(starting = false): void {
+      let deeds: Thing[] | undefined;
       for (const [key, statue] of Object.entries(statues())) {
         const id = Number(key);
         if (statue.deed !== undefined) {
-          // A deed left by a falling house is found by what it keeps.
-          if (statue.deed === -1) continue;
+          if (statue.deed === -1) {
+            // A backup is wanted while the new statue's shaping window is open; a restart or a lost answer ends it.
+            if (statue.backupFor !== undefined) {
+              if (!customising.has(statue.backupFor)) keepStatue(id, undefined);
+              continue;
+            }
+            // A fallen house's: its deed, left as the house fell, found by what it keeps as the world starts
+            // (a restart between the two), and otherwise, none left after a while, forgotten.
+            if (starting) {
+              deeds ??= engine.madeAs(['character statue deed']);
+              const left = deeds.find((one) => one.exists && one.data['statue'] === id);
+              if (left) {
+                deedLeft(left);
+                continue;
+              }
+            }
+            if (Date.now() - (statue.fallingAt ?? 0) > FALLING_WAIT) keepStatue(id, undefined);
+            continue;
+          }
           const deed = shard.thing(statue.deed);
           if (!deed?.exists || deed.data['statue'] !== id) keepStatue(id, undefined);
           continue;
@@ -1742,8 +1776,8 @@ export default system(
     // Any statue standing as the scripts are read (left by an earlier reading of them, or saved before statues
     // were not) is taken away, to be raised afresh from its record, dressed and frozen as it should be.
     for (const one of engine.creaturesOfKind((kind) => kind === STATUE_KIND)) engine.remove(one);
-    after(0, tend);
-    every(60, tend);
+    after(0, () => tend(true));
+    every(60, () => tend());
 
     // Who comes into sight of a statue is shown its pose.
     const seen = new Map<number, Set<number>>();

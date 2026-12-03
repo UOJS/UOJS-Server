@@ -1331,9 +1331,26 @@ const valley = system(
         adopt(pet: Creature, master: Being): void;
         bond(pet: Being): boolean;
         handsFull(master: Being): number;
+        readonly hands: number;
       }>('pets');
       const locked = statuette.data['lockedDown'] !== undefined && statuette.spot !== undefined;
-      if (!locked || !pets || pets.handsFull(by) >= 5) return statuettes?.use(statuette, by);
+      // The cub is the house owner's to have, as turning the statuette on and off is: a guest is told so.
+      const house =
+        locked && statuette.map !== undefined
+          ? engine.houseAt({ map: statuette.map, ...statuette.spot! })
+          : undefined;
+      if (
+        locked &&
+        (!house ||
+          !(
+            use<{ owns(by: Being, house: number): boolean }>('houses')?.owns(by, house.serial) ??
+            false
+          ))
+      )
+        return by.tellCliloc(502691); // You must be the owner to use this.
+      // A follower's room free, however many the shard allows.
+      if (!locked || !pets || pets.handsFull(by) >= pets.hands)
+        return statuettes?.use(statuette, by);
       const ahead = [
         [0, -1],
         [1, -1],

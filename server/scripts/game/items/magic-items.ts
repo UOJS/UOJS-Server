@@ -1,7 +1,7 @@
 import { system, type Being, type Loot, type Thing } from '@uojs/server/scripting';
 import { propertyOf } from './_properties.ts';
 import { SLAYER_GROUPS } from './_slayers.ts';
-import { JEWELS, SA_JEWELS, TOOL_WEAPONS, lootArms } from './_loot-arms.ts';
+import { JEWELS, SA_JEWELS, TOOL_WEAPONS, lootArms, lootInstruments } from './_loot-arms.ts';
 import { leechCap } from './_sa-properties.ts';
 
 /**
@@ -20,10 +20,14 @@ import { leechCap } from './_sa-properties.ts';
  *
  * A weapon may be a slayer (of one of six groups: a super slayer one time in
  * ten, otherwise one of the group's lesser), or deal some of its harm as
- * fire, cold, poison or energy (and take that colour). What the server has
- * no system for is never chosen: Enhance Potions, and what only bows had
- * later. Armour and shields
- * do not get Lower Requirements, since only a weapon's strength is asked for.
+ * fire, cold, poison or energy (and take that colour): as much as its
+ * physical harm allows, beside what its metal already deals so. From
+ * Mondain's Legacy on a bow may be Balanced or have Velocity (2 to 50 in
+ * steps of 2). A jewel may have Enhance Potions (5 to 25 in steps of 5).
+ * Armour and shields may have Lower Requirements (10 to 100 in steps of 10)
+ * but for leather and studded, which has no Durability either; Mage Armor
+ * comes only on what hinders meditation (not leather), and Night Sight not
+ * on the elves' own armour, whose wearers see in the dark already.
  *
  * What it is made of is one of the loot lists for the era (_loot-arms.ts),
  * any kind on them alike: the arms of the days before Age of
@@ -103,6 +107,8 @@ const SE_BONUS_SKILLS = ['Bushido', 'Ninjitsu'];
 const SPELLBOOK_SKILLS = ['Magery', 'Meditation', 'Evaluating Intelligence', 'Resisting Spells'];
 /** Leather (and what is made of it) never gets Durability Bonus, nor Mage Armor, which it needs not. */
 const LEATHERY = ['Cloth', 'Leather', 'Studded', 'Spined', 'Horned', 'Barbed'];
+/** What allows meditation in full, and so is never Mage Armor: leather (and cloth), not studded. */
+const MEDITATES = ['Cloth', 'Leather'];
 const RESISTS = ['physical', 'fire', 'cold', 'poison', 'energy'] as const;
 /** The most luck counts for in loot before Samurai Empire. */
 const LUCK_CAP = 1200;
@@ -127,6 +133,8 @@ interface Making {
   /** A weapon's slayer, and the share of its harm of another kind. */
   slayer?: string;
   kinds?: Record<string, number>;
+  /** The shares of its harm it already deals as other kinds than physical (a coloured metal's), before any is given. */
+  ownKinds: Record<string, number>;
   /** Placed in its range by intensity between these, in per cent. */
   least: number;
   most: number;
@@ -209,8 +217,12 @@ export default system(
     const choose = <T>(list: readonly T[]): T | undefined => list[random(list.length)];
 
     /** What each sort of thing can have, each a way to give it one property. */
-    function pool(kind: Kind, graphic: number): ((making: Making) => void)[] {
-      const leathery = LEATHERY.includes(engine.armourMaterial(graphic) ?? '');
+    function pool(kind: Kind, thing: Thing): ((making: Making) => void)[] {
+      const material = engine.armourMaterial(thing.graphic) ?? '';
+      const leathery = LEATHERY.includes(material);
+      // What allows meditation in full (leather) is never Mage Armor; the elves' own armour has no Night Sight.
+      const meditates = MEDITATES.includes(material);
+      const elven = thing.data['elfOnly'] === true || thing.wearers.race === 'elf';
       switch (kind) {
         case 'weapon':
         case 'ranged':
@@ -264,16 +276,26 @@ export default system(
             (m) => set(m, 'durabilityBonus', 10, 100, 10),
             (m) => void (m.slayer = randomSlayer()),
             (m) => {
-              // Of one kind, as much as is still physical, ten to a hundred per cent by tens.
+              // Of one kind, ten to a hundred per cent by tens, but no more than is still physical beside what its metal deals: in place of that kind's own share.
               const kind = choose(['cold', 'energy', 'fire', 'poison'])!;
-              const physical = 100 - Object.values(m.kinds ?? {}).reduce((sum, n) => sum + n, 0);
-              m.kinds = { ...m.kinds, [kind]: Math.min(physical, scale(m, 1, 10) * 10) };
+              const kinds = { ...m.ownKinds, ...m.kinds };
+              const physical = 100 - Object.values(kinds).reduce((sum, n) => sum + n, 0);
+              const most = physical + (kinds[kind] ?? 0);
+              m.kinds = { ...m.kinds, [kind]: Math.min(most, scale(m, 1, 10) * 10) };
             },
+            // From Mondain's Legacy a bow may be Balanced or have Velocity.
+            ...(kind === 'ranged' && engine.era.atLeast('ml')
+              ? [
+                  (m: Making) => void (m.properties['balanced'] = 1),
+                  (m: Making) => set(m, 'velocity', 2, 50, 2),
+                ]
+              : []),
           ];
         case 'shield':
           return [
             channel,
             (m) => set(m, 'defendChance', 1, 15),
+            (m) => set(m, 'lowerRequirements', 10, 100, 10),
             // From Mondain's Legacy on a shield reflects blows where before it helped its bearer hit.
             engine.era.atLeast('ml')
               ? (m) => set(m, 'reflectPhysical', 1, 15)
@@ -288,13 +310,14 @@ export default system(
             ...(leathery
               ? []
               : [
+                  (m: Making) => set(m, 'lowerRequirements', 10, 100, 10),
                   (m: Making) => set(m, 'durabilityBonus', 10, 100, 10),
-                  (m: Making) => void (m.properties['mageArmour'] = 1),
                 ]),
+            ...(meditates ? [] : [(m: Making) => void (m.properties['mageArmour'] = 1)]),
             (m) => set(m, 'regenHits', 1, 2),
             (m) => set(m, 'regenStam', 1, 3),
             (m) => set(m, 'regenMana', 1, 2),
-            (m) => void (m.properties['nightSight'] = 1),
+            ...(elven ? [] : [(m: Making) => void (m.properties['nightSight'] = 1)]),
             (m) => set(m, 'hitsBonus', 1, 5),
             (m) => set(m, 'stamBonus', 1, 8),
             (m) => set(m, 'manaBonus', 1, 8),
@@ -329,6 +352,7 @@ export default system(
             (m) => set(m, 'strBonus', 1, 8),
             (m) => set(m, 'dexBonus', 1, 8),
             (m) => set(m, 'intBonus', 1, 8),
+            (m) => set(m, 'enhancePotions', 5, 25, 5),
             (m) => add(m, 'castSpeed', 1),
             (m) => set(m, 'castRecovery', 1, 3),
             (m) => set(m, 'lowerManaCost', 1, 8),
@@ -429,6 +453,11 @@ export default system(
         properties: { ...((thing.data['properties'] as Record<string, number> | undefined) ?? {}) },
         resists: { ...((thing.data['resists'] as Record<string, number> | undefined) ?? {}) },
         skills: {},
+        ownKinds: Object.fromEntries(
+          Object.entries(
+            (thing.data['damageKinds'] as Record<string, number> | undefined) ?? {},
+          ).filter(([kind, share]) => kind !== 'physical' && typeof share === 'number'),
+        ),
         least,
         most,
         luckChance: crafted ? 0 : luckChance(luck),
@@ -438,7 +467,7 @@ export default system(
       let bonus = exact ? magic.properties - 1 : bonusProperties(magic.properties);
       if (!exact && bonus < magic.properties && making.luckChance > random(10000)) bonus++;
       const count = Math.min(1 + bonus, magic.properties);
-      const ways = pool(kind, thing.graphic);
+      const ways = pool(kind, thing);
       for (let i = 0; i < count && ways.length > 0; i++) {
         const way = ways.splice(random(ways.length), 1)[0];
         way?.(making);
@@ -464,8 +493,8 @@ export default system(
         const kinds = {
           ...((thing.data['damageKinds'] as Record<string, number> | undefined) ?? {}),
         };
-        for (const [kind, share] of Object.entries(making.kinds))
-          kinds[kind] = (kinds[kind] ?? 0) + share;
+        // The kind chosen takes the place of the metal's own share of it.
+        for (const [kind, share] of Object.entries(making.kinds)) kinds[kind] = share;
         thing.set('damageKinds', kinds);
         const hue = elementalHue(kinds);
         if (hue !== undefined) thing.setHue(hue);
@@ -537,6 +566,19 @@ export default system(
       return made;
     }
 
+    /**
+     * A loot pack's instrument that slays: one of the loot instruments (the bamboo flute among them from
+     * Samurai Empire on), a slayer of any of the six groups as a weapon's is, whatever the creature was;
+     * of plain quality.
+     */
+    function instrument(into: Thing): Thing | undefined {
+      const kinds = lootInstruments(engine);
+      const made = into.add(kinds[random(kinds.length)]!, 1, { apart: true });
+      if (!made) return undefined;
+      made.set('slayer', randomSlayer());
+      return made;
+    }
+
     /** The sort of arms a thing is, for what it may be given: nothing for what is not arms or a jewel. */
     function kindOf(thing: Thing): Kind | undefined {
       const arms = thing.arms;
@@ -547,7 +589,7 @@ export default system(
         : undefined;
     }
 
-    provide('magic-items', { make, enchant, kindOf });
+    provide('magic-items', { make, instrument, enchant, kindOf });
   },
   {
     about:

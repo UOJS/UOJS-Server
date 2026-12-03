@@ -60,6 +60,7 @@ export default creature(
       // On Tokuno, from Samurai Empire on.
       ...TOKUNO_WARES.food,
     ],
+    alsoBuys: { 'contract of employment': 626 },
     alsoBuysGraphics: [
       { graphic: 0x0ff6, price: 5 }, // empty pitcher
       { graphic: 0x1f81, price: 1 }, // empty mug

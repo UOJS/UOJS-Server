@@ -206,7 +206,8 @@ previews(
  *
  * Staff place the pool, Vela and Cora's lair (`[voidpool`, POST
  * /api/world/void-pool, the panel's World tools) and may start or end a
- * battle; events `void-pool.started`, `.wave`, `.lost`, `.points`,
+ * battle; events `void-pool.started`, `.wave`, `.lost`, `.points` (also as
+ * a battle the shard stopped in is paid when the scripts are read again),
  * `.artifact`, `.reward`, `.record`. Offered as "void-pool".
  */
 
@@ -453,6 +454,35 @@ export default system(
       }
       return battle;
     };
+    /**
+     * What a battle has earned so far, kept as it is earned: the battle itself is of the moment, its
+     * creatures and waves not saved, so a restart or a reading of the scripts ends it, and what was
+     * earned in it is paid as the scripts are read again, as a battle lost pays it.
+     */
+    interface Ledger {
+      wave: number;
+      army: number;
+      /** Each defender's waves helped with, by the stage of each. */
+      credits: Record<string, number[]>;
+      score: Record<string, number>;
+    }
+    const ledgerKey = (map: number): string => `battle:${map}`;
+    function keepLedger(map: number): void {
+      const battle = battleOf(map);
+      if (!battle.ongoing) return void store.delete(ledgerKey(map));
+      const credits: Record<string, number[]> = {};
+      for (const wave of battle.waves)
+        for (const serial of wave.credit) (credits[String(serial)] ??= []).push(wave.stage);
+      store.set(ledgerKey(map), {
+        wave: battle.wave,
+        army: battle.army,
+        credits,
+        score: Object.fromEntries(
+          [...battle.score].map(([serial, value]) => [String(serial), value]),
+        ),
+      } satisfies Ledger);
+    }
+
     /** Which battle a wave's creature is of, by serial. */
     const waveOf = new Map<number, { map: number; wave: Wave }>();
     /** Each wave creature's way to the pool, how far along it is, and since when it has made for its present step. */
@@ -526,6 +556,7 @@ export default system(
         });
       }
       battle.nextWave = engine.now() + nextWaveSeconds(battle.wave, between);
+      keepLedger(map);
       shard.emit('wave', { map, wave: battle.wave, stage, creatures: count });
     }
 
@@ -559,26 +590,14 @@ export default system(
       const battle = battleOf(map);
       battle.ongoing = false;
       tellRegion(map, 1152530); // Cora's forces have destroyed the Void Pool walls. The battle is lost!
-      record(map);
+      record(map, battle.wave, battle.score);
       battle.nextStart = engine.now() + RESTART_MINUTES * 60;
       tellRegion(map, 1152526, String(RESTART_MINUTES)); // The battle for the Void Pool will begin in ~1_VALUE~ minutes.
-      const felucca = map === FELUCCA;
       for (const who of playersIn(map)) {
         const stages = battle.waves
           .filter((one) => one.credit.has(who.serial))
           .map((one) => one.stage);
-        const earned = battlePoints(stages, felucca);
-        if (earned > 0) {
-          addPoints(who, earned);
-          // For your participation in the Battle for the Void Pool on ~1_FACET~, you have received ~2_POINTS~ reward points.
-          who.tellCliloc(1152649, undefined, { args: `${facetName(map)}\t${earned}` });
-          shard.emit('points', {
-            ...engine.describe(who),
-            map,
-            points: earned,
-            total: points(who),
-          });
-        }
+        pay(map, who.serial, stages);
         const score = battle.score.get(who.serial);
         if (score === undefined) continue;
         const helped = battle.waves.filter(
@@ -594,8 +613,47 @@ export default system(
         .filter((who) => battle.score.has(who.serial))
         .map((who) => who.serial);
       shard.emit('lost', { map, wave: battle.wave, army: ARMY_NAMES[battle.army], scored });
+      store.delete(ledgerKey(map));
       clearBattle(map, true);
     }
+
+    /** A defender's reward points for the waves they helped with, by their stages: in the game or out of it. */
+    function pay(map: number, serial: number, stages: readonly number[]): void {
+      const earned = battlePoints(stages, map === FELUCCA);
+      if (earned <= 0) return;
+      const who = shard.being(serial);
+      const books = who ? undefined : engine.character(serial);
+      const before = who ? points(who) : Number(books?.saved[POINTS] ?? 0) || 0;
+      const total = Math.max(0, before + earned);
+      if (who) who.save(POINTS, total);
+      else if (books) books.save(POINTS, total);
+      else return;
+      // For your participation in the Battle for the Void Pool on ~1_FACET~, you have received ~2_POINTS~ reward points.
+      who?.tellCliloc(1152649, undefined, { args: `${facetName(map)}\t${earned}` });
+      shard.emit('points', {
+        ...(who ? engine.describe(who) : { serial, name: shard.nameOf(serial) ?? null }),
+        map,
+        points: earned,
+        total,
+      });
+    }
+
+    // A battle the shard stopped in the middle of (a restart, or the scripts read again) is paid now: each
+    // defender's points for the waves they helped with, and its scores kept, as had it been lost.
+    after(0, () => {
+      for (const map of FACETS) {
+        const ledger = store.get<Ledger>(ledgerKey(map));
+        if (!ledger) continue;
+        store.delete(ledgerKey(map));
+        for (const [serial, stages] of Object.entries(ledger.credits))
+          pay(map, Number(serial), stages);
+        record(
+          map,
+          ledger.wave,
+          new Map(Object.entries(ledger.score).map(([serial, value]) => [Number(serial), value])),
+        );
+      }
+    });
 
     /** Takes a battle's creatures away. */
     function clearBattle(map: number, effects: boolean): void {
@@ -612,11 +670,10 @@ export default system(
     }
 
     /** The battle's scores kept: the twenty best, each one's best and total, and the best wave. */
-    function record(map: number): void {
-      const battle = battleOf(map);
+    function record(map: number, wave: number, scores: ReadonlyMap<number, number>): void {
       const stats = statsOf(map);
       const score = Object.fromEntries(
-        [...battle.score].map(([serial, value]) => [String(serial), value]),
+        [...scores].map(([serial, value]) => [String(serial), value]),
       );
       const total = Object.values(score).reduce((sum, one) => sum + one, 0);
       const date = new Date().toISOString().slice(0, 10);
@@ -629,12 +686,12 @@ export default system(
         if (value > (stats.bestSingle[serial] ?? 0)) stats.bestSingle[serial] = value;
         stats.overall[serial] = (stats.overall[serial] ?? 0) + value;
       }
-      if (!stats.bestWave || battle.wave > stats.bestWave.waves) {
-        stats.bestWave = { waves: battle.wave, total, date, score };
+      if (!stats.bestWave || wave > stats.bestWave.waves) {
+        stats.bestWave = { waves: wave, total, date, score };
         after(1.5, () =>
-          shard.broadcast(`A new Void Pool Invasion record has been made: ${battle.wave}!`, 2072),
+          shard.broadcast(`A new Void Pool Invasion record has been made: ${wave}!`, 2072),
         );
-        shard.emit('record', { map, wave: battle.wave });
+        shard.emit('record', { map, wave });
       }
       saveStats(map, stats);
     }
@@ -706,6 +763,7 @@ export default system(
                   (battle.score.get(serial) ?? 0) + of.wave.stage * WAVE_BONUS,
                 );
             }
+          keepLedger(of.map);
           if (Math.random() < artifactChance(level)) giveArtifact(damagers);
         }
         return;
@@ -834,13 +892,14 @@ export default system(
         after(0.01 + (i - 1) * 0.2, () => {
           const z = engine.standableZ({ map, x, y });
           if (z === undefined) return;
-          const crack = shard.create('mana drain crack', { map, x, y, z });
+          // Of the moment: never saved, and gone on the game's clock, whatever is read meanwhile.
+          const crack = shard.create('mana drain crack', { map, x, y, z }, 1, { passing: true });
           if (!crack) return;
           crack.setFixed(true);
           crack.set('cora', cora.serial);
           for (const one of engine.beingsNear({ map, x, y, z }, 0)) drainAll(crack, one);
-          after(5, () => crack.exists && crack.setHue(1153));
-          after(5.5, () => crack.exists && crack.remove());
+          engine.later(5, () => crack.exists && crack.setHue(1153));
+          engine.later(5.5, () => crack.exists && crack.remove());
         });
       }
     }

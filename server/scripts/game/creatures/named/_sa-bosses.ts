@@ -335,8 +335,8 @@ export function crimsonMeteor(self: Creature, target: Being): void {
       if (self.gone) return;
       const spot = {
         map: centre.map,
-        x: centre.x - 2 + random(4),
-        y: centre.y - 2 + random(4),
+        x: centre.x - 2 + random(5),
+        y: centre.y - 2 + random(5),
         z: centre.z,
       };
       self.engine.soundAt(spot, 0x11d);
@@ -406,6 +406,9 @@ export function trueFear(self: Creature, who: Being): void {
   if (!isFoe(self, who) || !who.isPlayer || self.distanceTo(who) > 8) return;
   const key = `fear ${who.serial}`;
   if (!due(self, key)) return;
+  // What it keeps of those whose time is past goes, so that it does not keep everyone it ever met.
+  for (const [name, at] of Object.entries(self.data))
+    if (name.startsWith('next fear ') && Number(at) <= now(self)) delete self.data[name];
   putOff(self, key, between(60, 180));
   const seconds = Math.max(1, Math.trunc(13 - who.skill('Resisting Spells') / 10));
   const cliloc =

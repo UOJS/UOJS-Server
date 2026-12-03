@@ -107,9 +107,10 @@ export const KILL_POINTS: Readonly<Record<string, number>> = {
 export const QUEST_POINTS: Readonly<Record<string, number>> = {
   'a broken vase': 5, // Axem's
   'putting the pieces together': 15, // Axem's
-  'a worthy proposition': 35, // Aliabeth the Tinker's
+  'a little something': 25, // Ansikart's
+  'the exchange': 35, // Aliabeth the Tinker's
   'ye olde gargish': 50, // Axem's
-  'the exchange': 50, // Aliabeth the Tinker's
+  'a worthy proposition': 50, // Aliabeth the Tinker's
   'unusual goods': 75, // Sliem the Fence's
 };
 

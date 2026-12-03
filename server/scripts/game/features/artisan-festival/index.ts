@@ -369,6 +369,11 @@ export default system(
     }
     /** The season the festival is in, by when it began (in milliseconds): none when it is set on. */
     const seasonNow = (): number | null => festival.began();
+    /** When the season it is in ends (in milliseconds): none when it is set on. */
+    const seasonEnds = (): number | null => {
+      const from = seasonNow();
+      return from === null ? null : from + season().days * DAY;
+    };
 
     function begin(): Round {
       const r: Round = {
@@ -396,6 +401,21 @@ export default system(
       clearCity(r);
       Object.assign(r, { city: null, claiming: false, treeStage: 1, points: {}, winners: {} });
       const gold = Math.max(0, Math.trunc(mine.cityGold));
+      // No city is begun that could not have its three days and its gift bag before the season ends:
+      // its treasury is not spent on a festival cut short.
+      const ends = seasonEnds();
+      if (
+        ends !== null &&
+        r.left.length > 0 &&
+        clock() + FESTIVAL_DAYS * DAY + CLAIM_HOURS * HOUR > ends
+      ) {
+        r.left = [];
+        r.done = true;
+        r.endedAt = clock();
+        keep(r);
+        shard.emit('ended', { why: 'the season ends before another city could finish' });
+        return;
+      }
       while (r.left.length > 0) {
         const key = r.left.shift()!;
         const city = FESTIVAL_CITIES.find((one) => one.city === key)!;
@@ -503,7 +523,11 @@ export default system(
     function tick(): void {
       const r = round();
       if (!running()) {
-        if (r && !r.done) stop('the festival is over');
+        if (!r || r.done) return;
+        // The season over, a city under way still has its days and its gift bag; set off, it stops now.
+        const finishing = mine.running === 'in season' && r.city !== null && clock() < r.claimEnds;
+        if (!finishing) return stop('the festival is over');
+        if (!r.claiming && clock() >= r.festivalEnds) startClaim(r);
         return;
       }
       if (!r || r.done) {

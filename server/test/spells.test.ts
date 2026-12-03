@@ -454,9 +454,10 @@ describe('magery in simulated time', () => {
     const mage = s.mage(1, 'Mage');
     const apprentice = s.mage(2, 'Apprentice', 31, 30, 60);
     const target = s.mage(3, 'Target', 30, 31);
-    // Magery 120 gives 13 for 144 seconds; hit points follow strength.
+    // Magery 120 gives 13 for 144 seconds; hit points follow strength, before Age of Shadows the blessing's in full
+    // (50 + own strength / 2 + the 13).
     assert.deepEqual(s.cast(mage, S.strength, target), []);
-    assert.deepEqual([target.str, target.hitsMax, target.record.str], [63, 81, 50]);
+    assert.deepEqual([target.str, target.hitsMax, target.record.str], [63, 88, 50]);
     const mana = apprentice.mana;
     s.cast(apprentice, S.strength, target);
     assert.equal(target.str, 63, 'a weaker blessing replaced a stronger one');
@@ -748,7 +749,7 @@ describe('magery in simulated time', () => {
     assert.equal(mage.criminal, true, 'burning an innocent with a field should be a crime');
   });
 
-  test('a poison field poisons, a paralyze field holds, and neither is laid on top of another', () => {
+  test('a poison field poisons, a paralyze field holds, and another field may be laid on top of one', () => {
     const s = scene(true);
     const mage = s.mage(1, 'Mage', 50, 50);
     const victim = s.mage(2, 'Victim', 40, 40);
@@ -759,11 +760,12 @@ describe('magery in simulated time', () => {
     s.cast(mage, S.poisonField, { x: 53, y: 50 });
     s.clock.advance(700);
     assert.equal(pieces('poison'), 5);
-    // The same ground again: nothing new is laid.
+    // The same ground again: a field of fire is laid over it (only a wall of stone, which blocks, keeps one off).
     mage.mana = 100;
     s.cast(mage, S.fireField, { x: 53, y: 50 });
     s.clock.advance(700);
-    assert.equal(pieces('fire'), 0);
+    assert.equal(pieces('fire'), 5);
+    assert.equal(pieces('poison'), 5);
 
     s.world.relocate(victim, { x: 53, y: 49, z: 0 });
     s.world.arrived?.(victim);

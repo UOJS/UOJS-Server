@@ -421,6 +421,8 @@ export const POWER_SCROLL_POINTS: Readonly<Record<number, number>> = {
 };
 /** A treasure map by its level: the youngest (0) to the seventh. */
 export const MAP_POINTS: readonly number[] = [25, 50, 100, 250, 500, 750, 1000, 1000];
+/** From Endless Journey, a map of Publish 105's five levels: Stash (1) to Trove (5); a youthful one (0) as before. */
+export const EJ_MAP_POINTS: readonly number[] = [25, 50, 100, 250, 750, 1000];
 /** The armour sets of Mondain's Legacy that Publish 83 names, at 1,000 a piece. */
 export const SET_PIECE_POINTS = 1000;
 const NAMED_SETS = [
@@ -565,6 +567,9 @@ function ejPointsOf(thing: Thing): number | undefined {
   if (kind === 'broadsword' && line?.cliloc === SEVENTEENTH_BROADSWORD) return 100;
   const own = EJ_BY_KIND[kind];
   if (own !== undefined) return own * (thing.stacks ? amount : 1);
+  // A map of Publish 105's levels: Stash 50 to Trove 1,000.
+  if (kind === 'treasure map' && data['ej'] === true)
+    return EJ_MAP_POINTS[Number(data['level'] ?? 1)] ?? 0;
   const book = SPELLBOOKS.find(
     (one) =>
       one.kinds.includes(kind) ||

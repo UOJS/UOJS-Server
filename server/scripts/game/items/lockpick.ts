@@ -35,7 +35,7 @@ function usePick(pick: Thing, by: Being): void {
  * A skeleton key, from Stygian Abyss on (Publish 67, August 2010: "a
  * lockpicking skill bonus for the next attempt", with limited charges), found
  * in treasure chests: a lockpick that adds ten to Lockpicking for each try,
- * with ten uses, one spent on every try; it never breaks.
+ * with ten uses, one spent on each lock it opens; it never breaks.
  */
 export const SKELETON_KEY = { bonus: 10, uses: 10 } as const;
 

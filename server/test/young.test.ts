@@ -81,7 +81,8 @@ describe('young players', () => {
     s.answer(fresh, serial, open.typeId, 1);
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(young.isYoung(s.scripts.being(fresh)), false);
-    assert.equal(s.clilocs(fresh).at(-1), 502085);
+    // Told why, then that they are no longer young.
+    assert.deepEqual(s.clilocs(fresh).slice(-2), [502085, 1019039]);
     assert.equal(
       s.scripts.engine.forbidden('harm', s.scripts.being(orc), s.scripts.being(fresh)),
       undefined,

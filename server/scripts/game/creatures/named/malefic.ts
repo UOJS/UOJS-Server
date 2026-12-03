@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack, poisonBite } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Malefic, from Mondain's Legacy on. Goes for people on sight, casts spells, poisons with its blows (lethal).
@@ -41,5 +42,5 @@ export default creature('malefic', {
   poisonImmune: 4,
   sound: 1170,
   abilities: [castsSpells(), poisonBite({ level: 4, chance: 0.5 })],
-  loot: [...lootPack('ultra rich', 3), { item: 'pet parrot', chance: 0.1 }],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 3), { item: 'pet parrot', chance: 0.1 }],
 });

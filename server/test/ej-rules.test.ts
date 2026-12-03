@@ -608,8 +608,8 @@ describe("Endless Journey: the pets' rules (Publishes 100, 107, 110, 111)", () =
         'mastery-abilities',
       ).begin(being(tamer), 744, { being: being(one!) });
       const [serial, open] = [...tamer.gumps.entries()].at(-1)!;
-      // Empowerment, then As One.
-      s.answer(tamer, serial, open.typeId, 2);
+      // As One, whose button is 4 whichever trainings are offered (Empowerment 1, Berserk 2, Consume Damage 3).
+      s.answer(tamer, serial, open.typeId, 4);
       const going = service<{ going(who: Being, spell: number): { upkeep: number } | undefined }>(
         'mastery-abilities',
       ).going(being(tamer), 744);

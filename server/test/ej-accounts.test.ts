@@ -329,6 +329,8 @@ describe("Endless Journey accounts: Publish 99's limits of the account", () => {
       await client.login('pat', 'secret');
       return client;
     };
+    // Gone at once on leaving, so that the account's next character may come in (a lingering one holds it).
+    server.ctx.scripts.setSetting('system:logout', 'lingerMinutes', 0);
     try {
       await server.ctx.changeEra('ej', 'a test');
       (await play()).disconnect();

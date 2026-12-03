@@ -1,10 +1,12 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { REAGENTS } from '../../_tokuno-creatures.ts';
+import { namedFrom } from './_tribal-names.ts';
 
 /**
  * An ophidian mage. Goes for people on sight, casts spells.
  * Its body yields 1 meat.
  * It carries ten of a reagent.
+ * Each is called 'an ophidian apprentice mage' or 'an ophidian shaman', as the game names them.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -39,4 +41,5 @@ export default creature('ophidian mage', {
     ...lootPack('potions'),
     { item: REAGENTS, amount: 10 },
   ],
+  onSpawn: namedFrom(['an ophidian apprentice mage', 'an ophidian shaman']),
 });

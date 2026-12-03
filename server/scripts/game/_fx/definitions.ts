@@ -18,7 +18,7 @@ import {
   type Look,
   type Priority,
 } from './fx.ts';
-import { plan, type Plan } from './fx.ts';
+import { EffectTooBigError, MOST_WORK, plan, workOf, type Plan } from './fx.ts';
 import { EFFECTS_BRIDGE, numbersFor, presetOf } from './presets.ts';
 import {
   allAtOnce,
@@ -135,6 +135,25 @@ const MOST_PARTS = 200;
 /** How deep named effects may name others. */
 const MOST_NESTING = 4;
 let presetNesting = 0;
+/**
+ * How many times over its repeats may play a part, each within the last
+ * (10 × 10 × 10 is 1,000): a repeat of 50 alone is allowed, but repeats
+ * within repeats grow too fast for a shard to plan.
+ */
+const MOST_REPEATS = 1000;
+/**
+ * The most a definition may come to when played, counted as it is read
+ * (`workOf`: every effect sent and tile reached, repeats and `each` counted
+ * so many times over): refused before any of it is planned.
+ */
+const MOST_DEFINITION_WORK = MOST_WORK;
+/** The most a shape's own numbers may be. */
+const MOST_RADIUS = 30;
+const MOST_TURNS = 20;
+const MOST_POINTS = 36;
+const MOST_HEIGHT = 120;
+const MOST_ROW = 80;
+const MOST_TILES = 3000;
 
 /** Builds an effect from its definition and numbers; a DefinitionError for what is wrong. */
 export function fromDefinition(
@@ -160,6 +179,8 @@ export interface DefinitionReader {
 
 export function definitionReader(numbers: Readonly<Record<string, number>> = {}): DefinitionReader {
   let parts = 0;
+  /** Each part's work, counted once as it is made (`workOf`). */
+  const known = new WeakMap<Fx, number>();
   const isObject = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -208,6 +229,18 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
     return value;
   };
 
+  /** A number no greater than the most it may be; a clear refusal if it is. */
+  const upTo = (value: unknown, path: string, fallback: number, most: number): number => {
+    const n = num(value, path, fallback);
+    if (n > most) throw new DefinitionError(path, `is ${n}, more than the most, ${most}`);
+    return n;
+  };
+  /** A number at least so much (a climb of nothing would never end). */
+  const atLeast = (n: number, path: string, least: number): number => {
+    if (n < least) throw new DefinitionError(path, `is ${n}, less than the least, ${least}`);
+    return n;
+  };
+
   const shapeOf = (value: unknown, path: string): Shape => {
     if (!isObject(value)) throw new DefinitionError(path, 'is to be a shape, as { "burst": 3 }');
     const kind = SHAPES.find((key) => key in value);
@@ -240,42 +273,52 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
         break;
       case 'star':
         shape = star(r(), {
-          points: num(value['points'], `${path}.points`, 5),
-          skip: num(value['skip'], `${path}.skip`, 2),
+          points: upTo(value['points'], `${path}.points`, 5, MOST_POINTS),
+          skip: upTo(value['skip'], `${path}.skip`, 2, MOST_POINTS),
           turn: num(value['turn'], `${path}.turn`, 0),
         });
         break;
       case 'spiral':
-        shape = spiral(r(), { turns: num(value['turns'], `${path}.turns`, 2) });
+        shape = spiral(r(), { turns: upTo(value['turns'], `${path}.turns`, 2, MOST_TURNS) });
         break;
       case 'scatter':
         shape = scatter(
           Math.max(1, Math.min(200, Math.round(num(v, at)))),
-          num(value['radius'], `${path}.radius`, 5),
+          upTo(value['radius'], `${path}.radius`, 5, MOST_RADIUS),
           { steps: Math.max(1, Math.round(num(value['steps'], `${path}.steps`, 1))) },
         );
         break;
       case 'funnel': {
         const f = isObject(v) ? v : {};
         shape = funnel({
-          travel: num(f['travel'], `${at}.travel`, 10),
-          height: num(f['height'], `${at}.height`, 80),
-          climb: num(f['climb'], `${at}.climb`, 8),
-          width: num(f['width'], `${at}.width`, 5),
+          travel: upTo(f['travel'], `${at}.travel`, 10, MOST_RADIUS),
+          height: upTo(f['height'], `${at}.height`, 80, MOST_HEIGHT),
+          climb: atLeast(upTo(f['climb'], `${at}.climb`, 8, MOST_HEIGHT), `${at}.climb`, 1),
+          width: upTo(f['width'], `${at}.width`, 5, MOST_RADIUS),
         });
         break;
       }
       case 'pillar':
-        shape = pillar(Math.min(120, num(v, at)), {
-          climb: num(value['climb'], `${path}.climb`, 10),
+        shape = pillar(Math.min(MOST_HEIGHT, num(v, at)), {
+          climb: atLeast(
+            upTo(value['climb'], `${path}.climb`, 10, MOST_HEIGHT),
+            `${path}.climb`,
+            1,
+          ),
         });
         break;
       case 'wall':
-        shape = wall(r(), { ahead: num(value['ahead'], `${path}.ahead`, 0) });
+        shape = wall(r(), { ahead: upTo(value['ahead'], `${path}.ahead`, 0, MOST_RADIUS) });
         break;
       case 'tiles': {
         if (!Array.isArray(v))
           throw new DefinitionError(at, 'is to be a list of steps, each a list of offsets');
+        const many = v.reduce<number>(
+          (sum, step) => sum + (Array.isArray(step) ? step.length : 0),
+          0,
+        );
+        if (many > MOST_TILES)
+          throw new DefinitionError(at, `has ${many} tiles, more than the most, ${MOST_TILES}`);
         shape = tiles(
           v.map((step, i) => {
             if (!Array.isArray(step))
@@ -294,6 +337,12 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
       case 'picture': {
         if (!Array.isArray(v) || v.some((row) => typeof row !== 'string') || v.length > 40)
           throw new DefinitionError(at, 'is to be rows of text, at most 40');
+        const widest = Math.max(0, ...(v as string[]).map((row) => row.length));
+        if (widest > MOST_ROW)
+          throw new DefinitionError(
+            at,
+            `has a row ${widest} letters long, more than the most, ${MOST_ROW}`,
+          );
         shape = picture(v as string[]);
         break;
       }
@@ -373,7 +422,19 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
     return value as Priority;
   };
 
-  const effectOf = (value: unknown, path: string, depth: number): Fx => {
+  /**
+   * A part, with what it would come to when played counted as it is made:
+   * refused there, before anything is planned. `times` is how many times
+   * over the repeats it is within play it.
+   */
+  const effectOf = (value: unknown, path: string, depth: number, times = 1): Fx => {
+    const fx = partOf(value, path, depth, times);
+    const work = workOf(fx, { most: MOST_DEFINITION_WORK, known });
+    if (work > MOST_DEFINITION_WORK)
+      throw new DefinitionError(path, new EffectTooBigError(work, MOST_DEFINITION_WORK).message);
+    return fx;
+  };
+  const partOf = (value: unknown, path: string, depth: number, times: number): Fx => {
     if (depth > MOST_DEPTH)
       throw new DefinitionError(path, `goes more than ${MOST_DEPTH} parts deep`);
     if (++parts > MOST_PARTS) throw new DefinitionError(path, `has more than ${MOST_PARTS} parts`);
@@ -385,7 +446,7 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
     const list = (what: unknown, where: string): Fx[] => {
       if (!Array.isArray(what) || what.length === 0)
         throw new DefinitionError(where, 'is to be a list of parts');
-      return what.map((one, i) => effectOf(one, `${where}[${i}]`, depth + 1));
+      return what.map((one, i) => effectOf(one, `${where}[${i}]`, depth + 1, times));
     };
     switch (kind) {
       case 'pattern': {
@@ -405,7 +466,7 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
           to: to === undefined || to === 'target' ? 'target' : offset(to, `${path}.to`),
           explodes: value['explodes'] === true,
           ...(value['then'] !== undefined
-            ? { then: effectOf(value['then'], `${path}.then`, depth + 1) }
+            ? { then: effectOf(value['then'], `${path}.then`, depth + 1, times) }
             : {}),
           ...(priority ? { priority } : {}),
         });
@@ -414,18 +475,25 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
         return sequence(...list(v, at));
       case 'together':
         return together(...list(v, at));
-      case 'repeat':
+      case 'repeat': {
+        const n = Math.max(1, Math.min(50, Math.round(num(value['times'], `${path}.times`, 2))));
+        if (times * n > MOST_REPEATS)
+          throw new DefinitionError(
+            `${path}.times`,
+            `with the repeats it is within, plays its part ${times * n} times over, more than the most, ${MOST_REPEATS}`,
+          );
         return repeat(
-          effectOf(v, at, depth + 1),
-          Math.max(1, Math.min(50, Math.round(num(value['times'], `${path}.times`, 2)))),
+          effectOf(v, at, depth + 1, times * n),
+          n,
           ...(value['every'] !== undefined ? [num(value['every'], `${path}.every`)] : []),
         );
+      }
       case 'wait':
         return wait(Math.min(30, num(v, at)));
       case 'at':
-        return offsetBy(effectOf(v, at, depth + 1), offset(value['by'], `${path}.by`));
+        return offsetBy(effectOf(v, at, depth + 1, times), offset(value['by'], `${path}.by`));
       case 'each':
-        return atEach(shapeOf(v, at), effectOf(value['play'], `${path}.play`, depth + 1), {
+        return atEach(shapeOf(v, at), effectOf(value['play'], `${path}.play`, depth + 1, times), {
           every: num(value['every'], `${path}.every`, 0.1),
         });
       case 'lightning':
@@ -439,10 +507,10 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
           ...v.map((one, i) =>
             isObject(one) && 'effect' in one
               ? ([
-                  effectOf(one['effect'], `${at}[${i}].effect`, depth + 1),
+                  effectOf(one['effect'], `${at}[${i}].effect`, depth + 1, times),
                   num(one['weight'], `${at}[${i}].weight`, 1),
                 ] as const)
-              : effectOf(one, `${at}[${i}]`, depth + 1),
+              : effectOf(one, `${at}[${i}]`, depth + 1, times),
           ),
         );
       }
@@ -451,7 +519,7 @@ export function definitionReader(numbers: Readonly<Record<string, number>> = {})
         return telegraph(
           shapeOf(v, at),
           isObject(strike) && PARTS.some((key) => key in strike)
-            ? effectOf(strike, `${path}.strike`, depth + 1)
+            ? effectOf(strike, `${path}.strike`, depth + 1, times)
             : looksOf(strike, `${path}.strike`),
           {
             seconds: num(value['seconds'], `${path}.seconds`, 1),

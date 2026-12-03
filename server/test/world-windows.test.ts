@@ -165,23 +165,33 @@ describe("High Seas' ship windows", () => {
     const pilot = s.world.mobilesInRange(0, 30, 30, 10).find((m) => m.npc)!;
     aboard(captain, 30, 31);
     const boats = (): Menus => service<Menus>('boats');
+    const access = () =>
+      (
+        s.world.scriptData.get('boats')?.get(`boat:${ship.serial}`) as {
+          access?: Record<string, unknown>;
+        }
+      ).access;
     run(boats().menu(being(captain), being(pilot)), 1149786); // Security Settings
-    press(captain, 2); // Public: Passenger
-    press(captain, 11); // Party counts: Never
-    press(captain, 19); // Access list (nobody)
-    run(boats().menu(being(captain), being(pilot)), 1149786);
+    press(captain, 1102); // Public: PASSENGER
+    press(captain, 1003); // Party counts: When I am a Party Member (a new ship has Never)
+    assert.equal(access()?.['public'], 'passenger');
+    assert.equal(access()?.['partyCounts'], 'members');
+    press(captain, 2000); // ACCESS LIST (nobody)
+    press(captain, 1); // MAIN MENU
     const friend = s.person(2, 'Friend', 31, 31);
     aboard(friend, 31, 31);
-    press(captain, 20); // Grant access to someone
-    s.pick(captain, friend);
-    press(captain, 3); // Crew
-    run(boats().menu(being(captain), being(pilot)), 1149786);
-    press(captain, 19); // Access list: the friend
-    press(captain, 1); // Change
-    press(captain, 2); // Passenger
-    run(boats().menu(being(captain), being(pilot)), 1149786);
-    press(captain, 19);
-    press(captain, 2); // Remove
+    // Access is granted from the other's own menu, the owner standing on the ship.
+    run(boats().menu(being(captain), being(friend)), 1116566); // Ship Access
+    press(captain, 4); // CREW
+    assert.deepEqual(access()?.['list'], { [String(friend.serial)]: 'crew' });
+    press(captain, 8); // ACCESS LIST: the friend
+    press(captain, 2); // the friend's row, to Grant Access
+    press(captain, 3); // PASSENGER
+    assert.deepEqual(access()?.['list'], { [String(friend.serial)]: 'passenger' });
+    press(captain, 8); // ACCESS LIST
+    press(captain, 2); // the friend's row
+    press(captain, 1); // REMOVE FROM LIST
+    assert.deepEqual(access()?.['list'], {});
     run(boats().menu(being(captain), being(pilot)), 1060700); // Reset Security
     await settle();
     press(captain, 2); // Cancel
@@ -438,7 +448,8 @@ describe('the public moongates', () => {
     s.world.items.setData(gate, { kind: 'public moongate' });
     s.scripts.use(m, gate);
     const [serial, open] = [...m.gumps.entries()].at(-1)!;
-    s.answer(m, serial, open.typeId, 1);
+    // OKAY with Trammel's Moonglow (Felucca's page is first, where the gate stands; Trammel's second).
+    answerGump(m, serial, open.typeId, { button: 1, switches: [100], text: new Map() });
     assert.deepEqual([m.map, m.x, m.y], [1, 4467, 1283]);
   });
 });

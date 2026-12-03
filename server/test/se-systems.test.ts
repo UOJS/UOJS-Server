@@ -542,11 +542,12 @@ describe('Samurai Empire: insurance', () => {
         continue;
       }
       assert.equal(being.saved['autoRenewInsurance'], true, 'not yet');
-      press(s, p, 1); // CANCEL
+      // The game's button ids: CANCEL 0, DISABLE IT! 1.
+      press(s, p, 0); // CANCEL
       assert.equal(s.clilocs(p).at(-1), 1042021, 'Cancelled.');
       assert.equal(being.saved['autoRenewInsurance'], true);
       cancel();
-      press(s, p, 2); // DISABLE IT!
+      press(s, p, 1); // DISABLE IT!
       assert.equal(s.clilocs(p).at(-1), 1061075);
       assert.equal(being.saved['autoRenewInsurance'], undefined);
     }

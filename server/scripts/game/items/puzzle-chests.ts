@@ -422,8 +422,7 @@ export default system(
       if (cylinders === SLOTS) {
         // Solved: open, its picker known, every guess forgotten; then shown to them.
         const was = locks()?.isLocked(chest) === true;
-        chest.set('locked', undefined);
-        chest.set('pickedBy', { serial: by.serial, name: by.name });
+        locks()?.solved(chest, by);
         save(chest, { ...puzzle, guesses: {} });
         if (was) opened(chest);
         by.lookIn(chest);

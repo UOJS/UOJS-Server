@@ -66,4 +66,6 @@ export default creature('juka warrior', {
         target.tell('You have been hit by a critical strike!');
     }
   },
+  // The juka and meer came with Lord Blackthorn's Revenge (2002): the scenario that heralded it, then the expansion.
+  since: 'lbr',
 });

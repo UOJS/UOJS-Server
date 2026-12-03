@@ -8,7 +8,7 @@ import {
   oldProtectionBonus,
   type OldMagic,
 } from './_old-magic.ts';
-import { JEWELS, lootArms } from './_loot-arms.ts';
+import { JEWELS, lootArms, lootInstruments } from './_loot-arms.ts';
 import { SLAYERS, lootSlayer } from './_slayers.ts';
 
 /**
@@ -27,7 +27,8 @@ import { SLAYERS, lootSlayer } from './_slayers.ts';
  * of the slayers of orcs, ogres, trolls and their like, a daemon's or a
  * balron's of the elementals', a blood elemental's of the daemons', a
  * dragon's of the spiders' and a terathan avenger's or matriarch's of the
- * reptiles'; silver from any other. Armour and shields
+ * reptiles'; silver from any other. A loot pack's instrument (drums, a harp,
+ * a lap harp, a lute or a tambourine) is always a slayer, chosen the same way. Armour and shields
  * are of some protection four times in five and durable two in five. A
  * treasure chest's arms are any of the arms and hats alike, of any level of
  * each, none to five, alike.
@@ -66,6 +67,8 @@ export interface OldMagicItems {
     killer?: Being,
     exact?: boolean,
   ): Thing | undefined;
+  /** Makes a loot pack's instrument that slays in a creature's body: by the creature's kind, silver for most. */
+  instrument(into: Thing, killer?: Being): Thing | undefined;
   /** Makes a treasure chest's arms in it: a weapon, armour or a shield, each magic of any level alike. */
   treasure(into: Thing): Thing | undefined;
   kindOf(thing: Thing): Kind | undefined;
@@ -165,6 +168,18 @@ export default system(
       return made;
     }
 
+    /**
+     * A loot pack's instrument that slays: one of the loot instruments, a slayer by the creature whose
+     * body it lies in (one of its group's, or silver for any other creature), of plain quality.
+     */
+    function instrument(into: Thing): Thing | undefined {
+      const kinds = lootInstruments(engine);
+      const made = into.add(kinds[random(kinds.length)]!, 1, { apart: true });
+      if (!made) return undefined;
+      made.set('slayer', lootSlayer(into.data['creature'] as string | undefined));
+      return made;
+    }
+
     function treasure(into: Thing): Thing | undefined {
       // Any of the arms or hats alike (a hat has no magic).
       const fresh = newThing(into, { weapon: 0, ranged: 0, armour: 0, shield: 0, jewel: 1 });
@@ -213,7 +228,14 @@ export default system(
       name(thing);
     }
 
-    provide('magic-items', { make, treasure, kindOf, name, identify } satisfies OldMagicItems);
+    provide('magic-items', {
+      make,
+      instrument,
+      treasure,
+      kindOf,
+      name,
+      identify,
+    } satisfies OldMagicItems);
   },
   {
     about:

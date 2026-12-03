@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Tangle, from Mondain's Legacy on. Goes for people on sight.
@@ -32,5 +33,9 @@ export default creature('tangle', {
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
   poisonImmune: 4,
-  loot: [...lootPack('ultra rich', 3), { item: 'tainted seeds', chance: 0.3 }],
+  loot: [
+    arcanistScrolls(1, 3),
+    ...lootPack('ultra rich', 3),
+    { item: 'tainted seeds', chance: 0.3 },
+  ],
 });

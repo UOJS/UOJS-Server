@@ -1,4 +1,4 @@
-import { skill, type Being, type CanvasPart, type Creature } from '@uojs/server/scripting';
+import { skill, system, type Being, type CanvasPart, type Creature } from '@uojs/server/scripting';
 import { Sheet, previews, windowKind } from '../_ui/index.ts';
 import type { Pets } from '../creatures/pets.ts';
 import type { Barding } from './barding.ts';
@@ -334,21 +334,65 @@ previews(
   },
 );
 
+/**
+ * What Animal Lore tells of a creature once the lore has come off, as the era shows it: from Time of Legends
+ * the new window with a pet's training, from Age of Shadows the lore window (a player's), and before it a
+ * few words.
+ */
+export function showLore(by: Being, animal: Being): void {
+  const numbers = animal.natural;
+  if (!numbers) return;
+  // From Time of Legends the new window, with a pet's training.
+  const training = by.engine.service<PetTraining>('pet-training');
+  if (training?.on) return training.lore(by, animal as Creature);
+  // From Age of Shadows the lore window.
+  if (by.engine.era.atLeast('aos') && by.isPlayer) return loreWindow(by, animal);
+
+  const pets = by.engine.service<Pets>('pets');
+  const health =
+    HEALTH[
+      Math.min(
+        HEALTH.length - 1,
+        Math.floor((animal.hits * (HEALTH.length - 1)) / Math.max(1, animal.hitsMax)),
+      )
+    ];
+  by.tell(`${animal.name} ${health ?? 'lives'}.`);
+  if (animal.summoned) return by.tell('It was called here by magic, and will not stay long.');
+  const mood = pets?.mood(animal);
+  if (mood !== undefined) {
+    const master = animal.master;
+    by.tell(
+      master?.is(by)
+        ? `It is yours, and looks ${mood}.`
+        : `It is tame${master ? `, and ${master.name}'s` : ''}. It looks ${mood}.`,
+    );
+  } else if (
+    numbers.taming === undefined ||
+    // Publish 97's new tameables cannot be tamed before Time of Legends.
+    (!by.engine.era.atLeast('tol') && TAMEABLE_FROM_TOL.has(keyOf(animal.kind)))
+  )
+    by.tell('It cannot be tamed.');
+  else
+    by.tell(
+      numbers.taming <= 0
+        ? 'It is wild, and anyone could tame it.'
+        : `It is wild. It would take a tamer of some skill (${numbers.taming.toFixed(1)}) to master it.`,
+    );
+}
+
 export default skill('Animal Lore', {
   use(by) {
-    by.tell('What animal should I look at?');
+    by.tellCliloc(500328); // What animal should I look at?
     by.pickThen(
       (picked) => {
         if (!picked) return;
         const animal = picked.being;
         const numbers = animal?.natural;
         if (!animal || animal.isPlayer || !numbers || animal.body >= 400)
-          return by.tell("That's not an animal!");
-        if (animal.map !== by.map || by.distanceTo(animal) > RANGE)
-          return by.tell('That is too far away.');
-        if (!by.canSee(animal)) return by.tell('Target can not be seen.');
-        if (animal.dead)
-          return by.tell('The spirits of the dead are not the province of animal lore.');
+          return by.tellCliloc(500329); // That's not an animal!
+        if (animal.map !== by.map || by.distanceTo(animal) > RANGE) return by.tellCliloc(500446); // That is too far away.
+        if (!by.canSee(animal)) return by.tellCliloc(500237); // Target cannot be seen.
+        if (animal.dead || by.dead) return by.tellCliloc(500331); // The spirits of the dead are not the province of animal lore.
         if (by.engine.era.atLeast('aos')) {
           const points = by.skill('Animal Lore');
           const tameable =
@@ -358,57 +402,37 @@ export default skill('Animal Lore', {
             if (points < 100) return by.tellCliloc(1049674); // At your skill level, you can only lore tamed creatures.
             if (!tameable && points < 110) return by.tellCliloc(1049675); // At your skill level, you can only lore tamed or tameable creatures.
             const least = tameable ? 80 : 100;
-            if (!by.checkSkill('Animal Lore', (points - least) / (120 - least)))
+            if (!by.checkSkill('Animal Lore', (points - least) / (120 - least), animal))
               return by.tellCliloc(500334); // You can't think of anything you know offhand.
           }
           // Looking one over is practice in itself.
-          by.checkSkill('Animal Lore', points / 120);
+          by.checkSkill('Animal Lore', points / 120, animal);
         } else if (
-          !by.checkSkill('Animal Lore', (by.skill('Animal Lore') + 30) / 100) &&
+          !by.checkSkill('Animal Lore', (by.skill('Animal Lore') + 30) / 100, animal) &&
           !by.isStaff
         )
-          return by.tell('At the moment you cannot think of anything about this creature.');
+          return by.tellCliloc(500334); // You can't think of anything you know offhand.
 
-        // From Time of Legends the new window, with a pet's training.
-        const training = by.engine.service<PetTraining>('pet-training');
-        if (training?.on) return training.lore(by, animal as Creature);
-        // From Age of Shadows the lore window.
-        if (by.engine.era.atLeast('aos') && by.isPlayer) return loreWindow(by, animal);
-
-        const pets = by.engine.service<Pets>('pets');
-        const health =
-          HEALTH[
-            Math.min(
-              HEALTH.length - 1,
-              Math.floor((animal.hits * (HEALTH.length - 1)) / Math.max(1, animal.hitsMax)),
-            )
-          ];
-        by.tell(`${animal.name} ${health ?? 'lives'}.`);
-        if (animal.summoned) return by.tell('It was called here by magic, and will not stay long.');
-        const mood = pets?.mood(animal);
-        if (mood !== undefined) {
-          const master = animal.master;
-          by.tell(
-            master?.is(by)
-              ? `It is yours, and looks ${mood}.`
-              : `It is tame${master ? `, and ${master.name}'s` : ''}. It looks ${mood}.`,
-          );
-        } else if (
-          numbers.taming === undefined ||
-          // Publish 97's new tameables cannot be tamed before Time of Legends.
-          (!by.engine.era.atLeast('tol') && TAMEABLE_FROM_TOL.has(keyOf(animal.kind)))
-        )
-          by.tell('It cannot be tamed.');
-        else
-          by.tell(
-            numbers.taming <= 0
-              ? 'It is wild, and anyone could tame it.'
-              : `It is wild. It would take a tamer of some skill (${numbers.taming.toFixed(1)}) to master it.`,
-          );
+        showLore(by, animal);
       },
       undefined,
       { ground: false },
     );
-    return 10;
+    // Other skills wait only a second after it.
+    return 1;
   },
 });
+
+/**
+ * The lore shown at another's asking, with no roll (an animal broker's LORE, game/features/new-magincia/bazaar.ts):
+ * the era's window or words, as Animal Lore shows them once it comes off.
+ */
+export const loreService = system(
+  'animal-lore',
+  ({ provide }) => {
+    provide('animal-lore', {
+      lore: (by: Being, animal: Being): void => showLore(by, animal),
+    });
+  },
+  "Shows a creature's lore as Animal Lore does, for other systems to show (an animal broker's LORE).",
+);

@@ -30,6 +30,7 @@ import type { MlQuests } from '../quests/_ml-quests.ts';
 import {
   ABILITY_WORDS,
   AVERAGE_THRESHOLD,
+  AVERAGE_THRESHOLDS,
   CATEGORY_WORDS,
   COMBAT_SKILLS,
   DAMAGE_TABLE,
@@ -1189,9 +1190,12 @@ previews(
   },
 );
 
+/** Where a creature of a kind whose weak ones take a slot fewer keeps how strong it was made (its `data`). */
+const BORN_STRENGTH = 'born strength';
+
 export default system(
   'pet-training',
-  ({ engine, shard, use, provide, onHurt, onSpawn, after, command, every }) => {
+  ({ engine, shard, use, provide, onHurt, onSpawn, onCreatureRestored, after, command, every }) => {
     const tol = (): boolean => engine.era.atLeast('tol');
     const pets = (): Pets | undefined => use<Pets>('pets');
     const quests = (): MlQuests | undefined => use<MlQuests>('ml-quests');
@@ -1603,13 +1607,44 @@ export default system(
       questStep(master, 'taming a pet');
     }
 
+    /**
+     * How strong a creature was made, from nought to one: where each of its numbers that is drawn within a range (its
+     * hit points, and each resistance where the server says its kind's range) fell between its kind's least and most,
+     * on average. Nothing if none is drawn.
+     */
+    function strengthOf(creature: Creature): number | undefined {
+      const natural = creature.natural;
+      if (!natural) return undefined;
+      const shares: number[] = [];
+      const share = ([least, most]: readonly [number, number], value: number): void => {
+        if (most > least) shares.push(Math.min(1, Math.max(0, (value - least) / (most - least))));
+      };
+      // From Time of Legends, when this is asked, a kind's hit points are as its script says.
+      share(natural.hits, creature.hitsMax);
+      // The kind's resistances, where the server says what ranges they are drawn from.
+      const ranges = (
+        natural as { resists?: Partial<Record<ResistKind, readonly [number, number]>> }
+      ).resists;
+      const own = creature.resists;
+      for (const kind of RESISTS) {
+        const range = ranges?.[kind];
+        if (range) share(range, own[kind]);
+      }
+      return shares.length > 0
+        ? shares.reduce((sum, one) => sum + one, 0) / shares.length
+        : undefined;
+    }
+
     /** The least and most slots a pet of its kind takes by its strength: a weak one of some kinds one fewer. */
     function trueSlots(pet: Creature, def: TrainingDefinition): [number, number] {
       let [min, max] = def.slots;
-      if (SLOT_LOWERABLE.has(keyOf(pet.kind))) {
-        const [least, most] = pet.natural?.hits ?? [pet.hitsMax, pet.hitsMax];
-        const share = most > least ? (pet.hitsMax - least) / (most - least) : 1;
-        if (share <= AVERAGE_THRESHOLD) min = Math.max(1, min - 1);
+      const kind = keyOf(pet.kind);
+      if (SLOT_LOWERABLE.has(kind)) {
+        // As it was made, where that was kept as it was born: taming may since have cost it its stats.
+        const born = pet.data[BORN_STRENGTH];
+        const strength = typeof born === 'number' ? born : strengthOf(pet);
+        if (strength !== undefined && strength <= (AVERAGE_THRESHOLDS[kind] ?? AVERAGE_THRESHOLD))
+          min = Math.max(1, min - 1);
       }
       return [min, Math.max(min, max)];
     }
@@ -1674,6 +1709,7 @@ export default system(
 
     function end(pet: Creature): boolean {
       const p = profileOf(pet);
+      learnt.delete(pet.serial);
       if (!p?.begun) return false;
       Object.assign(p, { begun: false, points: 0, warned: false, raised: false });
       keep(pet);
@@ -1699,6 +1735,11 @@ export default system(
       const advance = advanceFor(theirs);
       const fromFoe = learnt.get(pet.serial) ?? new Map<number, number>();
       learnt.set(pet.serial, fromFoe);
+      // A foe dead or gone teaches no more: what was learnt from it is let go.
+      for (const serial of fromFoe.keys()) {
+        const one = shard.being(serial);
+        if (!one || one.dead) fromFoe.delete(serial);
+      }
       const times = fromFoe.get(foe.serial) ?? 0;
       if (ours - theirs > 50 || advance <= 0 || times >= gainsPerFoe(p.slots, advance, p.power))
         return notice(1157564, 0x21); // *The pet does not appear to train from that*
@@ -2501,24 +2542,42 @@ export default system(
     // Publish 97's creatures that fight with a mastery do so in the wild too (the lion's Piercing, the
     // sabre-toothed tiger's Slashing, the triceratops's Piercing, the ossein ram's Battle Defense), with
     // their moves; and the rare hues of the nightmare and the giant toad (Publish 97: "Rare Hues ...
-    // can now spawn in rare hues"), as the reference server colours them: a nightmare one time in twenty,
+    // can now spawn in rare hues"): a nightmare one time in twenty,
     // a giant toad one time in five, of two.
+    /** A wild one of those kinds fights with its kind's mastery, and has its moves. */
+    function giveWildMastery(creature: Creature): void {
+      const own = NATURAL[keyOf(creature.kind)];
+      const skill = own?.magical ? MASTERY_SKILL[own.magical] : undefined;
+      if (!skill) return;
+      creature.setAbilities([...kindAbilities(creature), masteryFighting(skill)]);
+      const moves = [...kindMoves(creature), ...(own?.moves ?? [])];
+      if (moves.length > 0) creature.data['weaponMoves'] = [...new Set(moves)];
+    }
+
     onSpawn((creature) => {
       if (!tol() || creature.masterSerial !== undefined) return;
       const kind = keyOf(creature.kind);
-      const own = NATURAL[kind];
-      const skill = own?.magical ? MASTERY_SKILL[own.magical] : undefined;
-      if (skill) {
-        creature.setAbilities([...kindAbilities(creature), masteryFighting(skill)]);
-        const moves = [...kindMoves(creature), ...(own?.moves ?? [])];
-        if (moves.length > 0) creature.data['weaponMoves'] = [...new Set(moves)];
+      // How strong one of the kinds whose weak ones take a slot fewer was made, kept with it for its taming. Not for
+      // a pet made again (got down from, claimed), which was born long since.
+      if (SLOT_LOWERABLE.has(kind) && pets()?.restoring !== true) {
+        const strength = strengthOf(creature);
+        if (strength !== undefined)
+          creature.data[BORN_STRENGTH] = Math.round(strength * 1000) / 1000;
       }
+      giveWildMastery(creature);
       if (kind === 'nightmare' && Math.random() < 0.05) creature.setHue(1910);
       if (kind === 'gianttoad' && Math.random() < 0.2)
         creature.setHue(Math.random() < 0.5 ? 191 : 1166);
     });
 
     // ---- as the world comes up, and as pets come back ------------------------------------------
+
+    // A wild one brought back over a restart fights with its mastery again: what it was given is not
+    // kept with it. One that was a pet and has a profile is laid out from that instead.
+    onCreatureRestored((creature) => {
+      if (!tol() || creature.masterSerial !== undefined || profileOf(creature)) return;
+      giveWildMastery(creature);
+    });
 
     /**
      * From Endless Journey (Publish 110: "Resolved issue where pets could obtain illegal stats. Illegal stats will be
@@ -2543,13 +2602,14 @@ export default system(
       const overall = weight > STAT_WEIGHT_CAP;
       const changed: string[] = [];
       for (const stat of ['str', 'dex', 'int'] as const)
-        if (overall || raw[stat] > most(`stat:${stat}`)) {
+        if (overall || raw[stat] > Math.max(most(`stat:${stat}`), own[stat])) {
           if (raw[stat] === own[stat]) continue;
           pet.setRawStat(stat, own[stat]);
           changed.push(stat);
         }
       const [least, mostHits] = pet.natural?.hits ?? [pet.hitsMax, pet.hitsMax];
-      if (pet.hitsMax > most('stat:hits')) {
+      // Impossible only past what training gives and what its kind is made with both (a greater dragon's run to 2000).
+      if (pet.hitsMax > Math.max(most('stat:hits'), mostHits)) {
         pet.setHitsMax(roll(least, Math.max(least, mostHits)));
         if (pet.hits > pet.hitsMax) pet.setHits(pet.hitsMax);
         changed.push('hits');
@@ -2574,6 +2634,11 @@ export default system(
     // Every Time of Legends pet has its profile: those of before, as they are met; and from Endless Journey none keeps impossible numbers.
     every(30, () => {
       if (!tol()) return;
+      // What a pet no longer in the world, or no longer a pet, had learnt from its foes is let go.
+      for (const serial of learnt.keys()) {
+        const pet = shard.being(serial);
+        if (!pet || !isPet(pet)) learnt.delete(serial);
+      }
       // Only pets are looked at: asked of the pets system, which knows them, not of every creature in the world.
       for (const pet of pets()?.all() ?? []) {
         legalize(pet);

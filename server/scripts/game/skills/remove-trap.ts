@@ -72,6 +72,7 @@ export default skill('Remove Trap', {
           by.checkSkill(
             'Remove Trap',
             Math.min(1, Math.max(0, (by.skill('Remove Trap') - harm) / 10)),
+            chest,
           )
         ) {
           locks.disarm(chest);

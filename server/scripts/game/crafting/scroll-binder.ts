@@ -194,7 +194,8 @@ export default item('scroll binder', {
   onUse: useBinder,
   tooltip(binder) {
     const sort = binds(binder);
-    const lines = [{ cliloc: 1049643 }]; // cursed
+    // (Its cursed line is put where the game says it, by the tooltips: game/items/tooltips.ts.)
+    const lines: { cliloc: number; args?: string }[] = [];
     if (sort === 'power')
       lines.push({
         cliloc: 1113149, // ~1_bonus~ ~2_type~: ~3_given~/~4_needed~

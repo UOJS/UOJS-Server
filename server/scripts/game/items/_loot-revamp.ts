@@ -300,9 +300,9 @@ export const BUDGET = {
   mostProperties: 11,
 } as const;
 
-/** What a boss adds to its budget, by its kind. */
+/** What a boss adds to its budget, by its kind (a renowned creature, of whatever kind, adds the first). */
 export const BOSS_BONUS: readonly (readonly [number, readonly string[]])[] = [
-  [100, ['navrey']],
+  [100, ['navrey', 'trex', 'merchant captain', 'pirate captain']],
   [
     150,
     [
@@ -318,6 +318,11 @@ export const BOSS_BONUS: readonly (readonly [number, readonly string[]])[] = [
       'meraktus',
       'abyssal infernal',
       'primeval lich',
+      'dragon turtle',
+      'khal ankur',
+      'corgul the soul binder',
+      'adrian the glorious lord',
+      'andros',
       'impaler',
       'darknight creeper',
       'flesh renderer',
@@ -340,12 +345,19 @@ export const BOSS_BONUS: readonly (readonly [number, readonly string[]])[] = [
       'harrower',
       'demon knight',
       'osiredon',
+      'crimson dragon',
+      'niporailem',
+      'shadowlord',
+      'anon',
+      'juonar',
+      'virtuebane',
+      'ozymandias',
     ],
   ],
-  [350, ['clockwork exodus', 'charydbis', 'cora the sorceress']],
+  [350, ['clockwork exodus', 'charydbis', 'cora the sorceress', 'zipactriotl', 'myrmidex queen']],
 ];
 
-/** A creature's budget, by its fame and kind: a renowned creature's is the most; a boss's has its bonus. Nothing for a creature of no fame. */
+/** A creature's budget, by its fame and kind: a renowned creature's is the most, and a renowned one's bonus beside; a boss's has its bonus. Nothing for a creature of no fame. */
 export function creatureBudget(fame: number, kind: string): number {
   if (fame <= 0) return 0;
   // A creature's kind is keyed without its spaces ("clockworkexodus"): its name here is matched so.
@@ -355,7 +367,10 @@ export function creatureBudget(fame: number, kind: string): number {
     ? BUDGET.mostBase
     : Math.min(BUDGET.mostBase, Math.trunc(fame / BUDGET.fameDivisor));
   for (const [bonus, kinds] of BOSS_BONUS)
-    if (kinds.some((one) => one.replaceAll(' ', '') === key)) {
+    if (
+      (renowned && bonus === BOSS_BONUS[0]![0]) ||
+      kinds.some((one) => one.replaceAll(' ', '') === key)
+    ) {
       budget += bonus;
       break;
     }
@@ -724,13 +739,14 @@ export const TABLES = {
     [100, 120, 140, 150, 150, 150, 150],
     same(150),
   ),
+  // Mage Weapon's value, as Imbuing's: thirty less its skill penalty, so 15 is "mage weapon -15 skill" and 5 "-25".
   mageWeapon: t(
-    [25, 20, 20, 20, 20, 15, 15],
-    [20, 20, 20, 15, 15, 15, 15],
-    [20, 15, 15, 15, 15, 15, 15],
+    [15, 10, 10, 10, 10, 5, 5],
+    [10, 10, 10, 5, 5, 5, 5],
+    [10, 5, 5, 5, 5, 5, 5],
     none,
-    [20, 20, 20, 15, 15, 15, 15],
-    same(15),
+    [10, 10, 10, 5, 5, 5, 5],
+    same(5),
   ),
   weaponRegen: t(
     [2, 3, 6, 6, 6, 6, 6],
@@ -1533,7 +1549,8 @@ export function reforgedValue(
   const most = range[column] ?? 0;
   if (most <= 0) return 0;
   const low = Math.max(least, Math.trunc((range[0] ?? 0) * 0.75));
-  let value = coin() ? (coin() ? low : most) : roll(low, most);
+  // Where the row falls from its first column (Mage Weapon's), the least may be above the most: it rolls between the two either way.
+  let value = coin() ? (coin() ? low : most) : roll(Math.min(low, most), Math.max(low, most));
   if (step > 1 && value > step) value = Math.trunc(value / step) * step;
   return value;
 }

@@ -157,8 +157,20 @@ export interface Engine {
   /** Marks someone as having helped another, or done them harm, for the law and for who may fight whom. */
   helped(by: Being, whom: Being): void;
   harmed(by: Being, whom: Being): void;
-  /** Asks a ghost, in a window, whether they would be brought back to life by someone. `then` is told when they say yes; what is done about it is the caller's. */
-  offerResurrection(healer: Being, ghost: Being, then: () => void): void;
+  /**
+   * Asks a ghost, in the client's resurrection window, whether they would be brought back to life
+   * by someone. `then` is told when they say yes; what is done about it is the caller's. The window
+   * says why it is offered (`message`): at a shrine of chaos, at a shrine of the Virtues, by a
+   * healer (as a creature's offer is if not said), or for another reason (a player's offer, if not
+   * said). With a `price`, it is the window of a healer who asks a fee, to be grudgingly paid or
+   * refused: `then` is told only when they choose to pay, and the paying is the caller's.
+   */
+  offerResurrection(
+    healer: Being,
+    ghost: Being,
+    then: () => void,
+    options?: { message?: 'chaos shrine' | 'virtue shrine' | 'healer' | 'generic'; price?: number },
+  ): void;
   /**
    * The game's clock, in seconds since the server started. It begins again
    * at nothing each time the server starts, so it is for what lasts no
@@ -455,20 +467,24 @@ export interface Engine {
   /** What a blow that has landed comes to once the attacker's kind, what it holds and the kind of the one struck have had their say. */
   blowLanded(attacker: Being, target: Being, weapon: Thing | undefined, damage: number): number;
   /**
-   * Lays out the body of a creature that has just died, where it lies, with
-   * what is to be found on it. The body is not saved. Each thing is put at a
-   * place in the body's window.
-   */
-  /**
    * Rolls a creature's kind's loot into a container, as its body is filled
    * when it dies: what a thief finds in a monster's pack (Mondain's Legacy's
    * stealing from monsters).
    */
   lootInto(creature: Being, into: Thing): void;
+  /**
+   * Lays out the body of a creature that has just died, where it lies, with
+   * what is to be found on it. Each thing is put at a place in the body's
+   * window. The body is saved with what is in it, and goes after `lastsSeconds`
+   * (seven minutes when not given) on the game's clock, over a restart too.
+   */
   layCarcass(
     victim: Being,
     loot: readonly { graphic: number; amount: number; x: number; y: number }[],
+    lastsSeconds?: number,
   ): Thing;
+  /** Gives a creature's body laid out by `layCarcass` a new time to go: so many seconds from now (a champion's spawn's bodies go in one minute). Nothing for any other thing. */
+  setCarcassDecay(corpse: Thing, seconds: number): void;
   /** Tells everything that listens that someone was hurt and lives; that someone has died and their body is laid out; that a ward on someone was used up. */
   tellHurt(who: Being, amount: number, by: Being | undefined): void;
   tellDied(victim: Being, by: Being | undefined, corpse: Thing | undefined): void;
@@ -538,7 +554,7 @@ export interface Engine {
     kind: string,
     where: Being,
     range?: number,
-    options?: { passing?: boolean },
+    options?: { passing?: boolean; resists?: Partial<Record<ResistKind, number>> },
   ): Creature | undefined;
   /** Takes a creature out of the world: no corpse, no loot. Does nothing to a player. */
   remove(creature: Being): void;
@@ -586,13 +602,13 @@ export interface Engine {
   }[];
   /** One spawner by its number, as `spawners` lists them, without listing them all. */
   spawner(id: number): ReturnType<Engine['spawners']>[number] | undefined;
-  /** Makes a creature of a kind at a spot, to keep within so many tiles of it, for a spawner if one is said. Nothing if there is no such kind. With `passing`, it is not saved: gone at a restart with all it wears and carries (what is called up for an event, a fight or a spell). */
+  /** Makes a creature of a kind at a spot, to keep within so many tiles of it, for a spawner if one is said. Nothing if there is no such kind. With `passing`, it is not saved: gone at a restart with all it wears and carries (what is called up for an event, a fight or a spell). With `resists`, its resistances are those given rather than rolled within its kind's range (a pet made again keeps its own). */
   makeCreature(
     kind: string,
     at: Spot,
     range: number,
     spawner?: number,
-    options?: { passing?: boolean },
+    options?: { passing?: boolean; resists?: Partial<Record<ResistKind, number>> },
   ): Creature | undefined;
   /** Every creature in the world. */
   creatures(): Creature[];
@@ -1172,6 +1188,8 @@ export interface Being {
         damageTypes: Partial<Record<ResistKind, number>> | undefined;
         /** The hit points its kind's script gives it, least and most, before any era's scaling. */
         hits: readonly [number, number];
+        /** The ranges its kind's resistances are drawn from, least and most in percent (a kind said as one number, both the same); a kind it has none of is left out. */
+        resists: Partial<Record<ResistKind, readonly [number, number]>>;
         /** The strength, dexterity and intelligence its kind's script gives it (strength its most hit points, the others ten, where not said). */
         stats: { readonly str: number; readonly dex: number; readonly int: number };
         /** The names of its abilities ("casts spells", "fire breath"), and the strongest poison its blows carry, if any. */
@@ -1287,6 +1305,19 @@ export interface Being {
   /** Whether something they wear lets them see in the dark, as Night Sight does but for as long as it is worn. Setting it lights or darkens their view. */
   readonly nightSightWorn: boolean;
   setNightSightWorn(on: boolean): void;
+  /**
+   * Takes an action on the one clock a player's actions share (using, lifting, bandaging someone in
+   * one go): true when it may go ahead, which makes the next wait half a second; false when it is
+   * too soon, and they are told "You must wait to perform another action.". Always true for staff
+   * and creatures.
+   */
+  takeAction(): boolean;
+  /**
+   * The moment, in seconds by the game's clock (`engine.now()`), before which they may not take another action
+   * (`takeAction`): it moves on each time they act, so a script may watch it to see that they have used something
+   * (a dig stopped by using an item). 0 for one who has not acted since the server started, staff and creatures.
+   */
+  readonly actionReadyAt: number;
   /** Works their stats out again from what they were born with and what has been done to them, and tells them. */
   recomputeStats(): void;
   /** Marks them poisoned at a strength, or not poisoned, and turns their health bar green or back for everyone watching. */
@@ -1806,8 +1837,14 @@ export interface Being {
    * to try (it never comes off, and teaches nothing), and one of 1 or more
    * is no challenge (it always does, and teaches nothing either). A chance
    * held at 0 by the script would be a failure that teaches.
+   *
+   * `about` is what the skill was used on (a creature looked over, a lock, a
+   * corpse), for the anti-macro rule where it is on (before Mondain's Legacy,
+   * or as the shard's "anti-macro" system says): no more than three gains
+   * running from the same one. A use on nothing in particular (Hiding,
+   * Meditation, Lumberjacking a tree of the land) counts by where they stand.
    */
-  checkSkill(name: string, chance: number): boolean;
+  checkSkill(name: string, chance: number, about?: Being | Thing): boolean;
   /** Sets a skill outright, in points: from 0 to the most they may have of it (100, or what a scroll of power has raised it to; a creature's up to 250). */
   setSkill(name: string, points: number): void;
   /** How far a player may rise in a skill, in points: 100, or more by a power scroll; a creature, or a pet whose training has raised it. */
@@ -1825,6 +1862,11 @@ export interface Being {
   setTotalSkillCap(points: number): void;
   /** Makes them wait so many seconds, from now, before they may use another skill: for a skill whose wait depends on how it went. */
   waitBeforeSkill(seconds: number): void;
+  /**
+   * Whether they may give someone a new name, as the health bar offers it: staff one of lower standing, a master
+   * their own creature (not from jail), and anyone a creature's kind lets (`mayRename`). Never themselves.
+   */
+  mayRename(who: Being): boolean;
   /** The moment, in seconds by the game's clock (`engine.now()`), before which they may not use another skill. */
   readonly skillReadyAt: number;
   /**
@@ -2269,6 +2311,9 @@ export interface Recipe {
   alsoGraphics?: readonly number[];
   /** What it is listed under: "Bladed", "Shields". */
   group: string;
+  /** The client's own words for its name and for its group, by number, where the content has them: what the crafting window shows. */
+  nameCliloc?: number;
+  groupCliloc?: number;
   /** The skill at which it can first be tried, and at which it never fails, in points. */
   skill: readonly [min: number, max: number];
   /** What it is made of: so many of something, which may have more than one graphic. */
@@ -2351,6 +2396,9 @@ export interface Weapon {
 }
 
 /** One line of what a creature may leave on its body. */
+/** Dice as the game writes them: so many of so many sides, and so much more ("5d10+25", "1d25"). */
+export type Dice = `${number}d${number}` | `${number}d${number}+${number}`;
+
 export interface Loot {
   /** An item by name (a scripted kind, or a plain item the server knows by that name), or a bare graphic number. Given several, one of them, by chance. Not needed for `magic`. */
   item?: string | number | readonly (string | number)[];
@@ -2374,8 +2422,14 @@ export interface Loot {
       readonly jewel: number;
     };
   };
-  /** How many: a number, or anywhere from one number to another. One if not said. */
-  amount?: number | readonly [min: number, max: number];
+  /**
+   * A musical instrument that slays, as the game's loot packs give one: made by the era's
+   * "magic-items" system (its `instrument`), of the slayer the creature's body calls for before Age
+   * of Shadows and any slayer from it on; nothing if it would slay nothing.
+   */
+  instrument?: true;
+  /** How many: a number, anywhere from one number to another, or the game's dice ("5d10+25"). One if not said. */
+  amount?: number | readonly [min: number, max: number] | Dice;
   /** How likely, from 0 to 1. Always, if not said. */
   chance?: number;
   /**
@@ -2438,6 +2492,11 @@ export interface CreatureHooks {
   onDeath?(self: Creature, killer: Being | undefined, corpse: Thing | undefined): void;
   /** It has been told to do something, by the server or by another script (see Creature.order). */
   onOrder?(self: Creature, what: string, about: Being | undefined): void;
+  /**
+   * Whether someone who is not its master may give it a new name from its health bar: true to let them (a perched
+   * parrot, by a co-owner of the house it sits in). Staff above them, and its master out of jail, always may.
+   */
+  mayRename?(self: Creature, by: Being): boolean | void;
 }
 
 /** A creature's script: its numbers, where they differ from the data, and its behaviour. */
@@ -2702,8 +2761,16 @@ export interface ItemHooks {
    * itself (`putIn`) and returns true has it moved, not used up.
    */
   onReceive?(thing: Thing, given: Thing, by: Being): boolean | void;
-  /** Someone has looked at it. Return what it is called (in words, or as the client's own words by number with their blanks filled), or nothing to leave that to its name. */
-  onLook?(thing: Thing): string | TooltipLine | void;
+  /**
+   * Someone has looked at it (a single click). Return what it is called (in
+   * words, or as the client's own words by number with their blanks filled),
+   * or several such labels, shown over it one above the next in their order
+   * (a pre-AOS house sign's condition and then its name), or nothing to leave
+   * that to its name. A label may be a piece of equipment's name and
+   * properties as the game showed them before Age of Shadows (`EquipmentLabel`:
+   * a slayer instrument's slayer). `viewer` is who looked, where it is known.
+   */
+  onLook?(thing: Thing, viewer?: Being): LookLabel | readonly LookLabel[] | void;
   /** Worn as armour or held as a shield, and its wearer has been struck. Return a number to change how hard the blow lands. */
   onStruck?(thing: Thing, wearer: Being, attacker: Being, damage: number): number | void;
   /** Someone has put it down on the ground. */
@@ -2723,6 +2790,24 @@ export interface TooltipLine {
   readonly cliloc: number;
   readonly args?: string;
 }
+
+/**
+ * A piece of equipment's name and properties, shown over it as it is clicked, as the game showed them before Age
+ * of Shadows (the client's equipment info): its name by number (1041000, nothing, where a label in words before it
+ * gave the name), "crafted by" its maker, "Unidentified", and each property by number (a slayer's title, 1038021
+ * blessed), with charges where it counts any. The client puts them together in brackets.
+ */
+export interface EquipmentLabel {
+  readonly equipment: {
+    readonly name: number;
+    readonly crafter?: string;
+    readonly unidentified?: boolean;
+    readonly attributes?: readonly { readonly cliloc: number; readonly charges?: number }[];
+  };
+}
+
+/** One label shown over a thing as it is clicked: words, the client's words by number, or equipment info. */
+export type LookLabel = string | TooltipLine | EquipmentLabel;
 
 /** What describes things for their tooltips, from Age of Shadows on: the game's "tooltips" system, or a shard's in its place. */
 export interface Tooltips {
@@ -3037,8 +3122,13 @@ export interface SystemTools {
   onLogin(handler: (player: Being) => void): void;
   /** A player's character has left the game. They are gone, so only who they were is known. */
   onLogout(handler: (who: { serial: number; name: string }) => void): void;
-  /** Someone has died: a player or a creature. */
-  onDeath(handler: (victim: Being, killer: Being | undefined) => void): void;
+  /**
+   * Someone has died: a player or a creature. `corpse` is the body they left, laid out with what it holds, where
+   * one was laid (nothing for one that leaves none: what was summoned, a ghost's second death).
+   */
+  onDeath(
+    handler: (victim: Being, killer: Being | undefined, corpse: Thing | undefined) => void,
+  ): void;
   /**
    * Someone has said something aloud. `keywords` are the client's own
    * numbers for phrases it recognised in what was said (its speech file):
@@ -3051,6 +3141,12 @@ export interface SystemTools {
   onHarm(handler: (attacker: Being, target: Being) => void): void;
   /** A creature has just been put into the world, after its own script's onSpawn. */
   onSpawn(handler: (creature: Creature) => void): void;
+  /**
+   * A creature that was saved has been put back in the world as the shard started, after its own
+   * script's onRestore: for what a system gave it at its spawn that is not saved (abilities), to
+   * give again. Nothing it was made with is told again (no onSpawn).
+   */
+  onCreatureRestored(handler: (creature: Creature) => void): void;
   /** Someone, a player or a creature, has arrived on a tile: by a step, or by being put there. */
   onArrive(handler: (who: Being) => void): void;
   /**

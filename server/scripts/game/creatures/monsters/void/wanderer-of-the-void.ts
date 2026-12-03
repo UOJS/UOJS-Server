@@ -39,4 +39,5 @@ export default creature('wanderer of the void', {
   sound: 377,
   abilities: [castsSpells()],
   loot: [...lootPack('filthy rich')],
+  since: 'aos',
 });

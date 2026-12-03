@@ -38,7 +38,7 @@ export default skill('Taste Identification', {
         }
         if (by.engine.service<{ isFood(thing: Thing): boolean }>('food')?.isFood(thing) !== true)
           return by.tellCliloc(502820); // That's not something you can taste.
-        if (!by.checkSkill('Taste Identification', by.skill('Taste Identification') / 100))
+        if (!by.checkSkill('Taste Identification', by.skill('Taste Identification') / 100, thing))
           return by.tellCliloc(502823, thing); // You cannot discern anything about this substance.
         // 1038284 It appears to have poison smeared on it. / 1010600 You detect nothing unusual about this substance.
         by.tellCliloc(typeof thing.data['poison'] === 'number' ? 1038284 : 1010600, thing);

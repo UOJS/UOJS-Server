@@ -45,7 +45,10 @@ import type { Pets } from '../creatures/pets.ts';
  *   frozen until then, with their pets that follow or guard them: on
  *   Trammel if they were there, on Felucca if they were there, and from any
  *   other map to Felucca for a murderer, Trammel for anyone else (Felucca
- *   before Trammel opens). In the Lost Lands the towns are Papua and Delucia.
+ *   before Trammel opens). In the Lost Lands the towns are Papua and Delucia;
+ *   on Ter Mur (from Stygian Abyss, which brings it) the Royal City and the
+ *   Holy City, on Ter Mur, but for one in the Valley of Eodon (or the way
+ *   into it on Felucca), who is offered Britannia's and taken to Trammel.
  * - Until a page is handled its sender is told where it stands in the queue
  *   a second after paging and every two minutes after; a sender who has left
  *   the game by then loses their page. Staff are told a page is waiting, and
@@ -62,8 +65,7 @@ import type { Pets } from '../creatures/pets.ts';
  *   them at once; "[speechlog" (game masters) shows what someone has heard;
  *   "[pagingsquelch" stops someone paging, or lets them again.
  *
- * Left out, as of later eras or other clients: Ter Mur's towns on the stuck
- * menu (Stygian Abyss), the house design context that blocks paging (the
+ * Left out, as of other clients or other shards: the house design context that blocks paging (the
  * custom house tool), the Siege shard's Felucca rule, the speech log sent by
  * e-mail and staff history reports. A young player is taken to the Haven the
  * era has (New Haven only from Mondain's Legacy, anywhere on whose island
@@ -251,8 +253,33 @@ const LOST_LANDS: typeof TOWNS = [
   },
 ];
 
+/** Ter Mur's, from Stygian Abyss (where its map is): the Royal City and the Holy City. */
+const TER_MUR_TOWNS: typeof TOWNS = [
+  {
+    name: 'Royal City',
+    cliloc: 1112571,
+    spots: [
+      [750, 3440, -20],
+      [709, 3444, -20],
+      [802, 3431, -10],
+      [848, 3450, -19],
+      [738, 3486, -19],
+    ],
+  },
+  {
+    name: 'Holy City',
+    cliloc: 1112572,
+    spots: [
+      [997, 3869, -42],
+      [961, 3921, -42],
+      [996, 3962, -42],
+    ],
+  },
+];
+
 const FELUCCA = 0;
 const TRAMMEL = 1;
+const TER_MUR = 5;
 /** How long a speech log keeps a line. */
 const LOG_MS = 20 * 60_000;
 /** How far speech carries, as the server's speech does. */
@@ -750,6 +777,7 @@ previews(
   {
     Britannia: () => stuckSheet({ towns: TOWNS.map((town) => town.cliloc) }),
     'the Lost Lands': () => stuckSheet({ towns: LOST_LANDS.map((town) => town.cliloc) }),
+    'Ter Mur': () => stuckSheet({ towns: TER_MUR_TOWNS.map((town) => town.cliloc) }),
   },
   { ...HELP, description: 'The towns one who is stuck may be taken to.' },
 );
@@ -1319,10 +1347,18 @@ export default system(
       ((who.x >= 5120 && who.y >= 2304) ||
         who.regions.some((r) => r.toLowerCase() === 'terathan keep'));
 
+    /** The Valley of Eodon (Time of Legends), on Ter Mur, and the way into it on Felucca: of Britannia, as the stuck menu sees it. */
+    const inEodon = (who: Being): boolean =>
+      engine.era.atLeast('tol') &&
+      ((who.map === FELUCCA && who.x >= 6975 && who.x <= 7042 && who.y >= 2048 && who.y <= 2115) ||
+        (who.map === TER_MUR && who.x <= 1087 && who.y >= 1344 && who.y <= 2495));
+    /** On Ter Mur, but for the Valley of Eodon: its own towns, and taken there on Ter Mur. */
+    const onTerMur = (who: Being): boolean => who.map === TER_MUR && !inEodon(who);
+
     /** The stuck menu: shown to `by` for `who`. Chosen by the stuck themselves it takes a while and counts as a use; by staff it is at once. */
     function stuckMenu(who: Being, by: Being): void {
       const own = who.is(by);
-      const towns = inLostLands(who) ? LOST_LANDS : TOWNS;
+      const towns = onTerMur(who) ? TER_MUR_TOWNS : inLostLands(who) ? LOST_LANDS : TOWNS;
       // Held where they are while they choose, three minutes at most.
       if (own) who.setFrozen(true);
       let open = true;
@@ -1368,8 +1404,11 @@ export default system(
         return was.tellCliloc(1061632); // You can't do that while carrying the sigil.
       const [x, y, z] = town.spots[Math.floor(Math.random() * town.spots.length)]!;
       const trammelOpen = engine.maps().some((map) => map.id === TRAMMEL && map.open);
-      let map =
-        was.map === TRAMMEL
+      // A town of Ter Mur's is on Ter Mur, whatever brought one to its menu.
+      const terMurTown = TER_MUR_TOWNS.includes(town);
+      let map = terMurTown
+        ? TER_MUR
+        : was.map === TRAMMEL || inEodon(was)
           ? TRAMMEL
           : was.map === FELUCCA
             ? FELUCCA

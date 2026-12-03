@@ -6,7 +6,10 @@ import type { EndlessAccounts } from '../../social/endless-accounts.ts';
 import { declareJob, scheduleOf } from '../../schedule/_api.ts';
 
 /**
- * Champion spawns, in every era this server offers.
+ * Champion spawns, from Lord Blackthorn's Revenge on: Publish 16 (July
+ * 2002, in that expansion's year) brought the champions of evil and their
+ * scrolls of power, so by the era rule they are its; before it there are
+ * none, nor the Harrower (harrower.ts), nor their things (items.ts).
  *
  * A champion spawn is an altar on a platform. While it runs, creatures of
  * its kind come about it, four ranks of them, nearer the altar the higher
@@ -55,7 +58,13 @@ import { declareJob, scheduleOf } from '../../schedule/_api.ts';
  * The day turns at midnight by the shard's clock (game/schedule: UTC's,
  * unless staff have set another time zone).
  * From High Seas on, a ghost in a running spawn whose body is gone is sent
- * to the nearest shrine of its lands, every five to eight minutes.
+ * to the nearest shrine of its lands, every five to eight minutes; on
+ * Felucca, too, whoever comes back into the game inside a spawn's reach is
+ * sent to the nearest shrine, and a ghost whose body is gone cannot walk in.
+ * From High Seas on, too, the body of a spawn's creature lies only a minute
+ * (the champion's the usual time), wherever the spawn is.
+ * Nobody recalls, gates or journeys by Sacred Journey out of a spawn or into
+ * it, nor marks a rune in it.
  *
  * From Mondain's Legacy (Publish 57, December 2008), a spawn's creatures
  * reward those who kill them as it is levelled: on Felucca one kill in a
@@ -583,6 +592,8 @@ interface SpawnState {
   active: boolean;
   type: string;
   level: number;
+  /** The red skulls it started with this run: ten minutes without progress takes none of these away. */
+  startLevel?: number;
   kills: number;
   whites: number;
   expires: number;
@@ -632,6 +643,8 @@ const SHRINES: Readonly<Record<number, readonly (readonly [number, number, numbe
 };
 
 const random = (n: number): number => Math.floor(Math.random() * n);
+/** A body's look, and how long that of a spawn's creature lies before it goes. */
+const SPAWN_CARCASS_SECONDS = 60;
 const keyOf = (kind: string): string => kind.toLowerCase().replaceAll(' ', '');
 
 export interface ChampionTypeInfo {
@@ -650,6 +663,11 @@ export interface ChampionSpawns {
   remove(): number;
   /** Whether a spot is within a spawn's reach, where nobody may recall, gate or mark. */
   within(spot: Spot): boolean;
+  /**
+   * Where magic may not carry anyone (game/magic/magic.ts asks): out of a spawn's reach or into
+   * it by recall or gate, nor a rune marked in it; teleporting is free.
+   */
+  travelForbidden(how: string, spot: Spot): string | undefined;
   status(): { id: string; type: string; active: boolean; level: number; kills: number }[];
   /** The kinds of spawn the world's era has: each one's champion, the era it came with, its creatures by rank, its skull and its artifacts. */
   types(): ChampionTypeInfo[];
@@ -667,7 +685,7 @@ export interface ChampionSpawns {
 
 export default system(
   'champion-spawns',
-  ({ engine, shard, store, provide, use, command, every, onDeath, forbid }) => {
+  ({ engine, shard, store, provide, use, command, every, onDeath, onLogin, forbid }) => {
     const stateOf = (id: string): SpawnState | undefined => store.get<SpawnState>(`spawn:${id}`);
     const save = (id: string, state: SpawnState): void => store.set(`spawn:${id}`, state);
     const open = (site: SpawnSite): boolean =>
@@ -864,12 +882,14 @@ export default system(
         active: true,
         type: site.type === 'random' ? pickType(site) : state.type,
         level: 0,
+        ...(level > 0 ? { startLevel: level } : {}),
         kills: 0,
         whites: 0,
         expires: now() + 600,
         restartAt: undefined,
         out: [],
       };
+      if (level === 0) delete next.startLevel;
       delete next.champion;
       delete next.restartAt;
       delete next.advanced;
@@ -1010,10 +1030,14 @@ export default system(
           const whites = Math.min(4, Math.trunc(percent / 20));
           if (whites !== state.whites) state = setWhites(site, state, whites);
         }
-        // Ten minutes without a level: the count is lost, and a red skull where there was no white one.
+        // Ten minutes without a level: the count is lost, and a red skull where there was no white one,
+        // but never one of those it started with.
         if (kept(state.expires) === undefined) state = { ...state, expires: now() + 600 };
         else if (now() >= state.expires) {
-          state = state.whites === 0 && state.level > 0 ? removeRed(site, state) : state;
+          state =
+            state.whites === 0 && state.level > (state.startLevel ?? 0)
+              ? removeRed(site, state)
+              : state;
           state = setWhites(site, { ...state, kills: 0 }, 0);
           state = { ...state, expires: now() + 600 };
         }
@@ -1046,18 +1070,46 @@ export default system(
             return body ? [body.owner] : [];
           }),
         );
-        for (const ghost of ghosts) {
-          if (bodies.has(ghost.serial)) continue;
-          const map = SHRINES[ghost.map] ? ghost.map : 1;
-          const [x, y, z] = [...SHRINES[map]!].sort(
-            (a, b) =>
-              Math.hypot(a[0] - ghost.x, a[1] - ghost.y) -
-              Math.hypot(b[0] - ghost.x, b[1] - ghost.y),
-          )[0]!;
-          engine.teleport(ghost, { map, x, y, z });
-        }
+        for (const ghost of ghosts) if (!bodies.has(ghost.serial)) toShrine(ghost);
       }
     });
+
+    /** Sends someone to the nearest shrine of their lands. */
+    function toShrine(who: Being): void {
+      const map = SHRINES[who.map] ? who.map : 1;
+      const [x, y, z] = [...SHRINES[map]!].sort(
+        (a, b) => Math.hypot(a[0] - who.x, a[1] - who.y) - Math.hypot(b[0] - who.x, b[1] - who.y),
+      )[0]!;
+      engine.teleport(who, { map, x, y, z });
+    }
+    /** Whether a spot is within the reach of a Felucca spawn, raised, where its own rules for ghosts and the absent hold. */
+    const withinFelucca = (spot: Spot): boolean =>
+      (spot.map ?? 0) === 0 &&
+      raised().some(
+        (site) =>
+          site.map === 0 &&
+          Math.abs(spot.x - site.x) <= site.radius &&
+          Math.abs(spot.y - site.y) <= site.radius,
+      );
+    const hasBody = (who: Being): boolean =>
+      engine.corpses().some((thing) => engine.corpseOf(thing)?.owner === who.serial);
+
+    // From High Seas on, with the ghosts' sweep, on Felucca: nobody comes back into the game inside a
+    // spawn's reach, where they left it, but at the nearest shrine...
+    onLogin((who) => {
+      if (!engine.era.atLeast('hs') || who.isStaff || !withinFelucca(who)) return;
+      toShrine(who);
+    });
+    // ...and a ghost whose body is gone does not walk into one.
+    forbid('step', (who, to) =>
+      who.dead &&
+      engine.era.atLeast('hs') &&
+      withinFelucca(to) &&
+      !withinFelucca(who) &&
+      !hasBody(who)
+        ? { quiet: true }
+        : undefined,
+    );
 
     function summonChampion(site: SpawnSite, state: SpawnState): void {
       const type = TYPES[state.type];
@@ -1090,13 +1142,21 @@ export default system(
       return true;
     }
 
+    /** The body a spawn's creature has just left is given a minute before it goes (the engine leaves any other as it is). */
+    function shortenCarcass(corpse: Thing | undefined): void {
+      if (corpse?.exists) engine.setCarcassDecay(corpse, SPAWN_CARCASS_SECONDS);
+    }
+
     // A kill of the rank now spawning counts; the champion's death is the end.
-    onDeath((victim, killer) => {
+    onDeath((victim, killer, corpse) => {
       const site = SITES.find(
         (one) => one.id === victim.data['championSpawn'] || one.id === victim.data['championOf'],
       );
       const state = site ? stateOf(site.id) : undefined;
       if (!site || !state?.active) return;
+      // From High Seas on, the body of a spawn's creature (not the champion's) goes in a minute, so they do not pile up.
+      if (victim.data['championSpawn'] === site.id && engine.era.atLeast('hs'))
+        shortenCarcass(corpse);
       // A death that is a change of form counts for nothing.
       if (victim.noKillAwards) return;
       if (victim.data['championOf'] === site.id) return championDied(site, state, victim, killer);
@@ -1267,9 +1327,11 @@ export default system(
         // Eight hundred Valor to each who fought it.
         for (const who of dealt)
           use<Virtues>('virtues')?.award(who, 'valor', 800, [1054030, 1054032]);
+      }
+      if (site.map === 0) {
         if (type?.skull) {
-          // To one of the living who fought it; with none, it lies where the champion fell.
-          const to = near[random(near.length)];
+          // To one of those who fought it, the fallen too, into their pack; with none, it lies where the champion fell.
+          const to = dealt[random(dealt.length)];
           const skull = to
             ? (to.give('champion skull', 1) ?? to.drop('champion skull', 1))
             : shard.create('champion skull', {
@@ -1382,12 +1444,21 @@ export default system(
           Math.abs(spot.y - site.y) <= site.radius,
       );
 
-    // Within a spawn nobody recalls, gates or marks.
+    // Within a spawn nobody recalls, gates, marks or journeys by Sacred Journey.
     forbid('cast', (caster, spell) =>
-      ['recall', 'gate travel', 'mark'].includes(spell.toLowerCase()) && within(caster)
+      ['recall', 'gate travel', 'mark', 'sacred journey'].includes(spell.toLowerCase()) &&
+      within(caster)
         ? 'Thy spell doth not appear to work...'
         : undefined,
     );
+    /** Nobody recalls or gates out of a spawn's reach or into it, nor marks a rune there; teleporting is free. */
+    function travelForbidden(how: string, spot: Spot): string | undefined {
+      if (!within(spot)) return undefined;
+      if (how === 'recallTo' || how === 'gateTo') return 'You are not allowed to travel there.'; // 1019004
+      if (how === 'recallFrom' || how === 'gateFrom' || how === 'mark')
+        return 'Thy spell doth not appear to work...'; // 501802
+      return undefined;
+    }
 
     command('champions', {
       access: 'admin',
@@ -1494,6 +1565,7 @@ export default system(
       generate,
       remove,
       within,
+      travelForbidden,
       status,
       types,
       scrollSkills,
@@ -1512,7 +1584,11 @@ export default system(
         })),
     } satisfies ChampionSpawns & Record<string, unknown>);
   },
-  'Champion spawns: the altars, ranks of creatures and skulls, the champions, scrolls of power and gold.',
+  {
+    since: 'lbr',
+    about:
+      "Champion spawns, from Lord Blackthorn's Revenge on: the altars, ranks of creatures and skulls, the champions, scrolls of power and gold.",
+  },
 );
 
 export { STAR_ROOM };

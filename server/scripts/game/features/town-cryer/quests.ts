@@ -468,10 +468,21 @@ const talk = (npc: Being, who: Being): boolean =>
   true;
 const quests = (who: Being): MlQuests | undefined => who.engine.service<MlQuests>('ml-quests');
 
-/** Whether someone may be given a quest's thing again: once in so many days (kept on them). */
+/** Whether someone may be given a quest's thing again: once in so many days (kept on them); if not, how long to wait. */
 function receives(who: Being, key: string, days: number): boolean {
   const last = Number(who.saved[key] ?? 0);
-  if (last > 0 && Date.now() - last < days * DAY) return false;
+  const left = last + days * DAY - Date.now();
+  if (last > 0 && left > 0) {
+    const [count, label] =
+      left >= DAY
+        ? [Math.floor(left / DAY), 'day[s]']
+        : left >= 3_600_000
+          ? [Math.floor(left / 3_600_000), 'hour[s]']
+          : [Math.floor(left / 60_000), 'minute[s]'];
+    // You must wait ~1_val~ ~2_label~ before you can receive another set of starter items from this quest.
+    who.tellCliloc(1158377, undefined, { args: `${count}\t${label}` });
+    return false;
+  }
   who.save(key, Date.now());
   return true;
 }
@@ -706,7 +717,7 @@ function useSeekersPick(pick: Thing, by: Being): void {
         if (!ours) return void locks.pick(chest, by, pick);
         // Not while its guardians live, as with any of Publish 105's chests.
         if (locks.refused(chest, by, 'pick')) return;
-        by.checkSkill('Lockpicking', Math.min(1, by.skill('Lockpicking') / 100));
+        by.checkSkill('Lockpicking', Math.min(1, by.skill('Lockpicking') / 100), chest);
         by.tellCliloc(1158252, by, { hue: 1154 }); // *Your recent study of Treasure Hunting helps you pick the lock...*
         by.tellCliloc(502076, chest); // The lock quickly yields to your skill.
         by.sound(0x4a);
@@ -897,7 +908,7 @@ const quested = system(
       if (q?.completed) {
         finish(by, QUESTS.whispering, [1158303, 1158323, 0x650], target);
         by.tellCliloc(1158326); // ...a bonus 1000 Despise points! Trade with the wisp to redeem them!
-        by.save('despiseCrystals', Number(by.saved['despiseCrystals'] ?? 0) + 1000);
+        use<{ addPoints(who: Being, amount: number): number }>('despise')?.addPoints(by, 1000);
       } else if (!q) ml()?.offer(by, QUESTS.whispering, target);
     });
 

@@ -1,4 +1,5 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A crystal vortex, from Mondain's Legacy on. Goes for people on sight.
@@ -32,6 +33,7 @@ export default creature('crystal vortex', {
   sound: 263,
   sounds: { anger: 0x15, attack: 0x28 },
   loot: [
+    arcanistScrolls(0, 2),
     ...lootPack('filthy rich', 2),
     ...lootPack('medium scrolls'),
     ...lootPack('high scrolls'),

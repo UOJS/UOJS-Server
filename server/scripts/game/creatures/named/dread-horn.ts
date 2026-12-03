@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack, poisonBite, type Being } from '@uojs/server/scripting';
 import { between, died, dropIf, due, isFoe, near, putOff, random } from './_peerless.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * The Dread Horn, the peerless master of the Twisted Weald, from Mondain's
@@ -98,6 +99,7 @@ export default creature('dread horn', {
   sound: 168,
   abilities: [castsSpells(), poisonBite({ level: LETHAL, chance: 0.5 })],
   loot: [
+    arcanistScrolls(1, 3),
     ...lootPack('super boss', 8),
     ...lootPack('low scrolls', 4),
     ...lootPack('medium scrolls', 4),

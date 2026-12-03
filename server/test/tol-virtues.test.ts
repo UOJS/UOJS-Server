@@ -148,7 +148,11 @@ describe('Time of Legends: Humility', () => {
     press(owner, HUMILITY);
     s.pick(owner, pet);
     assert.equal(virtues.humilityOf(being(pet)), 20, "a Follower's");
-    assert.deepEqual(being(pet).data['laid humility'], { regenHits: 20 });
+    assert.deepEqual(being(pet).data['laid humility'], {
+      regenHits: 20,
+      ends: s.scripts.engine.now() + 20 * 60,
+      by: owner.serial,
+    });
     assert.equal(virtues.points(being(owner), 'humility'), 6800);
     assert.ok(s.clilocs(owner).includes(1155818), 'You have lost some Humility.');
     assert.equal(icons.shown(being(owner), 'humility'), true);

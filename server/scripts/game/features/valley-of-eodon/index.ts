@@ -74,7 +74,7 @@ export default system(
     const terMurOpen = (): boolean => engine.maps().some((map) => map.id === TER_MUR && map.open);
     const random = (n: number): number => Math.floor(Math.random() * n);
     // The time, in milliseconds: the world's, as the game's clock runs on from the moment the scripts were read.
-    // What is kept between restarts is timed by it, since the game's own clock begins again at nought.
+    // What is kept between restarts is timed by it, in the world's milliseconds as it was first kept.
     const startedAt = Date.now() - engine.now() * 1000;
     const clock = (): number => startedAt + engine.now() * 1000;
 

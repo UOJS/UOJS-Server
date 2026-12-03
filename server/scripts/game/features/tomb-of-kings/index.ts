@@ -30,8 +30,9 @@ import type { SacredQuest } from '../../quests/sacred-quest.ts';
  *   guardians), kept within five tiles of it; every fifteen minutes, one
  *   time in two, those of a chamber all gone wake again.
  * - The Serpent's Breath, at the antechamber's end: a wall of energy that
- *   none may pass, between walls of fire that burn a player beside them
- *   five to seven fire every five seconds. "Ord" said within two tiles of
+ *   none may pass and that crackles now and then, between walls of fire
+ *   each flame of which burns a player beside it five to seven fire every
+ *   five seconds; a sign by each flame (Order's west, Chaos's east). "Ord" said within two tiles of
  *   the Flame of Order (west) puts out the energy for two minutes; "an-ord"
  *   (or "anord") at the Flame of Chaos (east) the fire. One going back
  *   toward it from within while the Flame of Order burns is told the Breath
@@ -89,6 +90,7 @@ const FIRE: readonly Required<Spot>[] = [207, 206, 204, 203].flatMap((y) =>
   [33, 34, 35, 36, 37].map((x) => at(x, y, 0)),
 );
 const FIRE_SOUNDS = [0x1dd, 0x345, 0x346, 0x347, 0x348, 0x349, 0x34a] as const;
+const ENERGY_SOUNDS = [0x1dc, 0x210, 0x2f4] as const;
 /** The row before the Breath where one going back is told of it. */
 const BREATH_WARNING_Y = 203;
 const ANTECHAMBER = at(35, 215, -5);
@@ -412,7 +414,8 @@ const tombOfKings = system(
         [14186, TELEPORTER, undefined], // the sparkle on the teleporter
         [DOOR_GRAPHIC, at(18, 99, 0), undefined], // the west alcove's door, shut for good
         [3025, at(28, 208, 4), "Order Shall Steal The Serpent's Strength"],
-        [3025, at(28, 208, 4), "Chaos Shall Quell The Serpent's Wrath"],
+        // Each sign by its flame: the antechamber is built the same on either side.
+        [3025, at(43, 208, 4), "Chaos Shall Quell The Serpent's Wrath"],
       ] as const) {
         const made = make(graphic, spot);
         if (made && name) made.rename(name);
@@ -612,6 +615,13 @@ const tombOfKings = system(
       woken.set(chamber, [...(woken.get(chamber) ?? []), one.serial]);
     }
 
+    // The Chaos sign of a tomb built while it stood by the Flame of Order goes beside its own flame.
+    for (const serial of built()?.others ?? []) {
+      const sign = thing(serial);
+      if (sign?.name === "Chaos Shall Quell The Serpent's Wrath" && sign.spot?.x === 28)
+        sign.place(at(43, 208, 4));
+    }
+
     // ---- the Serpent's Breath ----
 
     const breathOut = (which: 'order' | 'chaos'): boolean => {
@@ -648,16 +658,20 @@ const tombOfKings = system(
         quench('chaos', speaker);
     });
 
-    // The fire burns those beside it.
+    // The fire burns those beside it: each flame on its own, so one beside three is burnt three times.
     const burnKinds: Partial<Record<ResistKind, number>> = { fire: 100 };
     every(5, () => {
       const b = built();
-      if (!b || breathOut('chaos')) return;
-      const burnt = new Set<number>();
+      if (!b) return;
+      // The energy wall crackles now and then while the Flame of Order burns, where someone is by to hear.
+      if (!breathOut('order') && engine.playerNear(ENERGY[2]!, 18))
+        for (const spot of ENERGY)
+          if (Math.random() < 5 / 27.5)
+            engine.soundAt(spot, ENERGY_SOUNDS[roll(0, ENERGY_SOUNDS.length - 1)]!);
+      if (breathOut('chaos')) return;
       for (const spot of FIRE)
         for (const who of engine.beingsNear(spot, 1)) {
-          if (!who.isPlayer || who.dead || who.isStaff || burnt.has(who.serial)) continue;
-          burnt.add(who.serial);
+          if (!who.isPlayer || who.dead || who.isStaff) continue;
           const amount = roll(5, 7);
           const combat = use<{
             harm(target: Being, amount: number, kinds: Partial<Record<ResistKind, number>>): void;

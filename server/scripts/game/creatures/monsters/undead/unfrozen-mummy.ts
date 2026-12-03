@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * An unfrozen mummy, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -32,6 +33,7 @@ export default creature('unfrozen mummy', {
   sound: 471,
   abilities: [castsSpells()],
   loot: [
+    arcanistScrolls(0, 2),
     ...lootPack('ultra rich', 2),
     ...lootPack('high scrolls', 2),
     ...lootPack('medium scrolls'),

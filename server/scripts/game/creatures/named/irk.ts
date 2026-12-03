@@ -1,5 +1,6 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { library } from '../_monster-abilities.ts';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * An irk, from Mondain's Legacy on. Goes for people on sight, casts spells.
@@ -35,7 +36,11 @@ export default creature('irk', {
   },
   aggroRange: 10,
   abilities: [castsSpells(), library('AngryFire')],
-  loot: [...lootPack('ultra rich', 2), { item: 'paladin gloves', chance: 0.025 }],
+  loot: [
+    arcanistScrolls(0, 1),
+    ...lootPack('ultra rich', 2),
+    { item: 'paladin gloves', chance: 0.025 },
+  ],
   // Its body holds Irk's brain, for the Twisted Weald's altar: 25 times in a hundred.
   onDeath(_self, _killer, corpse) {
     if (Math.random() < 0.25) corpse?.add('irks brain');

@@ -33,4 +33,5 @@ export default creature('impaler', {
   dispels: true,
   ignoresYoungProtection: true,
   loot: [...lootPack('ultra rich', 2)],
+  since: 'aos',
 });

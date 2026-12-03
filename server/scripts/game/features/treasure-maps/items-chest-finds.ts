@@ -13,8 +13,8 @@ import { dressArtifact } from '../../items/_artifacts.ts';
  * - the decorations: the three ancient weapons, the hourglass, a piece of a
  *   coffin (Malas's), and the decorative minor artifacts the chests give
  *   besides the paragons' (the Candelabra of Souls, the Admiral's Hearty Rum
- *   and the ancient ship model of the HMS Cape: these three from Samurai
- *   Empire on, when the deepest chests of before began to hold them);
+ *   and the ancient ship model of the HMS Cape: these three from Age of
+ *   Shadows on, when the deepest chests of before began to hold them);
  * - the Shield Engraving Tool, which engraves a shield as the weapon
  *   engraving tool does a weapon (game/features/veteran-rewards/items-reward-items.ts), ten times;
  * - the Circuit, Cylinder and Slider Trap Training Kits, which the Remove

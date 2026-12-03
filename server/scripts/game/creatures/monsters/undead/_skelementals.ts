@@ -8,7 +8,8 @@ import type { Creature } from '@uojs/server/scripting';
  * mages (the event's page). Each resists every element wholly but its
  * weakness, of which it has but five, and is coloured by its element. Its
  * element is kept with it (`element` in its data) and given again as it is
- * made again, or as it thinks if it has not been (`element given`).
+ * put back after a restart (what it resists the less is not saved with it),
+ * or as it thinks if it has not been (`element given`).
  *
  * Not a script itself: a file whose name begins with an underscore is a
  * helper for the scripts beside it.

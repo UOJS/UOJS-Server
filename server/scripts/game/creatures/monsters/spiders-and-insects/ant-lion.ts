@@ -37,4 +37,5 @@ export default creature('ant lion', {
     { item: 'bone', amount: 3 },
     { item: ['dull copper ore', 'shadow iron ore', 'copper ore', 'bronze ore'], amount: [1, 10] },
   ], // and fertile dirt
+  since: 'lbr',
 });

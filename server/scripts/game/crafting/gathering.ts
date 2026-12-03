@@ -1,5 +1,6 @@
 import { system, type Being, type Thing } from '@uojs/server/scripting';
 import { FORGES } from './crafting.ts';
+import { carveBody } from '../items/blade.ts';
 import {
   METALS,
   TREES,
@@ -138,6 +139,8 @@ const LOG = 0x1bdd;
 const BOARD = 0x1bd7;
 const GRANITE = 0x1779;
 const RANGE = 2;
+/** A body, which an axe carves. */
+const CORPSE = 0x2006;
 
 /** A bank that has been touched: what is left in it, when it fills again, its vein, and whether a prospector has bettered that. */
 interface Bank {
@@ -411,6 +414,9 @@ export default system(
         (picked) => {
           const spot = picked?.spot;
           if (!spot) return;
+          // An axe carves a body as a blade does (game/items/blade.ts), at a blade's reach.
+          if (what === 'wood' && picked?.thing?.graphic === CORPSE)
+            return carveBody(by, picked.thing);
           // An axe taken to a house's add-on takes it apart for its deed (game/housing/addons.ts).
           if (
             what === 'wood' &&
@@ -840,7 +846,23 @@ export default system(
       if ((metal ? skill < difficulty : skill < 25) && !by.isStaff && !assisted)
         return by.tell('You have no idea how to smelt this strange ore!');
       by.sound(0x2b);
-      if (!assisted && !by.checkSkill('Mining', (skill - (difficulty - 25)) / 50) && !by.isStaff) {
+      // What it is smelted at, for the anti-macro rule: a forge that is an item, or else the fire beetle. A forge of
+      // the map's own is a new target each time it is picked, which the rule never counts: the ore stands in for it.
+      const at =
+        engine.thingsNear(by, RANGE).find((one) => FORGES.includes(one.graphic)) ??
+        (about.some((graphic) => FORGES.includes(graphic))
+          ? ore
+          : by
+              .nearby(RANGE)
+              .find(
+                (other) => !other.isPlayer && other.kind.replaceAll(' ', '') === 'firebeetle',
+              )) ??
+        ore;
+      if (
+        !assisted &&
+        !by.checkSkill('Mining', (skill - (difficulty - 25)) / 50, at) &&
+        !by.isStaff
+      ) {
         // Half of it burns away; the last of a pile is simply lost.
         ore.consume(Math.max(1, Math.ceil(ore.amount / 2)));
         by.refreshStatus();

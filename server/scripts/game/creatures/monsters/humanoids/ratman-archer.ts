@@ -1,9 +1,11 @@
 import { creature, lootPack } from '@uojs/server/scripting';
+import { RATMAN_NAMES, namedFrom } from './_tribal-names.ts';
 
 /**
  * A ratman. Goes for people on sight, fights from a distance.
  * Its body yields 8 hides. It rummages through corpses.
  * It carries fifty to seventy arrows.
+ * Each is called by a name of its people's (_tribal-names.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -34,4 +36,5 @@ export default creature('ratman archer', {
   carves: { hides: 8 },
   sound: 437,
   loot: [...lootPack('rich'), { item: 'arrow', amount: [50, 70] }],
+  onSpawn: namedFrom(RATMAN_NAMES),
 });

@@ -61,6 +61,14 @@ export const ProtocolChange = {
    * castles and keeps among the multis), which the client folder is asked for.
    */
   endlessJourney: clientVersion(7, 0, 61, 0),
+  /**
+   * A client known to hold the Enchanted Soulstone Vessel's own container window
+   * (gump 0x9D54). The vessel came with Publish 110 (March 2021), whose client
+   * build is not recorded; Publish 111 gave that window a large form, and
+   * Publish 116's client, 7.0.98.3, is the first that can be named as having it.
+   * An older client is shown a backpack's window, which every client has.
+   */
+  soulstoneVesselGump: clientVersion(7, 0, 98, 3),
   /** Mobile incoming (0x78) always carries a hue for each worn item. */
   newMobileIncoming: clientVersion(7, 0, 33, 1),
   /** Character creation moved to packet 0xF8 with a fourth starting skill. */

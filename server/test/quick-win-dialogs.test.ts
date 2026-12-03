@@ -50,26 +50,35 @@ describe("the first wave's windows laid out anew", () => {
     s.combat.kill(ghost);
     assert.equal(being(ghost).dead, true);
     s.scripts.use(ghost, ankh);
-    // Cancel first: still a ghost.
-    press(ghost, 2);
+    // CANCEL first (the client's resurrection window numbers it 0): still a ghost.
+    press(ghost, 0);
     assert.equal(being(ghost).dead, true);
     s.scripts.use(ghost, ankh);
     press(ghost, 1); // Continue
     assert.equal(being(ghost).dead, false, 'alive again');
   });
 
-  test('from Age of Shadows, a living player at an ankh locks their karma there', async () => {
-    const { s, being, press } = await world();
+  test('from Age of Shadows, a living player at an ankh locks their karma there, from its menu', async () => {
+    const { s, being } = await world();
     const ankh = s.scripts.createItem('ankh', { kind: 'world', map: 0, x: 31, y: 30, z: 0 })!;
     const pilgrim = s.person(1, 'Pilgrim', 30, 30);
     const fame = s.world.services.get('fame') as unknown as {
       karmaLocked(who: Being): boolean;
     };
+    const shrines = s.world.services.get('shrines') as unknown as {
+      thingMenu(viewer: Being, thing: unknown): { cliloc: number; run(): void }[];
+    };
+    const menu = () => shrines.thingMenu(being(pilgrim), s.scripts.thing(ankh));
+    // Used, it shows the living no window: what it offers them is on its menu, as in the game.
     s.scripts.use(pilgrim, ankh);
-    press(pilgrim, 2); // Lock Karma
+    assert.equal(pilgrim.gumps.size, 0);
+    menu()
+      .find((entry) => entry.cliloc === 3006196)!
+      .run(); // Lock Karma
     assert.equal(fame.karmaLocked(being(pilgrim)), true);
-    s.scripts.use(pilgrim, ankh);
-    press(pilgrim, 2); // Unlock Karma
+    menu()
+      .find((entry) => entry.cliloc === 3006197)!
+      .run(); // Unlock Karma
     assert.equal(fame.karmaLocked(being(pilgrim)), false);
   });
 

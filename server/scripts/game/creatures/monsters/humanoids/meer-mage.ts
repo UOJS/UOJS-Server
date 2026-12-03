@@ -131,4 +131,6 @@ export default creature('meer mage', {
     self.data['nextCalling'] = self.engine.now() + roll(2, 5);
   },
   onThink: meerMageThink,
+  // The juka and meer came with Lord Blackthorn's Revenge (2002): the scenario that heralded it, then the expansion.
+  since: 'lbr',
 });

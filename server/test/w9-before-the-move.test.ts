@@ -551,7 +551,12 @@ describe('the arenas', () => {
         { x: 435, y, text: String(10200 - i * 40), hue },
       );
     });
-    rankings.push(button(8, 367, 'back', 99, [4014, 4016]), label(45, 367, 1150154, 100));
+    // The first page of more than ten: the official next page button (4) and no previous one.
+    rankings.push(
+      button(462, 367, 'next', 4, [4005, 4007]),
+      button(8, 367, 'back', 99, [4014, 4016]),
+      label(45, 367, 1150154, 100),
+    );
     same('arena', 'rankings', menu(520, 395, rankings));
   });
 });

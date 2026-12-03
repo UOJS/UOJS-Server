@@ -497,21 +497,30 @@ export default system(
       }
     }
 
+    /**
+     * "He despawns after a long period of inactivity": two hours with nobody to fight. Asked both while he thinks
+     * and by the system's clock, since he thinks only while a player is near, and a Krampus left alone would
+     * otherwise stand for good with trade orders halted.
+     */
+    function leaveIfIdle(self: Creature): void {
+      if (self.dead || self.gone || self.fighting) return;
+      const w = waysIf(self);
+      if (!w?.home || engine.now() - w.lastActive <= IDLE_SECONDS) return;
+      if (kept().krampus === self.serial) {
+        keep({ ...kept(), krampus: undefined });
+        quiet();
+      }
+      for (const serial of standing([...w.guardians, ...w.called])) removeBeing(serial);
+      shard.emit('gone', { serial: self.serial });
+      engine.remove(self);
+    }
+
     function krampusThinks(self: Creature): void {
       if (self.dead) return;
       const w = waysOf(self);
       const now = engine.now();
       if (!self.fighting) {
-        // "He despawns after a long period of inactivity."
-        if (now - w.lastActive > IDLE_SECONDS && w.home) {
-          if (kept().krampus === self.serial) {
-            keep({ ...kept(), krampus: undefined });
-            quiet();
-          }
-          for (const serial of standing([...w.guardians, ...w.called])) removeBeing(serial);
-          shard.emit('gone', { serial: self.serial });
-          engine.remove(self);
-        }
+        leaveIfIdle(self);
         return;
       }
       w.lastActive = now;
@@ -631,6 +640,8 @@ export default system(
 
     function tick(): void {
       const state = kept();
+      const standingKrampus = krampusOf();
+      if (standingKrampus) leaveIfIdle(standingKrampus);
       if (state.krampus !== undefined && !krampusOf()) {
         // Gone some other way (taken away by staff, or from a start before creatures were kept).
         keep({ ...state, krampus: undefined });

@@ -53,12 +53,16 @@ const common: CreatureScript = {
 
 const harrower = creature('harrower', {
   ...common,
+  // Of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'the harrower',
   bodies: [146],
   noKillAwards: true,
 });
 const trueHarrower = creature('true harrower', {
   ...common,
+  // Of the champion spawns of Lord Blackthorn's Revenge (Publish 16, July 2002).
+  since: 'lbr',
   name: 'the true harrower',
   bodies: [780],
   hue: 0x497,

@@ -307,9 +307,10 @@ export default system(
         fought.add(shard.being(serial)?.masterSerial ?? serial);
       const last = killer?.master ?? killer;
       if (last?.isPlayer) fought.add(last.serial);
+      // The scrolls and the title go to all who fought, the fallen too, into their packs.
       const players = shard
         .players()
-        .filter((who) => fought.has(who.serial) && !who.dead)
+        .filter((who) => fought.has(who.serial))
         .sort(() => Math.random() - 0.5);
       for (let i = 0; i < 16 && players.length > 0; i++) {
         const to = players[i % players.length]!;
@@ -334,7 +335,10 @@ export default system(
       for (const who of players)
         use<{ harrowerSlain(who: Being): void }>('titles')?.harrowerSlain(who);
       const at = { map: victim.map, x: victim.x, y: victim.y, z: victim.z };
-      artifact(players.filter((who) => who.map === at.map && who.distanceTo(at) <= 32));
+      // An artifact only to one standing, alive, near it.
+      artifact(
+        players.filter((who) => !who.dead && who.map === at.map && who.distanceTo(at) <= 32),
+      );
       // Seventy-five piles of gold about it.
       for (let i = 0; i < 75; i++) {
         after(i * 0.25, () => {
@@ -388,5 +392,9 @@ export default system(
 
     provide('harrower', { generate, remove, useBrazier, think });
   },
-  'The Harrower: the six champion skulls in the star room call it up; its true form, its tentacles, and stat scrolls and gold at its end.',
+  {
+    since: 'lbr',
+    about:
+      "The Harrower, from Lord Blackthorn's Revenge on, with the champion spawns: the six champion skulls in the star room call it up; its true form, its tentacles, and stat scrolls and gold at its end.",
+  },
 );

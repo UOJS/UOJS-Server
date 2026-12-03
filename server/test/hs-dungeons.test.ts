@@ -243,11 +243,15 @@ describe("Shame's revamp (Publish 73)", () => {
     w.s.clock.advance(61 * 60_000);
     assert.ok(next.gone, 'gone when the hour is up');
     assert.ok(w.s.clilocs(m).includes(1151628));
-    // A flame elemental the spawns raise is no guardian, and leaves nothing of that.
+    // A flame elemental the spawns raise is no guardian, and leaves nothing of that: only, as Shame's other
+    // creatures, a crystal by its chance.
     const plain = w.make('flameelemental', { map: FEL, x: 5500, y: 140 });
     const body = w.being(m).drop(0x0e75, 1)!;
     withLuck(0, () => shame.died(plain, body));
-    assert.equal(body.contents().length, 0);
+    assert.deepEqual(
+      body.contents().map((thing) => [thing.kind, thing.amount]),
+      [['shame crystal', 1]],
+    );
   });
 
   test('the creatures of Shame leave its crystals by their chances, only in Shame', async () => {

@@ -6,6 +6,7 @@ import {
   type Weapon,
 } from '@uojs/server/scripting';
 import {
+  bareKind,
   between,
   defence,
   trainByWaiting,
@@ -671,8 +672,11 @@ export default system(
         for (const hit of HIT_SPELLS) {
           if (target.dead || !rolls(propertyOf(attacker, hit.key))) continue;
           let amount = hitSpellDamage(attacker, target, hit.from, hit.count);
+          // Hit Harm reaches poorly: half at two tiles, a quarter beyond.
           if (hit.key === 'hitHarm' && attacker.distanceTo(target) > 2)
             amount = Math.trunc(amount / 4);
+          else if (hit.key === 'hitHarm' && attacker.distanceTo(target) > 1)
+            amount = Math.trunc(amount / 2);
           attacker.sound(hit.sound);
           if (hit.bolt) {
             target.lightning();
@@ -728,16 +732,24 @@ export default system(
         const ours = weapon.thing?.data['slayer'] as string | undefined;
         const theirs = target.weapon.thing?.data['slayer'] as string | undefined;
         let bonus = 0;
-        if (!target.isPlayer && ours && slays(ours, target.kind))
+        if (
+          !target.isPlayer &&
+          ours &&
+          slays(ours, bareKind(target), (era) => engine.era.atLeast(era))
+        )
           bonus += (slayerMultiplier(ours, (era) => engine.era.atLeast(era)) - 1) * 100;
-        if (!attacker.isPlayer && theirs && opposes(theirs, attacker.kind))
+        if (
+          !attacker.isPlayer &&
+          theirs &&
+          opposes(theirs, bareKind(attacker), (era) => engine.era.atLeast(era))
+        )
           bonus += opposedBonus(theirs);
         // A whole set's own slayer (Time of Legends' Aloron's and Darden's armour) doubles the blow on its creatures (game/items/item-sets.ts).
         if (
           !target.isPlayer &&
           use<{ slayersOf(who: Being): readonly string[] }>('item-sets')
             ?.slayersOf(attacker)
-            .some((name) => slays(name, target.kind))
+            .some((name) => slays(name, bareKind(target), (era) => engine.era.atLeast(era)))
         )
           bonus += 100;
         // A silver weapon hits a necromancer's forms (but a Horrific Beast's) a quarter harder.

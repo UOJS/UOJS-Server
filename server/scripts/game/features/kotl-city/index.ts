@@ -179,8 +179,9 @@ import {
  * warriors go when it ends (there they stayed). Not followed: the switch's
  * words of a "shocked state" that leaves one "vulnerable to more energy
  * damage", which nothing gives a number for and the reference server does
- * not do. A simulation under way when the server stops is ended as it starts
- * again (its warriors are not kept).
+ * not do. A simulation under way when the server stops carries on as it
+ * starts again: its level, kills, end and docked cores are kept, and its
+ * warriors (not saved) are raised again for its level.
  */
 
 /** What this system offers under the name "kotl-city". */
@@ -226,6 +227,8 @@ export interface KotlStatus {
   running: boolean;
   season: { starts: string; days: number };
   placed: boolean;
+  /** Taken away by staff: it stays away, over restarts too, until staff place it again. */
+  removed: boolean;
   hal: boolean;
   /** The circuit: the switches it asks in order (0 the westmost), how many are thrown, and until when the door is unsealed. */
   circuit: { order: number[]; thrown: number; unsealedUntil: string | null };
@@ -713,6 +716,7 @@ export default system(
 
     function place(): number {
       if (placed() || !tol() || !terMurOpen()) return 0;
+      store.delete('removed');
       const all: number[] = [];
       const note = (thing: Thing | undefined): number | undefined => {
         if (!thing) return undefined;
@@ -832,6 +836,8 @@ export default system(
         if (automaton && !automaton.dead && automaton.masterSerial === undefined)
           engine.remove(automaton);
       }
+      // Taken away on purpose: not laid again by the clock until staff place it.
+      store.set('removed', true);
       for (const key of [
         'placed',
         'circuit',
@@ -1132,6 +1138,18 @@ export default system(
       later(spawnWarrior);
     }
 
+    /** A simulation kept through a restart: the warriors that went with it are raised again for its level. */
+    function resumeSimulation(): void {
+      const sim = simulation();
+      const out = sim.out.filter((serial) => {
+        const warrior = shard.creature(serial, SIMULATION_KINDS);
+        return warrior !== undefined && !warrior.dead;
+      });
+      store.set('simulation', { ...sim, out });
+      for (let i = out.length; i < SIMULATION.spawnAt(sim.level); i++) later(spawnWarrior);
+      (placed()?.stations ?? []).forEach((_, index) => lightStation(index, true));
+    }
+
     /** The simulation ends: its warriors go, the cores are spent, and (unless the city is going) the barrier rises again. */
     function endSimulation(told: boolean): void {
       const sim = simulation();
@@ -1208,7 +1226,7 @@ export default system(
         if (Math.max(Math.abs(spot.x - at.x), Math.abs(spot.y - at.y)) > range) continue;
         const skill = by.skill('Detecting Hidden');
         if (skill < CHEST_FILL.reveal) continue;
-        if (!by.checkSkill('Detecting Hidden', (skill - CHEST_FILL.reveal) / 20)) continue;
+        if (!by.checkSkill('Detecting Hidden', (skill - CHEST_FILL.reveal) / 20, chest)) continue;
         found(chest);
         count++;
       }
@@ -1321,7 +1339,7 @@ export default system(
 
     function tick(): void {
       if (!tol() || !terMurOpen()) return;
-      if (!placed()) place();
+      if (!placed() && !store.get<boolean>('removed')) place();
       const state = circuit();
       if (state.until !== undefined && state.until <= clock()) sealDoor();
       const until = wheelsUntil();
@@ -1340,9 +1358,11 @@ export default system(
       store.set('refills', left);
       tendStatues();
     }
-    // A simulation under way when the server stopped is over: its warriors are not saved.
+    // A simulation under way when the server stopped carries on where it was, at its level and kills and to its
+    // end: its warriors are not saved, so as many as its level holds are raised again, and the cores stay docked.
     after(1, () => {
-      if (simulation().active) endSimulation(true);
+      const sim = simulation();
+      if (sim.active && sim.endsAt > clock()) resumeSimulation();
       tick();
     });
     every(60, tick);
@@ -1366,6 +1386,7 @@ export default system(
           days: s.days,
         },
         placed: placed() !== undefined,
+        removed: store.get<boolean>('removed') === true,
         hal: shard.everyone().some((one) => isHal(one) && !one.dead),
         circuit: {
           order: [...state.order],

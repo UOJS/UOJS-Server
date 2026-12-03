@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from '../../named/_arcanist-scrolls.ts';
 
 /**
  * A crystal wisp, from Mondain's Legacy on. Fights only when it is attacked, casts spells.
@@ -31,5 +32,5 @@ export default creature('crystal wisp', {
   aggroRange: 0,
   sound: 466,
   abilities: [castsSpells()],
-  loot: [...lootPack('medium scrolls')],
+  loot: [arcanistScrolls(0, 1), ...lootPack('medium scrolls')],
 });

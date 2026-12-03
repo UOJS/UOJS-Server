@@ -52,6 +52,8 @@ export default creature('skelemental mage', {
     { item: 'bone' },
   ],
   onSpawn: (self) => makeElement(self, ELEMENTS),
+  // Its weakness is not saved with it: given again from the element it keeps.
+  onRestore: (self) => makeElement(self, ELEMENTS),
   onThink: (self) => keepElement(self, ELEMENTS),
   since: 'ej',
 });

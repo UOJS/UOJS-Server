@@ -522,7 +522,7 @@ export interface GridEntry<V> {
  * words, ten to a page the client turns with Next and Back, and CANCEL.
  * `look: 'tiled'` lays the three dark bands under the see-through patch and
  * puts CANCEL after the title, Back turning to the first page; `'plain'`
- * (Spell Trigger's) has the patch alone, CANCEL first; `'tokuno'` (Ihara
+ * (Spell Trigger's) the bands with CANCEL first; `'tokuno'` (Ihara
  * Soko's image tile buttons) the bands with CANCEL first, Back turning to
  * the page before.
  */
@@ -555,7 +555,7 @@ export function selectionGrid<V, C>(
       .tiled(10, 374, 500, 20, 0xa40)
       .alpha(10, 10, 500, 384);
   if (options.look === 'plain') {
-    sheet.alpha(10, 10, 500, 384);
+    bands();
     cancel();
     title();
   } else if (options.look === 'tokuno') {
@@ -673,10 +673,16 @@ export interface SelectEntry<V> {
 
 /** Where the small list's parts go, by look. */
 const SELECT_LOOKS = {
-  /** Select Enchant: 9702 buttons 25 apart, at 20, 20. */
+  /** Select Enchant: 9702 buttons 25 apart, at 20, 20, an item at each corner. */
   enchant: {
     at: [20, 20] as const,
     alpha: [5, 15, 242, 170],
+    corners: [
+      [0, 3, 6882],
+      [-8, 170, 6880],
+      [185, 3, 6883],
+      [192, 170, 6881],
+    ],
     title: [20, 22],
     first: 50,
     step: 25,
@@ -684,10 +690,11 @@ const SELECT_LOOKS = {
     labelX: 45,
     labelWidth: 200,
   },
-  /** Select Training: 9762 buttons 20 apart, where the client puts it. */
+  /** Select Training: 9762 buttons 20 apart, at 100, 100. */
   training: {
-    at: undefined,
+    at: [100, 100] as const,
     alpha: [10, 10, 240, 167],
+    corners: [],
     title: [20, 20],
     first: 40,
     step: 20,
@@ -699,8 +706,11 @@ const SELECT_LOOKS = {
 
 /**
  * The small list to select one from (Select Enchant, Select Training): 260
- * by 187 on 3600 under a see-through patch, a title and a button beside the
- * client's words for each, in light blue (0x07FF).
+ * by 187 on 3600 under a see-through patch, a strip of 10464 down its right,
+ * a title and a button beside the client's words for each, in light blue
+ * (0x07FF); Select Enchant has an item at each corner. A button numbered by
+ * its entry's `id` keeps that number whichever entries are offered (Select
+ * Training's are 1 to 4, Empowerment to As One).
  */
 export function selectList<V>(
   options: ClassicPlace & {
@@ -714,11 +724,13 @@ export function selectList<V>(
     width: 260,
     height: 187,
     frame: 3600,
-    ...(look.at ? { at: look.at } : {}),
+    at: look.at,
     ...placeOf(options),
   });
   const [ax, ay, aw, ah] = look.alpha;
-  sheet.alpha(ax, ay, aw, ah).cliloc(look.title[0], look.title[1], 150, 16, options.title, 0x07ff);
+  sheet.alpha(ax, ay, aw, ah).tiled(220, 15, 30, 162, 10464);
+  for (const [x, y, graphic] of look.corners) sheet.item(x, y, graphic);
+  sheet.cliloc(look.title[0], look.title[1], 150, 16, options.title, 0x07ff);
   options.entries.forEach((entry, i) => {
     const y = look.first + i * look.step;
     sheet

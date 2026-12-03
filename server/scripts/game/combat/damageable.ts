@@ -144,20 +144,14 @@ export default system('damageable', ({ engine, shard, use, every, provide }) => 
       const weapon = by.weapon;
       const reach = weapon.ranged?.range ?? 1;
       if (by.distanceTo(at) > reach || !by.lineTo(at)) continue;
-      // A bow spends an arrow (or bolt) from the pack; a thrown weapon spends nothing.
+      // A bow spends an arrow (or bolt), found as the fight finds it: from a quiver worn, then anywhere in the pack.
+      // A thrown weapon spends nothing.
       if (weapon.ranged && weapon.ranged.ammo !== 0) {
-        const ammo = by.pack?.contents().find((one) => one.graphic === weapon.ranged!.ammo);
-        if (!ammo) {
-          // As the fight says it of a foe (combat.ts): the client has no words for it.
-          by.tell(
-            weapon.ranged.ammo === 0x1bfb
-              ? 'You have no bolts to shoot.'
-              : 'You have no arrows to shoot.',
-          );
+        const fight = use<{ takeAmmo(archer: Being, ammo: number): boolean }>('combat');
+        if (!fight?.takeAmmo(by, weapon.ranged.ammo)) {
           strikers.delete(serial);
           continue;
         }
-        ammo.consume(1);
       }
       const rules = use<CombatRules>('combat-rules');
       striking.next = now + (rules?.swingMs(by, weapon) ?? 2000) / 1000;

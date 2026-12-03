@@ -928,9 +928,9 @@ describe('scripted systems in simulated time', () => {
     );
     t.store.delete('count');
     assert.deepEqual(t.store.keys(), ['names']);
-    // Marked for saving, each under its system.
+    // Marked for saving, each under its system (the game's own systems mark theirs too: the creatures' setting).
     assert.deepEqual(
-      [...s.world.changes.scriptData.values()],
+      [...s.world.changes.scriptData.values()].filter((one) => one.system === 'ledger'),
       [
         { system: 'ledger', key: 'count' },
         { system: 'ledger', key: 'names' },
@@ -2925,8 +2925,8 @@ describe('scripts on a running server', () => {
       (c) => c.file.startsWith('game/') && inBestiary(c.file.slice('game/'.length)),
     );
     // Those that came with expansions after the world's are listed apart, as from another era: this pre-AOS world has
-    // three hundred and more of its own.
-    assert.ok(bestiary.length > 300, `${bestiary.length} animals and monsters`);
+    // two hundred and fifty and more of its own (Age of Shadows' own, the arcane daemon and the rest, among the later).
+    assert.ok(bestiary.length > 250, `${bestiary.length} animals and monsters`);
     const summary = { ...whole, creatures: whole.creatures.filter((c) => !bestiary.includes(c)) };
     const systems = (
       summary as unknown as {

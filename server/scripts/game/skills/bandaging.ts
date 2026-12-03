@@ -111,6 +111,8 @@ interface Work {
   patient: Being;
   slips: number;
   callOff(): void;
+  /** When the work is done, by the game's clock (`engine.now()`). */
+  endsAt: number;
   /** From High Seas: what the healing is divided by, for a poison or bleed cured halfway. */
   divideBy?: number;
   /** Worked with an enhanced bandage (a Fountain of Life's, game/features/heritage-items/index.ts): ten points more Healing to the healing. */
@@ -163,7 +165,7 @@ previews(
 
 export default system(
   'bandaging',
-  ({ engine, shard, use, onHurt, onPacket, after }) => {
+  ({ engine, shard, use, provide, onHurt, onPacket, after }) => {
     const working = new Map<number, Work>();
     /** The era's numbers. */
     const era = (): Numbers =>
@@ -238,26 +240,27 @@ export default system(
       });
     }
 
-    function begin(healer: Being, thing: Thing, patient: Being | undefined): void {
-      if (healer.dead) return;
-      if (!patient) return healer.tellCliloc(Says.notThat);
+    /** Begins the work on a patient, as the client's "bandage self" or "bandage target" does: false, and why told, if it cannot. */
+    function begin(healer: Being, thing: Thing, patient: Being | undefined): boolean {
+      if (healer.dead) return false;
+      if (!patient) return (void healer.tellCliloc(Says.notThat), false);
       if (
         !atHand(healer, thing) ||
         patient.map !== healer.map ||
         healer.distanceTo(patient) > era().range ||
         !healer.notices(patient)
       )
-        return healer.tellCliloc(Says.tooFar);
-      if (!healer.lineTo(patient)) return healer.tellCliloc(Says.unseen);
+        return (void healer.tellCliloc(Says.tooFar), false);
+      if (!healer.lineTo(patient)) return (void healer.tellCliloc(Says.unseen), false);
       if (
         !patient.dead &&
         !patient.poisoned &&
         patient.hits >= patient.hitsMax &&
         specials()?.bleeding?.(patient) !== true
       )
-        return healer.tellCliloc(Says.notDamaged);
+        return (void healer.tellCliloc(Says.notDamaged), false);
       const forbidden = patient.is(healer) ? undefined : engine.forbidden('help', healer, patient);
-      if (forbidden !== undefined) return healer.tell(forbidden);
+      if (forbidden !== undefined) return (void healer.tell(forbidden), false);
 
       engine.helped(healer, patient);
       // One patient at a time: starting again throws away the work in hand, and its bandage.
@@ -272,6 +275,7 @@ export default system(
         patient,
         slips: 0,
         callOff: after(seconds, () => finish(healer, patient)),
+        endsAt: engine.now() + seconds,
         ...(enhanced ? { enhanced: true } : {}),
       };
       working.set(healer.serial, work);
@@ -283,6 +287,7 @@ export default system(
       )
         after(seconds / 2, () => cureHalfway(healer, work));
       healer.data['bandaging'] = { serial: patient.serial, name: patient.name, slips: 0 };
+      return true;
     }
 
     function finish(healer: Being, patient: Being): void {
@@ -335,14 +340,22 @@ export default system(
           healer.tellCliloc(Says.raised);
           patient.effect(0x376a, { speed: 10, duration: 16 });
           patient.sound(0x214);
-          engine.offerResurrection(healer, patient, () => {
-            if (!engine.resurrect(patient)) return;
-            // From Time of Legends, raising another player is Spirituality (game/social/virtues.ts).
-            use<{ raised(healer: Being, ghost: Being): void }>('virtues')?.raised(healer, patient);
-            // Raised by a player, a murderer pays for it.
-            if (use<{ murdererPenalty(who: Being): boolean }>('law')?.murdererPenalty(patient))
-              patient.recomputeStats();
-          });
+          engine.offerResurrection(
+            healer,
+            patient,
+            () => {
+              if (!engine.resurrect(patient)) return;
+              // From Time of Legends, raising another player is Spirituality (game/social/virtues.ts).
+              use<{ raised(healer: Being, ghost: Being): void }>('virtues')?.raised(
+                healer,
+                patient,
+              );
+              // Raised by a player, a murderer pays for it.
+              if (use<{ murdererPenalty(who: Being): boolean }>('law')?.murdererPenalty(patient))
+                patient.recomputeStats();
+            },
+            { message: 'generic' },
+          );
           heard = false;
         } else healer.tellCliloc(pet ? Says.petNotRaised : Says.notRaised);
       } else if (patient.poisonLevel !== undefined) {
@@ -414,9 +427,32 @@ export default system(
     bandagers.set(engine, (healer, thing) => {
       healer.reveal();
       healer.tellCliloc(Says.who);
-      healer.pickThen((picked) => picked && begin(healer, thing, picked.being), undefined, {
-        mood: 'helpful',
-      });
+      healer.pickThen(
+        (picked) => {
+          if (!picked) return;
+          // A plague beast lord's innards: its bleeding wounds are patched with a bandage, near or not (game/creatures/monsters/slimes-and-worms/plague-beast-dissection.ts).
+          if (picked.thing && !picked.being) {
+            const patched = use<{ bandage(by: Being, target: Thing): boolean | undefined }>(
+              'plague-beast-dissection',
+            )?.bandage(healer, picked.thing);
+            if (patched !== undefined) {
+              if (patched && thing.exists) thing.consume(1);
+              return;
+            }
+          }
+          begin(healer, thing, picked.being);
+        },
+        undefined,
+        { mood: 'helpful' },
+      );
+    });
+
+    provide('bandaging', {
+      /** Begins work with a bandage on a patient without a cursor, as the client's "bandage self" or "bandage target" does (a creature binding its own wounds): false if it could not. */
+      begin: (healer: Being, bandage: Thing, patient: Being): boolean =>
+        begin(healer, bandage, patient),
+      /** When, by the game's clock, the work in a healer's hands is done; nothing if there is none. */
+      endsAt: (healer: Being): number | undefined => working.get(healer.serial)?.endsAt,
     });
 
     // The client's "bandage self" and "bandage target" keys name the bandage and the patient in one packet:
@@ -425,7 +461,11 @@ export default system(
       const bytes = Buffer.from(packet);
       if (bytes.length < 13 || bytes.readUInt16BE(3) !== 0x2c) return false;
       const thing = shard.thing(bytes.readUInt32BE(5));
-      if (healer.dead || thing?.graphic !== client.bandage) return true;
+      const patient = shard.being(bytes.readUInt32BE(9));
+      if (!thing || !patient) return true;
+      // On the one clock a player's actions share: too soon after another, they are told to wait.
+      if (!healer.takeAction()) return true;
+      if (healer.dead || thing.graphic !== client.bandage) return true;
       if (!atHand(healer, thing)) {
         healer.tellCliloc(Says.tooFar);
         return true;
@@ -433,7 +473,7 @@ export default system(
       // A cursor waiting for something else is put away.
       healer.cancelPick();
       healer.reveal();
-      begin(healer, thing, shard.being(bytes.readUInt32BE(9)));
+      begin(healer, thing, patient);
       return true;
     });
   },

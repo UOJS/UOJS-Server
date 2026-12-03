@@ -278,6 +278,15 @@ export function inMondain(engine: Engine, spot: Spot | undefined): boolean {
 /** The jewels: gold and silver rings and bracelets. */
 export const JEWELS = [0x108a, 0x1086, 0x1f09, 0x1f06];
 
+/**
+ * The instruments a creature's loot may hold, by kind: drums, a harp, a lap harp, a lute and the
+ * two tambourines in every era, and from Samurai Empire on the bamboo flute besides.
+ */
+export function lootInstruments(engine: Engine): readonly string[] {
+  const all = ['drums', 'harp', 'lap harp', 'lute', 'tambourine', 'tambourine tassel'];
+  return engine.era.atLeast('se') ? [...all, 'bamboo flute'] : all;
+}
+
 /** Tokuno's map. */
 const TOKUNO = 4;
 

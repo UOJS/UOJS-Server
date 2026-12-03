@@ -1,5 +1,6 @@
 import { client, system, type Being, type Quarrel } from '@uojs/server/scripting';
-import { button, previews, sample, text, window, windowKind } from '../_ui/index.ts';
+import { previews, sample, Sheet, windowKind } from '../_ui/index.ts';
+import type { NpcGuilds } from '../people/npc-guilds.ts';
 
 /**
  * Crime and punishment, by the pre-AOS rules of Felucca: anything may be
@@ -18,6 +19,13 @@ import { button, previews, sample, text, window, windowKind } from '../_ui/index
  *   everyone. Counts fade with time spent in the game: the short count every
  *   eight hours, the long one every forty. From Samurai Empire on a killer
  *   one has reported is not offered again for ten minutes after the report.
+ *   A member of the Thieves' Guild is offered no report: thieves do not go
+ *   to the authorities.
+ * - A player who steals, or tries to steal, from an innocent player not of
+ *   the Thieves' Guild (game/skills/thievery.ts) is fair game to that player
+ *   from then on, grey to them alone (permaFlag), kept over a restart, until
+ *   the thief dies: then the flags go, and the thief is a criminal for the
+ *   usual time, so that their corpse may be looted freely.
  *
  * Whether someone is in the heat of battle, for what bars travel and the
  * like, is asked here too (\`heatOfBattle\`): only a quarrel with a player, or
@@ -73,6 +81,12 @@ const REPORT_DELAY = 4;
 const RECENTLY_REPORTED = 10 * 60;
 
 const isMurderer = (kills: number): boolean => kills >= MURDERER_KILLS;
+
+/** The players a thief has stolen from, or tried to, who may attack them freely, by serial: saved with the thief. */
+const permaFlagged = (thief: Being): number[] =>
+  ((thief.saved['permaFlags'] as number[] | undefined) ?? []).filter(
+    (serial) => typeof serial === 'number',
+  );
 
 /**
  * How \`target\` appears to \`viewer\`: the colour of its name, and whether
@@ -196,6 +210,9 @@ function notoriety(viewer: Being, target: Being): number {
       ?.enemies(viewer, target)
   )
     return ENEMY;
+  // A thief is fair game, from then on, to the players they stole from or tried to.
+  if (!viewer.is(target) && target.isPlayer && permaFlagged(target).includes(viewer.serial))
+    return Noto.attackable;
   if (!viewer.is(target)) {
     const mine = viewer.quarrels;
     // Whoever attacked the viewer has given cause, whatever kind of attack it was.
@@ -209,16 +226,36 @@ function notoriety(viewer: Being, target: Being): number {
 
 const REPORT_WINDOW = windowKind(0x7d43, import.meta.url, 'a murder to report');
 
-/** Whether to report a killer, by name: one window for each, one after another. */
-const reportWindow = (killer: string) =>
-  window<'report' | 'pass'>(
-    { title: 'Report a murder', width: 320, kind: REPORT_WINDOW, gap: 'm' },
-    text(`You have been murdered by ${killer}. Do you wish to report this to the authorities?`, {
-      wrap: true,
-    }),
-    button('report', { look: 'okay', label: 'Report the murder' }),
-    button('pass', { look: 'cancel', label: 'Let it pass' }),
-  );
+/**
+ * Whether to report a killer, as the game asks it: one window for each killer, one after another, that
+ * cannot be closed but by an answer. The killer's name over "Would you like to report this character as
+ * a murderer?", with Yes (button 1) and No (button 2), on the standard frame ringed with the old border.
+ */
+const reportWindow = (killer: string): Sheet<'report' | 'pass'> =>
+  new Sheet<'report' | 'pass'>({
+    width: 626,
+    height: 532,
+    at: [0, 0],
+    frame: 0,
+    closable: false,
+    kind: REPORT_WINDOW,
+  })
+    .panel(265, 205, 320, 290, 5054)
+    .tiled(225, 175, 50, 45, 0xce) // top left corner
+    .tiled(267, 175, 315, 44, 0xc9) // top
+    .tiled(582, 175, 43, 45, 0xcf) // top right corner
+    .tiled(225, 219, 44, 270, 0xca) // left side
+    .tiled(582, 219, 44, 270, 0xcb) // right side
+    .tiled(225, 489, 44, 43, 0xcc) // lower left corner
+    .tiled(267, 489, 315, 43, 0xe9) // bottom
+    .tiled(582, 489, 43, 43, 0xcd) // lower right corner
+    .page(1)
+    .html(260, 234, 300, 140, killer)
+    .cliloc(260, 254, 300, 140, 1049066) // Would you like to report this character as a murderer?
+    .button(260, 300, 'report', [0xfa5, 0xfa7], { id: 1 })
+    .cliloc(300, 300, 300, 50, 1046362) // Yes
+    .button(360, 300, 'pass', [0xfa5, 0xfa7], { id: 2 })
+    .cliloc(400, 300, 300, 50, 1046363); // No
 
 previews(
   'murder report',
@@ -385,7 +422,8 @@ export default system(
     // ---- the criminal flag ----------------------------------------------------
 
     /** Marks someone a criminal for the next two minutes. \`announce\` says so to them, as looting does and fighting does not. */
-    function criminalAction(who: Being, announce: boolean): void {
+    // With report false, marked without its being a crime anyone could call the guards for (a thief's death).
+    function criminalAction(who: Being, announce: boolean, report = true): void {
       if (!who.isPlayer || who.isStaff) return;
       criminalTimers.get(who.serial)?.();
       criminalTimers.set(
@@ -398,7 +436,30 @@ export default system(
         engine.announce('justice.criminal', engine.describe(who));
       }
       if (announce) who.tellCliloc(1005040); // You've committed a criminal act!!
-      engine.reportCrime(who);
+      if (report) engine.reportCrime(who);
+    }
+
+    // ---- thieves --------------------------------------------------------------
+
+    /** A thief has stolen, or tried to, from an innocent player: who may attack them freely from now on. */
+    function permaFlag(thief: Being, victim: Being): void {
+      if (!thief.isPlayer || !victim.isPlayer || thief.is(victim) || thief.isStaff) return;
+      const flagged = permaFlagged(thief);
+      if (flagged.includes(victim.serial)) return;
+      thief.save('permaFlags', [...flagged, victim.serial]);
+      thief.showTo(victim);
+    }
+
+    /** Takes away everyone's right to attack a thief freely: at their death, or by staff. Whether there was any. */
+    function clearPermaFlags(thief: Being): boolean {
+      const flagged = permaFlagged(thief);
+      if (flagged.length === 0) return false;
+      thief.save('permaFlags', undefined);
+      for (const serial of flagged) {
+        const victim = shard.being(serial);
+        if (victim?.isPlayer) thief.showTo(victim);
+      }
+      return true;
     }
 
     function clearCriminal(who: Being): void {
@@ -484,6 +545,8 @@ export default system(
 
     /** A player has died. Those who killed them by a crime may be reported, one after another. */
     function playerDied(victim: Being): void {
+      // A thief who dies is no longer fair game to those they stole from; the body they leave is a criminal's.
+      if (victim.isPlayer && clearPermaFlags(victim)) criminalAction(victim, false, false);
       const killers: { serial: number; name: string }[] = [];
       const recent = engine.era.atLeast('se') ? recentlyReported.get(victim.serial) : undefined;
       for (const [serial, entry] of victim.quarrels.aggressors) {
@@ -492,6 +555,8 @@ export default system(
         killers.push({ serial, name: entry.name });
       }
       if (killers.length === 0 || !victim.isPlayer) return;
+      // A thief's killers are not theirs to report.
+      if (use<NpcGuilds>('npc-guilds')?.guildOf(victim) === 'thief guildmaster') return;
       after(REPORT_DELAY, () => askToReport(victim, killers));
     }
 
@@ -553,6 +618,7 @@ export default system(
       books.criminal = false;
       const who = shard.being(serial);
       if (who?.isPlayer) {
+        clearPermaFlags(who);
         who.setMurders(0, 0);
         clearCriminal(who);
         who.showAfresh();
@@ -631,6 +697,8 @@ export default system(
       healed,
       heatOfBattle,
       criminalAction,
+      permaFlag,
+      permaFlagged,
       entered,
       left,
       playerDied,

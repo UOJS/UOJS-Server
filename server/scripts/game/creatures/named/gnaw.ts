@@ -1,4 +1,5 @@
 import { creature, enrage, lootPack } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * Gnaw, from Mondain's Legacy on. Goes for people on sight, fights harder when badly hurt, hunts with its pack (canine).
@@ -33,7 +34,7 @@ export default creature('gnaw', {
   sound: 229,
   pack: 'canine',
   abilities: [enrage()],
-  loot: [...lootPack('filthy rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich', 2)],
   // Its body holds Gnaw's fang, for the Twisted Weald's altar: 30 times in a hundred.
   onDeath(_self, _killer, corpse) {
     if (Math.random() < 0.3) corpse?.add('gnaws fang');

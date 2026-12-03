@@ -664,6 +664,11 @@ describe("Endless Journey's store items, from staff", () => {
     // The capybara.
     const statuette = being(pat).give('capybara statuette', 1)!;
     s.scripts.use(pat, s.world.items.get(statuette.serial)!);
+    // It warns first: broken (switch 1) and continued (button 2).
+    {
+      const [serial, open] = [...pat.gumps.entries()].at(-1)!;
+      answerGump(pat, serial, open.typeId, { button: 2, switches: [1], text: new Map() });
+    }
     const capybara = [...s.world.mobiles.values()].find((one) => one.npc && one.body === 1527);
     assert.ok(capybara, 'a capybara');
     assert.equal(being(capybara).masterSerial, pat.serial);
@@ -672,6 +677,16 @@ describe("Endless Journey's store items, from staff", () => {
     assert.equal(s.world.items.get(statuette.serial), undefined, 'the statuette is spent');
     // The vessel.
     const vessel = being(pat).give('enchanted soulstone vessel', 1)!;
+    // Used only once secured in a house, bound then to the account of whoever secured it.
+    vessel.place({ map: 0, x: centre.x + 1, y: centre.y, z: 0 });
+    s.say(pat, 'I wish to secure this');
+    s.pick(pat, s.world.items.get(vessel.serial)!);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    {
+      const [serial, open] = [...pat.gumps.entries()].at(-1)!;
+      s.answer(pat, serial, open.typeId, 4);
+    }
+    assert.equal(vessel.data['secure'], 'anyone', 'secured');
     const reagent = s.give(pat, 0x0f7a);
     lift(s.world, pat, reagent.serial, 1);
     drop(s.world, pat, reagent.serial, 10, 10, 0, vessel.serial);

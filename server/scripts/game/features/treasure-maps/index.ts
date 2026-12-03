@@ -14,7 +14,7 @@ import type { ForgottenTreasures } from './forgotten-treasures.ts';
 import { isRoad } from '../../housing/houses.ts';
 import type { Locks } from '../../items/locks.ts';
 import type { Maps } from '../../items/maps.ts';
-import { confirmDialog, previews, windowKind } from '../../_ui/index.ts';
+import { classicConfirm, previews, windowKind } from '../../_ui/index.ts';
 import {
   BRITANNIA_GUARDIANS,
   CHEST_ARTIFACTS,
@@ -83,8 +83,9 @@ import {
  *
  * Of the specials in a chest only another treasure map is of the eras
  * before Stygian Abyss: one time in ten, three in twenty at level five, one
- * in five at six. From Samurai Empire on a chest of the sixth level (and of
- * the seventh) always holds one of the minor artifacts besides, in a
+ * in five at six. From Age of Shadows on (when the paragons came) a chest
+ * of the sixth level (and of the seventh) always holds one of the minor
+ * artifacts besides, in a
  * backpack of its own colour: those the paragons give and the chests' own
  * (the Candelabra of Souls, the Dread Pirate Hat, Cold Blood, Captain
  * Quacklebush's Cutlass, the Admiral's Hearty Rum and the ship model of the
@@ -95,7 +96,7 @@ import {
  * tables):
  * - A creature carries a map for the facet it dies on, Ilshenar, Malas,
  *   Tokuno and Ter Mur as well as Felucca and Trammel ("Maps were added for
- *   all facets"), named for it ("for Malas").
+ *   all facets"), its tooltip saying which ("for somewhere in Malas").
  * - Where the treasure lies is chosen afresh for each map: a spot of the
  *   facet's open country, on grass, dirt, forest, jungle or snow with
  *   nothing standing on it, off the roads, out of towns, dungeons and
@@ -253,15 +254,24 @@ const GEMS = [
 ];
 const CHEST_HOURS = 3;
 
-/** Whether its owner will remove a treasure chest dug up, and lose what is still in it. */
+/** Whether its owner will remove a treasure chest dug up, and lose what is still in it: the game's window, 240 square on 2620, that only its buttons close. */
 const removeSheet = () =>
-  confirmDialog({
+  classicConfirm({
     kind: windowKind(0x7c33, import.meta.url, 'a treasure chest removed'),
-    title: 'Remove the Treasure Chest',
-    text: 'When this treasure chest is removed, any items still inside of it will be lost. Are you certain you are ready to remove this chest?',
-    yes: 'Remove the Treasure Chest',
-    no: 'Cancel',
-    stack: true,
+    width: 270,
+    height: 240,
+    frame: 0,
+    at: [15, 15],
+    closable: false,
+    parts: [
+      { x: 30, y: 0, panel: [240, 240], art: 2620 },
+      { x: 45, y: 15, cliloc: 1048125, width: 200, height: 80, color: 0xffffff }, // When this treasure chest is removed, any items still inside of it will be lost.
+      { x: 45, y: 95, cliloc: 1048126, width: 200, height: 60, color: 0xffffff }, // Are you certain you're ready to remove this chest?
+      { x: 40, y: 153, agree: true, art: [4005, 4007], id: 1 },
+      { x: 75, y: 155, cliloc: 1048127, width: 180, height: 40, color: 0xffffff }, // Remove the Treasure Chest
+      { x: 40, y: 195, agree: false, art: [4005, 4007], id: 2 },
+      { x: 75, y: 197, cliloc: 1006045, width: 180, height: 35, color: 0xffffff }, // Cancel
+    ],
   });
 
 previews(
@@ -355,16 +365,40 @@ export default system(
             : `A Treasure Map ${leading}`,
         );
       }
-      const drawn = DRAWN[level] ?? DRAWN[1]!;
+      // The client's own names, which say nothing of the facet or the finder: the tooltip (and, before it, a click) says those.
+      map.rename(nameText(map));
+    }
+
+    /** A map's name as the client's cliloc: tattered until decoded (1041510 on, 1063452, 1116790), drawn once read (1041516 on, 1063453, 1116773). */
+    function nameCliloc(map: Thing): number {
+      const level = Math.max(0, Math.min(7, levelOf(map)));
+      const read = decoderOf(map) !== undefined || completed(map);
+      if (level === 6) return read ? 1063453 : 1063452;
+      if (level === 7) return read ? 1116773 : 1116790;
+      return (read ? 1041516 : 1041510) + level;
+    }
+
+    /** The words of a map's name, as its cliloc says them. */
+    function nameText(map: Thing): string {
+      const level = Math.max(0, Math.min(7, levelOf(map)));
+      const drawn = DRAWN[level]!;
+      const read = decoderOf(map) !== undefined || completed(map);
+      if (level === 7 && read) return 'A Diabolically Drawn Treasure Map';
+      if (!read) return `a tattered, ${drawn} treasure map`;
+      return `${/^[aeiou]/.test(drawn) ? 'an' : 'a'} ${drawn} treasure map`;
+    }
+
+    /** What a click on a map says, where there is no tooltip to say the rest: its name and who completed it, or its name and its facet. */
+    function looks(map: Thing): string | { cliloc: number; args?: string } | undefined {
+      if (map.data['ej'] === true && levelOf(map) > 0) return undefined;
       if (completed(map))
-        map.rename(
-          `${drawn} treasure map (completed by ${String(map.data['completedBy'] ?? 'someone')})`,
-        );
-      else if (decoderOf(map) !== undefined) map.rename(`a ${drawn} treasure map`);
-      else
-        map.rename(
-          `a tattered, ${drawn} treasure map for ${FACET_NAMES[facetOf(map)] ?? 'Trammel'}`,
-        );
+        return `${nameText(map)} completed by ${String(map.data['completedBy'] ?? 'someone')}`;
+      if (decoderOf(map) !== undefined) return { cliloc: nameCliloc(map) };
+      // ~1~~2~~3~: the name, a space, and "for somewhere in" the facet.
+      return {
+        cliloc: 1041522,
+        args: ['#' + nameCliloc(map), ' ', '#' + facetLine(map)].join('\t'),
+      };
     }
 
     /** Whether treasure may lie at a spot, by Publish 67: open country with nothing on it, off the roads, out of towns, dungeons and champion spawns, and away from houses. */
@@ -628,6 +662,11 @@ export default system(
         (picked) => {
           const spot = picked?.thing?.holder ?? picked?.spot ?? picked?.being;
           if (!spot || !map.exists) return;
+          // A spot within six tiles and in sight, as any target of the shovel's.
+          if (Math.max(Math.abs(spot.x - by.x), Math.abs(spot.y - by.y)) > 6)
+            return by.tellCliloc(500446); // That is too far away.
+          if (!by.lineTo({ map: by.map, x: spot.x, y: spot.y, z: spot.z }))
+            return by.tellCliloc(500237); // Target cannot be seen.
           dig(map, by, { x: spot.x, y: spot.y });
         },
         undefined,
@@ -692,7 +731,21 @@ export default system(
       const dirt: Thing[] = [];
       let chest: Thing | undefined;
       let count = 0;
+      // Anything else done meanwhile stops the dig without a word: a skill used, something used or lifted, and before
+      // Endless Journey a spell begun.
+      const skillAt = by.skillReadyAt;
+      const actionAt = by.actionReadyAt;
+      const spellsStop = !forgotten();
+      let cast = false;
+      let live = true;
+      const watchCasting = (): void => {
+        if (!live) return;
+        if (by.casting) cast = true;
+        engine.later(0.25, watchCasting);
+      };
+      if (spellsStop) watchCasting();
       const stop = (): void => {
+        live = false;
         digging.delete(by.serial);
         chest?.remove();
         for (const one of dirt) one.remove();
@@ -700,6 +753,12 @@ export default system(
       const tick = (): void => {
         // Dug up by another meanwhile (a map shared on the ground), it is not dug up twice.
         if (!map.exists || completed(map) || by.dead || !shard.being(by.serial)) return stop();
+        if (
+          by.skillReadyAt !== skillAt ||
+          by.actionReadyAt !== actionAt ||
+          (spellsStop && (cast || by.casting))
+        )
+          return stop();
         if (by.x !== from.x || by.y !== from.y) {
           by.tellCliloc(503023); // You cannot move around while digging up treasure. You will need to start digging anew.
           return stop();
@@ -746,7 +805,10 @@ export default system(
             chest.place({ map: at.map, x: at.x, y: at.y, z: (chest.spot.z ?? 0) + 1 });
           if (chest) engine.soundAt(at, 0x33b);
         }
-        if (chest?.spot && (chest.spot.z ?? 0) >= at.z) return finish(map, by, chest, at);
+        if (chest?.spot && (chest.spot.z ?? 0) >= at.z) {
+          live = false;
+          return finish(map, by, chest, at);
+        }
         if (count <= 10) {
           if (by.body >= 400 && by.body <= 401 && !by.worn().some(({ layer }) => layer === 25))
             by.animate(11, 5);
@@ -789,13 +851,12 @@ export default system(
         // Publish 105's chest: its quality, lock, trap and treasure, and what comes up about it.
         chest.set('guardians', publish105.dug(chest, map, by, at));
         chest.set('guardiansRun', undefined);
+        addAlso(map, chest);
         finishQuest(map, chest);
         return announceDug(by, level, at);
       }
       fill(chest, level, by);
-      // A quest's special map holds a thing of the quest's besides (the Myrmidex Threat's gemologist's, Time of Legends).
-      const also = map.data['chestAlso'];
-      if (typeof also === 'string') chest.add(also, 1);
+      addAlso(map, chest);
       finishQuest(map, chest);
       // Guardians: three for a youthful map, none for a plain one, four for the rest.
       const count = level === 0 ? 3 : level === 1 ? 0 : 4;
@@ -807,6 +868,12 @@ export default system(
       chest.set('guardians', guardians);
       chest.set('guardiansRun', undefined);
       announceDug(by, level, at);
+    }
+
+    /** A quest's special map holds a thing of the quest's besides (the Myrmidex Threat's gemologist's, Time of Legends on), whichever way the chest is filled. */
+    function addAlso(map: Thing, chest: Thing): void {
+      const also = map.data['chestAlso'];
+      if (typeof also === 'string') chest.add(also, 1);
     }
 
     /** A quest's map: its chest is the quest's too, told when it is first opened. */
@@ -1262,6 +1329,7 @@ export default system(
       randomSpot,
       modernise,
       refreshName: name,
+      looks,
       facetLine,
       convertLevel,
       deepest,

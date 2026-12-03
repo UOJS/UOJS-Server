@@ -151,7 +151,9 @@ export const STEALABLES: readonly {
   { kind: 'blanket of darkness', at: [5865, 559, 15], minutes: [18432, 27648] },
   { kind: 'blanket of darkness', at: [5832, 576, 10], minutes: [18432, 27648] },
   { kind: 'torture rack south', at: [5703, 521, 0], minutes: [36864, 55296] },
-  { kind: 'torture rack east', at: [5680, 537, 0], minutes: [46864, 55296] },
+  // The east rack as the south one: every return here is between a least time and half as long again
+  // (36,864 to 55,296); a 46,864 written for its least is a slip of one digit.
+  { kind: 'torture rack east', at: [5680, 537, 0], minutes: [36864, 55296] },
 ];
 
 export const MAZE_WALLS: readonly (readonly [graphic: number, spots: readonly Spot3[]])[] = [

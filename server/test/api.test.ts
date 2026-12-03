@@ -251,7 +251,8 @@ describe('api', () => {
     );
     assert.equal(at('/v1/events')?.allowed, true);
     assert.equal(at('/v1/keys/create'), undefined);
-    assert.deepEqual(index['events'], EVENT_TYPES);
+    // The built-in events, and those the scripts' own api() adds.
+    assert.deepEqual(index['events'], { ...EVENT_TYPES, ...server.ctx.scripts.apiEvents() });
     assert.deepEqual(index['key'], { name: 'curious', scopes: ['players:read', 'events:read'] });
   });
 

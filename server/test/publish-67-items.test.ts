@@ -102,7 +102,7 @@ describe('the powder of fortifying', () => {
 });
 
 describe('the skeleton key', () => {
-  test('ten more Lockpicking for each try, a use spent on each, never broken', async () => {
+  test('ten more Lockpicking for each try, a use spent on each that opens the lock, never broken', async () => {
     const { s, being, service, told } = await world('sa');
     const m = s.person(1, 'P', 30, 30, { [skill('Lockpicking')]: 60 });
     const p = being(m);
@@ -123,10 +123,10 @@ describe('the skeleton key', () => {
       [10, 10, 1095522],
     );
     withLuck(0.99, () => locks.pick(box, p, key));
-    assert.equal(key.data['uses'], 9, 'a failed try spends a use');
+    assert.equal(key.data['uses'], 10, 'a failed try spends no use');
     assert.ok(key.exists, 'and never breaks it');
     withLuck(0, () => assert.equal(locks.pick(box, p, key), true));
-    assert.equal(key.data['uses'], 8);
+    assert.equal(key.data['uses'], 9, 'one that opens the lock spends one');
     // The last use takes it.
     locks.lock(box, 55);
     key.set('uses', 1);

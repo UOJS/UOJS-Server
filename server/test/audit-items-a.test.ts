@@ -129,17 +129,19 @@ describe('doors', () => {
 });
 
 describe('a shrine', () => {
-  test('locking karma from the shrine’s window says so, as its menu does', async () => {
+  test('locking karma from the shrine’s menu says so', async () => {
     const { s, being, ground } = await world('aos');
     const pilgrim = s.person(1, 'Pilgrim', 30, 30);
     const ankh = ground(ANKH, 31, 30);
     const fame = s.world.services.get('fame') as unknown as {
       karmaLocked(who: Being): boolean;
     };
-    s.scripts.use(pilgrim, ankh);
-    const [serial, window] = [...pilgrim.gumps.entries()].at(-1)!;
-    // The second button of the menu: Lock Karma.
-    s.answer(pilgrim, serial, window.typeId, 2);
+    // The living have no window at an ankh: Lock Karma (3006196) is on its menu, as in the game.
+    const shrines = s.world.services.get('shrines') as unknown as {
+      thingMenu(viewer: Being, thing: unknown): { cliloc: number; run(): void }[];
+    };
+    const menu = shrines.thingMenu(being(pilgrim), s.scripts.thing(ankh));
+    menu.find((entry) => entry.cliloc === 3006196)!.run();
     assert.equal(fame.karmaLocked(being(pilgrim)), true);
     assert.equal(s.clilocs(pilgrim).at(-1), 1060192); // Your karma has been locked.
   });

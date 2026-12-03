@@ -29,9 +29,9 @@ import type { TownCryer } from '../features/town-cryer/_data.ts';
  *   news at this time."
  * - There is news for every crier (the global list, [towncriers), and
  *   news for the criers of one town: half the time a crier with news of its
- *   own town cries that. This server does not keep its creatures, so a
- *   crier's own news is kept for the town it cries in, not on the crier, and
- *   every crier there cries it.
+ *   own town cries that. A crier's own news is kept for the town it cries
+ *   in, not on the crier, so every crier there cries it and it outlasts any
+ *   one crier.
  * - From Endless Journey a crier also hands out the Town Cryer, the paper
  *   (game/features/town-cryer/index.ts), to whoever asks it for the news or double-clicks it.
  * - Staff double-click a crier for its town's news, or type [towncriers for
@@ -240,16 +240,24 @@ export default system(
       return !global || Math.random() < 0.5 ? any(own) : global;
     }
 
+    /**
+     * The criers crying now, by serial: kept only while the server runs, as the timers that end a
+     * cry are, so a crier cut off by a restart cries again afterwards.
+     */
+    const crying = new Set<number>();
+
     function cry(crier: Creature, opening: 'hear ye' | 'latest'): boolean {
-      if (crier.data['crying'] === true) return false;
+      // A mark an earlier server left on the crier itself, which no timer would ever clear.
+      if (crier.data['crying'] !== undefined) delete crier.data['crying'];
+      if (crying.has(crier.serial)) return false;
       const piece = pieceFor(crier);
       if (!piece) return false;
-      crier.data['crying'] = true;
+      crying.add(crier.serial);
       sayCliloc(crier, opening === 'hear ye' ? 502976 : 502978); // Hear ye! Hear ye! / Some of the latest news!
       piece.lines.forEach((line, index) =>
         crier.after(1 + index * LINE_SECONDS, () => crier.say(line)),
       );
-      crier.after(1 + piece.lines.length * LINE_SECONDS, () => delete crier.data['crying']);
+      crier.after(1 + piece.lines.length * LINE_SECONDS, () => crying.delete(crier.serial));
       return true;
     }
 
@@ -350,7 +358,7 @@ export default system(
       // From Endless Journey the paper is handed out too, by a crier crying or not (game/features/town-cryer/index.ts).
       if (criers.length > 0) use<TownCryer>('town-cryer')?.open(speaker, criers[0]);
       for (const crier of criers) {
-        if (crier.data['crying'] === true) continue;
+        if (crying.has(crier.serial)) continue;
         crier.face(
           Math.round((Math.atan2(speaker.x - crier.x, crier.y - speaker.y) * 4) / Math.PI + 8) % 8,
         );

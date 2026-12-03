@@ -32,4 +32,6 @@ export default creature('clockwork scorpion', {
   poisonImmune: 4,
   sounds: { anger: 0x21d, attack: 0x232 },
   loot: [...lootPack('meager', 2)],
+  // A made thing: it takes no food from the hand.
+  eats: [],
 });

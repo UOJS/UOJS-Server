@@ -48,6 +48,8 @@ const LENGTHS: Readonly<Record<number, number>> = {
   0x22: 3,
   0x4e: 6,
   0x4f: 2,
+  // One of the client's own popup messages: another character of the account still in the world.
+  0x53: 2,
   0x55: 1,
   0x5b: 4,
   // The weather where the player is: it comes with rain or snow, so a client that did not know it stopped only in bad weather.

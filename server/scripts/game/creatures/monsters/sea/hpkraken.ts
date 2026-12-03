@@ -1,35 +1,9 @@
-import { creature, lootPack } from '@uojs/server/scripting';
+import { creature } from '@uojs/server/scripting';
+import { salvaged } from './_sea-creatures.ts';
+import { KRAKEN } from './kraken.ts';
 
 /**
- * A kraken. Goes for people on sight.
- *
- * Its numbers can be changed from the panel's Scripts page without touching this file.
+ * A kraken, as a special salvage hook pulls one up (High Seas): in all as any other (kraken.ts),
+ * but gone half an hour after it rises, and not kept over a restart (_sea-creatures.ts).
  */
-export default creature('hpkraken', {
-  name: 'a kraken',
-  bodies: [77],
-  hits: [454, 468],
-  damage: [19, 33],
-  str: 768,
-  dex: 236,
-  int: 33,
-  stepSeconds: 0.4,
-  wrestling: 53,
-  tactics: 53,
-  skills: { 'Resisting Spells': 17.6 },
-  armor: 50,
-  resists: {
-    physical: [45, 55],
-    fire: [30, 40],
-    cold: [30, 40],
-    poison: [20, 30],
-    energy: [10, 20],
-  },
-  damageTypes: { physical: 70, cold: 30 },
-  aggroRange: 10,
-  swims: true,
-  waterOnly: true,
-  sound: 353,
-  loot: [...lootPack('rich')],
-  since: 'hs',
-});
+export default creature('hpkraken', salvaged(KRAKEN));

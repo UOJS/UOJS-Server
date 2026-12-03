@@ -206,7 +206,8 @@ describe("Time of Legends: Publish 96's weapon moves", () => {
       );
 
       // Double Shot: 35 less ten for a fighter of 300 points in High Seas, 30 less ten in Time of Legends; it then asks to be mounted.
-      const archer = fighter(7, 30, YUMI);
+      // With the Bushido it asks as its second skill (sixty for a secondary from Time of Legends, fifty before).
+      const archer = fighter(7, 30, YUMI, { [BUSHIDO]: 60 });
       archer.mana = 22;
       specials.choose(being(archer), MOVE.DoubleShot);
       assert.equal(s.clilocs(archer).includes(1070770), era === 'tol', `${era}: mana enough`);
@@ -291,6 +292,8 @@ describe("Time of Legends: Publish 96's weapon moves", () => {
 
       const whirler = fighter(3, 30, TETSUBO, { [BUSHIDO]: 100 });
       const near = s.person(4, 'Near', 31, 31);
+      // A criminal: the whirlwind spares the innocent.
+      being(near).setCriminal(true);
       specials.choose(being(whirler), MOVE.FrenziedWhirlwind);
       withLuck(0.99, () => {
         specials.beforeSwing(being(whirler), being(near));

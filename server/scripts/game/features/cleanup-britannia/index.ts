@@ -410,12 +410,18 @@ export default system(
     const count = (barrel: Thing): number =>
       barrel.contents().reduce((sum, one) => sum + allOf(one).length, 0);
 
+    /** The barrel a thing is, or lies in however deep. */
+    const barrelHolding = (thing: Thing): Thing | undefined => {
+      let at: Thing | undefined = thing;
+      while (at && !isBarrel(at)) at = at.container;
+      return at;
+    };
     forbid('put', (by, { thing, into }) => {
       if (!('graphic' in into) || !by.isPlayer) return undefined;
-      // Into a barrel, or onto a pile that lies in one.
+      // Into a barrel, into a bag (however deep) in one, or onto a pile that lies in one.
       const pile = !isBarrel(into) && !into.isContainer ? into : undefined;
-      const barrel = pile ? pile.container : into;
-      if (!barrel || !isBarrel(barrel)) return undefined;
+      const barrel = barrelHolding(into);
+      if (!barrel) return undefined;
       const was = pile ? worth(pile) : 0;
       // Valued as it goes in; counted once the barrel empties, if it is still there.
       after(0, () => {
@@ -862,6 +868,7 @@ export default system(
       // Every piece the rage coloured, worn still or not (a corpse has what its wearer died in).
       for (const piece of rage?.pieces ?? []) uncolour(piece);
       who?.setHue(undefined);
+      if (rage) who?.tellCliloc(1151535); // Your berserk rage has subsided.
     }
     adjust('harm', (target, _from, damage) => {
       if (!target.isPlayer) return;
@@ -1164,9 +1171,24 @@ export default system(
       by.tellCliloc(1151607); // You quickly swap clothes with the mannequin.
     }
 
+    /** Whether someone and a steward wear the same clothes: a gargoyle's body only a gargoyle's, any other any other's (the steward's people are its body's, as Customize Body makes it). */
+    const sameClothes = (who: Being, steward: Being): boolean =>
+      (who.race === 'gargoyle') === (steward.body === 666 || steward.body === 667);
+    /** The owner's menu: Customize Body from four tiles, the rest from two. */
     function stewardMenu(viewer: Being, steward: Creature): Menu {
       if (!isOwner(steward, viewer)) return [];
       return [
+        {
+          cliloc: 1151585, // Customize Body
+          range: 4,
+          run: () =>
+            void pickFromThen(viewer, BODY_OPTIONS, (chosen) => {
+              const body = chosen?.[1];
+              if (body === undefined || steward.gone) return;
+              steward.setBody(body);
+              update(steward, (record) => (record.body = body));
+            }),
+        },
         {
           cliloc: 1155203, // Rename
           range: 2,
@@ -1184,7 +1206,7 @@ export default system(
         },
         {
           cliloc: 1153254, // Set Keyword
-          range: 4,
+          range: 2,
           run: () => {
             viewer.tellCliloc(1153259); // Enter a new keyword for your npc (20 characters max):
             viewer.promptThen((text) => {
@@ -1195,19 +1217,12 @@ export default system(
             });
           },
         },
-        { cliloc: 3006145, range: 4, run: () => steward.pack && viewer.lookIn(steward.pack) }, // Open Backpack
-        {
-          cliloc: 1151585, // Customize Body
-          range: 4,
-          run: () =>
-            void pickFromThen(viewer, BODY_OPTIONS, (chosen) => {
-              const body = chosen?.[1];
-              if (body === undefined || steward.gone) return;
-              steward.setBody(body);
-              update(steward, (record) => (record.body = body));
-            }),
-        },
-        { cliloc: 1151606, range: 2, run: () => swapClothes(viewer, steward) }, // Switch Clothes
+        { cliloc: 3006145, range: 2, run: () => steward.pack && viewer.lookIn(steward.pack) }, // Open Backpack
+        // Clothes are switched only with a steward of a people who wear the same: a human's or an elf's
+        // with either, a gargoyle's with a gargoyle.
+        ...(sameClothes(viewer, steward)
+          ? [{ cliloc: 1151606, range: 2, run: () => swapClothes(viewer, steward) }] // Switch Clothes
+          : []),
         {
           cliloc: 1151586, // Rotate
           range: 2,
@@ -1288,7 +1303,17 @@ export default system(
 
     function thingMenu(viewer: Being, thing: Thing): Menu {
       if (!viewer.isPlayer || !isBarrel(thing)) return [];
-      return [{ cliloc: 1151298, range: 2, run: () => appraising(viewer) }]; // Appraise for Cleanup
+      return [
+        {
+          cliloc: 1151298, // Appraise for Cleanup
+          range: 2,
+          run: () => {
+            // Target items to see how many Clean Up Britannia points you will receive for throwing them away...
+            viewer.tellCliloc(1151299);
+            appraising(viewer);
+          },
+        },
+      ];
     }
     function menu(viewer: Being, target: Being): Menu {
       return idOf(target) !== undefined ? stewardMenu(viewer, target as Creature) : [];

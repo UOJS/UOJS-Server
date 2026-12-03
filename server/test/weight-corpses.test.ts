@@ -187,19 +187,17 @@ describe('weight, by the numbers', () => {
     assert.equal(mobile.stam, 31);
     walk(1, true);
     assert.equal(mobile.stam, 17);
-    assert.equal(
-      walk(5),
-      'You are too fatigued to move, because you are carrying too much weight!',
-    );
+    // The client's own words: You are too fatigued to move, because you are carrying too much weight!
+    assert.equal(walk(5), '#500109');
     assert.equal(mobile.stam, 0);
 
     // Unburdened but spent: no step until some stamina comes back, and the last tenth drains as it is used.
     mobile.weight = 100;
-    assert.equal(walk(1), 'You are too fatigued to move.');
+    assert.equal(walk(1), '#500110'); // You are too fatigued to move.
     mobile.stam = 3;
     assert.equal(walk(2), undefined);
     assert.equal(mobile.stam, 1);
-    assert.equal(walk(1), 'You are too fatigued to move.');
+    assert.equal(walk(1), '#500110'); // You are too fatigued to move.
 
     // The dead and staff are not tired by anything.
     mobile.stam = 5;
@@ -467,16 +465,11 @@ describe('weight and death in play', () => {
     const walked = await pat.walk([2, 2, 2, 2, 2, 2]);
     assert.ok(walked < 6, `walked ${walked} steps under twelve hundred stones`);
     assert.ok(mobile.stam < rested);
-    await pat.until(
-      () =>
-        pat.systemMessages.some((m) =>
-          m.startsWith('You are too fatigued to move, because you are carrying too much weight'),
-        ),
-      'being told why',
-    );
+    // In the client's words: You are too fatigued to move, because you are carrying too much weight! (500109)
+    await pat.until(() => pat.clilocs.includes(500109), 'being told why');
     assert.equal(pat.player?.stam, mobile.stam, 'the client was not told its stamina');
     assert.equal(
-      pat.systemMessages.filter((m) => m.startsWith('You are too fatigued')).length,
+      pat.clilocs.filter((n) => n === 500109).length,
       1,
       'the refusal was repeated for every step',
     );

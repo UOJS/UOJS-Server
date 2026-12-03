@@ -40,4 +40,5 @@ export default creature('greater dragon', {
   sound: 362,
   abilities: [castsSpells(), fireBreath()],
   loot: [...lootPack('filthy rich', 4), ...lootPack('gems', 8)],
+  since: 'ml',
 });

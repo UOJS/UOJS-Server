@@ -62,6 +62,8 @@ const SLEEPERS_ROUND_SECONDS = 30;
 const MAX_PATHS_AT_ONCE = 4;
 /** How quickly a herded creature walks, while it has somewhere to go. */
 const HERDED_STEP_MS = 300;
+/** How long a creature driven off roams where it stopped running before it heads home again. */
+const ROAM_AFTER_FLIGHT_SECONDS = 60;
 
 /** A creature's five sounds, in the order they follow one another from its kind's first. */
 const VOICES = ['idle', 'anger', 'attack', 'hurt', 'death'] as const;
@@ -147,15 +149,26 @@ export default system(
       scaled(hits[1]),
     ];
 
-    /** Brings every creature alive into the range its kind is now made with, as hurt as it was: five thirds up, or three fifths down, held to the range. */
-    function conformHits(): void {
+    /**
+     * Brings the creatures alive into the range their kind is now made with, once the setting has really changed (from the
+     * panel, or by the era moving, which reads the scripts again): as hurt as they were, five thirds up or three fifths
+     * down, held to the range. Only those made by the other setting are moved: a creature whose hit points lie within its
+     * kind's range as that setting made it, nobody's and nothing more. What was deliberately made otherwise is its own: a
+     * paragon's five-fold hit points, a pet's (halved on taming, or trained), an empowered juka lord's, a Despise army's.
+     */
+    function conformHits(wasPreAos: boolean): void {
+      const before = (hits: number): number =>
+        wasPreAos && hits < 1000 ? Math.trunc((hits * 100) / 60) : hits;
       for (const who of shard.everyone()) {
         const kind = who.natural?.hits;
         if (!kind || who.isPlayer || who.summoned || who.dead) continue;
+        if (who.masterSerial !== undefined || who.data['paragon'] === true) continue;
         // Juka empowerment owns these hit points until its restore hook or timer takes it off.
         if (who.data[JUKA_EMPOWERED] === true) continue;
         const [low, high] = hitRange(kind);
         if (who.hitsMax >= low && who.hitsMax <= high) continue;
+        // Made otherwise than the old setting makes its kind: some script's doing, and left be.
+        if (who.hitsMax < before(kind[0]) || who.hitsMax > before(kind[1])) continue;
         const moved =
           who.hitsMax < low
             ? Math.trunc((who.hitsMax * 100) / 60)
@@ -163,12 +176,19 @@ export default system(
         who.setHitsMax(Math.min(high, Math.max(low, moved)));
       }
     }
-    // Changed from the panel, or the era moved (which reads the scripts again): those alive are brought into line.
+    /** The setting the creatures alive were made by, kept so that a load (a restart, a reload) moves nobody unless it changed. */
+    function settled(): void {
+      const was = store.get<boolean>('preAosHitPoints');
+      const is = mine.preAosHitPoints === true;
+      if (was === is) return;
+      store.set('preAosHitPoints', is);
+      // Never kept before: what is alive was made by the setting as it is.
+      if (was !== undefined) conformHits(was);
+    }
     on('scripts.setting', (data) => {
-      if (data['script'] === 'system:creatures' && data['setting'] === 'preAosHitPoints')
-        conformHits();
+      if (data['script'] === 'system:creatures' && data['setting'] === 'preAosHitPoints') settled();
     });
-    conformHits();
+    settled();
 
     /** Each creature's next thought: how to call it off. */
     const thinking = new Map<number, () => void>();
@@ -228,7 +248,8 @@ export default system(
      */
     function fleeing(self: Creature, target: Being): boolean {
       const numbers = self.natural;
-      if (numbers?.flees === undefined) return false;
+      // A paragon fights to the death.
+      if (numbers?.flees === undefined || self.data['paragon'] === true) return false;
       const hurt = self.hits <= self.hitsMax * numbers.flees;
       if (!numbers.fleesByChance) return hurt;
       if (self.data['running'] === true) {
@@ -315,10 +336,14 @@ export default system(
 
       const dx = self.home.x - self.x;
       const dy = self.home.y - self.y;
-      const strayed = Math.abs(dx) > self.range || Math.abs(dy) > self.range;
+      const roamUntil = self.data['roamUntil'];
+      const roaming = typeof roamUntil === 'number' && roamUntil > engine.now();
+      if (!roaming && roamUntil !== undefined) delete self.data['roamUntil'];
+      // Just run from a fight, it does not yet head home: it roams where it is.
+      const strayed = !roaming && (Math.abs(dx) > self.range || Math.abs(dy) > self.range);
       // A home range of nought keeps it on its spot: it turns about there, and walks back to it when moved off it (the
       // game's spawners: a creature with a home and no range to wander goes only home).
-      if (self.range === 0 && !strayed) {
+      if (self.range === 0 && !strayed && !roaming) {
         if (Math.random() < 0.4) self.face(rand(8));
         return thinkAfter(self, between(1500, 5000));
       }
@@ -326,7 +351,7 @@ export default system(
       if (strayed) facing = directionTowards(dx, dy);
       else if (Math.random() < 0.4) facing = rand(8);
       // Within its range, it does not step out of it: it turns back about (towards home) instead.
-      if (!strayed) {
+      if (!strayed && !roaming) {
         const [ox, oy] = STEP_OFFSETS[facing & 7]!;
         if (Math.abs(dx - ox) > self.range || Math.abs(dy - oy) > self.range) {
           self.face(directionTowards(dx, dy));
@@ -405,9 +430,10 @@ export default system(
         self.order('fleeing', target);
         if (self.gone) return true;
         if (self.distanceTo(target) > 10) {
-          // Driven off: where it stopped running is where it lives now, or it would walk straight back to what it ran from.
+          // Driven off: it keeps its home, but roams where it stopped running for a while before it heads back, or it
+          // would walk straight back to what it ran from.
           self.stopFighting();
-          self.setHome(self);
+          self.data['roamUntil'] = engine.now() + ROAM_AFTER_FLIGHT_SECONDS;
         }
         return true;
       }

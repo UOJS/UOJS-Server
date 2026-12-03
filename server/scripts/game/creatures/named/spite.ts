@@ -1,4 +1,5 @@
 import { creature, castsSpells, lootPack, manaDrain } from '@uojs/server/scripting';
+import { arcanistScrolls } from './_arcanist-scrolls.ts';
 
 /**
  * A spite, from Mondain's Legacy on. Goes for people on sight, casts spells, drains mana with its blows.
@@ -32,6 +33,6 @@ export default creature('spite', {
   },
   aggroRange: 10,
   abilities: [castsSpells(), manaDrain()],
-  loot: [...lootPack('ultra rich', 2)],
+  loot: [arcanistScrolls(0, 1), ...lootPack('ultra rich', 2)],
   sounds: { idle: 0x470, anger: 0x46e, attack: 0x46d, hurt: 0x471, death: 0x46f },
 });
