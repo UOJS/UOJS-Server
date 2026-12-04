@@ -15,6 +15,7 @@ import {
   row,
   text,
   window,
+  type Laid,
   type LiveOptions,
   type LiveWindow,
   type ThemeRef,
@@ -28,6 +29,243 @@ import {
   type LeftWhy,
 } from '../instances/_api.ts';
 import { scheduleOf } from '../schedule/_api.ts';
+export {
+  teams,
+  type Side,
+  type TeamHallEntry,
+  type TeamRecord,
+  type Teams,
+  type TeamsKept,
+  type TeamsSpec,
+} from './_teams.ts';
+export {
+  waves,
+  type SpawnFrom,
+  type WaveGroup,
+  type WaveSpawn,
+  type Waves,
+  type WavesSpec,
+} from './_waves.ts';
+export {
+  difficulty,
+  difficultyWords,
+  levelOpen,
+  type Difficulty,
+  type DifficultyEach,
+  type DifficultyModifier,
+  type DifficultyOf,
+  type DifficultySpec,
+} from './_difficulty.ts';
+export {
+  KIND_PICK,
+  RARITY,
+  draw,
+  picks,
+  picksWindow,
+  type DrawOptions,
+  type Pick,
+  type PickOffer,
+  type PickPress,
+  type PickAnswer,
+  type PickUses,
+  type PickReroll,
+  type PickBanish,
+  type PickSkip,
+  type Picked,
+  type Picks,
+  type PicksSpec,
+  type PicksView,
+  type Rarity,
+} from './_picks.ts';
+export {
+  phaseBar,
+  phases,
+  type Phase,
+  type PhaseHud,
+  type PhaseObjective,
+  type PhaseOf,
+  type Phases,
+  type PhasesSpec,
+} from './_phases.ts';
+export {
+  BREATH_BALL,
+  BREATH_FIRE,
+  SUMMON_GLOW,
+  WARNED_HARM,
+  breath,
+  glow,
+  lane,
+  laneTiles,
+  stomp,
+  telegraphs,
+  warnedStrike,
+  type Breath,
+  type Placed,
+  type Strike,
+  type Telegraphs,
+} from './_telegraph.ts';
+export {
+  BLOCKER,
+  FAR,
+  KINDS,
+  LEGEND,
+  WAYS,
+  lay as layItems,
+  layouts,
+  placeHash,
+  placeMix,
+  plan as planLayout,
+  type Art,
+  type KindRule,
+  type Laid,
+  type Layout,
+  type LayoutCheck,
+  type LayoutItem,
+  type Layouts,
+  type LayoutsSpec,
+  type LegendEntry,
+  type Piece,
+  type Plan,
+  type PlanView,
+  type Scatter,
+  type TileKind,
+} from './_layout.ts';
+export { revive, type Revive, type ReviveSpec } from './_revive.ts';
+import { apart } from './_area.ts';
+export {
+  apart,
+  inArea,
+  inBox,
+  areaWords,
+  fieldMap,
+  FELUCCA,
+  FELUCCA_SETTING,
+  TRAMMEL,
+  type Area,
+} from './_area.ts';
+import { capital } from './_words.ts';
+export { capital, clock, placeNumber, plural, weighted } from './_words.ts';
+export { kit, type Kit, type KitHome, type KitItem, type KitSpec } from './_kit.ts';
+export { zones, type Zone, type Zones, type ZonesSpec } from './_zones.ts';
+export {
+  status,
+  type Status,
+  type StatusSpec,
+  type StatusPieces,
+  type StatusDescribe,
+  type RunCommon,
+  type GateAt,
+  type GateSpot,
+  type SeasonSaid,
+  type PartSaid,
+  type StaffOrder,
+  type LibraryOrder,
+  type StaffAnswer,
+  type StaffActs,
+  type LibraryStatus,
+} from './_status.ts';
+export { purse, type Purse, type PurseSpec, type PurseOptions } from './_purse.ts';
+export { levels, type Levels, type LevelsSpec } from './_levels.ts';
+export {
+  building,
+  type BuildBack,
+  type BuildKind,
+  type BuildMenuPress,
+  type BuildMenuView,
+  type BuildPurse,
+  type BuildSpec,
+  type BuildSpent,
+  type BuildWords,
+  type Building,
+  type Built,
+  type StructurePress,
+  type StructureView,
+} from './_build.ts';
+export {
+  attacks,
+  fan,
+  patchTiles,
+  wayTowards,
+  within as inFront,
+  type Attacker,
+  type Attacks,
+  type AttacksSpec,
+  type AttackKind,
+  type Striking,
+  type PickOptions,
+  type Harming,
+  type OrbitState,
+  type Aim as AttackAim,
+  type Effect as AttackEffect,
+  type Reach as AttackReach,
+  type Patch as AttackPatch,
+} from './_attacks.ts';
+export {
+  foes,
+  type Foe,
+  type FoeCore,
+  type FoeEffect,
+  type FoeHit,
+  type Foes,
+  type FoesListener,
+  type FoesSpec,
+  type FoeSpawn,
+  type Heals,
+} from './_foes.ts';
+export {
+  steering,
+  along,
+  type Follow,
+  type Mover,
+  type Route,
+  type Steering,
+  type SteeringSpec,
+  type Way,
+} from './_steering.ts';
+// Ready-made window pages a game composes into its own windows: the shop, goals and titles, Halls,
+// the season, and the frames of a gate, a HUD and a reckoning.
+export * from './_pages.ts';
+export {
+  progression,
+  whoSaid,
+  type KeysStore,
+  type Progression,
+  type ProgressionReward,
+  type ProgressionSpec,
+  type ProgressionUpgrade,
+  type ProgressionWare,
+  type ProgressionWords,
+  type PurchasesStore,
+  type RewardRow,
+  type UnlockRow,
+  type UpgradeRow,
+  type WareRow,
+} from './_progression.ts';
+export {
+  achievements,
+  goalMet,
+  type Achievements,
+  type AchievementsSpec,
+  type Goal,
+  type GoalRow,
+  type Title,
+  type TitleStanding,
+} from './_achievements.ts';
+export { drops, type Drop, type DropKind, type Drops, type DropsSpec } from './_drops.ts';
+export {
+  allyCreature,
+  earnedTooltip,
+  foeCreature,
+  gateItem,
+  rewardItem,
+  type GameCreatureLook,
+  type Earned,
+  type EarnedWords,
+  type GateItemSpec,
+  type RewardItemSpec,
+  type RewardLook,
+} from './_things.ts';
+export { huds, showResult, type Huds, type HudsSpec } from './_huds.ts';
 import { checkGround, findGroundSoon, groundRead, type GroundReport } from './_ground.ts';
 export {
   checkGround,
@@ -51,6 +289,7 @@ import {
   type SeasonsSpec,
   type Weeks,
   type WeeklySpec,
+  ordinal,
   seasonName,
 } from './_seasons.ts';
 
@@ -184,6 +423,8 @@ export interface FieldRules {
   noHarm?: boolean;
   /** No harm at all to those on the field, whatever does it: for a game whose players command rather than fight. */
   harmless?: boolean;
+  /** Harm allowed between two on the field, past `noHarm` and `harmless`: foes in a game of sides (the teams part's `mayHarm`). */
+  harm?(by: Being, target: Being): boolean;
   /** Others the rules hold as on the field, though on no run: those who watch one. */
   also?(who: Being): boolean;
 }
@@ -256,6 +497,8 @@ export interface GameSpec<R extends GameRun<H>, H extends GameHolder, O extends 
     calledOff?: string;
     /** Every field taken, as someone would begin. */
     full?: string;
+    /** The fields cannot be had at all (the shard's instances are not running), as someone would begin: `full` if not said. */
+    unreachable?: string;
     /** Staff emptied the Halls. */
     hallsEmptied?: string;
   };
@@ -269,6 +512,13 @@ export interface GameSpec<R extends GameRun<H>, H extends GameHolder, O extends 
    * have left it. 90 if not said; `false`, none: leaving the game leaves the run at once.
    */
   rejoin?: number | false;
+
+  /**
+   * How long a run has left, in seconds, where the game keeps its own clock (one that stops while
+   * the field holds still); null for no end. If not said, the field's own time, or the stage's
+   * from the phases part.
+   */
+  timeLeft?(run: R): number | null;
   /** One back in the game in time: their run's windows opened again for them. The command's `reopen` if not said. */
   rejoined?(run: R, holder: H, who: Being): void;
 
@@ -322,11 +572,14 @@ export interface GameSpec<R extends GameRun<H>, H extends GameHolder, O extends 
   /** The totals of every run, from nothing: { runs: 0, ... }. */
   totals?: Readonly<Record<string, number>>;
 
-  /** The rewards: every one, those an account's record earns now, and whether titles are shown. */
+  /**
+   * The rewards: every one, those an account's record earns now, and whether their titles are shown
+   * after the name. Leave `titles` out when the game wears its titles another way (`achievements`).
+   */
   rewards?: {
     all: readonly GameReward[];
     earnedBy(owner: string): readonly string[];
-    titles(): boolean;
+    titles?(): boolean;
   };
 
   /**
@@ -445,6 +698,12 @@ export interface GatherOptions<A> {
   /** The leader's choice, made at the gate already: they are not asked. */
   leading?: A;
   /**
+   * The game's own say before anyone is asked (what is open to the leader, say): why not, if it may
+   * not begin. Asked after the library's own (dead, on a run or asked already, somewhere else of the
+   * kind, the gate's `barred`) and before a field is looked for.
+   */
+  check?(leader: Being): string | undefined;
+  /**
    * Asks someone, calling back their choice (null: not coming); what closes the asking. A plain
    * "come along?" of the game's look if not said, whose yes is `true`.
    */
@@ -454,13 +713,50 @@ export interface GatherOptions<A> {
     others: readonly string[],
     answer: (choice: A | null) => void,
   ): () => void;
+  /**
+   * The game's own window for the plain asking (left as `ask` is said): drawn in place of the
+   * "come along?" of the game's look, for as long as each has to answer; its yes (`true`) is `true`.
+   */
+  askWindow?(who: Being, leading: boolean): Laid<boolean>;
   /** Begins the run on the field held (by index) with those coming. */
   ready(index: number, going: readonly { who: Being; choice: A }[]): void;
 }
 
 /** What `game` hands back: everything every game does, for the game's own to build on. */
+/**
+ * A piece of the library a game takes up for its runs (waves, phases, difficulty, teams, falling
+ * and reviving, drops, picks, a field's layout): what it shows of a run on the panel's Games page
+ * and in the `game` read, and what it lets go of as someone leaves or a run ends.
+ */
+export interface GamePart<R extends GameRun<H>, H extends GameHolder = GameHolder> {
+  /** Its name in the `game` read: `waves`, `phase`, `difficulty`, `teams`... */
+  readonly name: string;
+  /** A line of words for the panel about a run, or nothing to say. */
+  line?(run: R): string | null;
+  /** What the `game` read gives of a run, or nothing. */
+  view?(run: R): Record<string, unknown> | null;
+  /** Someone has left a run (it goes on without them). */
+  left?(run: R, holder: H): void;
+  /** A run has ended, after the game's own `onEnd`: what is held for it let go. */
+  ended?(run: R): void;
+  /** What it says of the game as a whole in the `game` read (its currency, its goals), by its name under `about`. */
+  about?(): Record<string, unknown> | null;
+  /** Faults of its own for the ground check of a field (by its number from 1), at their places on the map: a layout's tiles cut off from its start. */
+  ground?(field: number): { x: number; y: number; why: string }[];
+}
+
 export interface Game<R extends GameRun<H>, H extends GameHolder, O extends string = string> {
   readonly spec: GameSpec<R, H, O>;
+  /** The system's own tools the game was built on, for the library's parts to use. */
+  readonly tools: SystemTools;
+  /** A part of the library taken up: shown on the panel, told of leaving and ending. */
+  part(part: GamePart<R, H>): void;
+  /** The parts taken up, by name. */
+  parts(): readonly GamePart<R, H>[];
+  /** What each part says of a run, as the `game` read gives it, by name: a part that says nothing of a run is left out. */
+  partsOf(run: R): Record<string, { line: string | null; view: Record<string, unknown> | null }>;
+  /** Seconds a run has left: its field's own end, or the time its stage has (the phases part); null for neither. */
+  timeLeftOf(run: R): number | null;
 
   // ---- accounts
   /** Whose account someone's doings are kept for. */
@@ -509,8 +805,21 @@ export interface Game<R extends GameRun<H>, H extends GameHolder, O extends stri
   joinLine(who: Being): string;
   /** Out of the line: what is said of it. */
   leaveLine(who: Being): string;
+  /**
+   * A gate window's line and watch buttons, answered alike for every game that has them:
+   * `'line'` and `'leave line'` (what is said of it told, the window drawn again), and
+   * `{ watch: field }` (the run on that field watched, or why not told: "That siege is over.").
+   * `'kept'` for the window to stay open, `'closed'` for it to close (watching), and nothing for
+   * any other press, which is the game's own.
+   */
+  gatePress(by: Being, pressed: unknown): 'kept' | 'closed' | undefined;
   /** Someone's place in the line, from 1. */
   placeInLine(who: Being | number): number | undefined;
+  /**
+   * The line as a gate shows it to someone: only where they may go (nothing bars them) and no
+   * field is free, with their place if they are in it; nothing otherwise (`linePiece` draws it).
+   */
+  lineView(who: Being): { place?: number } | undefined;
   /** Those in the line, first first. */
   line(): { serial: number; name: string }[];
   /** A new run's number. */
@@ -519,8 +828,29 @@ export interface Game<R extends GameRun<H>, H extends GameHolder, O extends stri
   openField(index: number, id: number): Instance<{ run: number }> | string;
   /** Every run under way. */
   readonly runs: ReadonlyMap<number, R>;
+  /** The runs under way and not ending, in the order they began: what a gate or the Games page lists. */
+  runsUnderWay(): R[];
+  /**
+   * Something done for every run under way every so many seconds (its round), each run's apart:
+   * one going wrong is told, under the game's system and the field, and the others go on.
+   */
+  eachRun(seconds: number, does: (run: R) => void): void;
   /** A run made: under way from now. */
   start(run: R): void;
+  /**
+   * A run begun on a field (by index) with a party, the usual way: a new number, the field opened
+   * (why not, if it cannot be), the run made by the game (`make`), each of the party joined by the
+   * game (`join`: why not told to them), the field closed again if nobody got on ("Nobody could go
+   * onto the field."), and the run started. The run, for the game's own beginning, or why not.
+   */
+  beginRun(
+    index: number,
+    party: readonly Being[],
+    how: {
+      make(id: number, instance: Instance<{ run: number }>): R;
+      join(run: R, who: Being): string | undefined;
+    },
+  ): R | string;
   run(id: number): R | undefined;
   /** Someone onto a run's field, at a spot of it, as the holder given. Why not, if they may not. */
   join(run: R, who: Being, at: Parameters<Instance['add']>[1], holder: H): string | undefined;
@@ -549,8 +879,17 @@ export interface Game<R extends GameRun<H>, H extends GameHolder, O extends stri
       came: string;
     },
   ): void;
-  /** Asks someone on a run whether they would give it up: off the field if they say so. In the game's own window, or one of the game's look if none. */
-  giveUp(run: R, holder: H, draw?: () => ReturnType<LiveOptions<null, boolean>['draw']>): void;
+  /**
+   * Asks someone on a run whether they would give it up: off the field if they say so. In the
+   * game's own window, or one of the game's look if none. Not once the run is ending, unless
+   * `whileEnding` (a game whose run ends a while after its last moment, as dawn is celebrated).
+   */
+  giveUp(
+    run: R,
+    holder: H,
+    draw?: () => ReturnType<LiveOptions<null, boolean>['draw']>,
+    options?: { whileEnding?: boolean },
+  ): void;
   /** For the horde, and the game's other creatures: the game moves them, and those of a run gone go. */
   steer(self: Creature): number | undefined;
 
@@ -568,6 +907,16 @@ export interface Game<R extends GameRun<H>, H extends GameHolder, O extends stri
 
   // ---- Halls, totals, rewards
   hallOf<E extends object = HallEntry>(key: string): E[];
+  /**
+   * A Hall entry for those at a run's end: their names and owners, then the game's own fields in
+   * the order given, then when (`at`: the wall clock, whole seconds).
+   */
+  hallEntry<F extends object>(
+    holders: readonly H[],
+    fields: F,
+  ): { names: string[]; owners: string[] } & F & { at: number };
+  /** How long a run has gone on by the game's clock, in whole seconds (rounded): for its Hall entry, reckoning and events. */
+  secondsOf(run: R): number;
   /** An entry into a Hall, if better than the party's own before: its place, if it has one. */
   enterHall<E extends object>(key: string, entry: E): number | undefined;
   resetHalls(): ApiAnswer;
@@ -659,10 +1008,6 @@ export interface Game<R extends GameRun<H>, H extends GameHolder, O extends stri
   standingRead(summary: string, of: (serial: number) => unknown): ApiRead;
 }
 
-const apart = (a: { x: number; y: number }, b: { x: number; y: number }): number =>
-  Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
-const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
-
 /** Builds a game on the system's own tools. Call it once, as the system begins. */
 export function game<R extends GameRun<H>, H extends GameHolder, O extends string = string>(
   tools: SystemTools,
@@ -688,6 +1033,12 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
   const rejoin = spec.rejoin ?? 90;
   /** The game's own way of opening someone's run window again: its command's. */
   let reopen: ((run: R, holder: H) => void) | undefined;
+  /** The library's parts the game has taken up. */
+  const parts: GamePart<R, H>[] = [];
+  const eachPart = (what: string, does: (part: GamePart<R, H>) => void): void => {
+    for (const part of parts)
+      engine.attempt(`${spec.system} ${part.name} ${what}`, () => does(part));
+  };
 
   // ---- accounts ---------------------------------------------------------------------------------
 
@@ -829,6 +1180,7 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
     holder.left = outcome;
     onRun.delete(holder.serial);
     spec.onLeft?.(run, holder, outcome);
+    eachPart('left', (part) => part.left?.(run, holder));
   }
 
   /** Runs whose end has begun: a game may mark its run `ending` itself, a little before. */
@@ -843,6 +1195,7 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
       onRun.delete(holder.serial);
     }
     spec.onEnd?.(run, outcome, left);
+    eachPart('ended', (part) => part.ended?.(run));
     for (const watcher of watchers(run)) stopWatching(watcher.serial);
     runs.delete(run.id);
     bonuses.forget(run);
@@ -971,13 +1324,15 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
     run: R,
     holder: H,
     draw?: () => ReturnType<LiveOptions<null, boolean>['draw']>,
+    options: { whileEnding?: boolean } = {},
   ): void {
     const who = shard.being(holder.serial);
     if (!who) return;
+    const over = (): boolean => Boolean(holder.left) || (run.ending && !options.whileEnding);
     live<null, boolean>(who, {
       state: null,
       draw: () => {
-        if (holder.left || run.ending) return undefined;
+        if (over()) return undefined;
         return (
           draw?.() ??
           confirmDialog({
@@ -994,7 +1349,7 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
         );
       },
       answer: ({ pressed }) => {
-        if (pressed && !holder.left && !run.ending) run.instance.remove(who, 'left');
+        if (pressed && !over()) run.instance.remove(who, 'left');
         return undefined;
       },
     });
@@ -1007,10 +1362,13 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
     return [...gatherings.values()].some((g) => !g.done && g.asked.has(serial));
   };
   function gather<A>(leader: Being, gate: Thing, options: GatherOptions<A>): string | undefined {
-    const stop = barred(leader);
+    const stop = barred(leader) ?? options.check?.(leader);
     if (stop) return stop;
     const index = freeFields(leader)[0];
-    if (index === undefined) return spec.words?.full ?? 'Every field is taken: try again soon.';
+    if (index === undefined) {
+      const full = spec.words?.full ?? 'Every field is taken: try again soon.';
+      return instances() ? full : (spec.words?.unreachable ?? full);
+    }
     heldFor.delete(index);
     leaveLine_(leader.serial);
     const others = companions(leader, gate);
@@ -1066,7 +1424,7 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
       options.ask ??
       ((
         who: Being,
-        _leading: boolean,
+        leading: boolean,
         _others: readonly string[],
         answer: (c: A | null) => void,
       ) => {
@@ -1074,6 +1432,7 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
           state: null,
           closeAfter: options.seconds,
           draw: () =>
+            options.askWindow?.(who, leading) ??
             confirmDialog({
               title: spec.title,
               text: `${leader.name} calls you to come along on a ${one} of ${spec.title}. Answer within ${options.seconds} seconds, and be beside the gate as it begins.`,
@@ -1116,8 +1475,6 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
   }
 
   const lineSeconds = spec.line?.seconds ?? 60;
-  const ordinal = (n: number): string =>
-    n === 1 ? 'first' : n === 2 ? 'second' : n === 3 ? 'third' : `number ${n}`;
   const placeInLine = (who: Being | number): number | undefined => {
     const at = waiting.indexOf(typeof who === 'number' ? who : who.serial);
     return at >= 0 ? at + 1 : undefined;
@@ -1144,6 +1501,20 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
       return 'You are not in line.';
     leaveLine_(who.serial);
     return 'You leave the line.';
+  }
+  function gatePress(by: Being, pressed: unknown): 'kept' | 'closed' | undefined {
+    if (pressed === 'line' || pressed === 'leave line') {
+      by.tell(pressed === 'line' ? joinLine(by) : leaveLine(by));
+      by.redraw();
+      return 'kept';
+    }
+    if (typeof pressed !== 'object' || pressed === null || !('watch' in pressed)) return undefined;
+    const field = pressed.watch;
+    const run = [...runs.values()].find((r) => r.field.number === field);
+    const why = run ? watch(by, run) : `That ${one} is over.`;
+    if (!why) return 'closed';
+    by.tell(why);
+    return 'kept';
   }
   /** A field free, and someone in line: it is held for the first of them, for a while. */
   function offerNext(): void {
@@ -1368,6 +1739,16 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
   };
   const hallOf = <E extends object = HallEntry>(key: string): E[] =>
     store.get<E[]>(HALL(key)) ?? [];
+  const hallEntry = <F extends object>(
+    holders: readonly H[],
+    fields: F,
+  ): { names: string[]; owners: string[] } & F & { at: number } => ({
+    names: holders.map((h) => h.name),
+    owners: holders.map((h) => h.owner),
+    ...fields,
+    at: Math.round(engine.wallClock()),
+  });
+  const secondsOf = (run: R): number => Math.round(engine.now() - run.began);
   function enterHall<E extends object>(key: string, entry: E): number | undefined {
     const halls = spec.halls;
     if (!halls) return undefined;
@@ -1543,7 +1924,9 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
           item: made?.serial ?? null,
         });
       }
-      if (fresh.length > 0 && !kept<RewardsKept>(owner).wearing) wear(owner, fresh[0]!);
+      // The first title earned is worn when none is, where titles are worn through the rewards.
+      if (fresh.length > 0 && spec.rewards?.titles && !kept<RewardsKept>(owner).wearing)
+        wear(owner, fresh[0]!);
     }
     return fresh;
   }
@@ -1578,19 +1961,26 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
   if (hide) forbid('hide', (who) => onField(who) && hide);
   if (fly) forbid('fly', (who) => onField(who) && fly);
   if (help) forbid('help', (by, target) => (onField(by) || onField(target)) && help);
+  /** Harm the game allows on its field: between foes, in a game of sides. */
+  const allowed = (by: Being | undefined, target: Being): boolean =>
+    by !== undefined && rules.harm?.(by, target) === true;
   if (rules.noHarm !== false)
     forbid(
       'harm',
       (by, target) =>
+        !allowed(by, target) &&
         (onField(by) || onField(target) || owns(target.serial)) && {
           quiet: true,
         },
     );
-  if (rules.harmless) adjust('harm', (target, _from, damage) => (onField(target) ? 0 : damage));
-  if (spec.rewards) {
-    const rewards = spec.rewards;
+  if (rules.harmless)
+    adjust('harm', (target, from, damage) =>
+      onField(target) && !allowed(from, target) ? 0 : damage,
+    );
+  if (spec.rewards?.titles) {
+    const titles = spec.rewards.titles;
     nameAs((who) => {
-      if (!rewards.titles() || !who.isPlayer) return undefined;
+      if (!titles() || !who.isPlayer) return undefined;
       const title = titleOf(who);
       return title ? { after: title } : undefined;
     });
@@ -1774,6 +2164,8 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
     'reward-reclaimed':
       'A reward earned was taken again at the gate: brought back from wherever it was, or made anew where it was gone (`serial`, `name`, `reward`, `item`, `made`).',
   };
+  /** The runs under way and not ending. */
+  const runsUnderWay = (): R[] => [...runs.values()].filter((run) => !run.ending);
   /** Every game, alike: what the panel's Games page shows of it. */
   function overview() {
     const at = engine.now();
@@ -1786,22 +2178,18 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
       fields: spec.fields.rooms.length,
       free: freeFields().length,
       most: spec.most,
-      runs: [...runs.values()]
-        .filter((run) => !run.ending)
-        .map((run) => ({
-          field: run.field.number,
-          seconds: Math.max(0, Math.round(at - run.began)),
-          left:
-            run.instance.timeLeft() === undefined
-              ? null
-              : Math.max(0, Math.ceil(run.instance.timeLeft() ?? 0)),
-          holders: present(run).map((h) => ({
-            serial: h.serial,
-            name: h.name,
-            offline: h.offline === true,
-          })),
-          watchers: watchers(run).length,
+      runs: runsUnderWay().map((run) => ({
+        field: run.field.number,
+        seconds: Math.max(0, Math.round(at - run.began)),
+        left: timeLeftOf(run),
+        holders: present(run).map((h) => ({
+          serial: h.serial,
+          name: h.name,
+          offline: h.offline === true,
         })),
+        watchers: watchers(run).length,
+        parts: partsOf(run),
+      })),
       line: waiting.map((serial) => ({ serial, name: shard.being(serial)?.name ?? null })),
       held: [...heldFor].map(([index, serial]) => ({
         field: index + 1,
@@ -1825,7 +2213,53 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
       events: spec.bonuses ? bonuses.read() : null,
       halls: spec.halls ? spec.halls.keys().length : 0,
       work: workView(),
+      about: aboutOf(),
     };
+  }
+
+  /** What each part says of the game as a whole, by its name: nothing for a game whose parts say nothing. */
+  function aboutOf(): Record<string, Record<string, unknown>> | null {
+    const said: Record<string, Record<string, unknown>> = {};
+    for (const part of parts) {
+      const one = part.about
+        ? engine.attempt(`${spec.system} ${part.name} about`, () => part.about!())
+        : undefined;
+      if (one) said[part.name] = one;
+    }
+    return Object.keys(said).length > 0 ? said : null;
+  }
+
+  /** Seconds a run has left: its field's own end, or the time its stage has (the phases part). */
+  function timeLeftOf(run: R): number | null {
+    if (spec.timeLeft) {
+      const own = spec.timeLeft(run);
+      return own === null ? null : Math.max(0, Math.ceil(own));
+    }
+    const left = run.instance.timeLeft();
+    if (typeof left === 'number') return Math.max(0, Math.ceil(left));
+    for (const part of parts) {
+      const view = part.name === 'phase' ? part.view?.(run) : undefined;
+      const stage = view?.['secondsLeft'];
+      if (typeof stage === 'number') return Math.max(0, Math.ceil(stage));
+    }
+    return null;
+  }
+
+  /** What each part taken up says of a run: its line and its view, by name. */
+  function partsOf(
+    run: R,
+  ): Record<string, { line: string | null; view: Record<string, unknown> | null }> {
+    const said: Record<string, { line: string | null; view: Record<string, unknown> | null }> = {};
+    for (const part of parts) {
+      // A part that says nothing of a run (the game's currency) is left out of the run's.
+      if (!part.line && !part.view) continue;
+      try {
+        said[part.name] = { line: part.line?.(run) ?? null, view: part.view?.(run) ?? null };
+      } catch {
+        said[part.name] = { line: null, view: null };
+      }
+    }
+    return said;
   }
 
   /** The server's time the game took: its own and its creatures' and things', in milliseconds. */
@@ -1841,16 +2275,29 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
   }
   const overviewRead: ApiRead = {
     summary:
-      "The game as every game shows it, for the panel's Games page: its title, the gate, the fields and how many are free, each run under way (its field, how long since it began and how long it has left, who is on it and whether each is out of the game for now, how many watch), the line for a field and the fields held for it, the season's top three, the week, staff's bonus events, and the server's time it took (its own, and its creatures' and things'): milliseconds over the last minute and the last ten minutes, with the work that took most.",
+      "The game as every game shows it, for the panel's Games page: its title, the gate, the fields and how many are free, each run under way (its field, how long since it began and how long it has left, who is on it and whether each is out of the game for now, how many watch, and what each of the library's parts the game uses says of it: its wave, phase, difficulty, teams' scores, the fallen, drops lying, picks waiting, as a line of words and its numbers), the line for a field and the fields held for it, the season's top three, the week, staff's bonus events, and the server's time it took (its own, and its creatures' and things'): milliseconds over the last minute and the last ten minutes, with the work that took most.",
     read: () => overview(),
   };
 
   /** The fields' ground checked, on the map the game is on now. */
-  const checkFields = (): GroundReport[] =>
-    checkGround(engine, shard, spec.map(), spec.fields.rooms, {
+  const checkFields = (): GroundReport[] => {
+    const reports = checkGround(engine, shard, spec.map(), spec.fields.rooms, {
       edge: spec.fields.edge ?? 0,
       ...(spec.owns ? { owns: spec.owns } : {}),
     });
+    // The parts' own faults: a layout whose open tiles cannot all be reached from its start.
+    for (const report of reports)
+      for (const part of parts) {
+        const faults = engine.attempt(`${spec.system} ${part.name} ground`, () =>
+          part.ground?.(report.field),
+        );
+        if (!faults || faults.length === 0) continue;
+        report.cutOff = (report.cutOff ?? 0) + faults.length;
+        report.fit = false;
+        for (const fault of faults) if (report.faults.length < 8) report.faults.push(fault);
+      }
+    return reports;
+  };
 
   everyGamesFields.set(spec.system, { map: () => spec.map(), rooms: spec.fields.rooms });
   const findGroundRead: ApiRead = {
@@ -1894,6 +2341,15 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
 
   return {
     spec,
+    tools,
+    part: (part) => {
+      const same = parts.findIndex((one) => one.name === part.name);
+      if (same >= 0) parts.splice(same, 1, part);
+      else parts.push(part);
+    },
+    parts: () => parts,
+    partsOf,
+    timeLeftOf,
     ownerOf,
     ownerOfSerial,
     kept,
@@ -1915,13 +2371,41 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
     asked,
     joinLine,
     leaveLine,
+    gatePress,
     placeInLine,
+    lineView: (who) => {
+      if (barred(who) !== undefined || freeFields(who).length > 0) return undefined;
+      const place = placeInLine(who);
+      return place !== undefined ? { place } : {};
+    },
     line: () =>
       waiting.map((serial) => ({ serial, name: shard.nameOf(serial) ?? `character ${serial}` })),
     nextId: () => nextRun++,
     openField,
     runs,
+    runsUnderWay,
+    eachRun: (seconds, does) =>
+      every(seconds, () => {
+        for (const run of [...runs.values()])
+          engine.attempt(`${spec.system} field ${run.field.number}`, () => does(run));
+      }),
     start: (run) => void runs.set(run.id, run),
+    beginRun: (index, party, how) => {
+      const id = nextRun++;
+      const opened = openField(index, id);
+      if (typeof opened === 'string') return opened;
+      const run = how.make(id, opened);
+      for (const who of party) {
+        const why = how.join(run, who);
+        if (why) who.tell(why);
+      }
+      if (run.holders.length === 0) {
+        opened.end('ended');
+        return 'Nobody could go onto the field.';
+      }
+      runs.set(run.id, run);
+      return run;
+    },
     run: (id) => runs.get(id),
     join,
     holderOf,
@@ -1941,6 +2425,8 @@ export function game<R extends GameRun<H>, H extends GameHolder, O extends strin
     watchers,
     follow,
     hallOf,
+    hallEntry,
+    secondsOf,
     enterHall,
     resetHalls,
     halls,

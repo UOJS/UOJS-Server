@@ -1459,6 +1459,11 @@ td .link + .link {
   padding: 0.25rem 1.125rem 0.75rem;
 }
 
+/* The Performance page's profiles: the button (or what is recording) sits in as the text above does. */
+.perf-profiles > .pad {
+  padding: 0.25rem 1.125rem 0.75rem;
+}
+
 .choices {
   display: grid;
   gap: 0.5rem;
@@ -3830,6 +3835,44 @@ h4.sp-pad {
   gap: 1rem;
 }
 
+/* What a game card holds below its head sits in from the card's edge, as its head and foot do;
+   the runs table and the lines with their own padding (empty, foot) run edge to edge. */
+.game-card > :not(.card-head, .card-foot, .empty, .scroll, .error) {
+  margin: 0;
+  padding: 0 1rem 0.75rem;
+}
+
+.game-card > .error {
+  margin: 0 1rem 0.75rem;
+}
+
+.game-card > div > .empty {
+  padding: 0.5rem 0;
+}
+
+.game-card > ul.plain {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.game-card > :last-child {
+  padding-bottom: 1rem;
+}
+
 .game-card h3 {
   margin: 1rem 0 0.25rem;
+}
+
+/* A game's field drawn for staff on the Games page: a character for each tile. */
+.layout-preview {
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.1em;
+  overflow: auto;
+  max-height: 32rem;
+  padding: 0.5rem;
+  background: var(--sunken);
+  border: 1px solid var(--line);
+  border-radius: 4px;
 }

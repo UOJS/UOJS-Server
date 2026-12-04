@@ -441,7 +441,8 @@ describe('moving a world to another era, and going back', () => {
 });
 
 describe("every era's scripts", () => {
-  test('load without a fault, as a shard of each era has them', async () => {
+  // Every era's scripts read in turn on one shard: over three minutes while the whole suite runs beside it.
+  test('load without a fault, as a shard of each era has them', { timeout: 600_000 }, async () => {
     const dataDir = await mkdtemp(join(tmpdir(), 'uojs-eras-load-'));
     const server = await UoServer.create({
       ...defaultConfig,

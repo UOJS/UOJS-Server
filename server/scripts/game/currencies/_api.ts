@@ -385,7 +385,9 @@ class Declared<T extends { name: string }> {
 function readingOfCaller(): number | undefined {
   for (const line of (new Error().stack ?? '').split('\n').slice(1)) {
     const url = /(file:\/\/[^\s()]+?)(?::\d+){1,2}\)?\s*$/.exec(line.trim())?.[1];
-    if (!url || /\/currencies\/_api\.ts(\?|$)/.test(url)) continue;
+    // Past this file, and past the games library's blocks that declare for a game: the game's own file says the reading.
+    if (!url || /\/currencies\/_api\.ts(\?|$)/.test(url) || /\/games\/_[^/]+\.ts(\?|$)/.test(url))
+      continue;
     const said = new URL(url).searchParams.get('v');
     return said === null || !/^\d+$/.test(said) ? undefined : Number(said);
   }

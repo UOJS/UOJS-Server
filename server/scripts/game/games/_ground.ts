@@ -28,6 +28,8 @@ export interface GroundReport {
   /** Tiles a house covers, and tiles with things lying on them (but the game's own). */
   houses: number;
   things: number;
+  /** Tiles of the game's own layout that are open but cannot be reached from its start: not counted by the map's check, but by a layout's. */
+  cutOff?: number;
   /** Fit to play on: every tile open, level and clear. */
   fit: boolean;
   /** A few of the tiles at fault, with why, to go and see. */

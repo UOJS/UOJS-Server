@@ -20341,7 +20341,7 @@ const sections = {
           el('div', { class: 'card-head' }, el('h2', null, 'By whose work, over ten minutes')),
           el(
             'p',
-            { class: 'muted' },
+            { class: 'pad muted' },
             "A system's own work, and what it counts as its own: a game mode's creatures and things are its system's.",
           ),
           (parts.perfOwners = el('div')),
@@ -20359,7 +20359,7 @@ const sections = {
             { class: 'pad muted' },
             "A recording of every function the server ran, measured or not: for what the labels above do not explain. Each is kept in the shard's logs folder, and opens in Chrome's DevTools (Performance, Load profile).",
           ),
-          (parts.perfProfiles = el('div')),
+          (parts.perfProfiles = el('div', { class: 'perf-profiles' })),
         ),
       );
     },
@@ -20514,9 +20514,9 @@ const sections = {
             el(
               'tr',
               null,
-              el('td', null, when(one.time)),
-              el('td', null, tag(...kinds[one.kind])),
-              el('td', null, el('strong', null, ms(one.ms))),
+              el('td', { class: 'nowrap' }, when(one.time)),
+              el('td', { class: 'nowrap' }, tag(...kinds[one.kind])),
+              el('td', { class: 'nowrap' }, el('strong', null, ms(one.ms))),
               el(
                 'td',
                 { class: 'detail' },
@@ -20531,7 +20531,7 @@ const sections = {
               ),
               el(
                 'td',
-                null,
+                { class: 'nowrap' },
                 one.repeats > 0 ? `${one.repeats} more, worst ${ms(one.worstMs)}` : '',
               ),
             ),
@@ -23613,6 +23613,12 @@ function groundFindings(system) {
             'tile with something lying on it',
             'tiles with something lying on it',
           ),
+        field.cutOff > 0 &&
+          plural(
+            field.cutOff,
+            'open tile of its layout not reached from the start',
+            'open tiles of its layout not reached from the start',
+          ),
       ].filter(Boolean);
       return el(
         'li',
@@ -23641,6 +23647,88 @@ async function checkGameGround(entry) {
     gameGround.set(groundKey(entry.system), { error: error.message ?? String(error) });
   }
   refresh(true);
+}
+
+/** Each game's layouts as last read (the list, and the one drawn), kept as the ground check is. */
+const gameLayouts = new Map();
+
+async function readGameLayouts(entry, values = {}) {
+  const key = groundKey(entry.system);
+  const had = gameLayouts.get(key) ?? {};
+  try {
+    const read = await api(
+      `/api/scripts/read?${new URLSearchParams({ system: entry.system, read: 'layout', ...values })}`,
+    );
+    gameLayouts.set(
+      key,
+      values.name || values.run ? { ...had, drawn: read } : { list: read, drawn: had.drawn },
+    );
+  } catch (error) {
+    gameLayouts.set(key, { ...had, error: error.message ?? String(error) });
+  }
+  refresh(true);
+}
+
+/** The game's layouts: each with its tiles walked and those not reached from the start, and one drawn. */
+function layoutFindings(entry) {
+  const found = gameLayouts.get(groundKey(entry.system));
+  if (!found) return null;
+  if (found.error) return el('p', { class: 'error' }, found.error);
+  const list = found.list;
+  const drawn = found.drawn;
+  return el(
+    'div',
+    null,
+    list &&
+      el(
+        'ul',
+        { class: 'plain' },
+        ...list.layouts.map((one) =>
+          el(
+            'li',
+            null,
+            one.unreachable === 0 ? tag('all reached', 'good') : tag('cut off', 'warn'),
+            ` ${one.name}: ${plural(one.walked, 'tile walked', 'tiles walked')}`,
+            one.unreachable > 0
+              ? `, ${plural(one.unreachable, 'not reached from the start', 'not reached from the start')} (${one.faults
+                  .map((f) => `${f.x}, ${f.y}`)
+                  .join('; ')}). `
+              : '. ',
+            button('Draw it', () => readGameLayouts(entry, { name: one.key }), 'quiet small'),
+          ),
+        ),
+        ...list.runs.map((one) =>
+          el(
+            'li',
+            null,
+            `Field ${one.field} now${one.name ? ` (${one.name})` : ''}. `,
+            button(
+              'Draw it',
+              () => readGameLayouts(entry, { run: String(one.run) }),
+              'quiet small',
+            ),
+          ),
+        ),
+      ),
+    drawn &&
+      el(
+        'div',
+        null,
+        el(
+          'p',
+          { class: 'muted' },
+          `${drawn.name ?? 'The field'}: ${drawn.width}×${drawn.height}, seed ${drawn.seed}, ${plural(drawn.things, 'thing', 'things')} laid on it and ${drawn.rim} round it; the party comes in at ${drawn.start.x}, ${drawn.start.y}.`,
+        ),
+        el('pre', { class: 'layout-preview' }, drawn.rows.join('\n')),
+        el(
+          'p',
+          { class: 'muted' },
+          Object.entries(drawn.key)
+            .map(([mark, what]) => `${mark === ' ' ? '(space)' : mark} ${what}`)
+            .join(' · '),
+        ),
+      ),
+  );
 }
 
 /** Each game's last search for other ground, kept as the ground check is. */
@@ -23747,10 +23835,15 @@ function gameCard(entry) {
         gameSearch.has(groundKey(entry.system)) ? 'Find other ground again' : 'Find other ground',
         () => findGameGround(entry),
       ),
+    entry.reads.includes('layout') &&
+      button(
+        gameLayouts.has(groundKey(entry.system)) ? 'Show the layouts again' : 'Show the layouts',
+        () => readGameLayouts(entry),
+      ),
   );
   const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   const runs = table(
-    ['Field', 'On it', 'Time', 'Watching', ''],
+    ['Field', 'On it', 'Time', 'Under way', 'Watching', ''],
     game.runs.map((run) =>
       el(
         'tr',
@@ -23766,6 +23859,14 @@ function gameCard(entry) {
           ]),
         ),
         el('td', null, run.left === null ? `for ${clock(run.seconds)}` : `${clock(run.left)} left`),
+        el(
+          'td',
+          null,
+          ...Object.values(run.parts ?? {})
+            .map((part) => part.line)
+            .filter(Boolean)
+            .flatMap((line, i) => [i > 0 ? el('br') : '', line]),
+        ),
         el('td', null, String(run.watchers)),
         el(
           'td',
@@ -23781,6 +23882,30 @@ function gameCard(entry) {
     ),
     `No ${one} is under way.`,
   );
+  // What the game keeps for each account (the library's progression and achievements): its
+  // currency, shop and unlocks are the shard's, seen and changed on World's Currencies page.
+  const kept = game.about?.progression;
+  const goals = game.about?.achievements;
+  const keeps =
+    (kept || goals) &&
+    el(
+      'p',
+      { class: 'muted game-keeps' },
+      [
+        kept &&
+          `Earns ${kept.currency.title}${kept.shop ? `, spent at ${kept.shop.title}` : ''}${
+            kept.unlocks ? `; ${kept.unlocks.title} to open` : ''
+          }.`,
+        goals &&
+          (goals.goals > 0 || goals.titles > 0) &&
+          `${plural(goals.goals, 'goal', 'goals')} and ${plural(goals.titles, 'title', 'titles')} earned by what is done.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+      kept && ' ',
+      kept &&
+        button('Open on the Currencies page', () => openWorldPage('currencies'), 'quiet small'),
+    );
   const waiting = [
     game.line.length > 0 &&
       `In line for a field: ${game.line.map((who) => who.name ?? `#${who.serial}`).join(', ')}.`,
@@ -23851,8 +23976,10 @@ function gameCard(entry) {
     { class: 'game-card' },
     head,
     controls,
+    keeps,
     groundFindings(entry.system),
     groundSearchFindings(entry.system),
+    layoutFindings(entry),
     runs,
     waiting.length > 0 && el('p', null, waiting.join(' ')),
     el(
@@ -24410,6 +24537,21 @@ function openCharacter(serial) {
   return go('character');
 }
 
+/** The row of sections scrolls sideways where it does not fit: the open one is brought into it. */
+function showOpenSection() {
+  const nav = $('nav');
+  const open = nav.querySelector('[aria-current="page"]');
+  if (!open) return;
+  // Clear of the fade at the row's right edge (1.5rem), and of its left edge.
+  const fade = 32;
+  const shown = nav.getBoundingClientRect();
+  const tab = open.getBoundingClientRect();
+  if (tab.left < shown.left) nav.scrollLeft -= shown.left - tab.left;
+  else if (tab.right > shown.right - fade) nav.scrollLeft += tab.right - (shown.right - fade);
+}
+// Again as the row's width changes: the window resized, or the page's scrollbar come or gone.
+new ResizeObserver(() => showOpenSection()).observe($('nav'));
+
 /** Shows a section. */
 async function go(name) {
   activeRefresh?.controller.abort();
@@ -24422,6 +24564,7 @@ async function go(name) {
     if (item.dataset.section === marked) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
+  showOpenSection();
   // The map is taken out of the page before the page is rebuilt, and put back by the sections that show it.
   $('map-card').hidden = true;
   document.body.append($('map-card'));

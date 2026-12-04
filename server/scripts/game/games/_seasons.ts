@@ -8,6 +8,7 @@ import {
   removeJob,
   scheduleOf,
 } from '../schedule/_api.ts';
+import { capital } from './_words.ts';
 
 /**
  * The calendar of a game, for `game()` to hand it: seasons (a calendar month's standings, settled
@@ -164,8 +165,6 @@ export const EVENT_WARNING = 15 * 60;
 export const EVENT_HOURS = { least: 0.5, most: 336 } as const;
 /** How many past events are kept, to be listed to staff. */
 export const EVENTS_KEPT = 20;
-
-const capital = (words: string): string => words.charAt(0).toUpperCase() + words.slice(1);
 
 // ---- what the game is handed ------------------------------------------------------------------
 
