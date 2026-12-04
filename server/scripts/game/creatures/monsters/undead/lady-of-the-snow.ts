@@ -5,10 +5,11 @@ import { coldWind } from '../../_monster-abilities.ts';
 /**
  * A lady of the snow, of Tokuno, from Samurai Empire on. Goes for people on
  * sight, casts spells. She carries three of one reagent and a necklace.
- * It rummages through corpses. Left out, as of later eras: the Necromancy
- * she was later given and the necromancer-mage's casting that came with it
- * (she casts Magery, as she does in Samurai Empire), and the bonsai seed one
- * in four carries, which this server's plants do not have. Her Cold Wind
+ * It rummages through corpses. She knows Necromancy as well as Magery, and
+ * casts as a necromage does (castsSpells): her Necro spells are the fewer of
+ * Publish 36 ("Lady of the Snow now casts fewer types of Necro spells"), in
+ * every era, nothing saying which others she had before. Left out: the bonsai
+ * seed one in four carries, which this server's plants do not have. Her Cold Wind
  * freezes her foe (game/creatures/_monster-abilities.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
@@ -24,7 +25,7 @@ export default creature('lady of the snow', {
   stepSeconds: 0.4,
   wrestling: 90,
   tactics: 90,
-  skills: { Magery: 102.6, 'Resisting Spells': 97.6 },
+  skills: { Magery: 102.6, 'Resisting Spells': 97.6, Necromancy: 100, 'Spirit Speak': 100 },
   resists: {
     physical: [45, 55],
     fire: [40, 55],

@@ -24,6 +24,10 @@ import { system, type Being, type EraKey, type Thing } from '@uojs/server/script
  *   mechanical pets built of them (game/features/mad-scientist/index.ts). Once read it is known
  *   for good, whether or not its reader is still a grandmaster: a tinker
  *   of sixty builds a pet of an assembly.
+ * - From Stygian Abyss on, "Mining for Quality Gems", for a grandmaster
+ *   miner: a gem dug from a vein one time in ten in place of ore, once the
+ *   pickaxe or shovel is set to ore and gems (game/crafting/gathering.ts). The smiths
+ *   of Ter Mur sell it (10,625 gold).
  *
  * A book is read from the pack, by one with a hundred of its skill by its
  * base, who has not learnt it: it is learnt and the book is used up. What is
@@ -65,7 +69,13 @@ export interface SpecializationBook {
 }
 
 export type Specialization =
-  'glassblowing' | 'masonry' | 'sandMining' | 'stoneMining' | 'basketWeaving' | 'mechanicalLife';
+  | 'glassblowing'
+  | 'masonry'
+  | 'sandMining'
+  | 'stoneMining'
+  | 'basketWeaving'
+  | 'mechanicalLife'
+  | 'gemMining';
 
 export const SPECIALIZATION_BOOKS: readonly SpecializationBook[] = [
   {
@@ -136,6 +146,17 @@ export const SPECIALIZATION_BOOKS: readonly SpecializationBook[] = [
     skill: 'Tinkering',
     notMaster: 'Only a Grandmaster Tinker can learn from this book.',
     learnt: 'You have learned how to build mechanical companions.',
+    since: 'sa',
+  },
+  {
+    flag: 'gemMining',
+    kind: 'gem mining book',
+    title: 'Mining for Quality Gems',
+    graphic: 0x0fbe,
+    weight: 1,
+    skill: 'Mining',
+    notMaster: 'Only a Grandmaster Miner can learn from this book.',
+    learnt: 'You have learned to mine for gems.  Target mountains when mining to find gems.',
     since: 'sa',
   },
 ];
@@ -270,6 +291,6 @@ export default system(
   {
     since: 'lbr',
     about:
-      "Publish 16's specialization books: Glassblowing and Masonry for grandmaster alchemists and carpenters, sand and granite for grandmaster miners; from Stygian Abyss basket weaving and Sutek's Mechanical Life Manual for grandmaster tinkers.",
+      "Publish 16's specialization books: Glassblowing and Masonry for grandmaster alchemists and carpenters, sand and granite for grandmaster miners; from Stygian Abyss basket weaving and Sutek's Mechanical Life Manual for grandmaster tinkers, and gems for grandmaster miners.",
   },
 );

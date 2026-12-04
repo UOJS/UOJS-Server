@@ -12,7 +12,8 @@ import {
 import { previews, reader, windowKind } from '../../_ui/index.ts';
 
 /**
- * Dark Tides, the necromancer's quest, on Malas, from Age of Shadows on. A quest of the quest engine (game/quests/quests.ts), offered
+ * Dark Tides, the necromancer's quest, on Malas, from Age of Shadows on, offered until Mondain's Legacy's
+ * Publish 44 (30 April 2007) ended the profession quests; whoever is on it then may finish it. A quest of the quest engine (game/quests/quests.ts), offered
  * only to necromancers (the profession chosen at creation), who begin by
  * Mardoth in Umbra.
  *
@@ -290,7 +291,8 @@ export default system(
       tutorial: true,
       restartDelay: Infinity,
       since: 'aos',
-      canOffer: (who) => who.saved['profession'] === NECROMANCER,
+      // Offered no more from Mondain's Legacy: Publish 44 (30 April 2007) ended the profession quests, new players starting in New Haven.
+      canOffer: (who) => who.saved['profession'] === NECROMANCER && !engine.era.atLeast('ml'),
       onAccept: (q) => q.addConversation('accept'),
       conversations: {
         accept: {

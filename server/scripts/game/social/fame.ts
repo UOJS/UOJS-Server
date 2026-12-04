@@ -1,5 +1,4 @@
 import { system, type Being } from '@uojs/server/scripting';
-import { propertyOf } from '../items/_properties.ts';
 
 /**
  * Fame and karma: titles, what a kill earns and reporting a murderer.
@@ -16,8 +15,8 @@ import { propertyOf } from '../items/_properties.ts';
  * hundredth of their fame from each who fought them; killing an innocent
  * costs 850 karma (less for the already wicked), killing a criminal or a
  * murderer earns 50. Being brought back to life costs a tenth of one's fame.
- * From Mondain's Legacy on, Increased Karma Loss worn (the Ossian Grimoire's)
- * makes every loss of karma the greater by its share.
+ * Increased Karma Loss (from Mondain's Legacy) adds only to the karma a
+ * Necromancy spell costs, which is the casting's (game/magic/magic.ts).
  *
  * Before Age of Shadows karma locks itself as it falls below nothing; from
  * it on, a player locks and unlocks it at an ankh, where they may also tithe
@@ -195,11 +194,6 @@ export default system(
     /** Karma up or down, less the more good one has done (and the worse, the more a loss costs); a locked karma rises no more. */
     function awardKarma(who: Being, offset: number, tell = true): void {
       if (!who.isPlayer || offset === 0) return;
-      // From Mondain's Legacy on, Increased Karma Loss worn makes a loss the greater by its share.
-      if (offset < 0 && engine.era.atLeast('ml')) {
-        const more = propertyOf(who, 'increasedKarmaLoss');
-        if (more > 0) offset += Math.trunc((offset * more) / 100);
-      }
       const karma = karmaOf(who);
       if (offset > 0) {
         if (karmaLocked(who) || karma >= KARMA_MOST) return;

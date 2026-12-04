@@ -2,7 +2,8 @@ import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 import { renowned } from './_renowned.ts';
 
 /**
- * Devourer of Souls, from Stygian Abyss on. Goes for people on sight, casts spells.
+ * Devourer of Souls, from Stygian Abyss on. Goes for people on sight, casts spells (as a necromage: Necromancy and
+ * Magery).
  * No poison up to lethal harms it. Its body yields 3 meat.
  *
  * It sees eighteen tiles about it, and as it dies an artifact may go to one who fought it
@@ -27,6 +28,8 @@ export default creature('devourer renowned', {
     Magery: 95.1,
     Meditation: 95.1,
     'Resisting Spells': 97.6,
+    Necromancy: 95.1,
+    'Spirit Speak': 95.1,
   },
   armor: 44,
   resists: {

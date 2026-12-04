@@ -242,6 +242,9 @@ export default skill('Animal Taming', {
             scaleSkills(animal, 0.72);
             if (animal.skill('Magery') > 0) animal.setSkill('Magery', Math.trunc(magery * 10) / 10);
           } else scaleSkills(animal, first && heldFast ? 0.86 : 0.9);
+          // A dragon turtle hatchling tamed for the first time loses more than half of what it has left of each
+          // skill (it keeps 45 in a hundred), each to be trained again to 100.
+          if (first && kind === 'dragonturtlehatchling') scaleSkills(animal, 0.45);
           // From Time of Legends only the first taming costs it its stats.
           if (animal.natural?.statLossAfterTame && (!by.engine.era.atLeast('tol') || first))
             scaleStats(animal, 0.5);

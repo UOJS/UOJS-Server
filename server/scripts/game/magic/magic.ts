@@ -1,5 +1,6 @@
 import {
   client,
+  isSpellbook,
   system,
   type Being,
   type Casting,
@@ -175,8 +176,8 @@ const ERA_ORDER: readonly EraKey[] = [
  * may take only a share of a spell's harm for a while (Lord Oaks while his
  * queen lives).
  *
- * From Time of Legends' Publish 97 Magic Reflection turns spells back again,
- * from a pool: so much by the caster's Magery, Inscription and Resisting
+ * From High Seas' Publish 69 (16 December 2010) Magic Reflection turns spells
+ * back again, from a pool: so much by the caster's Magery, Inscription and Resisting
  * Spells, a hundred at the most, which each spell turned back wears down by
  * ten for each of its circle (a mage's or a mystic's) or by the skill it
  * takes (a necromancer's, an arcanist's); a spell too great for what is left
@@ -514,6 +515,13 @@ export default system(
     /** The puff and pop of a spell that came to nothing, without saying so. */
     /** The bolts of which a caster may have only one in flight, from High Seas. */
     const ONE_IN_FLIGHT: ReadonlySet<string> = new Set(['magic arrow', 'nether bolt']);
+    /** The spells that restart the caster's swing as they come off, from Time of Legends' Publish 92 ("reset swing timer on use"). */
+    const RESET_SWING: ReadonlySet<string> = new Set([
+      'animal form',
+      'cleanse by fire',
+      'confidence',
+      'evasion',
+    ]);
     const fizzleQuietly = (caster: Being): void =>
       engine.glow(caster, FIZZLE_GRAPHIC, 6, 30, FIZZLE_SOUND, true);
     const fizzle = (caster: Being): void => {
@@ -879,17 +887,20 @@ export default system(
       engine.attempt(`spell ${spell.key}`, () =>
         asSpell(() => spell.script.cast(caster, aimed, verbs(casting)), spell.name),
       );
+      // From Time of Legends' Publish 92 Animal Form, Cleanse by Fire, Confidence and Evasion restart the swing.
+      if (RESET_SWING.has(spell.key) && engine.era.atLeast('tol'))
+        use<{ resetSwing(who: Being): void }>('combat')?.resetSwing(caster);
       // From Time of Legends a harmful spell that comes off feeds a wrestler's Rampage (game/skills/mastery-abilities.ts).
       if (spell.script.target === 'harmful' && schoolOf(spell) !== 'masteries')
         use<{ harmfulCast(caster: Being): void }>('mastery-abilities')?.harmfulCast(caster);
     }
 
-    /** Spells are cast with empty hands: what is held goes to the pack, except a spellbook and, where the era has it, what channels spells. */
+    /** Spells are cast with empty hands: what is held goes to the pack, except a spellbook of any school and, where the era has it, what channels spells. */
     function clearHands(caster: Being): void {
       if (!caster.isPlayer || !caster.pack) return;
       const held = caster.inHands.filter(
         (thing) =>
-          thing.graphic !== client.spellbook &&
+          !isSpellbook(thing.graphic) &&
           !rules().staysInHand(thing) &&
           // A weapon Enchant has made to channel spells, for as long as it lasts.
           !use<Mysticism>('mysticism')?.channels(thing),
@@ -1026,11 +1037,15 @@ export default system(
         pay(caster, mana);
         if (scroll) scroll.consume(1);
         // The darker the art, the more karma it costs: forty, and ten for every quarter second of the spell. Exorcism costs none.
-        if (spell.key !== 'exorcism')
-          use<Fame>('fame')?.awardKarma(
-            caster,
-            -(40 + Math.trunc(10 * ((ownSeconds(spell) ?? 1) / 0.25))),
-          );
+        if (spell.key !== 'exorcism') {
+          let cost = 40 + Math.trunc(10 * ((ownSeconds(spell) ?? 1) / 0.25));
+          // From Mondain's Legacy (Publish 36) Increased Karma Loss worn makes it the greater by its share: this loss alone.
+          if (engine.era.atLeast('ml')) {
+            const more = propertyOf(caster, 'increasedKarmaLoss');
+            if (more > 0) cost += Math.trunc((cost * more) / 100);
+          }
+          use<Fame>('fame')?.awardKarma(caster, -cost);
+        }
         return true;
       }
       // Success runs from 0 to 100% across a 40-point band of skill centred on the circle; a scroll reads as two circles lower.
@@ -1386,8 +1401,8 @@ export default system(
 
     /**
      * A ward of Magic Reflection turns a harmful spell back on whoever cast it.
-     * Each spell wears the ward down by its circle; from Time of Legends the
-     * ward is a pool, worn down as `poolTurnsBack` says. Where no ward turns
+     * Each spell wears the ward down by its circle; from High Seas the ward
+     * is a pool, worn down as `poolTurnsBack` says. Where no ward turns
      * it, a creature's own nature may (_spell-wards.ts). Returns who ends up
      * struck.
      */
@@ -1414,7 +1429,7 @@ export default system(
       return reflectsBack(target, caster) ? turned() : target;
     }
 
-    // ---- Magic Reflection's pool, from Time of Legends ----------------------------
+    // ---- Magic Reflection's pool, from High Seas' Publish 69 ----------------------
 
     /** How long an emptied pool is not tapped, and how long after a filling before the next, in seconds. */
     const POOL_WAIT = 30;
@@ -1424,7 +1439,7 @@ export default system(
     const poolWaits = new Map<number, number>();
     /** Whether someone's Magic Reflection is the later one, which turns spells back from a pool. */
     const pooled = (who: Being): boolean =>
-      engine.era.atLeast('tol') && who.resistMod('magic reflection') !== undefined;
+      engine.era.atLeast('hs') && who.resistMod('magic reflection') !== undefined;
     /** A full pool: a twentieth of Magery, and of Inscription from fifty, for each seven and a half hundredths of Resisting Spells and once more; a hundred at the most. */
     const fullPool = (who: Being): number => {
       const scribe = who.skill('Inscription');
@@ -1482,7 +1497,7 @@ export default system(
       who.refreshStatus();
     }
     /**
-     * Magic Reflection cast, from Time of Legends: it goes up, with a full
+     * Magic Reflection cast, from High Seas' Publish 69: it goes up, with a full
      * pool unless one was emptied (or let go) within the last half minute;
      * cast again, it fills a pool that has run low, if half a minute has
      * passed since it was last filled, and otherwise comes down.

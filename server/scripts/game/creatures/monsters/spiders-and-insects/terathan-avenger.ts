@@ -2,7 +2,8 @@ import { creature, castsSpells, lootPack, poisonBite } from '@uojs/server/script
 
 /**
  * A terathan avenger. Goes for people on sight, casts spells, poisons with its blows (deadly).
- * No poison up to deadly harms it. Its body yields 2 meat.
+ * No poison up to deadly harms it. Its body yields 2 meat. From High Seas one in four
+ * carries its arms (Terathan Avenger arms, for Salis's quest).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -37,5 +38,6 @@ export default creature('terathan avenger', {
   carves: { meat: 2 },
   sound: 589,
   abilities: [castsSpells(), poisonBite({ level: 3, chance: 0.5 })],
-  loot: [...lootPack('rich', 2)],
+  // From High Seas one in four carries its arms, for Salis's blackrock stew (Publish 69, features/dish-best-served-cold).
+  loot: [...lootPack('rich', 2), { item: 'terathan avenger arms', chance: 0.25, since: 'hs' }],
 });

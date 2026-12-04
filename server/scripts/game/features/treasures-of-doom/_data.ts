@@ -241,6 +241,20 @@ export const DOOM_REWARD_ARTIFACTS: readonly (Artifact & { readonly talismanSlay
   },
 ];
 
+/**
+ * The Cloak of Light's gargoyle form, the Wing Armor of Light (1155683, of the
+ * client's words of 2014 beside the Treasures of Doom's): a cloth wing armour of
+ * the cloak's properties, which a grandmaster tailor alters the cloak into at a
+ * soul forge.
+ */
+export const WING_ARMOR_OF_LIGHT: Artifact = {
+  key: 'wing armor of light',
+  cliloc: 1155683,
+  graphic: 0x45a4,
+  hues: [0],
+  properties: { nightSight: 1, regenHits: 2, hitChance: 5 },
+};
+
 /** The skills the Sterling Silver Ring's second bonus may be given to: the fighting skills. */
 export const RING_SKILLS = [
   'Archery',

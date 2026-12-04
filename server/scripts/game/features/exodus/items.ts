@@ -12,7 +12,7 @@ import type { Artifact } from '../../creatures/_paragon-artifacts.ts';
 import type { ExodusEncounter } from './index.ts';
 
 /**
- * High Seas' Exodus Encounter (Publish 79, 27 November 2012): its things
+ * High Seas' Exodus Encounter (Publish 79, 19 November 2012): its things
  * (game/features/exodus/index.ts does what they do).
  *
  * - **The Keys**, each lasting a week: the exodus summoning altar (1153502),

@@ -48,6 +48,9 @@ const DYABLE = new Set([
   0x0f9b, 0x0f9c, 0x0e21, 0x1b74, 0x1b75,
   // Age of Shadows' small and large bag balls (game/items/bags.ts).
   0x2256, 0x2257,
+  // Endless Journey's Mystical Polymorph Totem, either way (Publish 103: "Can be dyed with regular, pigment, and natural dyes").
+  0xa276,
+  0xa20b,
 ]);
 /** The furniture a furniture dye tub dyes, and the potion keg. */
 const FURNITURE = new Set([

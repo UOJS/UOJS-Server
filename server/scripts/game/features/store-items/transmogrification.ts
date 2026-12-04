@@ -24,6 +24,11 @@ import { Sheet, previews, windowKind } from '../../_ui/index.ts';
  * powers), keeping its own look, colour, blessing and insurance, and it may
  * never again be imbued, reforged or enhanced; the potion is spent.
  *
+ * From Publish 110's notes: a head slot item is true armour (not a hat), it
+ * may already have Mage Armor, which it keeps, and source and destination
+ * must both allow meditation (Mage Armor, Spell Channeling, or leather or
+ * studded) or both block it (1159678).
+ *
  * Not followed: the reference's way round (the source taking the
  * destination's look), which the client's words (1159502) say the other way;
  * its head and shield windows' descriptions, each the other's; its head slot
@@ -156,15 +161,35 @@ const transmogrification = system(
       if (value === undefined || value === null || value === false || value === '') return false;
       return typeof value !== 'object' || Object.keys(value).length > 0;
     };
-    /** Whether a thing is magic, for a destination: robes count their resistances too. */
+    const propertiesOf = (thing: Thing): Record<string, unknown> =>
+      (thing.data['properties'] as Record<string, unknown> | undefined) ?? {};
+    /** Whether a thing is magic, for a destination: robes count their resistances too; a helm's Mage Armor does not count (Publish 110). */
     const magical = (thing: Thing, slot: Slot): boolean =>
-      MAGIC.some((key) => has(thing, key)) ||
+      MAGIC.some((key) =>
+        key === 'properties' && slot === 'head'
+          ? Object.entries(propertiesOf(thing)).some(
+              ([name, value]) => name !== 'mageArmour' && value !== undefined && value !== 0,
+            )
+          : has(thing, key),
+      ) ||
       has(thing, 'imbued') ||
       (slot === 'robe' && has(thing, 'resists'));
+    /** Whether a piece allows meditation: Mage Armor, Spell Channeling, or armour of a kind that hinders it less than in full. */
+    const medable = (thing: Thing): boolean => {
+      const properties = propertiesOf(thing);
+      return (
+        Boolean(properties['mageArmour']) ||
+        Boolean(properties['spellChanneling']) ||
+        (thing.arms?.meditation ?? 1) < 1
+      );
+    };
     const isShield = (thing: Thing): boolean =>
       thing.arms?.armour !== undefined && thing.arms.weapon === undefined;
+    // A head slot item is true armour only, not a hat (Publish 110); a shield slot item is no weapon.
     const ofSlot = (thing: Thing, slot: Slot): boolean =>
-      thing.wornOn === SLOTS[slot].layer && (slot !== 'shield' || thing.arms?.weapon === undefined);
+      thing.wornOn === SLOTS[slot].layer &&
+      (slot !== 'shield' || thing.arms?.weapon === undefined) &&
+      (slot !== 'head' || thing.arms?.armour !== undefined);
 
     const picked = (potion: Thing, which: 'source' | 'destination'): Thing | undefined => {
       const thing = shard.thing(Number(potion.data[which] ?? 0));
@@ -180,6 +205,8 @@ const transmogrification = system(
       if (source.wearers.race !== destination.wearers.race) return 1159560; // You may not set ... different race requirements.
       if (slot === 'shield' && isShield(source) !== isShield(destination))
         return SLOTS.shield.invalid; // That is not a valid shield-slot item.
+      // Publish 110: both must allow meditation, or both block it.
+      if (slot === 'head' && medable(source) !== medable(destination)) return 1159678; // Both source and destination objects must allow the use of the meditation skill (medable) or both block the meditation skill (non-medable).
       void by;
       return undefined;
     }
@@ -252,7 +279,7 @@ const transmogrification = system(
           return by.tellCliloc(1062334);
         if (magical(destination, slot)) return by.tellCliloc(1159504);
         if (problem(potion, slot, by) !== undefined) return;
-        transmogrify(source, destination);
+        transmogrify(source, destination, slot);
         by.sound(491);
         engine.announce('transmogrification.done', {
           ...engine.describe(by),
@@ -270,9 +297,12 @@ const transmogrification = system(
      * resistances, durability, an artifact's own powers), keeping its own look, blessing,
      * insurance and place.
      */
-    function transmogrify(source: Thing, destination: Thing): void {
+    function transmogrify(source: Thing, destination: Thing, slot: Slot): void {
+      // A helm's own Mage Armor is not taken from it (Publish 110).
+      const mageArmour = slot === 'head' ? propertiesOf(destination)['mageArmour'] : undefined;
       for (const [key, value] of Object.entries(source.data))
         if (!KEPT.has(key) && value !== undefined) destination.set(key, structuredClone(value));
+      if (mageArmour) destination.set('properties', { ...propertiesOf(destination), mageArmour });
       if (source.givenName) destination.rename(source.givenName);
       destination.set('transmogrified', true);
     }

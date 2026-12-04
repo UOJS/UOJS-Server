@@ -1,4 +1,10 @@
-import { item, type EraKey, type ItemKind } from '@uojs/server/scripting';
+import {
+  item,
+  type EraKey,
+  type ItemKind,
+  type Thing,
+  type TooltipLine,
+} from '@uojs/server/scripting';
 import type { Mounts } from '../creatures/mounts.ts';
 
 /**
@@ -18,7 +24,17 @@ import type { Mounts } from '../creatures/mounts.ts';
  * ethereal retouching tool makes any of them see-through, as it makes the
  * others solid (game/features/veteran-rewards/items-reward-items.ts), but for the war boar, which
  * "cannot be altered with the Retouching Tool" (Publish 108).
+ *
+ * From High Seas the tooltip says which it is: "Mount Hue: Normal" for a
+ * solid one, "Mount Hue: Transparent" for a see-through one (1113818, of the
+ * retouching tool's words; its value Normal, 1153298, is High Seas').
  */
+
+/** "Mount Hue": Normal for a solid ethereal, Transparent for a see-through one, from High Seas. */
+export function mountHueLine(statuette: Thing): TooltipLine[] {
+  if (!statuette.engine.era.atLeast('hs')) return [];
+  return [{ cliloc: 1113818, args: statuette.data['solid'] === true ? '#1153298' : '#1078520' }]; // Mount Hue: ~1_val~
+}
 const ETHEREAL = 0x4001;
 const ETHEREALS: readonly {
   name: string;
@@ -199,6 +215,7 @@ const ethereals: ItemKind[] = ETHEREALS.map((one) =>
     onUse(statuette, by) {
       by.engine.service<Mounts>('mounts')?.summonEthereal(by, statuette, one.mounted, one.hue);
     },
+    tooltip: mountHueLine,
   }),
 );
 

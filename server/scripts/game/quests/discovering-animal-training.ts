@@ -31,7 +31,7 @@ const step = (
   complete: number,
   objective: number,
   next: string | undefined,
-  more: { completeMessage?: number; doneOnce?: boolean; deed?: boolean } = {},
+  more: { completeMessage?: number; doneOnce?: boolean; deed?: boolean; acceptSound?: number } = {},
 ): void =>
   void mlQuest({
     key,
@@ -50,9 +50,13 @@ const step = (
     ],
     completeMessage: more.completeMessage ?? 1157539, // You've completed an Animal Training quest! Visit an Animal Trainer to continue!
     ...(more.doneOnce ? { doneOnce: true } : {}),
+    ...(more.acceptSound !== undefined ? { acceptSound: more.acceptSound } : {}),
   });
 
-step('taming a pet', 1157528, 1157531, 1157532, 1157529, 'using animal lore'); // Tame a Creature
+// The first step alone is accepted with the Town Cryer's quests' sound.
+step('taming a pet', 1157528, 1157531, 1157532, 1157529, 'using animal lore', {
+  acceptSound: 0x2e8,
+}); // Tame a Creature
 step('using animal lore', 1157533, 1157535, 1157536, 1157534, 'leading into battle', {
   completeMessage: 1157536, // Well done! Now that your pet has begun the Animal Training process return to the Animal Trainer to learn more about the next steps.
 });

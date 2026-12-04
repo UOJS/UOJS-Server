@@ -3,6 +3,7 @@ import type { EraKey } from '@uojs/server/scripting';
 /**
  * The recipe scrolls: Mondain's Legacy's, Stygian Abyss's one (the bowl of
  * rotworm stew, 500, which Jaacar gives for "Bad Company" in his reward box)
+ * High Seas' blackrock stew (604, Salis's, game/features/dish-best-served-cold/index.ts)
  * and Time of Legends' twenty tailor's of the Valley of Eodon (560 to 566,
  * 570 to 577 and 580 to 584, which its creatures carry, game/features/valley-of-eodon/index.ts): what each
  * teaches, by its number.
@@ -136,6 +137,10 @@ const ROWS: readonly (readonly [number, string, string, number])[] = [
 /** Stygian Abyss's. */
 const SA_ROWS: readonly (readonly [number, string, string, number])[] = [
   [500, 'Cooking', 'bowl of rotworm stew', 1031706],
+];
+/** High Seas' blackrock stew, which Salis gives for "A Dish Best Served Cold" (Publish 69, game/features/dish-best-served-cold/index.ts). */
+const HS_ROWS: readonly (readonly [number, string, string, number])[] = [
+  [604, 'Cooking', 'bowl of blackrock stew', 1115752],
 ];
 /**
  * Time of Legends' of the Valley of Eodon, which its creatures carry (game/features/valley-of-eodon/index.ts): "New crafting
@@ -281,6 +286,10 @@ export const RECIPE_SCROLLS: ReadonlyMap<number, RecipeScrollKind> = new Map([
   ...SA_ROWS.map(
     ([id, trade, label, cliloc]) =>
       [id, { id, trade, label, cliloc, since: 'sa' as EraKey }] as const,
+  ),
+  ...HS_ROWS.map(
+    ([id, trade, label, cliloc]) =>
+      [id, { id, trade, label, cliloc, since: 'hs' as EraKey }] as const,
   ),
   ...TOL_ROWS.map(
     ([id, trade, label, cliloc]) =>

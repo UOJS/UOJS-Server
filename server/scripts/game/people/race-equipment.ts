@@ -33,7 +33,8 @@ import { system, type Being, type Thing } from '@uojs/server/scripting';
  *   what they may not wear without them (features/vice-vs-virtue/items.ts).
  *
  * Offered as "race-equipment": `mayWear(who, thing)`, why not in words, or
- * nothing if they may.
+ * nothing if they may; and `fits(race, female, thing)`, the same asked of one
+ * of a people (a mannequin dressed as one, game/features/mannequins/index.ts).
  */
 
 /** The client's words. */
@@ -61,6 +62,7 @@ const TOL_WOMENS = new Set([0x7823, 0x782b]);
 
 export interface RaceEquipment {
   mayWear(who: Being, thing: Thing): string | undefined;
+  fits(race: 'human' | 'elf' | 'gargoyle', female: boolean, thing: Thing): string | undefined;
 }
 
 export default system(
@@ -79,13 +81,26 @@ export default system(
         who.worn().some(({ thing: one }) => one.kind === 'morph earrings')
       )
         return undefined;
+      return peopleFit(who.race, thing);
+    }
+    /** Whether one of a people may wear a thing, as far as the peoples go. */
+    function peopleFit(people: string, thing: Thing): string | undefined {
       const { race, gargoyles } = thing.wearers;
       const only = thing.data['elfOnly'] === true ? 'elf' : race;
-      if (only === 'elf' && ml() && who.race !== 'elf') return Says.elves;
-      if (only === 'gargoyle' && sa() && who.race !== 'gargoyle') return Says.gargoyles;
-      if (who.race === 'gargoyle' && sa() && only !== 'gargoyle' && !gargoyles)
+      if (only === 'elf' && ml() && people !== 'elf') return Says.elves;
+      if (only === 'gargoyle' && sa() && people !== 'gargoyle') return Says.gargoyles;
+      if (people === 'gargoyle' && sa() && only !== 'gargoyle' && !gargoyles)
         return Says.notGargoyles;
       return undefined;
+    }
+    function fits(
+      people: 'human' | 'elf' | 'gargoyle',
+      female: boolean,
+      thing: Thing,
+    ): string | undefined {
+      if (!female && (WOMENS.has(thing.graphic) || (tol() && TOL_WOMENS.has(thing.graphic))))
+        return Says.women;
+      return peopleFit(people, thing);
     }
 
     forbid('equip', (by, thing) => mayWear(by, thing));
@@ -101,7 +116,7 @@ export default system(
       }
     });
 
-    provide('race-equipment', { mayWear } satisfies RaceEquipment);
+    provide('race-equipment', { mayWear, fits } satisfies RaceEquipment);
   },
   {
     about:

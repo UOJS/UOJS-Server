@@ -1951,7 +1951,15 @@ export type CanvasPlaced = { x: number; y: number } &
         tooltip?: number;
       }
     /** A box to type in; `entry` is what the answer calls it. What is typed is drawn in `hue`; `limit` is the most letters the client takes. Its `value`, what it holds as it opens, is sent whole. */
-    | { entry: string; width: number; value?: string; hue?: number; limit?: number }
+    | {
+        entry: string;
+        width: number;
+        /** How tall its box is: 20 if not said. */
+        height?: number;
+        value?: string;
+        hue?: number;
+        limit?: number;
+      }
     /**
      * A box to tick; `check` is what the answer calls it. `art` is the
      * client's pictures for it, off and on (210, 211 if not said). `id` is
@@ -2152,7 +2160,9 @@ export interface Thing {
    * how far it reaches, whether it takes both hands, and its numbers from Age
    * of Shadows on where they differ. A piece of armour's (or a shield's)
    * rating, and what it gives against each kind of harm from Age of Shadows on,
-   * its own and what it has been given (`resists` in its data). Nothing for
+   * its own and what it has been given (`resists` in its data), and how much of
+   * its rating gets in the way of meditating by its kind (0 for leather, 0.5
+   * for studded, 1 for what hinders in full; Mage Armor aside). Nothing for
    * anything else.
    */
   readonly arms:
@@ -2180,6 +2190,7 @@ export interface Thing {
         };
         armour?: number;
         resists?: Readonly<Record<ResistKind, number>>;
+        meditation?: number;
       }
     | undefined;
   /** Sets how many there are in a pile, without telling anyone: for what is on a shop's shelf. */

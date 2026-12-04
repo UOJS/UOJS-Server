@@ -1212,6 +1212,17 @@ export function buildApi(deps: AdminDeps): {
         (
           world.services.get('veteran-reward-items') as { status?(): unknown } | undefined
         )?.status?.() ?? null,
+      // From High Seas on: the mannequins standing in houses, each with its serial, owner, house, body, description and what it wears (the mannequins script); null before.
+      mannequins:
+        (
+          world.services.get('mannequins') as { status?(): { mannequins?: unknown } } | undefined
+        )?.status?.().mannequins ?? null,
+      // From High Seas on: whether Salis the Ophidian Cook's spawners stand in the Lost Lands' temple (the dish-best-served-cold script); null before.
+      dishBestServedCold: (() => {
+        const salis = world.services.get('dish-best-served-cold') as
+          { placed?(): boolean } | undefined;
+        return salis?.placed ? { placed: salis.placed() } : null;
+      })(),
       // The veterans' rewards program: its settings and every reward of every era with its year, kind, publish and whether this era has it (the veteran-rewards script).
       veteranRewards:
         (world.services.get('veteran-rewards') as { status?(): unknown } | undefined)?.status?.() ??
@@ -2424,6 +2435,8 @@ export function buildApi(deps: AdminDeps): {
           return {
             ...books.known(record.props ?? {}),
             mineStone: record.props?.['mineStone'] === true,
+            // From Stygian Abyss on, whether their mining tools dig gems too.
+            ...(atLeast(world.era, 'sa') ? { mineGems: record.props?.['mineGems'] === true } : {}),
           };
         })(),
         // From Mondain's Legacy on: the talisman they wear, with its charges, recharging and powers (the talismans script), or null for none; the whole null before.
@@ -4084,11 +4097,12 @@ export function buildApi(deps: AdminDeps): {
           stoneMining: 'stone mining',
           basketWeaving: 'basket weaving',
           mechanicalLife: 'mechanical life',
+          gemMining: 'gem mining',
         };
         if (typeof which !== 'string' || !Object.hasOwn(BOOKS, which))
           throw new HttpError(
             400,
-            'Say which: "specialization", one of glassblowing, masonry, sandMining, stoneMining, basketWeaving or mechanicalLife.',
+            'Say which: "specialization", one of glassblowing, masonry, sandMining, stoneMining, basketWeaving, mechanicalLife or gemMining.',
           );
         if (typeof body['learned'] !== 'boolean')
           throw new HttpError(400, 'Say whether they are to know it: "learned", true or false.');
@@ -4101,6 +4115,8 @@ export function buildApi(deps: AdminDeps): {
           throw new HttpError(409, 'The book of basket weaving is from Stygian Abyss on.');
         if (which === 'mechanicalLife' && !atLeast(world.era, 'sa'))
           throw new HttpError(409, "Sutek's Mechanical Life Manual is from Stygian Abyss on.");
+        if (which === 'gemMining' && !atLeast(world.era, 'sa'))
+          throw new HttpError(409, 'The book of gem mining is from Stygian Abyss on.');
         const books = service<{
           set(who: unknown, flag: string, learned: boolean, by?: string): boolean;
         }>('specializations');
@@ -4517,6 +4533,36 @@ export function buildApi(deps: AdminDeps): {
         if (!ctx.scripts.being(mobile).give('heritage token', 1))
           throw new HttpError(409, 'It could not be given: their pack is full.');
         return 'Gave a Heritage Token.';
+      },
+    },
+    // From High Seas on (Publish 69): Salis the Ophidian Cook's spawners in the Lost Lands' temple, placed or taken away.
+    '/api/world/dish-best-served-cold': {
+      run: (body) => {
+        if (!atLeast(world.era, 'hs'))
+          throw new HttpError(409, 'Salis the Ophidian Cook is from High Seas on.');
+        const salis = service<{ place(): number; remove(): number; placed(): boolean }>(
+          'dish-best-served-cold',
+        );
+        switch (text(body, 'action')) {
+          case 'place': {
+            const made = salis.place();
+            return made > 0
+              ? raised(`Placed ${made} spawners of Salis.`, made)
+              : raised(
+                  "Salis's spawners stand already, or Felucca and Trammel are not open.",
+                  0,
+                  salis.placed(),
+                );
+          }
+          case 'remove': {
+            const taken = salis.remove();
+            return taken > 0
+              ? `Took away ${taken} spawners of Salis, and her with them.`
+              : 'Salis had no spawners to take away.';
+          }
+          default:
+            throw new HttpError(400, 'Say what to do: "action", place or remove.');
+        }
       },
     },
     // From Time of Legends (Publish 91): an auction safe's auction ended now, as its time running out would.

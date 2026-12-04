@@ -22,8 +22,8 @@ export interface NewsArticle {
   /** Its headline and its words (the client's). */
   title: number;
   body: number;
-  /** The client's picture for it (gump art), shown beside its words and in the window of its quest done. */
-  image: number;
+  /** The client's picture for it (gump art), shown beside its words and in the window of its quest done; none for one the publish gives none. */
+  image?: number;
   /** The quest its Quest button offers, by its key in the Mondain's Legacy quest engine (game/quests/ml-quests.ts), if any. */
   quest?: string;
   /** The page its Learn More button opens in the player's browser, if any. */
@@ -39,7 +39,11 @@ export interface NewsArticle {
  * Ararat, The Huntmaster's Challenge, Dungeon Shame, Dungeon Wrong, Castle
  * Blackthorn Dungeon, Treasure Hunting, Dungeon Covetous, and Dungeon
  * Despise"), and those the later publishes of the era added: Going Gumshoe
- * with Treasures of Khaldun (Publish 101), Rising Tide (Publish 104),
+ * with Treasures of Khaldun (Publish 101), the special edition on Krampus's
+ * minions on the trade routes (Publish 103: "A special edition of the Town
+ * Cryer has chronicled the vile Krampus threatening Britannia's trade
+ * routes"; no picture is given for it, and it is the edition that comes in
+ * that year's holiday gift boxes), Rising Tide (Publish 104),
  * Forsaken Foes (Publish 106) and Jolly Roger (Publish 107).
  *
  * The treasure hunting quest is Publish 99's, before the treasure maps'
@@ -71,6 +75,12 @@ export const NEWS: readonly NewsArticle[] = [
     image: 0x9cea,
     url: 'https://uo.com/wiki/ultima-online-wiki/combat/pvm-player-versus-monster/rising-tide/',
     publish: 104,
+  },
+  {
+    key: 'krampus special edition',
+    title: 1158805, // Bewildering Encounters on Trade Routes, Guards Move to Quell Fear
+    body: 1158806, // Special Edition ... The Town Cryer brings you this special report. ...
+    publish: 103,
   },
   {
     key: 'going gumshoe',

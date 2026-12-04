@@ -305,7 +305,7 @@ describe('Vice vs Virtue: who fights whom', () => {
     assert.equal(vvv.isCombatant(being(carl)), false);
   });
 
-  test('a participant is one for ten minutes after they last fought, and only on Felucca; one who helps a member in a fight joins that side', async () => {
+  test('a participant is one for two hours after they last fought (Publish 87), and only on Felucca; one who helps a member in a fight joins that side', async () => {
     const { s, being, vvv, member, pass } = await world();
     setNow(realNow());
     const ann = member(1, 'Ann');
@@ -313,10 +313,12 @@ describe('Vice vs Virtue: who fights whom', () => {
     const carl = s.person(3, 'Carl', 1452, 1690);
     s.scripts.engine.harmed(being(carl), being(bob));
     assert.ok(vvv.isCombatant(being(carl)));
-    pass(9 * 60);
-    assert.ok(vvv.isCombatant(being(carl)), 'nine minutes on');
-    pass(70);
-    assert.equal(vvv.isCombatant(being(carl)), false, 'ten minutes on');
+    setNow(Date.now() + 119 * MINUTE);
+    pass(11);
+    assert.ok(vvv.isCombatant(being(carl)), 'an hour and fifty-nine minutes on');
+    setNow(Date.now() + 2 * MINUTE);
+    pass(11);
+    assert.equal(vvv.isCombatant(being(carl)), false, 'two hours on');
     assert.equal(vvv.enemies(being(ann), being(carl)), false);
     // At it again, and then away to another facet.
     s.scripts.engine.harmed(being(carl), being(ann));
@@ -416,7 +418,7 @@ describe('Vice vs Virtue: the battles', () => {
     const britain = CITIES.find((one) => one.key === 'britain')!;
     const altar = britain.altars[0]!;
     assert.ok(s.world.items.at(0, altar.x, altar.y).some((one) => one.itemId === 1822));
-    // Ann alone in the city holds it a minute: 300.
+    // Ann alone in the city holds it a minute: twenty a second.
     void bob;
     pass(61);
     const ann = vvv.status().battle!.sides.find((one) => one.name === 'ANN')!;

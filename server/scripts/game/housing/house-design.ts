@@ -666,6 +666,8 @@ export default [
         if (!house || !record || by.dead) return;
         if (by.fighting) return by.tellCliloc(1005564, undefined, { hue: 0x22 }); // Wouldst thou flee during the heat of battle??
         if (contextOf(by) || record.designer !== undefined) return by.tellCliloc(1062206); // You cannot do that while customizing a house.
+        // Its mannequins go into the moving crate as their deeds, with what they wore (game/features/mannequins/index.ts).
+        use<{ houseRedesigned(house: number): void }>('mannequins')?.houseRedesigned(houseSerial);
         const put = putAway(houseSerial);
         putOutOfDoors(houseSerial, by);
         keep(houseSerial, { ...recordOf(houseSerial)!, designer: by.serial, put });

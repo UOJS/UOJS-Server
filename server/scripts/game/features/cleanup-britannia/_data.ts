@@ -467,10 +467,12 @@ export const EJ_BY_KIND: Readonly<Record<string, number>> = {
   'marble bar countertop': 100,
   'marble bar countertop cabinet': 100,
   'marble bar sink': 100,
+  'mannequin deed': 75, // Mannequin Deeds (2015 Christmas)
   'boat paint': 70,
   'permanent boat paint': 70,
   'boat paint remover': 70,
   'anniversary plate': 50, // the 18th anniversary's commemorative plate
+  'enchanted timepiece': 50, // the 18th anniversary's Sun Dial
   'bar sign': 50,
   'potted coffee plant': 50,
   'buffet table deed': 50,
@@ -482,10 +484,13 @@ export const EJ_BY_KIND: Readonly<Record<string, number>> = {
   'firefly garland': 25,
   'power scroll book': 20,
   'personal telescope': 15, // the 21st anniversary's telescope
+  'parrot perch': 15, // A Deed from a Parrot Perch
+  'melisandes fermented wine': 15, // Explosive Liquor from Lady M
   'brass orrery': 15,
   'mirror of purification': 15,
   'counterfeit platinum': 150,
   'rough meteorite': 10,
+  'plague beast gland': 10, // the Healthy Gland of a Plague Beast
   'coils fang': 10,
   'mastery primer': 10,
   'inoperative automaton head': 10,

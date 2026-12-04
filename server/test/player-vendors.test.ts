@@ -381,10 +381,12 @@ describe('player vendors', () => {
       ...kept,
       [id]: { ...kept[id], account: 0, held: 3 },
     });
-    // From Age of Shadows its wages are a real day's.
+    // From Age of Shadows its wages are a real day's; from High Seas (Publish 80) they are taken
+    // as time passes, so the 3 it held went on wages before it left, an hour after it ran out.
     later(25 * 3600 * 1000);
     assert.equal(vendors().length, 0, 'gone');
-    assert.equal(gold.get('account1'), 3, 'what it held, too little for its wages');
+    assert.equal(gold.get('account1') ?? 0, 0, 'what it held went on its wages');
+    assert.ok(s.events.some((e) => e.type === 'player-vendor.paid' && e.data['wages'] === 3));
     assert.ok(
       ![...s.world.items.all()].some((one) => one.itemId === 0x0e75 && one.place.kind === 'world'),
       'no pack left',

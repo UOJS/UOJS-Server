@@ -1,6 +1,6 @@
 import { item, type Being, type ItemScript, type Thing } from '@uojs/server/scripting';
 import { dressArtifact } from '../../items/_artifacts.ts';
-import { DOOM_REWARD_ARTIFACTS, MANUSCRIPTS } from './_data.ts';
+import { DOOM_REWARD_ARTIFACTS, MANUSCRIPTS, WING_ARMOR_OF_LIGHT } from './_data.ts';
 import type { TreasuresOfDoom } from './index.ts';
 
 /**
@@ -18,7 +18,9 @@ import type { TreasuresOfDoom } from './index.ts';
  *   for a reward title (1155604), and the Crook of Humility, the Scepter of
  *   Pride, the Cloak of Light, the Boots of Escaping and the Sterling Silver
  *   Ring (its second skill bonus chosen with a double-click: "Double Click
- *   to Set Skill Bonus" until it is).
+ *   to Set Skill Bonus" until it is). The Cloak of Light is altered by a
+ *   grandmaster tailor at a soul forge into the Wing Armor of Light
+ *   (1155683), its gargoyle form.
  * - What stands while the event runs: the plaque in the dungeon (1155662),
  *   the worn wooden sign by the sarcophagus, and the monastery's moongate.
  */
@@ -143,6 +145,11 @@ const artifacts = DOOM_REWARD_ARTIFACTS.map((artifact) =>
     onCreate(thing) {
       dressArtifact(thing, artifact);
       if (artifact.talismanSlayer) thing.set('talismanSlayer', artifact.talismanSlayer);
+      // The cloak is altered by a tailor at a soul forge into its gargoyle form (game/crafting/crafting.ts).
+      if (artifact.key === 'cloak of light') {
+        thing.set('alterTo', WING_ARMOR_OF_LIGHT.key);
+        thing.set('alterTrade', 'Tailoring');
+      }
     },
     ...(artifact.key === 'sterling silver ring'
       ? {
@@ -154,4 +161,13 @@ const artifacts = DOOM_REWARD_ARTIFACTS.map((artifact) =>
   }),
 );
 
-export default [...things, ...artifacts];
+/** The Cloak of Light altered into a gargoyle's: worn on the cloak's layer, by gargoyles only. */
+const wingArmor = item(WING_ARMOR_OF_LIGHT.key, {
+  graphic: WING_ARMOR_OF_LIGHT.graphic,
+  alsoGraphics: [0x45a5],
+  race: 'gargoyle',
+  since: 'hs',
+  onCreate: (thing) => dressArtifact(thing, WING_ARMOR_OF_LIGHT),
+});
+
+export default [...things, ...artifacts, wingArmor];

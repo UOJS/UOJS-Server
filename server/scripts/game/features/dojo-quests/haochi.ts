@@ -17,7 +17,8 @@ import {
 
 /**
  * Haochi's Trials, the quest of a new samurai at the
- * samurai's dojo on Malas, from Samurai Empire on, on the quest
+ * samurai's dojo on Malas, from Samurai Empire on (offered until Mondain's
+ * Legacy's Publish 44 ended it), on the quest
  * engine (game/quests/quests.ts): the quest, its
  * objectives and conversations, its people and creatures
  * (features/dojo-quests/people-haochi.ts), its things (features/dojo-quests/items.ts),
@@ -197,7 +198,8 @@ export default system(
       tutorial: true,
       restartDelay: Infinity,
       since: 'se',
-      canOffer: (who) => professionOf(who) === SAMURAI,
+      // Offered no more from Mondain's Legacy: Publish 44 (30 April 2007) ended the profession quests, new players starting in New Haven.
+      canOffer: (who) => professionOf(who) === SAMURAI && !engine.era.atLeast('ml'),
       conversations: {
         accept: { message: 1049092, onRead: (q) => void q.addObjective('find haochi') }, // <I><U>Important Quest Information</U></I> ...
         radar: { message: 1063033, logged: false }, // To view the surrounding area, you should learn about the Radar Map...

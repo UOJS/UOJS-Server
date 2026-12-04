@@ -86,8 +86,10 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'craft.enhanced':
     "A smith tried to enhance arms or armour with a coloured metal (from Age of Shadows on), or from Mondain's Legacy on a tailor with leather or a carpenter or bowyer with a coloured wood (`metal` names it): success, failure, or broken.",
   'resource.gathered':
-    "A player dug ore or cut wood: of a coloured vein's `metal`, or from Mondain's Legacy on a coloured tree's `wood`; what a grandmaster lumberjack finds besides (bark, fungi, a switch, a plant or amber) is `bonus`.",
+    "A player dug ore or cut wood: of a coloured vein's `metal`, or from Mondain's Legacy on a coloured tree's `wood`; what a grandmaster lumberjack finds besides (bark, fungi, a switch, a plant or amber) is `bonus`; from Stygian Abyss a grandmaster miner set to dig gems finds one (`what` gem, `gem` its name) in place of ore.",
   'pet.tamed': 'A player tamed a creature.',
+  'pet.stabled':
+    'A player left a pet with a stable master or at a stable post (`master`, who; `pet`, its name).',
   'distillery.distilled':
     'From High Seas on: a player distilled liquor into a liquor barrel at a distillery (`liquor`, `strong` for a double distillation, `barrel`; who).',
   'battle-chickens.hatched':
@@ -122,6 +124,12 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
     "While staff give it, a character entering the game (or one staff gave it to) was given a year's holiday gift (year): High Seas' 2014 box of a marble fireplace, a grinder, a steam powered beverage maker and a power scroll book, in their bank box; or from Time of Legends on the year's token (2015 to 2017; 2018 and 2019 from Endless Journey), in their pack or bank.",
   'holiday-gift.redeemed':
     "A player used a holiday gift token (year) and chose its gift (gift, its key): the gift box made (box) holds it, with a gingerbread cookie and, for 2018 and 2019, a poinsettia (2018 also the Town Cryer's special edition).",
+  'holiday-gift.jewel-taken':
+    'From Endless Journey on: a player took a piece of jewelry back out of a jewelry box, through its window (the character, `box`, `thing`).',
+  'anniversary-gifts.given':
+    "From Mondain's Legacy on: a character was given a year's anniversary gift (`year`), or the ticket to choose it by, in their pack or bank box (who).",
+  'anniversary-gifts.redeemed':
+    "From Mondain's Legacy on: a player used an anniversary token or ticket and chose its gift (`year`, 9 for the 9th anniversary's; `gift`; who).",
   'recipe-book.added':
     "From Endless Journey, a recipe scroll was put in a recipe book (book) by someone (recipe, the scroll's number).",
   'recipe.learned':
@@ -140,7 +148,7 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'mastery.primer':
     'From Time of Legends, a character read a mastery primer and learnt its volume (mastery, volume).',
   'specialization.learned':
-    "A character learnt what one of Publish 16's specialization books teaches (specialization: glassblowing, masonry, sandMining, stoneMining or, from Stygian Abyss, basketWeaving or mechanicalLife; book, its title): by reading it, or from staff (by).",
+    "A character learnt what one of Publish 16's specialization books teaches (specialization: glassblowing, masonry, sandMining, stoneMining or, from Stygian Abyss, basketWeaving, mechanicalLife or gemMining; book, its title): by reading it, or from staff (by).",
   'specialization.forgotten':
     'Staff took what a specialization book teaches away from a character (specialization, book, by).',
   'chat.message': 'Someone spoke in a channel of the chat window.',
@@ -273,6 +281,14 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'house.addon.placed':
     'An add-on (a forge, a loom, a training dummy...) was placed in a house from its deed.',
   'house.addon.redeeded': 'An add-on was taken apart with an axe, for its deed.',
+  'heritage-items.redeemed':
+    "From Mondain's Legacy on: a player used a Heritage Token and chose one of its items (`choice`, its number; `kinds` made; who).",
+  'heritage-items.placed':
+    "From Mondain's Legacy on: a heritage decoration was placed in a house from its deed (`deed`, `house`; who).",
+  'harpsichords.song':
+    'From High Seas on: a player fed a harpsichord roll into a placed harpsichord, which can now play its `song` (who).',
+  'crafted-door.placed':
+    "From Time of Legends on (Publish 90): a mason's or tinker's House Only door was set down where it may stand, in a house by its owner or a co-owner, or by staff (the character, `door`, `kind`, `house`).",
   'house.decorated':
     "A house's owner or co-owner turned, raised or lowered something in it with the interior decorator (house, thing, how, graphic, z).",
   'house.demolished': 'A house was removed.',
@@ -303,10 +319,30 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'veteran-reward-items.statue':
     "From Mondain's Legacy: a veteran's character statue was sculpted, demolished for its deed or taken down by staff (`what`, `id`, `house`).",
   'veteran-reward-items.engraved':
-    "From Mondain's Legacy: a weapon engraving tool engraved a weapon (`serial`, `text`).",
+    "From Mondain's Legacy: a weapon engraving tool engraved a weapon, or a tinker's statuette engraving tool a monster statuette (`serial`, `text`).",
+  'reward-addons.harvested':
+    "From Mondain's Legacy on: something was taken from a veteran's house add-on (`addon`, its `deed`, `what`; who): a tree's or plant's yield, a Gargish Totem of Essence's essence.",
+  'reward-addons.fired':
+    "From Mondain's Legacy on: a veteran's decorative cannon was fired (`addon`, the charges `left`; who).",
+  'reward-addons.recharged':
+    "From Mondain's Legacy on: a veteran's decorative cannon was given charges (`addon`, `charges`; who).",
+  'reward-addons.raised':
+    "From Mondain's Legacy on: an Ankh of Sacrifice brought a ghost back to life (`addon`; who).",
+  'reward-addons.charged':
+    "From Mondain's Legacy on: a crafting station took charges from a tool (`addon`, its `uses` now; who).",
+  'reward-addons.repaired':
+    "From Mondain's Legacy on: a repair bench mended an item (`addon`, `trade`, `item`, the `charges` left; who).",
+  'reward-addons.golem':
+    "From Mondain's Legacy on: a gadgetry table built a golem (`addon`, `golem`, its `str`; who).",
+  'reward-addons.recovered':
+    "From Mondain's Legacy on: a lighthouse recovered its owner's lost ship into their house (`owner`, `name`, `house`, `docked`, the docked ship).",
+  'enchanted-apple.eaten':
+    "From Mondain's Legacy: a player ate an enchanted apple, lifting their curses, or in High Seas failed to (`failed`).",
   'scripts.loaded': 'The scripts for creatures and items were read, at startup or again.',
   'script.error': 'A script failed to load, or threw while it was running.',
   'spawner.added': 'A spawner was placed.',
+  'world.spawns':
+    "The world's spawns were raised: the game's spawners (`points`, `spawners`, `skipped`, the kinds `unknown`) or the champion spawns (`champions`).",
   'spawner.changed':
     'A spawner was changed where it is (`id`, and as it is now: `kind`, `count`, `map`, `x`, `y`, `z`, `range`, `respawnSeconds`; as it was, `before`).',
   'spawner.removed': 'A spawner was removed.',
@@ -406,6 +442,8 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'harrower.risen':
     'All six champion skulls were placed in the star room, and the Harrower rose in a dungeon of Felucca.',
   'harrower.defeated': 'The Harrower was killed in its true form.',
+  'harrower.artifact':
+    "One of the Harrower's artifacts was given after its defeat (`to`, who; `artifact`).",
   'doom.artifact':
     "A player won one of the artifacts of the Doom Gauntlet (`artifact`); from Time of Legends one of its fifteen rewards, said as `reward` (an artifact's key, `a legacy doom artifact`, `a doom recipe scroll` or `a prized item`), with the thing's `serial` and `where` it went (pack, bank, ground).",
   'doom.blood':
@@ -660,6 +698,8 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
     'From High Seas on: a sea boss died (`boss`, where, how many `fighters` harmed it).',
   'sea-bosses.artifact':
     "From High Seas on: a sea boss's artifact or Corgul's handbook or sash was given (`boss`, `artifact`, to whom).",
+  'sea-bosses.scroll':
+    "From High Seas on: one of Corgul's soulbound gave its slayer (or their Justice protector) a scroll of transcendence (`facet`, `skill`, `value`, to whom).",
   'fishmongers.accepted':
     "From High Seas on: a fishmonger's order was accepted (`order`, `from` and `to` ports, its `lines`).",
   'fishmongers.completed':
@@ -829,6 +869,21 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
     "From Time of Legends on: Kotl City's circuit was done and the Time Room's door unsealed for five minutes (who).",
   'kotl-city.simulation':
     "From Time of Legends on: Kotl City's battle simulation began (`begun` true) or ended (`begun` false, at its `level`).",
+  'sorcerers-dungeon.artifact':
+    "From Time of Legends on: an Artifact of the Sorcerer's Dungeon was given (`serial`, `graphic`, `where` it went; who).",
+  'sorcerers-dungeon.turned-in':
+    "From Time of Legends on: Artifacts of the Sorcerer's Dungeon were handed in for points (`points`; who).",
+  'sorcerers-dungeon.reward':
+    "From Time of Legends on: one of the Treasures of the Sorcerer's Dungeon's rewards was given (`reward`, its `cost`; who).",
+  'sorcerers-dungeon.room':
+    "From Time of Legends on: a room of the Sorcerer's Dungeon woke (`index`, its `boss`).",
+  'sorcerers-dungeon.leader': "From Time of Legends on: a room's leader stood (`boss`, `serial`).",
+  'sorcerers-dungeon.leader-slain':
+    "From Time of Legends on: a room's leader was killed, and the `next` room's waits (`boss`, `next`).",
+  'sorcerers-dungeon.placed':
+    "From Time of Legends on: the Treasures of the Sorcerer's Dungeon were placed (`made`, `held`).",
+  'sorcerers-dungeon.removed':
+    "From Time of Legends on: the Treasures of the Sorcerer's Dungeon were taken away (`taken`).",
   'veterinarians.resurrected':
     "From Stygian Abyss on: a veterinarian raised a pet's ghost for its `fee` from the bank (`pet`, its name; who), or from Time of Legends a broken automaton for nothing.",
   'kotl-automatons.activated':
@@ -1036,6 +1091,52 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
     "From Endless Journey on: Going Gumshoe's people, headstones, trap doors and hidden caches were placed (`made`).",
   'going-gumshoe.removed':
     "From Endless Journey on: Going Gumshoe's things were taken away (`taken`).",
+  'account-vaults.placed':
+    'From Endless Journey on: the account vaults and their managers were placed (`placed`).',
+  'account-vaults.rented':
+    'From Endless Journey on: a vault was rented (`account`, `vault`, `location`, `index`, `paid`; who, or `by` staff).',
+  'account-vaults.deposited':
+    'From Endless Journey on: something was put in a vault (`vault`, `item`), or gold in its rent account (`vault`, `gold`, its `balance`; who).',
+  'account-vaults.withdrawn':
+    "From Endless Journey on: gold was taken from a vault's rent account (`vault`, `gold`, its `balance`; who).",
+  'account-vaults.charged':
+    "From Endless Journey on: a vault's rent was paid, from a vault token or its rent account (`account`, `vault`, `paid`, `balance`, `rentDue`).",
+  'account-vaults.past-due':
+    "From Endless Journey on: a vault's rent could not be paid; its contents are lost `until` then unless claimed (`account`, `vault`).",
+  'account-vaults.claimed':
+    'From Endless Journey on: a vault was emptied into a chest for its renter and freed (`account`, `vault`, `location`, `chest`; who).',
+  'account-vaults.auctioned':
+    "From Endless Journey on: an unpaid vault's contents went to the auction gazebo (`account`, `vault`, `location`, how many `items`, the `safe`, or null).",
+  'account-vaults.prize':
+    "From Endless Journey on: an auction's winner claimed a vault's contents (`safe`, `chest`; `stored` when put by for them; who).",
+  'account-vaults.lost':
+    "From Endless Journey on: an auctioned vault's contents went unclaimed and were lost (`safe` or `chest`, `why`).",
+  'account-vaults.token':
+    'From Endless Journey on: an account was given vault tokens (`account`, its `tokens`; who, or `by` staff).',
+  'account-vaults.freed':
+    "From Endless Journey on: staff freed a vault, what it held to the account's bank (`account`, `vault`, `by`).",
+  'anvil-of-artifacts.set':
+    "From Endless Journey on: a player set an Anvil of Artifacts' bonus resists for their next exceptional or runic armour (`anvil`, the `exceptional` and `runic` resists; who).",
+  'anvil-of-artifacts.used':
+    "From Endless Journey on: an Anvil of Artifacts' bonus went on a piece of armour made (`runic`; who).",
+  'transmogrification.done':
+    "From Endless Journey on: a Transmogrification Potion moved one item's properties to another (`slot`, `from`, `to`; who).",
+  'store-items.produced':
+    "From Endless Journey on: a stable or farm set's animal or pail gave its yield (`thing`, `what`: cow, chicken or milk; who).",
+  'store-items.capybara':
+    'From Endless Journey on: a capybara statuette was broken for a bonded capybara (`capybara`; who).',
+  'books-of-lore.given':
+    "From Endless Journey on: staff gave a player a story's pages of lore (`story`, `pages`) or a Book of Lore (`book`) (who).",
+  'books-of-lore.page':
+    'From Endless Journey on: a page of lore was put in a Book of Lore (`book`, `story`, `page`; who).',
+  'starter-pack.redeemed':
+    'From Endless Journey on: a player used a Deluxe Starter Pack and was given its atlases, spellbooks and tokens and 100,000 gold, all bound to their account (the character, `account`).',
+  'starter-pack.collection-points':
+    "From Endless Journey on: a player used the Deluxe Starter Pack's Community Collection token on a collection (the character, `collection`, `points`).",
+  'dish-best-served-cold.placed':
+    "From High Seas on: Salis the Ophidian Cook's spawners were put in the Lost Lands' temple (`spawners`).",
+  'dish-best-served-cold.removed':
+    "From High Seas on: Salis the Ophidian Cook's spawners were taken away, and her with them (`spawners`).",
   'hair.styled': 'A hair stylist gave a player a new style of hair or beard, paid from their bank.',
   'sphynx.fortune':
     "The Sphynx read a player's fortune: what it changes for a day (what) and by how much (value).",

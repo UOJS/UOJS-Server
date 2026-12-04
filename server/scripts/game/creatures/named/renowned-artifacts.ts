@@ -9,7 +9,8 @@ import type { Artifact } from '../_paragon-artifacts.ts';
  * made, as any artifact is (game/items/_artifacts.ts). What is made on a gargish thing is
  * for gargoyles only, as that thing is (game/people/race-equipment.ts).
  *
- * - The Acid Elemental's: the Breastplate of the Berserker.
+ * - The Acid Elemental's: the Breastplate of the Berserker (and the terathan
+ *   warrior costume).
  * - The Ancient Lich's: the Spined Bloodworm Bracers and the Defender of the
  *   Magus, a shield with one resonance of the five at ten and ten more
  *   resistance to one kind of harm, each drawn as it is made.
@@ -24,7 +25,7 @@ import type { Artifact } from '../_paragon-artifacts.ts';
  *   the Axe of Abandon and the Void Infused Kilt.
  *
  * The others they give are the bosses' (game/items/sa-artifacts.ts) and Blackthorn's.
- * The Acid Elemental's terathan warrior costume is not made here.
+ * The Acid Elemental's terathan warrior costume is game/items/halloween-costumes.ts's.
  */
 
 type Own = Omit<Artifact, 'key' | 'graphic' | 'hues' | 'cliloc'> & { hue?: number };

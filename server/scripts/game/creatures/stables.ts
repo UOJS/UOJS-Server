@@ -21,8 +21,9 @@ import {
  * summoned, nor a pack animal with something in its pack, nor one in a
  * fight. How many stalls one has is by the sum of Animal Taming, Animal
  * Lore and Veterinary (two, three from 160, four from 200, five from 240),
- * and one more for each ten points of each of them above ninety. From Time
- * of Legends two more: "All tamers, regardless of mastery selection, receive
+ * and one more for each ten points of each of them above ninety. From Stygian
+ * Abyss two more: "Added two new stable slots for those with the SA
+ * Entitlement" (Publish 60, 8 September 2009). From Time of Legends two more: "All tamers, regardless of mastery selection, receive
  * two additional stable slots" (Publish 90, 8 October 2015).
  *
  * "claim" brings every stabled pet back, as far as its master's hands
@@ -47,7 +48,7 @@ const HEARS = 12;
 const STABLE = 3006126; // the client's words: Stable
 const CLAIM_ALL = 3006127; // Claim All
 
-/** How many stalls someone may have, by their skills and the era (without Stygian Abyss's extra, which no note of its years gives). */
+/** How many stalls someone may have, by their skills and the era. */
 export function stallsFor(who: Being): number {
   const [taming, lore, vet] = [
     who.skill('Animal Taming'),
@@ -57,6 +58,7 @@ export function stallsFor(who: Being): number {
   const sum = taming + lore + vet;
   let most = sum >= 240 ? 5 : sum >= 200 ? 4 : sum >= 160 ? 3 : 2;
   for (const skill of [taming, lore, vet]) if (skill >= 100) most += Math.floor((skill - 90) / 10);
+  if (who.engine.era.atLeast('sa')) most += 2;
   if (who.engine.era.atLeast('tol')) most += 2;
   // And Animal Taming's mastery's Boarding, a stall a level (game/skills/masteries.ts).
   most +=

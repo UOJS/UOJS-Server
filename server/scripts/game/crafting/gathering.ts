@@ -19,6 +19,7 @@ import type { Quests } from '../quests/_quests.ts';
 import type { Specializations } from '../skills/specializations.ts';
 import { spendRecharging, spent } from '../features/new-haven/_rewards.ts';
 import type { EndlessAccounts } from '../social/endless-accounts.ts';
+import { SET_GEMS } from './_gem-jewels.ts';
 
 /**
  * Getting materials from the land: ore from a mountainside or a cave, wood
@@ -90,6 +91,11 @@ import type { EndlessAccounts } from '../social/endless-accounts.ts';
  *   kept with them. So set, and a grandmaster by their base skill, a dig that
  *   finds ore finds high quality granite instead fifteen times in a hundred:
  *   a piece of it, of the colour the ore would have been, from the same bank.
+ * - From Stygian Abyss, one who has read "Mining for Quality Gems" (the
+ *   smiths of Ter Mur sell it) sets their tools to ore and gems (the
+ *   client's "Set to Ore and Gems"); so set, and a grandmaster by their base
+ *   skill, a dig that finds ore finds one of the nine gems instead one time
+ *   in ten (1112233), from the same bank.
  * - From High Seas (Publish 68.3) a dig for ore in a dungeon, or from aboard
  *   a ship, may uncover a niter deposit in place of the ore, and a pick
  *   taken to a deposit mines it for saltpeter (game/world/cannons.ts).
@@ -231,6 +237,10 @@ const ROCK_HAMMER_STONE_CHANCE = 0.5;
 const [MINING_ORE, MINING_ORE_AND_STONE, SET_TO_ORE, SET_TO_ORE_AND_STONE] = [
   6178, 6179, 6176, 6177,
 ];
+/** From Stygian Abyss: "Mining : Ore and Gems" and "Set to Ore and Gems". */
+const [MINING_ORE_AND_GEMS, SET_TO_ORE_AND_GEMS] = [1112239, 1112237];
+/** The chance of a gem in place of ore, for one set to dig both. */
+const GEM_CHANCE = 0.1;
 
 /** A gargoyle's pickaxe and a prospector's tool, by kind; and by the name a smith's order gave one made as a plain tool. */
 export const GARGOYLES_PICKAXE = "gargoyle's pickaxe";
@@ -258,6 +268,10 @@ export interface Gathering {
   minesStone(by: Being): boolean;
   /** Sets someone's mining tools to ore alone, or to ore and stone, as a tool's menu does: false, and they are told why, if it cannot be or already is. */
   setMineStone(by: Being, stone: boolean): boolean;
+  /** Whether someone digs gems as well as ore, from Stygian Abyss: set to, and able to (the gem mining book read, a grandmaster by base skill). */
+  minesGems(by: Being): boolean;
+  /** Sets someone's mining tools to ore and gems, or back to ore alone: false, and they are told why, if it cannot be or already is. */
+  setMineGems(by: Being, gems: boolean): boolean;
   /** A mining tool's menu (game/economy/trade.ts asks). */
   thingMenu(
     viewer: Being,
@@ -554,6 +568,27 @@ export default system(
           khaldun()?.harvested(by, tool, what === 'wood' ? 'lumberjacking' : 'mining');
         // A harvest map spends a use on what it gave.
         if (forced) mapped(by, what, kind, at, true);
+        // From Stygian Abyss a gem, one dig in ten, for one set to dig gems too.
+        if (
+          what === 'ore' &&
+          !forced &&
+          minesGems(by) &&
+          !endless(by) &&
+          Math.random() < GEM_CHANCE
+        ) {
+          const [gem, graphic] = SET_GEMS[Math.floor(Math.random() * SET_GEMS.length)]!;
+          bank.left -= 1;
+          by.pack.add(graphic, 1, apart);
+          by.refreshStatus();
+          by.tellCliloc(1112233); // You carefully extract a glistening gem from the vein!
+          return void engine.announce('resource.gathered', {
+            ...engine.describe(by),
+            what: 'gem',
+            graphic,
+            amount: 1,
+            gem,
+          });
+        }
         // Granite, of the colour the ore would have been, for one set to dig stone too.
         if (
           what === 'ore' &&
@@ -773,15 +808,35 @@ export default system(
     function setMineStone(by: Being, stone: boolean): boolean {
       const set = by.saved['mineStone'] === true;
       if (!stone) {
-        if (!set) return (by.tellCliloc(1054021), false); // You are already set to mine only ore!
+        if (!set && by.saved['mineGems'] !== true) return (by.tellCliloc(1054021), false); // You are already set to mine only ore!
         by.save('mineStone', undefined);
+        by.save('mineGems', undefined);
         by.tellCliloc(1054020); // You are now set to mine only ore.
         return true;
       }
       if (set) return (by.tellCliloc(1054023), false); // You are already set to mine both ore and stone!
       if (!specializations()?.canUse(by, 'stoneMining')) return (by.tellCliloc(1054024), false); // You have not learned how to mine stone or you do not have enough skill!
       by.save('mineStone', true);
+      by.save('mineGems', undefined);
       by.tellCliloc(1054022); // You are now set to mine both ore and stone.
+      return true;
+    }
+
+    // ---- gems (Stygian Abyss) ---------------------------------------------------------
+
+    const minesGems = (by: Being): boolean =>
+      engine.era.atLeast('sa') &&
+      by.saved['mineGems'] === true &&
+      specializations()?.canUse(by, 'gemMining') === true;
+
+    function setMineGems(by: Being, gems: boolean): boolean {
+      if (!gems) return setMineStone(by, false);
+      if (by.saved['mineGems'] === true) return (by.tellCliloc(1112235), false); // You are already set to mine both ore and gems!
+      if (!engine.era.atLeast('sa') || !specializations()?.canUse(by, 'gemMining'))
+        return (by.tellCliloc(1112234), false); // You have not learned how to mine gems or you do not have enough skill!
+      by.save('mineGems', true);
+      by.save('mineStone', undefined);
+      by.tellCliloc(1112236); // You are now set to mine both ore and gems.
       return true;
     }
 
@@ -793,10 +848,13 @@ export default system(
       if (yieldOf(thing) !== 'ore' || !engine.era.atLeast('lbr') || !thing.holder?.is(viewer))
         return [];
       const stone = viewer.saved['mineStone'] === true;
+      const sa = engine.era.atLeast('sa');
+      const gems = sa && viewer.saved['mineGems'] === true;
       const able = specializations()?.canUse(viewer, 'stoneMining') === true;
+      const ableGems = specializations()?.canUse(viewer, 'gemMining') === true;
       return [
         {
-          cliloc: stone ? MINING_ORE_AND_STONE : MINING_ORE,
+          cliloc: gems ? MINING_ORE_AND_GEMS : stone ? MINING_ORE_AND_STONE : MINING_ORE,
           range: RANGE,
           enabled: false,
           run: () => undefined,
@@ -804,7 +862,7 @@ export default system(
         {
           cliloc: SET_TO_ORE,
           range: RANGE,
-          enabled: stone,
+          enabled: stone || gems,
           run: () => void setMineStone(viewer, false),
         },
         {
@@ -813,6 +871,17 @@ export default system(
           enabled: !stone && able,
           run: () => void setMineStone(viewer, true),
         },
+        // From Stygian Abyss, for one who has read "Mining for Quality Gems".
+        ...(sa
+          ? [
+              {
+                cliloc: SET_TO_ORE_AND_GEMS,
+                range: RANGE,
+                enabled: !gems && ableGems,
+                run: () => void setMineGems(viewer, true),
+              },
+            ]
+          : []),
       ];
     }
 
@@ -895,6 +964,8 @@ export default system(
       },
       minesStone,
       setMineStone,
+      minesGems,
+      setMineGems,
       thingMenu,
     } satisfies Gathering);
   },

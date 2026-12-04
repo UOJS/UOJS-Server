@@ -133,14 +133,26 @@ export const BATTLE = {
   cooldownMinutes: 5,
   /** The points that win it, the bar filled. */
   scoreToWin: 10_000,
-  /** A minute held alone, an altar claimed, a kill, a sigil handed in. */
-  occupy: 300,
+  /**
+   * A second held alone, an altar claimed, a kill, a sigil handed in. Publish 89 (February 2015):
+   * "match points for kills has been increased from 25 to 100 per kill ... occupation match points
+   * has been decreased from 50 to 20 per second of occupation". The altar's and the sigil's are
+   * the reference's, which no note gives.
+   */
+  occupy: 20,
   altar: 1_000,
-  kill: 600,
+  kill: 100,
   turnIn: 500,
   /** Silver for each, and for winning and disarming a trap; and fifty more for each guild or alliance against them. */
   silver: { altar: 100, turnIn: 100, kill: 50, win: 100, disarm: 50 },
   perOpponent: 50,
+  /**
+   * Publish 87's first update (23 October 2014): "silver points awarded for kills, altar claims,
+   * and sigil returns has been increased by a factor of 5 for individuals and their guild mates,
+   * and a factor of 2 for non-guild mates" (an allied guild's members on the side).
+   */
+  guildFactor: 5,
+  allyFactor: 2,
   /** Publish 86: "a 5 minute timeout between a players death and your guild getting points for it". */
   killCooldownMinutes: 5,
   /** The first altar is lit a minute in, the next two minutes after one is claimed; the sigil comes one to three minutes in, and a minute after it is handed in. */

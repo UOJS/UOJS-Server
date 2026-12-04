@@ -1,13 +1,23 @@
-import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
+import { creature, castsSpells, lootPack, type Creature } from '@uojs/server/scripting';
 
 /**
  * A shadow knight. Goes for people on sight, casts spells.
  * No poison up to lethal harms it.
  * From Mondain's Legacy on it attacks young players as it does anyone else.
- * It came with Age of Shadows, and is in no era before it.
+ * It came with Age of Shadows, and is in no era before it. From Time of Legends
+ * (Publish 96, the Doom update: "updated AIs, stats, and skills") it knows
+ * Necromancy and Spirit Speak, 110 of each, and casts as a necromage does
+ * (castsSpells); before, a mage's spells alone.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
+/** From Time of Legends, its Necromancy: one made then, or one of before brought back in a world come to it. */
+function necromage(self: Creature): void {
+  if (!self.engine.era.atLeast('tol') || self.skill('Necromancy') > 0) return;
+  self.setSkill('Necromancy', 110);
+  self.setSkill('Spirit Speak', 110);
+}
+
 export default creature('shadow knight', {
   name: 'a shadow knight',
   since: 'aos',
@@ -44,4 +54,6 @@ export default creature('shadow knight', {
   abilities: [castsSpells()],
   loot: [...lootPack('ultra rich', 2)],
   sounds: { idle: 0x2ce, attack: 0x2c8, hurt: 0x2d1, death: 0x2c1 },
+  onSpawn: necromage,
+  onRestore: necromage,
 });

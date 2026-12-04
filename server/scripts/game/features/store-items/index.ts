@@ -71,9 +71,11 @@ import { warningSheet } from '../peerless/items-drops.ts';
  *   any other, a solid one (game/items/ethereal-mounts.ts): made by the name
  *   "ethereal charger of the fallen".
  *
- * Not here: the Deluxe Starter Pack (no list of what it held is known), the
- * Mystical Polymorph Totem (it takes a costume, and this server has none)
- * the Cu Sidhe costumes (no source), and the Lasher (1157214), whose
+ * The **Mystical Polymorph Totem** (Publish 103) is polymorph-totem.ts's.
+ *
+ * The **Deluxe Starter Pack** (Publish 99) is starter-pack.ts's.
+ *
+ * Not here: the Cu Sidhe costumes (no source), and the Lasher (1157214), whose
  * statue becomes a living mount, as the capybara's does, and no ethereal.
  *
  * Offered as "store-items".

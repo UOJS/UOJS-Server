@@ -1,7 +1,8 @@
 import { creature, castsSpells, lootPack } from '@uojs/server/scripting';
 
 /**
- * Anshu. Goes for people on sight, casts spells, sends back what is summoned against it.
+ * Anshu. Goes for people on sight, casts spells (as a necromage: Necromancy and Magery), sends back what is
+ * summoned against it.
  * No poison up to lethal harms it.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
@@ -25,6 +26,8 @@ export default creature('the master instructor', {
     Poisoning: 100.6,
     'Resisting Spells': 187.6,
     'Detecting Hidden': 100,
+    Necromancy: 120,
+    'Spirit Speak': 120,
   },
   armor: 60,
   resists: {

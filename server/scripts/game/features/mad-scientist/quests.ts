@@ -9,7 +9,8 @@ import { look } from '../../people/_giver.ts';
  * and I might share my secrets with you." Accepted, it gives a clockwork
  * mechanism, worked at his workshop's tables against the clock
  * (features/mad-scientist/index.ts); the completed clockwork assembly it becomes,
- * marked as the quest's and shown to him, earns his Mechanical Life Manual.
+ * marked as the quest's and shown to him, earns his Mechanical Life Manual
+ * and his dirty gear.
  * Resigned, the mechanism is taken away.
  *
  * He wanders a few paces about his workshop (Publish 61: "Suteks have a
@@ -30,7 +31,10 @@ mlQuest({
   objectives: [
     obtain('completed clockwork assembly', 'Completed Clockwork Assembly', 1, { image: 0x1eae }),
   ],
-  rewards: [{ item: 'mechanical life manual', name: 1112874 }], // Mechanical Life Manual
+  rewards: [
+    { item: 'mechanical life manual', name: 1112874 }, // Mechanical Life Manual
+    { item: 'suteks dirty gear', name: 1115722 }, // Sutek's Dirty Gear
+  ],
   onAccept(who) {
     who.give('clockwork mechanism', 1);
   },

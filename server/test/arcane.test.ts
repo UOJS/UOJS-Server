@@ -334,6 +334,7 @@ describe('arcane gems', () => {
     assert.deepEqual(thing.arms, {
       armour: 13,
       resists: { physical: 2, fire: 4, cold: 3, poison: 3, energy: 3 },
+      meditation: 0,
     });
     assert.ok(s.scripts.being(who).putOn(thing, 7));
     assert.equal(s.scripts.being(who).meditationHindered, false);

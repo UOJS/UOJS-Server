@@ -87,9 +87,9 @@ describe("Mondain's Legacy's item sets", () => {
         for (const [kind, value] of Object.entries(piece.baseResists ?? {}))
           assert.equal(made.arms?.resists?.[kind as 'fire'], value, `${piece.key} ${kind}`);
       }
-    // Fifty-six pieces of Mondain's Legacy's, the Cloak of Humility (its quest's) among them; fifty-five of Clean Up Britannia's; Time of Legends' thirteen of Aloron's and Darden's (tol-eodon.test.ts).
+    // Fifty-six pieces of Mondain's Legacy's, the Cloak of Humility (its quest's) among them; fifty-five of Clean Up Britannia's; Time of Legends' thirteen of Aloron's and Darden's (tol-eodon.test.ts); Endless Journey's ten of the Journeyman's Armor (leftout-housing-accounts-starter-pack.test.ts).
     assert.equal(ml.flatMap((one) => one.pieces).length, 56);
-    assert.equal(SET_OF_PIECE.size, 56 + 55 + 13);
+    assert.equal(SET_OF_PIECE.size, 56 + 55 + 13 + 10);
     assert.equal(SET_OF_PIECE.get('cloak of humility')?.set.key, 'virtue');
   });
 

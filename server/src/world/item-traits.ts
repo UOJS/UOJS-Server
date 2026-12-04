@@ -1,6 +1,7 @@
 import { ProtocolChange, supports, type ClientVersion } from '@uojs/protocol';
 import { Layer } from './item.ts';
 import type { TileData } from './tile-data.ts';
+import { atLeast, type EraKey } from './eras.ts';
 
 /** What an item of a given graphic can do. */
 export interface ItemTraits {
@@ -95,7 +96,8 @@ const GALLEON_HOLDS: ReadonlySet<number> = new Set([
 /**
  * High Seas' Clean Up Britannia rewards that hold things (the scripts'
  * game/features/cleanup-britannia/index.ts): the chest of drawers and the footed one, the
- * mailbox each way and full or empty, and the cleanup trash barrel.
+ * mailbox each way and full or empty, the cleanup trash barrel, and the 16th
+ * anniversary's enormous Venus flytrap (game/features/anniversary-gifts/), a trash can.
  * Containers whatever the client data says of them.
  */
 /**
@@ -124,6 +126,9 @@ const CLEANUP_CONTAINERS: Readonly<Record<number, number>> = {
   0x4143: 0x11a,
   0x4144: 0x11a,
   0x0fae: 0x3e,
+  // The 16th anniversary's enormous Venus flytrap, each way (Publish 83), a trash can of Clean Up Britannia's: a corpse's window.
+  0x9967: 0x09,
+  0x9968: 0x09,
 };
 
 /**
@@ -184,8 +189,39 @@ export const isBones = (itemId: number): boolean => itemId >= 0x0eca && itemId <
 
 const NOTHING: ItemTraits = { layer: 0, container: false, stackable: false };
 
-/** Traits from the client's tiledata when it is loaded, otherwise from the built-in list. */
-export function itemTraits(tileData: TileData | undefined, itemId: number): ItemTraits {
+/**
+ * Graphics the client's data marks as piling up that piled up only from High
+ * Seas' Publish 80 (12 December 2012): "Fruit Bowls, Barrel Staves, Barrel
+ * Lids, Gingerbread Cookies, and Runed Switches are now stackable". Before,
+ * each is a thing of its own.
+ */
+export const STACKABLE_FROM_PUBLISH_80: ReadonlySet<number> = new Set([
+  0x2d4f, // fruit bowl
+  0x1eb1, // barrel staves
+  0x1db8, // barrel lid
+  0x2be1, // gingerbread cookie
+  0x2be2,
+  0x2f61, // runed switch
+]);
+
+/** Traits from the client's tiledata when it is loaded, otherwise from the built-in list; with the era, as they were in it. */
+export function itemTraits(
+  tileData: TileData | undefined,
+  itemId: number,
+  era?: EraKey,
+): ItemTraits {
+  const traits = tileTraits(tileData, itemId);
+  if (
+    traits.stackable &&
+    era !== undefined &&
+    !atLeast(era, 'hs') &&
+    STACKABLE_FROM_PUBLISH_80.has(itemId)
+  )
+    return { ...traits, stackable: false };
+  return traits;
+}
+
+function tileTraits(tileData: TileData | undefined, itemId: number): ItemTraits {
   if (
     itemId === ItemId.corpse ||
     itemId === BANK_BOX ||

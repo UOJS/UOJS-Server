@@ -34,7 +34,7 @@ export default creature('acid elemental renowned', {
   damageTypes: { physical: 25, poison: 50, energy: 25 },
   aggroRange: 18,
   // Its artifacts: its own, and those it shares with others.
-  ...renowned(['breastplate of the berserker'], ['mystics garb']),
+  ...renowned(['breastplate of the berserker', 'terathan warrior costume'], ['mystics garb']),
   bleedImmune: true,
   poisonImmune: 4,
   sound: 278,

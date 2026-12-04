@@ -114,6 +114,11 @@ export const BUFF_ICONS = {
   'dual wield': { icon: 0x429, title: 1151294, secondary: 1151293 },
   /** Block: defence chance more, spell harm and blows less, and the blocker's own hit chance and harm less. */
   block: { icon: 0x42a, title: 1151291, secondary: 1151292 },
+  // High Seas' Publish 71: the icons on a bard of the songs they sing on a foe (skills/masteries.ts).
+  /** Despair, on the bard: the foe's strength less, and the harm each tick. */
+  'despair caster': { icon: 0x42c, title: 1115741, secondary: 1115743 },
+  /** Tribulation, on the bard: the foe, the harm of a burst, and its chance. */
+  'tribulation caster': { icon: 0x433, title: 1115740, secondary: 1151388 },
   /** A Force Arrow's daze, on the one struck: how much less they defend. */
   'force arrow': { icon: 0x434, title: 1151285, secondary: 1151286 },
   /** A Feint, on the one feinting: against whom, and how much less of their harm. */
@@ -124,6 +129,8 @@ export const BUFF_ICONS = {
   'orange petals': { icon: 0x44a, title: 1153785, secondary: 1153814 },
   /** Armour pierced: how much more harm it lets through. */
   'armor pierce': { icon: 0x461, title: 1028860, secondary: 1154367 },
+  /** Slowed to a walk by a Frenzied Whirlwind (High Seas' Publish 81, beside the pierced armour's): "You suddenly find yourself unable to run." */
+  slowed: { icon: 0x462, title: 1153804, secondary: 1152144 },
   // Time of Legends' (Publish 90): the Humility Hunt's lowered resistances, a Spirituality shield, and a pet embraced with Humility.
   'humility hunt': { icon: 0x467, title: 1025327, secondary: 1155806 },
   spirituality: { icon: 0x468, title: 1155824, secondary: 1155825 },
@@ -174,6 +181,8 @@ export const BUFF_ICONS = {
   'fists of fury': { icon: 0x491, title: 1155930, secondary: 1156256 },
   /** Endless Journey's (Publish 101): what of someone's is Caddellite infused, the weapon or spellbook in hand and the pet fed a treat (game/features/treasures-of-khaldun/index.ts). */
   'caddellite infused': { icon: 1186, title: 1158662, secondary: 1158677 },
+  /** Endless Journey's (Publish 103): in the shape of a Mystical Polymorph Totem's costume, "You have been transformed into a ~1_NAME~." (game/features/store-items/polymorph-totem.ts). */
+  'mystical polymorph totem': { icon: 1188, title: 1158780, secondary: 1158017 },
 } as const satisfies Record<string, BuffIconKind>;
 
 export type BuffKind = keyof typeof BUFF_ICONS;

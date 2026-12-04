@@ -170,18 +170,26 @@ import type { Barding } from './barding.ts';
  *   login if a player does not have the correct skill"), so a skill
  *   soulstoned away takes them with it; and a soulstone is not used on an
  *   active mastery (game/features/veteran-rewards/reward-items.ts).
+ * - From High Seas' Publish 71 (21 July 2011) the bard has an icon of the
+ *   Tribulation or Despair they sing on a foe, as the foe has (0x433, 0x42C):
+ *   Despair's with the foe's, Tribulation's with the foe's name, the harm of
+ *   a burst and its chance.
  *
  * Staff put a character on a mastery, or give one at a level, from the panel
  * (POST /api/characters/mastery); `mastery.chosen` tells of it, and
  * `mastery.primer` of a primer read.
  *
- * Left out: the icons on a bard of their foe's Tribulation and Despair, whose numbers (0x42C, 0x433) are of
- * after High Seas'; Despair's choice of its harm from the book (of the
- * later game); the Ethereal Burst icon, whose words no source gives; and a
+ * Left out: Despair's choice of its harm from the book (High Seas' Publish 73
+ * gives no list of the kinds); the Ethereal Burst icon, whose words no source gives; and a
  * peerless boss's primer, which emulators give and no publish names.
  */
 
 const PARTY_RANGE = 12;
+/** The icon on a bard of a song they sing on a foe, from High Seas' Publish 71. */
+const CASTER_ICONS: Partial<Record<BuffKind, BuffKind>> = {
+  tribulation: 'tribulation caster',
+  despair: 'despair caster',
+};
 const TICK = 2;
 /** More harm than this at once ends a bard's songs. */
 const DISRUPT = 45;
@@ -888,6 +896,8 @@ export default system(
       if (song.ability.party) settleParty();
       else {
         const target = song.target !== undefined ? shard.being(song.target) : undefined;
+        const casterIcon = CASTER_ICONS[song.ability.icon];
+        if (caster && casterIcon) icons()?.hide(caster, casterIcon);
         if (target) {
           delete target.data[laidKey(song.ability)];
           icons()?.hide(target, song.ability.icon);
@@ -958,6 +968,15 @@ export default system(
         target.data[laidKey(ability)] = ability.laid(numbers);
         icons()?.show(target, ability.icon, { args: ability.args(numbers) });
         if (ability.icon === 'despair') refreshBody(target);
+        // From High Seas' Publish 71 the bard has an icon of it too.
+        const casterIcon = CASTER_ICONS[ability.icon];
+        if (casterIcon && engine.era.atLeast('hs'))
+          icons()?.show(caster, casterIcon, {
+            args:
+              casterIcon === 'despair caster'
+                ? ability.args(numbers)
+                : [target.name, numbers['factor'] ?? 0, numbers['chance'] ?? 0],
+          });
       }
       engine.announce('mastery.song', {
         ...engine.describe(caster),

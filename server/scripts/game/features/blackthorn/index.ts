@@ -253,6 +253,8 @@ export interface BlackthornDungeon {
   showRewards(agent: Being, by: Being): void;
   turnIn(agent: Being, by: Being): void;
   claim(by: Being, kind: string): number | undefined;
+  /** Gives someone so many of the Agents of the Crown's points (a Dungeon Point Award Token's): their total now. */
+  addPoints(who: Being, amount: number): number;
   useShieldDeed(deed: Thing, by: Being): void;
   chopped(by: Being, piece: Thing): void;
   menu(viewer: Being, target: Being): { cliloc: number; range: number; run: () => void }[];
@@ -1188,6 +1190,11 @@ export default system(
 
     provide('blackthorn-dungeon', {
       travelForbidden,
+      addPoints: (who: Being, amount: number): number => {
+        const total = Math.max(0, (kept(who.saved).points ?? 0) + Math.trunc(amount));
+        keep(who, { points: total });
+        return total;
+      },
       giveMinax,
       isMinax,
       showRewards,

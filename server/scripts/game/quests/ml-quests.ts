@@ -1332,7 +1332,7 @@ export default system(
         objectives: freshObjectives(def),
       };
       if (!state.item) delete state.item;
-      who.sound(ACCEPT_SOUND);
+      who.sound(def.acceptSound ?? ACCEPT_SOUND);
       who.tellCliloc(1049019); // You have accepted the Quest.
       writeHeld(who, (list) => void list.push(state));
       // Where a chain stands: at this quest, had from this giver.

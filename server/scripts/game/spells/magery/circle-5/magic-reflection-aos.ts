@@ -6,10 +6,11 @@ import { buffIcons } from '../../../combat/_buff-icons.ts';
  * On until it is cast again, it lowers physical resistance by twenty-five
  * (less a twentieth of Inscription) and raises the four elemental ones by ten.
  *
- * From Time of Legends' Publish 97 it turns spells back again, from a pool
- * that each spell turned back wears down, and takes twenty from physical
- * resistance, not twenty-five: the pool, and what casting it again does, are
- * magic's (game/magic/magic.ts, `poolReflection`).
+ * From High Seas' Publish 69 (16 December 2010) it turns spells back again,
+ * from a pool that each spell turned back wears down, and takes twenty from
+ * physical resistance, not twenty-five, and five from its most: the pool, and
+ * what casting it again does, are magic's (game/magic/magic.ts,
+ * `poolReflection`).
  */
 export default spell('Magic Reflection', {
   book: 36,
@@ -19,7 +20,7 @@ export default spell('Magic Reflection', {
   gesture: 242,
   since: 'aos',
   cast: (caster, _target, magic) => {
-    if (caster.engine.era.atLeast('tol')) {
+    if (caster.engine.era.atLeast('hs')) {
       const later = caster.engine.service<{ poolReflection(caster: Being): void }>('magic');
       if (later) return later.poolReflection(caster);
     }

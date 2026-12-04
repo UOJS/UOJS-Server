@@ -1611,6 +1611,9 @@ previews(
   },
 );
 
+/** The systems told when a thing is locked down or let go (`lockChanged`). */
+const LOCK_WATCHERS = ['cleanup-britannia'];
+
 export default system(
   'houses',
   ({
@@ -2084,7 +2087,15 @@ export default system(
     // ---- doors ----------------------------------------------------------------
 
     function doorProblem(door: Thing, by: Being): string | number | undefined {
-      const owned = engine.houseOf(door);
+      // A door of the house's own, or a crafted one locked down in it (crafted-doors.ts).
+      const owned =
+        engine.houseOf(door) ??
+        (door.data['houseOnly'] === true &&
+        door.data['lockedDown'] !== undefined &&
+        door.spot &&
+        door.map !== undefined
+          ? engine.houseAt({ map: door.map, ...door.spot })
+          : undefined);
       const found = houseOf(owned?.serial);
       if (!found) return undefined;
       const { house, data } = found;
@@ -2405,6 +2416,8 @@ export default system(
       // Its add-ons are left as their deeds, where they stood (addons.ts).
       use<{ houseFalling(house: number): void }>('addons')?.houseFalling(houseSerial);
       use<{ houseFalling(house: number): void }>('house-design')?.houseFalling(houseSerial);
+      // Its mannequins are left as their deeds, what they wore at their feet (game/features/mannequins/index.ts).
+      use<{ houseFalling(house: number): void }>('mannequins')?.houseFalling(houseSerial);
       const data = dataOf(houseSerial);
       // Its moving crate is left where it is, for anyone, as everything else is.
       const crate = data?.crate !== undefined ? shard.thing(data.crate) : undefined;
@@ -2418,7 +2431,7 @@ export default system(
           const thing = shard.thing(Number(serial));
           if (!thing?.exists) continue;
           thing.setFixed(false);
-          thing.set('lockedDown', undefined);
+          markLocked(thing, undefined);
           thing.set('secure', undefined);
         }
         // A strongbox goes, and what its co-owner kept in it is left where it stood; the trash barrel goes with its trash.
@@ -3241,7 +3254,7 @@ export default system(
         const free = (one: Thing): void => {
           delete lockdowns[String(one.serial)];
           delete secures[String(one.serial)];
-          one.set('lockedDown', undefined);
+          markLocked(one, undefined);
           one.set('secure', undefined);
           for (const inner of one.contents()) free(inner);
         };
@@ -3565,7 +3578,7 @@ export default system(
       // What is locked down inside a locked-down container is let go with it.
       const free = (thing: Thing): void => {
         thing.setFixed(false);
-        thing.set('lockedDown', undefined);
+        markLocked(thing, undefined);
         thing.set('secure', undefined);
         for (const inner of thing.contents())
           if (inner.data['lockedDown'] !== undefined) free(inner);
@@ -3696,6 +3709,22 @@ export default system(
       return undefined;
     };
 
+    /**
+     * Marks a thing locked down by someone, or no longer: the one place it is
+     * written. A system that shows something of a thing's being locked down is
+     * told (the Clean Up beehive's bees, game/features/cleanup-britannia/index.ts).
+     */
+    function markLocked(thing: Thing, by: number | undefined): void {
+      const was = thing.data['lockedDown'] !== undefined;
+      thing.set('lockedDown', by);
+      if (was !== (by !== undefined))
+        for (const name of LOCK_WATCHERS)
+          use<{ lockChanged?(thing: Thing, locked: boolean): void }>(name)?.lockChanged?.(
+            thing,
+            by !== undefined,
+          );
+    }
+
     /** Whether a thing is a piece of an add-on (addons.ts), which stays fixed in place whatever is done with it. */
     const isAddonPiece = (thing: Thing): boolean => thing.data['addon'] !== undefined;
     /** How many things a container holds, however deep. */
@@ -3734,7 +3763,7 @@ export default system(
           const lock = (one: Thing): void => {
             lockdowns[String(one.serial)] = by.serial;
             one.setFixed(true);
-            one.set('lockedDown', by.serial);
+            markLocked(one, by.serial);
             for (const inner of one.contents()) lock(inner);
           };
           lock(thing);
@@ -3778,7 +3807,7 @@ export default system(
           const free = (one: Thing): void => {
             delete lockdowns[String(one.serial)];
             one.setFixed(false);
-            one.set('lockedDown', undefined);
+            markLocked(one, undefined);
             for (const inner of one.contents()) free(inner);
           };
           free(thing);
@@ -4011,7 +4040,7 @@ export default system(
       const lock = (one: Thing): void => {
         lockdowns[String(one.serial)] = by.serial;
         one.setFixed(true);
-        one.set('lockedDown', by.serial);
+        markLocked(one, by.serial);
         for (const inner of one.contents()) lock(inner);
       };
       lock(thing);
@@ -4416,6 +4445,8 @@ export default system(
       'mahjong game': 'co-owner',
       // A book to write in, its owner's alone at first (game/items/books.ts).
       book: 'owner',
+      // The jewelry box, its co-owners' at first (game/features/holiday-gifts/index.ts).
+      'jewelry box': 'co-owner',
     };
     /** A thing's Set Access at first, if it has one: by its kind, and any book its owner's alone. */
     const accessAtFirst = (thing: Thing): SecureLevel | undefined =>
@@ -4481,7 +4512,7 @@ export default system(
               delete lockdowns[String(one.serial)];
               delete secures[String(one.serial)];
               one.setFixed(false);
-              one.set('lockedDown', undefined);
+              markLocked(one, undefined);
               one.set('secure', undefined);
               for (const inner of one.contents()) free(inner);
             };
@@ -4597,7 +4628,7 @@ export default system(
         if (house !== undefined) letGo(house, thing);
         else {
           thing.setFixed(false);
-          thing.set('lockedDown', undefined);
+          markLocked(thing, undefined);
           thing.set('secure', undefined);
         }
         return true;

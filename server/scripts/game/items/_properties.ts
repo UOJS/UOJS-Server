@@ -358,7 +358,7 @@ export const PROPERTIES: readonly PropertyInfo[] = [
       'Increased Karma Loss',
       1075210,
       100,
-      "From Mondain's Legacy on: per cent more karma lost whenever karma is lost (the Ossian Grimoire's 5).",
+      "From Mondain's Legacy on: per cent more karma lost for casting a Necromancy spell (the Ossian Grimoire's and the Cast-Off Zombie Skin's 5).",
     ),
   ),
   // Stygian Abyss's (sa-properties.ts): a weapon's,

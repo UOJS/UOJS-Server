@@ -2543,7 +2543,8 @@ export default system(
     // sabre-toothed tiger's Slashing, the triceratops's Piercing, the ossein ram's Battle Defense), with
     // their moves; and the rare hues of the nightmare and the giant toad (Publish 97: "Rare Hues ...
     // can now spawn in rare hues"): a nightmare one time in twenty,
-    // a giant toad one time in five, of two.
+    // a giant toad one time in five, of two; and the publish's other three, a snow leopard and a
+    // white wyrm one time in twenty (1150 or 1154), a frost spider one time in five (1154 or 2729).
     /** A wild one of those kinds fights with its kind's mastery, and has its moves. */
     function giveWildMastery(creature: Creature): void {
       const own = NATURAL[keyOf(creature.kind)];
@@ -2568,6 +2569,10 @@ export default system(
       if (kind === 'nightmare' && Math.random() < 0.05) creature.setHue(1910);
       if (kind === 'gianttoad' && Math.random() < 0.2)
         creature.setHue(Math.random() < 0.5 ? 191 : 1166);
+      if ((kind === 'snowleopard' || kind === 'whitewyrm') && Math.random() < 0.05)
+        creature.setHue(Math.random() < 0.5 ? 1150 : 1154);
+      if (kind === 'frostspider' && Math.random() < 0.2)
+        creature.setHue(Math.random() < 0.5 ? 1154 : 2729);
     });
 
     // ---- as the world comes up, and as pets come back ------------------------------------------

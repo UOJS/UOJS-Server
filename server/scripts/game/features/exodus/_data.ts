@@ -1,5 +1,5 @@
 /**
- * High Seas' Exodus Encounter (Publish 79, 27 November 2012): its places,
+ * High Seas' Exodus Encounter (Publish 79, 19 November 2012): its places,
  * its keys, its artifacts and the Nexus's puzzle, as numbers and tables for
  * game/features/exodus/index.ts and game/features/exodus/items.ts.
  *

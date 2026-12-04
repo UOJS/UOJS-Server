@@ -439,7 +439,7 @@ export default system(
         wards.push({
           name,
           take: () => {
-            // Magic Reflection's pool, from Time of Legends, goes with it (magic.ts).
+            // Magic Reflection's pool, from High Seas, goes with it (magic.ts).
             if (source === 'magic reflection')
               use<{ endPool(who: Being): void }>('magic')?.endPool(target);
             target.setResistMod(source, undefined);
@@ -1129,6 +1129,10 @@ export default system(
       stoneUsed,
       cleansingWinds,
       liftCurses: (who: Being) => liftCurses(who),
+      // Cleansing Winds' lifting of every curse, for an enchanted apple from Time of Legends: how heavy they were.
+      cleanse: (who: Being) => liftCurses(who, true),
+      // The art's curses on someone (Sleep, Spell Plague), for an enchanted apple's chance of failing.
+      curses: (who: Being) => Number(asleep.has(who.serial)) + Number(plagues.has(who.serial)),
       summonProblem,
       animatedWeapon,
       risingColossus,

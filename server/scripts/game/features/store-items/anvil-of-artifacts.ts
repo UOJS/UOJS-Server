@@ -8,7 +8,7 @@ import type { Houses } from '../../housing/houses.ts';
  * from staff): "allows a player to set the value of all exceptional resist
  * bonuses provided when crafting an exceptional piece of armor" (1159466).
  *
- * - Its deed (anvil of artifacts, eighteen uses, 1060584) asks which way
+ * - Its deed (anvil of artifacts, fifteen uses, 1060584) asks which way
  *   (1076170: South 1159443, East 1159444) and is placed as an add-on in a
  *   house its user owns or co-owns; chopped by the owner or its placer it
  *   is its deed again, with the uses left.
@@ -46,7 +46,7 @@ export interface AnvilOfArtifacts {
 }
 
 const KINDS = ['physical', 'fire', 'cold', 'poison', 'energy'] as const;
-const USES = 18;
+const USES = 15; // Publish 108: "15 charges"
 const REFUND_RANGE = 5;
 const WINDOW = windowKind(0x7e80, import.meta.url, 'the Anvil of Artifacts'),
   FACING = windowKind(0x7e81, import.meta.url, "the Anvil of Artifacts' facing");

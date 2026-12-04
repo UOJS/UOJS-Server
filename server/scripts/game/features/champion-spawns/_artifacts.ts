@@ -290,13 +290,12 @@ const bansheesCall: Artifact = {
   damageKinds: { cold: 100 },
   durability: 255,
 };
-// Its 5% Increased Karma Loss is not a property here, and is left out.
 const castOffZombieSkin: Artifact = {
   key: 'cast off zombie skin',
   cliloc: 1113538,
   graphic: 770, // gargish leather arms
   hues: [1893],
-  properties: { lowerManaCost: 5, lowerReagentCost: 8 },
+  properties: { lowerManaCost: 5, lowerReagentCost: 8, increasedKarmaLoss: 5 },
   baseResists: { physical: 13, fire: -2, cold: 17, poison: 18, energy: 6 },
   skillBonuses: { Necromancy: 5, 'Spirit Speak': 5 },
   durability: 255,

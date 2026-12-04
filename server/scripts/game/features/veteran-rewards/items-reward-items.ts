@@ -1,5 +1,6 @@
 import { item, type Being, type EraKey, type ItemScript, type Thing } from '@uojs/server/scripting';
 import type { Mounts } from '../../creatures/mounts.ts';
+import { mountHueLine } from '../../items/ethereal-mounts.ts';
 import type { VeteranRewardItems } from './reward-items.ts';
 
 /**
@@ -21,7 +22,9 @@ import type { VeteranRewardItems } from './reward-items.ts';
  * - from Endless Journey: the embroidery tool, a fourth year's (Publish 104); the spellbook and
  *   runebook straps, third years' (Publish 110), dyeable (a dye tub's colour, as the publish says).
  *
- * And the bracelet of binding the greater one binds with, of every era. Each is blessed but the
+ * And the bracelet of binding the greater one binds with, of every era; and the statuette
+ * engraving tool, no reward but sold by tinkers from Mondain's Legacy (Publish 53), which engraves
+ * as the weapon engraving tool does. Each is blessed but the
  * plain bracelet and the pouch.
  */
 
@@ -131,6 +134,16 @@ const engraving = named('weapon engraving tool', 0x32f8, 1076158, 'ml', {
   tooltip: (tool) => [{ cliloc: 1060584, args: String(Number(tool.data['uses'] ?? 0)) }], // uses remaining: ~1_val~
 });
 
+/** Sold by tinkers from Mondain's Legacy (Publish 53): engraves a monster statuette, ten uses. */
+const statuetteEngraving = named('statuette engraving tool', 0x12b3, 1080201, 'ml', {
+  onCreate: (tool) => {
+    tool.set('uses', 10);
+    tool.set('weight', 1);
+  },
+  onUse: (tool, by) => service(tool)?.useEngravingTool(tool, by),
+  tooltip: (tool) => [{ cliloc: 1060584, args: String(Number(tool.data['uses'] ?? 0)) }], // uses remaining: ~1_val~
+});
+
 const retouching = named('ethereal retouching tool', 0x42c6, 1113814, 'sa', {
   onUse: (tool, by) => service(tool)?.useRetouchingTool(tool, by),
 });
@@ -166,6 +179,8 @@ const polarBear = named('rideable polar bear', 0x20e1, 1076159, 'ml', {
   onUse(statuette, by: Being) {
     by.engine.service<Mounts>('mounts')?.summonEthereal(by, statuette, POLAR_BEAR_MOUNTED, 0x4001);
   },
+  // "Mount Hue" from High Seas, as every ethereal's (game/items/ethereal-mounts.ts).
+  tooltip: mountHueLine,
 });
 
 const coral = named('coral the owl', 0x9a9b, 1123603, 'tol');
@@ -199,6 +214,7 @@ export default [
   ...bracelets,
   ...statues,
   engraving,
+  statuetteEngraving,
   retouching,
   ...banners,
   pouch,

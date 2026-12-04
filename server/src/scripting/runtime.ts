@@ -837,7 +837,7 @@ export function canvasLayout(
         x,
         y,
         whole(part.width),
-        20,
+        part.height !== undefined ? whole(part.height) : 20,
         entries.length,
         part.value ?? '',
         whole(part.hue ?? 0),
@@ -6800,7 +6800,7 @@ export class ScriptSystem {
         const own = item.data?.props?.['resists'] as
           Partial<Record<keyof typeof resists, number>> | undefined;
         for (const kind of RESIST_KINDS) resists[kind] = (given?.[kind] ?? 0) + (own?.[kind] ?? 0);
-        return { armour, resists };
+        return { armour, resists, meditation: world.content.meditation.get(item.itemId) ?? 1 };
       },
       get container() {
         const item = itemBehind(this);

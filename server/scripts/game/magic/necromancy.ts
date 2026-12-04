@@ -394,6 +394,18 @@ export default system(
     const bleedImmune = (who: Being): boolean =>
       formOf(who) === 'lich form' || formOf(who) === 'wraith form';
 
+    /** How many of a necromancer's curses are on someone: Evil Omen, Strangle, Corpse Skin, a Blood Oath they are bound by, Mind Rot (an enchanted apple's chance of failing asks). */
+    function curses(target: Being): number {
+      const t = now();
+      return [
+        (omens.get(target.serial)?.until ?? 0) > t,
+        strangled.has(target.serial),
+        (corpseSkin.get(target.serial) ?? 0) > t,
+        [...oaths.values()].some((oath) => oath.target === target.serial && oath.until > t),
+        (mindRot.get(target.serial)?.until ?? 0) > t,
+      ].filter(Boolean).length;
+    }
+
     /** What Remove Curse (and Noble Sacrifice) lifts of a necromancer's work: Evil Omen, Strangle, Corpse Skin and Mind Rot. */
     function liftCurses(target: Being): void {
       harmed(target);
@@ -1118,6 +1130,7 @@ export default system(
       liftCurses,
       liftSacrificed,
       cleanse,
+      curses,
       breakOath,
       shrugsPoison,
       castWith,

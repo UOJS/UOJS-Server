@@ -75,7 +75,7 @@ describe("Endless Journey's 22nd to 24th anniversary gifts", () => {
       [
         ['anniversary-gifts:22', 'Publish 106', 'off', { from: [9, 1], days: 79 }],
         ['anniversary-gifts:23', 'Publish 109', 'off', { from: [9, 1], days: 31 }],
-        ['anniversary-gifts:24', 'Publish 111', 'off', { from: [9, 22], days: 24 }],
+        ['anniversary-gifts:24', 'Publish 111', 'off', { from: [9, 22], days: 23 }],
       ],
     );
     const tol = await world('tol');

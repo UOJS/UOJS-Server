@@ -109,6 +109,8 @@ const MENU_SYSTEMS = [
   'huntmaster',
   // High Seas' Clean Up Britannia: a steward's owner's entries (game/features/cleanup-britannia/index.ts).
   'cleanup-britannia',
+  // A mannequin's owner's entries (game/features/mannequins/index.ts).
+  'mannequins',
   // Time of Legends' "Trade" on another player (account-gold.ts).
   'account-gold',
   // Time of Legends' "Exit Shadowguard", on one's own (game/features/shadowguard/index.ts).

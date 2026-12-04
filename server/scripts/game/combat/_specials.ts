@@ -49,6 +49,8 @@ export interface Specials {
    * was, for the fight to say "Your attack was parried!" (1061140).
    */
   parried(attacker: Being): boolean;
+  /** A weapon was taken up or put away: a Force of Nature's count of blows begins again (from High Seas' Publish 81). */
+  handsChanged?(who: Being): void;
   /** Before the blow's harm lands. */
   beforeDamage(attacker: Being, target: Being): void;
   /** After the blow's harm has landed. True if the attacker strikes again at once (Double Strike, Double Shot). */

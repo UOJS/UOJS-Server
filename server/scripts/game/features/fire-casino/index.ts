@@ -17,7 +17,7 @@ import { bankBalance, payFromBank, payIntoAccount } from '../../economy/_bank.ts
  * Fortune's Fire Resort and Casino, from High Seas: on the northern beach of
  * Trammel's Fire Island, at the foot of its volcano. It opened with Publish 78
  * (31 August 2012) with two dice games, Chuckles' Luck and Hi-Middle-Lo; the
- * third, Dice Rider, came with Publish 79 (27 November 2012). Both are of High
+ * third, Dice Rider, came with Publish 79 (19 November 2012). Both are of High
  * Seas' years, so a High Seas world has all three.
  *
  * - Chips: a casino cashier, double-clicked from within three paces, sells

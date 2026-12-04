@@ -664,6 +664,8 @@ export default system(
         resists: magicResists(thing, sort),
         skills: numbers(thing, 'skillBonuses'),
         slayer: typeof thing.data['slayer'] === 'string' ? thing.data['slayer'] : undefined,
+        // Damage Eater counts for Imbuing and unravelling only from High Seas' Publish 75.
+        ...(engine.era.atLeast('hs') ? {} : { uncounted: ['eaterDamage'] }),
         ...(weapon && seconds !== undefined
           ? { leechMost: leechCap(seconds, properties['swingSpeed'] ?? 0, weapon.ranged) }
           : {}),

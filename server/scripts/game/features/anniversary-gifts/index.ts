@@ -301,8 +301,8 @@ const GIFTS: readonly Gift[] = [
     hue: 0,
     told: [1159512, 1159513, 1159514],
     since: 'ej',
-    // "logging in between Publish 111 World Wide Date and October 15, 2021": 22 September.
-    season: { from: [9, 22], days: 24 },
+    // "logging in between Publish 111 World Wide Date and October 15, 2021": 22 September to 14 October, 23 days.
+    season: { from: [9, 22], days: 23 },
     graphic: BAG,
   },
 ];

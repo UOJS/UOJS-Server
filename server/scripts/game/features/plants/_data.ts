@@ -14,10 +14,11 @@
  * cypresses bark fragments, and brought the sugar canes, which give sacks
  * of sugar ("New Gardening Resources"). Flax, sugar canes and the cocoa tree
  * bear seeds of their own kind; the rest none. Peculiar plants are of no
- * colour but plain. The bonsai are Samurai Empire's (BONSAI_KINDS below),
- * and from Time of Legends the wild tigers carry peculiar seeds too. Left
- * out: the vanilla plant (Publish 76, High Seas') and the peculiar poppies'
- * poppy dust (no date found).
+ * colour but plain. Publish 57 (December 2008) gave the poppy patch its
+ * poppies dust, which identifies a seed (items-peculiar.ts). The bonsai are
+ * Samurai Empire's (BONSAI_KINDS below), and from Time of Legends the wild
+ * tigers carry peculiar seeds too. Left out: the vanilla plant (Publish 76,
+ * High Seas').
  *
  * A plant and its seed keep their kind by its name (`plantType`, "campion
  * flowers") and their colour by its name (`plantHue`, "bright red").
@@ -460,6 +461,8 @@ export function resourceOf(
   era?: (key: 'ml' | 'sa') => boolean,
 ): string | undefined {
   if (era?.('ml') && kind === 'cocoa tree') return 'cocoa pulp';
+  // Publish 57 (December 2008): the poppy patch's dust, which identifies a seed.
+  if (era?.('ml') && kind === 'poppy patch') return 'poppies dust';
   if (era?.('sa')) {
     if (kind === 'flax') return 'cotton';
     if (kind === 'twisted cypress' || kind === 'straight cypress') return 'bark fragment';

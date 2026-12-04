@@ -55,7 +55,12 @@ import type { EndlessAccounts } from '../social/endless-accounts.ts';
  * Shadows on gold handed to it is held with its takings, and every real day it
  * charges 60 gold and three more for every 500 its goods come to. When it
  * cannot be paid it leaves. Before Age of Shadows what it held is left in a
- * pack where it stood, with the gold it held for its owner. From Age of
+ * pack where it stood, with the gold it held for its owner. From High Seas
+ * (Publish 80, 12 December 2012: "Vendors will now charge their fees
+ * incrementally over time, instead of once per day") the day's charge is
+ * taken an hour's worth at a time, and a vendor that cannot be paid has "a
+ * one-hour grace period before the vendor packs up": it goes on that long,
+ * and stays if gold comes to it meanwhile. From Age of
  * Shadows on, in a house: its goods and gold
  * go into the house's moving crate (game/housing/houses.ts) if its owner owns the house,
  * and otherwise into a vendor inventory, kept
@@ -112,6 +117,17 @@ import type { EndlessAccounts } from '../social/endless-accounts.ts';
  *   offered no rental, and reclaims no expired vendor's goods (1158294).
  * - A vendor's charge counts only what is for sale (a thing not for sale,
  *   priced at -1, does not take a gold off it).
+ * - The Vending Penalty, from Mondain's Legacy's Publish 56 (29 October 2008)
+ *   until High Seas' Publish 80 abolished it: a thing for sale its owner takes
+ *   back off the vendor after its first 30 minutes there and before a day
+ *   has passed is marked with what it would have cost for a day (three gold
+ *   for every 500 it was priced at; 1080108), and put on a vendor again
+ *   that is paid from the vendor's gold (1080109), or the thing is handed
+ *   back (1080110). The mark lasts 25 hours (Publish 59: it "should vanish
+ *   after 25 hours"). From High Seas it is gone, and any mark on a thing
+ *   counts for nothing.
+ * - Publish 80's fees for equipped items are moot: these vendors sell only
+ *   what is in their pack, not what they wear.
  *
  * Offered as "player-vendors".
  */
@@ -132,6 +148,12 @@ const DEFAULT_PRICE = 999;
 const SETTLING_MS = 60_000;
 const GAME_DAY_MS = 2 * 3600 * 1000;
 const REAL_DAY_MS = 24 * 3600 * 1000;
+const HOUR_MS = 3600 * 1000;
+/** From High Seas, how long a vendor that cannot be paid goes on before it packs up (Publish 80). */
+const UNPAID_GRACE_MS = HOUR_MS;
+/** The Vending Penalty (Publish 56): no mark for a thing taken back within this long of being put on, nor after a day; the mark lasts 25 hours (Publish 59). */
+const PENALTY_FREE_MS = 30 * 60 * 1000;
+const PENALTY_LASTS_MS = 25 * HOUR_MS;
 /** From Age of Shadows on, how many vendors each classic house has room for, by its multi. */
 const VENDORS_BY_MULTI: Readonly<Record<number, number>> = {
   0x64: 10,
@@ -320,6 +342,8 @@ interface Priced {
   description: string;
   /** When it was priced, in milliseconds since 1970. */
   created: number;
+  /** When it was put on the vendor, in milliseconds since 1970, for the Vending Penalty. */
+  added?: number;
 }
 
 interface Look {
@@ -350,6 +374,9 @@ interface Record_ extends Look {
   held?: number;
   /** When its next wages are due, in milliseconds since 1970. */
   nextPay?: number;
+  /** From High Seas: the time its wages are paid up to, in milliseconds since 1970, and since when it has been unable to pay them, if it is. */
+  paidTo?: number;
+  unpaidSince?: number;
   pack?: number;
   prices?: Record<string, Priced>;
   /** A rented vendor's contract: its length (by DURATIONS), what it cost and will cost to renew, who would renew it, the rent the landlord has still to collect, and when it ends. */
@@ -1279,6 +1306,7 @@ const vendors = system(
     onGive,
     onUseBeing,
     onLogin,
+    onHandle,
     forbid,
   }) => {
     const aos = (): boolean => engine.era.atLeast('aos');
@@ -1363,9 +1391,10 @@ const vendors = system(
       created = Date.now(),
     ): void {
       update(vendor, (record) => {
+        const added = record.prices?.[thing.serial]?.added ?? Date.now();
         record.prices = {
           ...(record.prices ?? {}),
-          [thing.serial]: { price, description, created },
+          [thing.serial]: { price, description, created, added },
         };
       });
     }
@@ -1406,6 +1435,42 @@ const vendors = system(
         : 20 + Math.floor(Math.max(0, total - 500) / 500);
     }
     const payInterval = (): number => (aos() ? REAL_DAY_MS : GAME_DAY_MS);
+    const highSeas = (): boolean => engine.era.atLeast('hs');
+
+    /**
+     * From High Seas (Publish 80): the day's charge taken an hour's worth at a time, as much of it
+     * as has come due since it was last paid. A vendor that cannot pay has an hour's grace, and
+     * stays if gold comes to it meanwhile. True if its hour is up and it must pack up.
+     */
+    function payAsItGoes(vendor: Being, record: Record_, now: number): boolean {
+      // Paid until now by the older reckoning: a day's wages are paid a day in arrears.
+      const paidTo = record.paidTo ?? (record.nextPay ?? now) - REAL_DAY_MS;
+      const perDay = charge(vendor);
+      const held = record.held ?? 0;
+      const owed = Math.floor((perDay * Math.max(0, now - paidTo)) / REAL_DAY_MS);
+      if (now - paidTo < HOUR_MS || owed < 1) {
+        if (record.paidTo === undefined) update(vendor, (copy) => void (copy.paidTo = paidTo));
+        return record.unpaidSince !== undefined && now - record.unpaidSince >= UNPAID_GRACE_MS;
+      }
+      const pay = Math.min(owed, held);
+      // Paid up to as far as the gold went; unpaid from the moment it ran out.
+      const paidUntil = paidTo + Math.floor((pay * REAL_DAY_MS) / perDay);
+      const since = pay < owed ? (record.unpaidSince ?? paidUntil) : undefined;
+      update(vendor, (copy) => {
+        copy.held = held - pay;
+        copy.paidTo = paidUntil;
+        if (since !== undefined) copy.unpaidSince = since;
+        else delete copy.unpaidSince;
+        delete copy.nextPay;
+      });
+      if (pay > 0)
+        engine.announce('player-vendor.paid', {
+          id: idOf(vendor),
+          vendor: vendor.name,
+          wages: pay,
+        });
+      return since !== undefined && now - since >= UNPAID_GRACE_MS;
+    }
     const thingName = (thing: Thing): string => thing.givenName ?? `#${thing.label}`;
 
     /** Asks the owner for a thing's price and description, in the speech bar. */
@@ -1879,8 +1944,12 @@ const vendors = system(
             continue;
           }
         }
-        if (record.kind !== 'vendor' || record.commission || (record.nextPay ?? now) > now)
+        if (record.kind !== 'vendor' || record.commission) continue;
+        if (highSeas()) {
+          if (payAsItGoes(vendor, record, now)) leave(vendor, 'unpaid');
           continue;
+        }
+        if ((record.nextPay ?? now) > now) continue;
         const pay = charge(vendor);
         const account = aos() ? 0 : (record.account ?? 0);
         const held = record.held ?? 0;
@@ -2255,9 +2324,73 @@ const vendors = system(
     const containsContainers = (thing: Thing): boolean =>
       thing.isContainer && thing.contents().some((inside) => inside.isContainer);
 
+    // ---- the Vending Penalty (Publish 56 until Publish 80) --------------------------
+
+    const penaltyEra = (): boolean => engine.era.atLeast('ml') && !highSeas();
+    interface PenaltyMark {
+      gold: number;
+      until: number;
+      /** The vendor it was taken from, and when: put back on it within a minute, it never left. */
+      vendor: number;
+      at: number;
+    }
+    const markOf = (thing: Thing): PenaltyMark | undefined => {
+      const mark = thing.data['vendingPenalty'] as PenaltyMark | undefined;
+      return mark && typeof mark.gold === 'number' && mark.until > Date.now() ? mark : undefined;
+    };
+    /** The penalty marked on a thing, while it stands. */
+    const penaltyOf = (thing: Thing): number | undefined =>
+      penaltyEra() ? markOf(thing)?.gold : undefined;
+    /** Put back on the vendor it was lifted from within the minute: moved about in its pack, not taken off it. */
+    function movedWithin(vendor: Being, thing: Thing): boolean {
+      const mark = markOf(thing);
+      if (!mark || mark.vendor !== idOf(vendor) || Date.now() - mark.at >= SETTLING_MS)
+        return false;
+      thing.set('vendingPenalty', undefined);
+      return true;
+    }
+    // Taken back off the vendor by its owner, for sale, after its first half hour there and within a day: marked with a day's charge for it.
+    onHandle((by, thing, how, from) => {
+      if (how !== 'lift' || !from || !penaltyEra()) return;
+      const vendor = from.holder;
+      if (!vendor || vendor.isPlayer || !isVendor(vendor) || !isOwner(vendor, by)) return;
+      const priced = recordOf(vendor)?.prices?.[thing.serial];
+      if (!priced || priced.price <= 0 || priced.added === undefined) return;
+      const age = Date.now() - priced.added;
+      const gold = Math.floor(priced.price / 500) * 3;
+      if (age < PENALTY_FREE_MS || age >= REAL_DAY_MS || gold < 1) return;
+      const id = idOf(vendor);
+      if (id === undefined) return;
+      thing.set('vendingPenalty', {
+        gold,
+        until: Date.now() + PENALTY_LASTS_MS,
+        vendor: id,
+        at: Date.now(),
+      } satisfies PenaltyMark);
+    });
+    /** A thing marked with a penalty put on a vendor: paid from the vendor's gold, or handed back. False if it was handed back. */
+    function payPenalty(vendor: Being, owner: Being, thing: Thing): boolean {
+      const gold = penaltyOf(thing);
+      if (gold === undefined || movedWithin(vendor, thing)) return true;
+      const held = recordOf(vendor)?.held ?? 0;
+      if (held < gold) {
+        owner.tellCliloc(1080110); // The vendor lacks sufficient funds to pay off the item's vending penalty.
+        if (!owner.pack || !thing.putIn(owner.pack)) {
+          const spot = { map: owner.map, x: owner.x, y: owner.y, z: owner.z };
+          thing.place(spot);
+        }
+        return false;
+      }
+      update(vendor, (copy) => void (copy.held = held - gold));
+      thing.set('vendingPenalty', undefined);
+      owner.tellCliloc(1080109); // The item's vending penalty has been paid off from this vendor's account.
+      return true;
+    }
+
     /** Something has come into a vendor's pack: priced at the default until its owner says, and they are asked. */
     function newGoods(vendor: Being, owner: Being, thing: Thing): void {
       if (!pricing(vendor, thing)) return;
+      if (!payPenalty(vendor, owner, thing)) return;
       if (!recordOf(vendor)?.prices?.[thing.serial]) setPrice(vendor, thing, DEFAULT_PRICE, '');
       askPrice(vendor, owner, thing);
     }
@@ -2283,8 +2416,9 @@ const vendors = system(
         return 'You cannot place a container that has other containers in it on a vendor.';
       // Once it is in, it is priced.
       engine.later(0, () => {
-        if (thing.exists && pricing(vendor, thing) && !recordOf(vendor)?.prices?.[thing.serial])
-          newGoods(vendor, by, thing);
+        if (!thing.exists || !pricing(vendor, thing)) return;
+        if (!recordOf(vendor)?.prices?.[thing.serial]) newGoods(vendor, by, thing);
+        else movedWithin(vendor, thing);
       });
       return undefined;
     });
@@ -2897,8 +3031,14 @@ const vendors = system(
           line.cliloc === 1043305 ? `Description: ${line.args ?? ''}` : line,
         );
       },
-      /** The same, for a tooltip, from Age of Shadows on. */
-      tooltip: priceLines,
+      /** The same, for a tooltip, from Age of Shadows on; and a Vending Penalty marked on it, from Mondain's Legacy until High Seas. */
+      tooltip: (thing: Thing): TooltipLine[] => {
+        const penalty = penaltyOf(thing);
+        return [
+          ...priceLines(thing),
+          ...(penalty !== undefined ? [{ cliloc: 1080108, args: String(penalty) }] : []),
+        ]; // Vending Penalty: ~1_VALUE~gp
+      },
       /** What a vendor's own tooltip adds: its shop's name, from Age of Shadows on. */
       beingTooltip: (who: Being): TooltipLine[] => {
         const record = recordOf(who);
@@ -2991,6 +3131,8 @@ const vendors = system(
                 rented: record.rental !== undefined,
                 commission: record.commission === true,
                 ...(record.rental ? { rentalEnds: record.rental.ends } : {}),
+                // From High Seas: since when it has been unable to pay its wages, an hour's grace from then.
+                ...(record.unpaidSince !== undefined ? { unpaidSince: record.unpaidSince } : {}),
               }
             : { title: record.title ?? null }),
         })),

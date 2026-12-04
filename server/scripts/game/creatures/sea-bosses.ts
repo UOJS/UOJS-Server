@@ -1,5 +1,6 @@
 import { system, type Being, type Spot, type Thing } from '@uojs/server/scripting';
 import { CHARYBDIS_BAIT, FISH_PIES, RARE_FISH } from '../skills/_sea-fish.ts';
+import type { Virtues } from '../social/virtues.ts';
 
 /**
  * High Seas' sea bosses, from High Seas on: Osiredon the Scalis Enforcer and
@@ -69,6 +70,8 @@ const FELUCCA = 0,
   TRAMMEL = 1;
 const DAY = 24 * 60 * 60;
 const KILL_WAIT = 7 * 60 * 60;
+/** How often one of Corgul's soulbound gives its slayer a scroll of transcendence. */
+const HELPER_SCROLL_CHANCE = 0.005;
 const CORGUL_HOURS = 3;
 const CORGUL_GRACE = 15 * 60;
 export const ISLAND = { x: 6337, y: 1156, size: 186 } as const;
@@ -197,7 +200,7 @@ export interface SeaBosses {
 
 export default system(
   'sea-bosses',
-  ({ engine, shard, store, provide, use, after, every, onHurt, onLogin }) => {
+  ({ engine, shard, store, provide, use, after, every, onHurt, onDeath, onLogin }) => {
     const hs = (): boolean => engine.era.atLeast('hs');
     /** A creature of the sea, made where it is said (on the water, where nothing stands). */
     const atSea = (kind: string, at: { map: number; x: number; y: number; z: number }) =>
@@ -626,6 +629,43 @@ export default system(
       });
     }
 
+    // "SOT's specific to the facet" (Publish 68): one of the soulbound his altar raised, slain by a player or their
+    // pet, gives that player a scroll of transcendence one time in two hundred, in any skill: a tenth to half a point
+    // on Trammel, six tenths to a whole point on Felucca; there, a Justice protector of theirs may be dealt the same.
+    onDeath((victim, killer) => {
+      if (!hs() || victim.isPlayer || !HELPER_KINDS.has(victim.kind)) return;
+      const altar = [FELUCCA, TRAMMEL]
+        .map(altarOf)
+        .find((one) => one?.boss !== undefined && one.helpers?.includes(victim.serial));
+      const slayer = killer?.isPlayer
+        ? killer
+        : killer?.master?.isPlayer
+          ? killer.master
+          : undefined;
+      if (!altar || !slayer || Math.random() >= HELPER_SCROLL_CHANCE) return;
+      const skills = engine.skillNames();
+      const skill = skills[Math.floor(Math.random() * skills.length)]!;
+      const value = (1 + Math.floor(Math.random() * 5) + (altar.map === FELUCCA ? 5 : 0)) / 10;
+      const deal = (to: Being): void => {
+        const scroll =
+          to.give('scroll of transcendence', 1) ?? to.drop('scroll of transcendence', 1);
+        if (!scroll) return;
+        scroll.set('skill', skill);
+        scroll.set('value', value);
+        to.tellCliloc(1094936); // You have received a Scroll of Transcendence!
+        engine.announce('sea-bosses.scroll', {
+          ...engine.describe(to),
+          facet: facetName(altar.map),
+          skill,
+          value,
+        });
+      };
+      deal(slayer);
+      if (altar.map === FELUCCA)
+        for (const protector of use<Virtues>('virtues')?.justiceBonus(slayer) ?? [])
+          deal(protector);
+    });
+
     /** Everyone off the island and the altar ready again; with `message`, told they failed. */
     function resetAltar(map: number, failed: boolean): void {
       const altar = altarOf(map);
@@ -1033,6 +1073,6 @@ export default system(
   {
     since: 'hs',
     about:
-      "High Seas' sea bosses: Osiredon from fabled fishing nets, Charybdis from her bait where the Oracle of the Sea shows her, Corgul from his altar and island; their artifacts, bodies and the world's searches.",
+      "High Seas' sea bosses: Osiredon from fabled fishing nets, Charybdis from her bait where the Oracle of the Sea shows her, Corgul from his altar and island, his soulbound's scrolls of transcendence; their artifacts, bodies and the world's searches.",
   },
 );

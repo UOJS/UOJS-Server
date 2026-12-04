@@ -721,6 +721,7 @@ export const WEIGHTS: Readonly<Record<string, readonly [weight: number, max: num
   eaterCold: [140, 15],
   eaterPoison: [140, 15],
   eaterEnergy: [140, 15],
+  // As the loot generator weighs it; Imbuing weighs it by DAMAGE_EATER_WEIGHT.
   eaterDamage: [140, 15],
   resonanceKinetic: [140, 20],
   resonanceFire: [140, 20],
@@ -729,6 +730,13 @@ export const WEIGHTS: Readonly<Record<string, readonly [weight: number, max: num
   resonanceEnergy: [140, 20],
   castingFocus: [140, 3],
 };
+/**
+ * Damage Eater (all kinds) as Imbuing and unravelling weigh it: High Seas'
+ * Publish 75 (26 March 2012) made it count, weighing 90 with a most of 6 (a
+ * 9 over the most weighing 135). Before it the property is not counted at
+ * all (`uncounted`); the loot generator weighs it by `WEIGHTS`.
+ */
+export const DAMAGE_EATER_WEIGHT = [90, 6] as const;
 /** A resistance's and a skill's weight and most, as the game weighs them on any thing. */
 export const RESIST_WEIGHT = [100, 15] as const;
 export const SKILL_WEIGHT = [140, 15] as const;
@@ -742,6 +750,8 @@ export interface Holding {
   readonly resists: Readonly<Partial<Record<ResistKind, number>>>;
   readonly skills: Readonly<Record<string, number>>;
   readonly slayer: string | undefined;
+  /** Properties the era's Imbuing does not count yet, toward weight or the five (Damage Eater before High Seas' Publish 75). */
+  readonly uncounted?: readonly string[];
   /** For a weapon: the most of Hit Life Leech and Hit Mana Leech its speed allows (leechCap). */
   readonly leechMost?: number;
 }
@@ -789,7 +799,7 @@ function entries(holding: Holding): [string, number][] {
   const found: [string, number][] = [];
   for (const key of Object.keys(holding.properties)) {
     // Only what is a property: anything else kept beside them is no magic.
-    if (WEIGHTS[key] === undefined) continue;
+    if (WEIGHTS[key] === undefined || holding.uncounted?.includes(key)) continue;
     const value = valueOf(holding, key);
     if (value > 0) found.push([key, value]);
   }
@@ -809,6 +819,7 @@ function weighOf(holding: Holding, key: string): readonly [number, number] | und
   if (info) return [info.weight, maxOf(info, holding.sort ?? 'melee', holding.leechMost)];
   // A slayer Imbuing does not give (the fey's) weighs as a super slayer does.
   if (key.startsWith('slayer:')) return [130, 1];
+  if (key === 'eaterDamage') return DAMAGE_EATER_WEIGHT;
   return WEIGHTS[key];
 }
 

@@ -1176,6 +1176,7 @@ const SYSTEM_TOOL_GROUPS = {
   worldSpawns: 'Setting up the world',
   decoration: 'Setting up the world',
   quests: 'Setting up the world',
+  dishBestServedCold: 'Setting up the world',
   champions: 'Dungeons and lairs',
   doom: 'Dungeons and lairs',
   dungeons: 'Dungeons and lairs',
@@ -1230,6 +1231,7 @@ const SYSTEM_TOOL_GROUPS = {
   auctionSafes: 'Trade and housing',
   accountVaults: 'Trade and housing',
   contestHouses: 'Trade and housing',
+  mannequins: 'Trade and housing',
   arenas: 'Games',
   fireCasino: 'Games',
 };
@@ -11549,6 +11551,14 @@ const sections = {
         currencies: await api(`/api/currencies/of?serial=${serial}`).catch(
           otherwise(null, 403, 404),
         ),
+        // From Endless Journey on: a Mystical Polymorph Totem's shape on them, from the totem script's own read.
+        totemShape: scriptApis.some((one) => one.system === 'polymorph-totem')
+          ? ((
+              await api('/api/scripts/read?system=polymorph-totem&read=shapes').catch(
+                otherwise(null, 403, 404),
+              )
+            )?.find?.((one) => one.serial === serial) ?? null)
+          : null,
       };
     },
     draw(c) {
@@ -11790,6 +11800,19 @@ const sections = {
                   : s.disguise === 'kit'
                     ? `In a disguise kit's disguise${s.disguiseSeconds != null ? ` (${Math.ceil(s.disguiseSeconds / 60)} minutes of play left)` : ''}`
                     : 'Going by another name (Incognito)',
+              ],
+            ]
+          : []),
+        // From Endless Journey on: the shape a Mystical Polymorph Totem gives them, and its time left.
+        ...(c.totemShape
+          ? [
+              [
+                'Polymorph Totem',
+                `In the shape of its ${c.totemShape.costume} costume (body 0x${c.totemShape.body.toString(16)}), ${
+                  c.totemShape.until * 1000 > Date.now()
+                    ? `${duration(Math.ceil(c.totemShape.until - Date.now() / 1000))} left`
+                    : 'ending now'
+                }; totem ${c.totemShape.totem}`,
               ],
             ]
           : []),
@@ -12467,7 +12490,7 @@ const sections = {
                 el(
                   'span',
                   null,
-                  `${c.vvv.active ? (c.vvv.resigningUntil ? `Quitting until ${new Date(c.vvv.resigningUntil).toLocaleString()}` : 'A member') : 'Not a member'}${c.vvv.participant ? ' · a participant' : ''} · ${c.vvv.silver.toLocaleString('en-US')} silver · score ${c.vvv.score.toLocaleString('en-US')}, ${c.vvv.kills} kills, ${c.vvv.deaths} deaths, ${c.vvv.assists} assists, ${c.vvv.returned} sigils returned (${c.vvv.totalKills} kills and ${c.vvv.totalDeaths} deaths in all) `,
+                  `${c.vvv.active ? (c.vvv.resigningUntil ? `Quitting until ${new Date(c.vvv.resigningUntil).toLocaleString()}` : 'A member') : 'Not a member'}${c.vvv.participant ? ' · a participant (open to attack for two hours after they last fought, or until a member kills them)' : ''} · ${c.vvv.silver.toLocaleString('en-US')} silver · score ${c.vvv.score.toLocaleString('en-US')}, ${c.vvv.kills} kills, ${c.vvv.deaths} deaths, ${c.vvv.assists} assists, ${c.vvv.returned} sigils returned (${c.vvv.totalKills} kills and ${c.vvv.totalDeaths} deaths in all) `,
                   button(
                     'Set silver',
                     async () => {
@@ -13364,6 +13387,8 @@ const sections = {
                     // From Stygian Abyss on, the book of basket weaving and Sutek's Mechanical Life Manual.
                     ['basketWeaving', 'Basket weaving'],
                     ['mechanicalLife', 'Mechanical life'],
+                    // From Stygian Abyss on, Mining for Quality Gems too.
+                    ['gemMining', 'Gem mining'],
                   ]
                     .filter(([key]) => key in c.specializations)
                     .flatMap(([key, title], at) => [
@@ -13391,6 +13416,7 @@ const sections = {
                       ),
                     ]),
                   c.specializations.mineStone ? ' · mining ore and stone' : '',
+                  c.specializations.mineGems ? ' · mining ore and gems' : '',
                 ),
               ],
             ]
@@ -16234,6 +16260,49 @@ const sections = {
               },
             ),
         ),
+        mannequins: tool(
+          'Mannequins',
+          "From High Seas: the mannequins house owners place from their deeds and dress on the paperdoll. Redeed one by its serial: it goes, as its deed, into its house's moving crate with what it wore.",
+          [{ name: 'serial', label: 'Mannequin serial', type: 'number', min: 1, value: '' }],
+          'Redeed',
+          (values) =>
+            act(
+              '/api/scripts/act',
+              { system: 'mannequins', action: 'redeed', serial: values.serial },
+              {
+                title: `Redeed mannequin ${values.serial}?`,
+                text: "It becomes its deed again, in its house's moving crate with what it wore.",
+                ok: 'Redeed',
+              },
+            ),
+        ),
+        dishBestServedCold: tool(
+          'Salis the Ophidian Cook',
+          'From High Seas (Publish 69): Salis gives "A Dish Best Served Cold", the blackrock stew\'s recipe, in the Lost Lands\' temple on Felucca and Trammel. Her spawners are placed by themselves once the world is of High Seas; place or take them away here.',
+          [
+            {
+              name: 'what',
+              label: 'Do',
+              options: [
+                ['place', 'Place her spawners'],
+                ['remove', 'Take them away'],
+              ],
+            },
+          ],
+          'Go',
+          (values) =>
+            act(
+              '/api/world/dish-best-served-cold',
+              { action: values.what },
+              values.what === 'remove'
+                ? {
+                    title: "Take Salis's spawners away?",
+                    text: 'She goes with them, and stays away, over restarts too, until her spawners are placed here again.',
+                    ok: 'Take them away',
+                  }
+                : undefined,
+            ),
+        ),
         honesty: tool(
           "Honesty's lost items",
           "From High Seas (Publish 72): lost items about Felucca's and Trammel's open country (as many as the honesty script's setting), to be handed to the lost and found boxes in the eight virtue towns' banks or to their owners for Honesty.",
@@ -16424,6 +16493,8 @@ const sections = {
         'heritageItems',
         'booksOfLore',
         'characterStatues',
+        'mannequins',
+        'dishBestServedCold',
       ])
         forms[key].append(el('p', { class: 'status' }));
       forms.vendorSearch.append(el('p', { class: 'results' }), el('p', { class: 'status' }));
@@ -16610,7 +16681,7 @@ const sections = {
             : world.playerVendors
                 .map(
                   (one) =>
-                    `#${one.id} ${one.name} (${one.kind === 'vendor' ? `${one.shop}, ${one.goods} goods, ${one.held} gold held${one.rented ? ', rented' : ''}${one.commission ? ', on commission' : ''}` : (one.title ?? 'no title')}), ${one.ownerName ?? one.owner}'s, at ${one.x}, ${one.y}`,
+                    `#${one.id} ${one.name} (${one.kind === 'vendor' ? `${one.shop}, ${one.goods} goods, ${one.held} gold held${one.rented ? ', rented' : ''}${one.commission ? ', on commission' : ''}${one.unpaidSince ? `, unpaid since ${new Date(one.unpaidSince).toLocaleString()} (it leaves an hour after)` : ''}` : (one.title ?? 'no title')}), ${one.ownerName ?? one.owner}'s, at ${one.x}, ${one.y}`,
                 )
                 .join('; ');
       const tokuno = parts.toolForms?.tokuno?.querySelector('p.muted');
@@ -16777,7 +16848,7 @@ const sections = {
           vvvSaid.textContent = 'Vice vs Virtue comes with High Seas; before it, the factions.';
         else {
           const b = v.battle;
-          vvvSaid.textContent = `${v.members} members, ${v.participants} participants; ${v.traders} Silver Traders placed. ${
+          vvvSaid.textContent = `${v.members} members, ${v.participants} participants (non-members who attacked a member, open to attack for two hours after they last fought or until a member kills them); ${v.traders} Silver Traders placed. ${
             b
               ? `A battle in ${b.city}, ending ${new Date(b.endsAt).toLocaleTimeString()}: ${
                   b.sides
@@ -17290,6 +17361,31 @@ const sections = {
           !bl
             ? off('The books of lore are', 'books-of-lore')
             : `${bl.stories.map((one) => `${one.name}, ${one.pages} pages`).join('; ')}. ${bl.given} pages and books given.`,
+        );
+        const mq = world.mannequins;
+        status(
+          'mannequins',
+          !mq
+            ? off('Mannequins are', 'mannequins')
+            : mq.length === 0
+              ? 'No mannequin stands in a house.'
+              : `${plural(mq.length, 'mannequin', 'mannequins')} standing: ` +
+                mq
+                  .map(
+                    (one) =>
+                      `${one.serial} of ${one.ownerName ?? one.owner ?? 'nobody'} in house #${one.house ?? '?'} at ${one.x}, ${one.y} (body 0x${one.body.toString(16)})${one.description ? ` ("${one.description}")` : ''}, wearing ${one.wears.map((w) => w.name).join(', ') || 'nothing'}`,
+                  )
+                  .join('; ') +
+                '.',
+        );
+        const salis = world.dishBestServedCold;
+        status(
+          'dishBestServedCold',
+          !salis
+            ? off('Salis is', 'dish-best-served-cold')
+            : salis.placed
+              ? "Salis's spawners stand in the Lost Lands' temple."
+              : "Salis's spawners are not placed.",
         );
         const vr = world.veteranRewardItems;
         status(

@@ -946,6 +946,12 @@ export default system(
 
     /** Taking a weapon up, or putting one away, costs the time of a blow with what is then in hand. */
     function handsChanged(who: Being): void {
+      specials()?.handsChanged?.(who);
+      resetSwing(who);
+    }
+
+    /** A player's swing begins again: the next blow a whole blow's time from now (from Time of Legends' Publish 92, after some spells: game/magic/magic.ts). */
+    function resetSwing(who: Being): void {
       if (!who.isPlayer) return;
       const swing = swings.get(who.serial) ?? { nextAt: 0 };
       swings.set(who.serial, swing);
@@ -1351,6 +1357,7 @@ export default system(
       kill,
       resurrect,
       handsChanged,
+      resetSwing,
       strikeAlso,
       counter,
       swingAt,

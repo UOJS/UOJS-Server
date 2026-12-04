@@ -101,6 +101,8 @@ const CHAMPIONS: Readonly<
   corrupt: { name: 'Corrupt', levels: ['Cleanser', 'Expunger', 'Depurator'], about: 1115051 },
   terror: { name: 'Terror', levels: ['Banisher', 'Enforcer', 'Eradicator'], about: 1115054 },
   infuse: { name: 'Infuse', levels: ['Cleanser', 'Expunger', 'Depurator'], about: 1115053 },
+  // Time of Legends' Dragon Turtle (Publish 90), in the Valley of Eodon.
+  valley: { name: 'Valley', levels: ['Explorer', 'Huntsman', 'Msafiri'], about: 1156077 },
   // Endless Journey's Khal Ankur (Publish 101), whose titles the client's words do not tell of.
   khaldun: {
     name: 'Khaldun',

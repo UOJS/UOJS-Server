@@ -3523,6 +3523,12 @@ export default system(
         sail(ship, { relative: ((relative % 8) + 8) % 8, seconds: 0.25, fast: true }, undefined),
       turnBy: (ship: number, quarters: number) => turn(ship, quarters, undefined),
       stopShip: (ship: number) => stop(ship),
+      // A ship struck by a wave (Charybdis's, game/creatures/named/charydbis.ts): stopped, and carried one step the
+      // wave's way (0 north, clockwise in eighths), whatever it faces. Whether it moved.
+      pushShip: (ship: number, heading: number): boolean => {
+        stop(ship);
+        return step(ship, { relative: 0, heading: ((heading % 8) + 8) % 8, seconds: 0.5 });
+      },
       isMoving: (ship: number) => moving.has(ship),
       sinkShip: (ship: number) => sink(ship, 'staff'),
     } satisfies Boats & Record<string, unknown>);

@@ -62,7 +62,7 @@ import { Sheet, facingSheet, previews, sample, windowKind } from '../../_ui/inde
  * used by anyone, and staff use anything. A soulstone or lighthouse is of the
  * account that chose it.
  *
- * From Mondain's Legacy (Publish 43, 17 October 2006, "6th Month Reward: +5
+ * From Mondain's Legacy (Publish 43, 26 October 2006, "6th Month Reward: +5
  * stat cap bump for all characters on accounts that are 6 months or older"):
  * a character on an account half a stretch old is offered it as it enters
  * (1076664), once; Ok raises its stat cap by five (1062312). A setting turns it.
@@ -393,7 +393,7 @@ export const REWARDS: readonly Reward[] = [
   // ---- the thirteenth, from High Seas (Publish 69, 16 December 2010) ----
   r(13, 'steeds', 1150006, 'ethereal boura', HS('Publish 69')),
   statue(13, 1153594, 'exodus', HS('Publish 79')),
-  // ---- the fifteenth (Publish 79, 27 November 2012); the fourteenth's only reward was a shard transfer ----
+  // ---- the fifteenth (Publish 79, 19 November 2012); the fourteenth's only reward was a shard transfer ----
   r(15, 'steeds', 1154589, 'ethereal tiger', HS('Publish 85')),
   r(15, 'steeds', 1155723, 'ethereal ancient hellhound', HS('Publish 88')),
   r(15, 'steeds', 1157081, 'ethereal tarantula', TOL('Publish 95')),

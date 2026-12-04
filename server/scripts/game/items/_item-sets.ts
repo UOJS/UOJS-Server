@@ -438,7 +438,77 @@ export const ITEM_SETS: readonly ItemSet[] = [
   },
   ...CLEANUP_SETS(),
   ...EODON_SETS(),
+  ...JOURNEYMAN_SETS(),
 ];
+
+/**
+ * The Deluxe Starter Pack's Journeyman's Armor, from Endless Journey
+ * (Publish 99, 5 April 2018; game/features/store-items/starter-pack.ts gives
+ * it): "a starter set of human/elf or gargish leather armor providing 70% in
+ * all resists, +15 Hit Points, +17 Mana, +17 Stamina, +30 Lower Mana Cost, +6
+ * Hit Point Regeneration, +6 Mana Regeneration, +10 Stamina Regeneration, +5
+ * Strength, +5 Dexterity, +5 Intelligence, and 100% Lower Reagent Cost".
+ * Those are the whole set's ("Full Armor Set Present Bonus", 1158374); no
+ * source says what each piece has, so each is plain leather of its look,
+ * "Journeyman's Armor" (1158375), and the set's bonus is the rest: its
+ * properties, and each resistance brought to 70 with the pieces' own. Nor
+ * does any source name the pieces: here the leather suit (cap, gorget,
+ * gloves, sleeves, leggings and tunic) for humans and elves, and the
+ * gargoyles' four (arms, chest, kilt and legs).
+ */
+function JOURNEYMAN_SETS(): ItemSet[] {
+  const properties = {
+    hitsBonus: 15,
+    manaBonus: 17,
+    stamBonus: 17,
+    lowerManaCost: 30,
+    regenHits: 6,
+    regenMana: 6,
+    regenStam: 10,
+    strBonus: 5,
+    dexBonus: 5,
+    intBonus: 5,
+    lowerReagentCost: 100,
+  };
+  const piece = (key: string, graphic: number): SetPiece => ({
+    key,
+    sort: 'armour',
+    graphic,
+    cliloc: 1158375, // Journeyman's Armor
+  });
+  return [
+    {
+      key: 'journeyman',
+      name: "Journeyman's",
+      properties,
+      // Six pieces of leather, each 2, 4, 3, 3 and 3: to 70 each.
+      resists: R(70 - 12, 70 - 24, 70 - 18, 70 - 18, 70 - 18),
+      since: 'ej',
+      pieces: [
+        piece('journeymans leather cap', 0x1db9),
+        piece('journeymans leather gorget', 0x13c7),
+        piece('journeymans leather gloves', 0x13c6),
+        piece('journeymans leather sleeves', 0x13cd),
+        piece('journeymans leather leggings', 0x13cb),
+        piece('journeymans leather tunic', 0x13cc),
+      ],
+    },
+    {
+      key: 'gargish journeyman',
+      name: "Journeyman's",
+      properties,
+      // Four pieces of gargish leather, each 5, 6, 7, 6 and 6: to 70 each.
+      resists: R(70 - 20, 70 - 24, 70 - 28, 70 - 24, 70 - 24),
+      since: 'ej',
+      pieces: [
+        piece('journeymans gargish leather arms', 0x302),
+        piece('journeymans gargish leather chest', 0x304),
+        piece('journeymans gargish leather kilt', 0x311),
+        piece('journeymans gargish leather legs', 0x306),
+      ],
+    },
+  ];
+}
 
 /**
  * The Valley of Eodon's two, from Time of Legends: the creatures there carry

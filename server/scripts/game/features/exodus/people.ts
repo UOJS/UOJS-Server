@@ -3,7 +3,7 @@ import { exodusSlain } from '../../creatures/monsters/constructs/_exodus.ts';
 import { LAYER, bePerson, clothesToCorpse, hue } from '../../people/_people.ts';
 
 /**
- * The people of High Seas' Exodus Encounter (Publish 79, 27 November 2012;
+ * The people of High Seas' Exodus Encounter (Publish 79, 19 November 2012;
  * game/features/exodus/index.ts):
  *
  * - **Hunter, the Arch Zealot**, outside what used to be Ver Lor Reg (946,

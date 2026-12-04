@@ -64,7 +64,7 @@ import {
 import { Sheet, previews, reader, windowKind } from '../../_ui/index.ts';
 
 /**
- * High Seas' Exodus Encounter (Publish 79, 27 November 2012): Clockwork
+ * High Seas' Exodus Encounter (Publish 79, 19 November 2012): Clockwork
  * Exodus, summoned back to Britannia by a ritual at a shrine, fought in what
  * used to be Ver Lor Reg in Ilshenar.
  *

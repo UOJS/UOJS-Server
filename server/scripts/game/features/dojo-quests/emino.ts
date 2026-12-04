@@ -20,7 +20,7 @@ import {
 /**
  * Emino's Undertaking, the quest of a new ninja
  * at the ninja's dojo on Malas and in the cave below it, from Samurai Empire
- * on, on the quest engine (game/quests/quests.ts): the quest, its objectives and
+ * on (offered until Mondain's Legacy's Publish 44 ended it), on the quest engine (game/quests/quests.ts): the quest, its objectives and
  * conversations, its people (features/dojo-quests/people-emino.ts), its things
  * (features/dojo-quests/items.ts), and the regions that run it ("Ninja start
  * location").
@@ -183,7 +183,8 @@ export default system(
       tutorial: true,
       restartDelay: Infinity,
       since: 'se',
-      canOffer: (who) => professionOf(who) === NINJA,
+      // Offered no more from Mondain's Legacy: Publish 44 (30 April 2007) ended the profession quests, new players starting in New Haven.
+      canOffer: (who) => professionOf(who) === NINJA && !engine.era.atLeast('ml'),
       conversations: {
         accept: { message: 1049092, onRead: (q) => void q.addObjective('find emino begin') }, // <I><U>Important Quest Information</U></I> ...
         'find zoel': { message: 1063175, onRead: (q) => void q.addObjective('find zoel') }, // Ah, another fledgling unfurls its wings. Welcome to my ...

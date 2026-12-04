@@ -49,7 +49,8 @@ import { client, system, type Being, type Thing } from '@uojs/server/scripting';
  * Mardoth's Tower on Malas; a paladin in Haven, by Uzeraan's Mansion; a
  * samurai at Haochi's grounds and a ninja at Emino's residence, by the dojos
  * of Malas, from Samurai Empire on; and a young player (game/social/young.ts) in Haven,
- * whatever city they chose.
+ * whatever city they chose. From Mondain's Legacy (Publish 44) the professions
+ * start where anyone else does: the young in Haven, the rest in the city chosen.
  *
  * The profession chosen (0 advanced, 1 warrior, 2 magician, 3 blacksmith,
  * 4 necromancer, 5 paladin, 6 samurai, 7 ninja) is kept with the character
@@ -676,7 +677,8 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
     give(who, made);
     // Where they start is of Age of Shadows on, as are the professions that start elsewhere.
     if (!engine.era.atLeast('aos')) return;
-    const profession = professionNow(made.profession);
+    // From Mondain's Legacy (Publish 44, 30 April 2007) the professions start where anyone else does (the young in Haven, the rest in the city chosen): their quests are offered no more.
+    const profession = engine.era.atLeast('ml') ? 0 : professionNow(made.profession);
     const samuraiEmpire = engine.era.atLeast('se');
     const open = (map: number): boolean => engine.maps().some((one) => one.id === map && one.open);
     const young = use<{ isYoung(who: Being): boolean }>('young')?.isYoung(who) === true;

@@ -6,13 +6,14 @@
  * bags and leather. Each ware by its graphic: what one costs, then what the
  * shopkeeper pays for one. And what a tinker on Ter Mur, a gargoyle, sells
  * besides its own: the aud-char and "Making valuables with Basket Weaving",
- * each by its kind (the book shares its look with the masonry book); its
- * statuette engraving tool is of later years, and left out.
+ * each by its kind (the book shares its look with the masonry book). Its
+ * statuette engraving tool is every tinker's from Publish 53 (June 2008,
+ * Mondain's Legacy): it is on the tinker's list (_tinker-wares.ts).
  *
  * The gargish versions of the human weapons came with Publish 66 (May 2010),
  * within Stygian Abyss's years. The tanner sells the taxidermy kit on Ter Mur
- * too. Left out, as this server has nothing of it: the gem mining book the
- * smith sells (mining has no gem mining to teach).
+ * too. The smith sells "Mining for Quality Gems" (game/skills/specializations.ts)
+ * by its kind, as the tinker its basket weaving book.
  *
  * Not a script itself (files that begin with an underscore are not read as
  * scripts): the shopkeepers beside it add these.
@@ -41,10 +42,11 @@ const termurKind = (item: string, price: number) =>
 export const STYGIAN_WARES = {
   /** The gargoyle tinker's, beside its own wares. */
   tinker: [termurKind('aud char', 33), termurKind('basket weaving book', 10625)],
-  /** The smith's metal and tongs. */
+  /** The smith's metal and tongs, and "Mining for Quality Gems". */
   smith: [
     termur(0x1bf2, 9, 4), // iron ingot
     termur(0x0fbb, 13, 7), // tongs
+    termurKind('gem mining book', 10625),
   ],
   /** The gargoyles' plate and stone armour, the smith's. */
   armour: [

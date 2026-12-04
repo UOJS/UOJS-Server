@@ -196,6 +196,8 @@ export default system(
       if (thing.infused === 'caddellite' && engine.era.atLeast('ej'))
         lines.push({ cliloc: 1158662 }); // Caddellite Infused
       if (thing.data['shardBound'] === true) lines.push({ cliloc: 1155536 }); // Shard Bound
+      // The Deluxe Starter Pack's things (game/features/store-items/starter-pack.ts).
+      if (thing.data['accountBound'] === true) lines.push({ cliloc: 1155526 }); // Account Bound
       // A quest item says so, and a quest's starting item how long it lasts (game/quests/ml-quests.ts).
       lines.push(
         ...(engine
@@ -449,6 +451,12 @@ export default system(
       lines.push(
         ...(engine
           .service<{ beingTooltip(who: Being): readonly TooltipLine[] }>('cleanup-britannia')
+          ?.beingTooltip(who) ?? []),
+      );
+      // A mannequin's description, from Endless Journey (game/features/mannequins/index.ts).
+      lines.push(
+        ...(engine
+          .service<{ beingTooltip(who: Being): readonly TooltipLine[] }>('mannequins')
           ?.beingTooltip(who) ?? []),
       );
       // Vice vs Virtue's Silver Traders, "Vice vs Virtue Reward Vendor" (game/features/vice-vs-virtue/index.ts).

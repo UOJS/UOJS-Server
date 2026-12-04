@@ -320,7 +320,7 @@ function paperWindow(view: PaperView): Sheet<PaperPress> {
 interface ArticleView {
   title: number;
   body: number;
-  image: number;
+  image?: number;
   learn: boolean;
   quest: boolean;
 }
@@ -330,7 +330,7 @@ const articleWindow = (view: ArticleView) =>
     { x: 58, y: 213, cliloc: view.body, width: 397, height: 271, color: DARK, scroll: true },
     centered(0, 150, 854, view.title),
     centered(0, 180, 854, 1158084), // The Town Cryer News Network
-    { x: 468, y: 213, picture: view.image },
+    ...(view.image !== undefined ? [{ x: 468, y: 213, picture: view.image }] : []),
     { x: 50, y: 532, picture: 0x60c },
     ...(view.learn ? [bt(147, 600, 'learn' as const, 0x627, 0x628)] : []),
     ...(view.quest ? [bt(545, 600, 'quest' as const, 0x629, 0x62a)] : []),
@@ -679,7 +679,7 @@ previews(
       articleWindow({
         title: NEWS[0]!.title,
         body: NEWS[0]!.body,
-        image: NEWS[0]!.image,
+        ...(NEWS[0]!.image !== undefined ? { image: NEWS[0]!.image } : {}),
         learn: true,
         quest: true,
       }),
@@ -1062,7 +1062,7 @@ export default system(
       const sheet = articleWindow({
         title: article.title,
         body: article.body,
-        image: article.image,
+        ...(article.image !== undefined ? { image: article.image } : {}),
         learn: article.url !== undefined && article.url !== '',
         quest: quest !== undefined,
       });

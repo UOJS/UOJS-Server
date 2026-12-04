@@ -42,7 +42,9 @@ import { imprisoned } from '../peerless/items-drops.ts';
  *   Duelist's Edge, the Necromancer's Phylactery, the Wizard's Curio and the
  *   Mystic's Memento.
  * - The beehive: a honeypot every four hours (the first after a minute), ten
- *   at the most, taken as a jar of honey by using it within two tiles.
+ *   at the most, taken as a jar of honey by using it within two tiles. Locked
+ *   down in a house its bees fly about it, gone again when it is let go
+ *   (index.ts, told by the houses system).
  * - The pigments, each of its colour and five uses, dyeing an artifact or a
  *   thing of a coloured material in the pack, not locked down.
  * - A Vollem Held in Crystal (Publish 86), a creature imprisoned as the

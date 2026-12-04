@@ -30,6 +30,7 @@ export default tseslint.config(
       // The local test shards and login service data (git-ignored).
       'server/shards/',
       'server/login-data/',
+      // The Guidebook add-on as shipped: browser scripts for XenForo pages, and bundled libraries.
     ],
   },
   {

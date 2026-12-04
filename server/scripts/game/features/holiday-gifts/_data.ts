@@ -60,6 +60,8 @@ export const HOLIDAY_YEARS: readonly HolidayYear[] = [
         kind: 'recipe scroll',
         recipes: [600, 601, 602],
       },
+      // A mannequin, placed in one's house (game/features/mannequins/index.ts).
+      { key: 'mannequin deed', cliloc: 1151602, kind: 'mannequin deed' }, // Mannequin Deed
       { key: 'runic atlas recipe', cliloc: 1156380, kind: 'recipe scroll', recipes: [800] }, // Recipe for a Runic Atlas
     ],
     poinsettia: false,

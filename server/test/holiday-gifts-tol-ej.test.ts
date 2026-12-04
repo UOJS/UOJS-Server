@@ -342,11 +342,17 @@ describe('the holiday gifts of Time of Legends and Endless Journey', () => {
     box.place({ map: 0, x: 41, y: 40, z: 0 });
     assert.deepEqual(w.gifts().thingMenu(w.being(owner), box), [], 'not secured');
     box.set('lockedDown', owner.serial);
-    const add = w.gifts().thingMenu(w.being(owner), box);
-    assert.deepEqual(
-      add.map((one) => one.cliloc),
-      [1157696],
-    );
+    // ADD JEWELRY is the box's window's (button 3), no longer its menu's.
+    assert.deepEqual(w.gifts().thingMenu(w.being(owner), box), []);
+    const add = [
+      {
+        run: () => {
+          w.gifts().useJewelryBox(box, w.being(owner));
+          const [serial, open] = [...owner.gumps.entries()].at(-1)!;
+          s.answer(owner, serial, open.typeId, 3);
+        },
+      },
+    ];
     add[0]!.run();
     assert.ok(s.clilocs(owner).includes(1157725), 'Target rings, bracelets...');
     const ring = s.give(owner, 0x108a);

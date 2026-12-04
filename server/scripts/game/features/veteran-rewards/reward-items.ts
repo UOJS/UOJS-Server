@@ -71,6 +71,9 @@ import type { TownCriers } from '../../people/town-criers.ts';
  *   forty letters at most (1072361), or its engraving taken off (1072362), a use each. Spent, one of
  *   75 Tinkering with a blue diamond may replace the tip (a chance of their skill; 1076165, or
  *   1076175 a cracked diamond), or a tinker do it for 100,000 gold and the diamond (6271, 1076169).
+ * - **The statuette engraving tool** (Mondain's Legacy, Publish 53, June 2008: "Statuette
+ *   engraving tools will be available, sold by NPC tinkers"): a monster statuette engraved as a
+ *   weapon is, ten uses; worn out, the tool is gone (1044038), never mended.
  * - **The embroidery tool** (Endless Journey, Publish 104, a fourth year's: "Used to embroider
  *   clothing items. It is recharged through NPC tinkers"): clothing (not armour, nor what is
  *   worn on a finger, wrist, neck or ear) is embroidered with forty letters as a weapon is
@@ -1858,7 +1861,9 @@ export default system(
           ? !clothing
           : tool?.kind === 'shield engraving tool'
             ? !shield
-            : target.arms?.weapon === undefined
+            : tool?.kind === 'statuette engraving tool'
+              ? typeof target.data['statuette'] !== 'string'
+              : target.arms?.weapon === undefined
       )
         return false;
       if (target.holder) return target.holder.is(by);
@@ -1876,6 +1881,11 @@ export default system(
 
     function useEngravingTool(tool: Thing, by: Being): void {
       const sewn = embroidery(tool);
+      // The tinkers' statuette engraving tool is never mended: worn out, it is gone.
+      if (usesOf(tool) <= 0 && tool.kind === 'statuette engraving tool') {
+        tool.remove();
+        return by.tellCliloc(1044038); // You have worn out your tool!
+      }
       if (usesOf(tool) <= 0) {
         if (by.skill(sewn ? 'Tailoring' : 'Tinkering') < 75)
           by.tellCliloc(sewn ? 1158837 : 1076178); // Your tailoring / tinkering skill is too low to fix this yourself. ...
@@ -1904,6 +1914,10 @@ export default system(
           target.set('engraved', text);
           tool.set('uses', usesOf(tool) - 1);
           by.tellCliloc(sewn ? 1158841 : 1072361); // You embroider / engraved the object.
+          if (usesOf(tool) <= 0 && tool.kind === 'statuette engraving tool') {
+            tool.remove();
+            by.tellCliloc(1044038); // You have worn out your tool!
+          }
           engine.announce('veteran-reward-items.engraved', {
             ...engine.describe(by),
             serial: target.serial,

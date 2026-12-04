@@ -112,6 +112,7 @@ const QUEST = {
   doneOnce: true,
   chain: 'going gumshoe',
   since: 'ej' as const,
+  acceptSound: 0x2e8, // as the Town Cryer's quests
   rewards: [{ name: 1158615 }], // A unique opportunity with the Detective Branch
   // Given up, the trail is forgotten: taken again, it is begun afresh.
   onResigned: (who: Being): void => who.save(KEPT, undefined),

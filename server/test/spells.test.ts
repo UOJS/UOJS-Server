@@ -305,6 +305,23 @@ describe('magery in simulated time', () => {
     );
   });
 
+  test("a spellbook of any school stays in the caster's hand, so a held book's properties still count", () => {
+    const s = scene();
+    const mage = s.mage(1, 'Mage');
+    s.mage(2, 'Other', 31, 30);
+    reagents(s, mage, Reagent.blackPearl);
+    // A necromancer's book held while a Magery spell is spoken.
+    const necro = s.world.items.create(0x2253, { kind: 'equipped', parent: 1, layer: 1 });
+    s.clock.advance(1000);
+    s.magic.cast(mage, S.fireball);
+    assert.ok(mage.castTimer, 'the caster should be speaking');
+    assert.equal(
+      s.world.items.equippedOn(1, 1),
+      necro,
+      'the necromancer spellbook should stay in hand',
+    );
+  });
+
   test('the words take time, the caster cannot step meanwhile, and reagents and mana are spent only when the spell is let go', () => {
     const s = scene();
     const mage = s.mage(1, 'Mage');

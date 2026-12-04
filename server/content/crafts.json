@@ -15877,6 +15877,40 @@
         "neverExceptional": true
       },
       {
+        "item": "BowlOfBlackrockStew",
+        "itemIds": [
+          11706
+        ],
+        "nameCliloc": 1115752,
+        "group": "Barbecue",
+        "groupCliloc": 1044498,
+        "since": "hs",
+        "skill": [
+          30,
+          70
+        ],
+        "needs": [
+          {
+            "item": "BowlOfRotwormStew",
+            "itemIds": [
+              11706
+            ],
+            "amount": 1
+          },
+          {
+            "item": "SmallPieceofBlackrock",
+            "itemIds": [
+              3880
+            ],
+            "amount": 1
+          }
+        ],
+        "needsHeat": true,
+        "useAllRes": true,
+        "recipe": 604,
+        "neverExceptional": true
+      },
+      {
         "item": "KhaldunTastyTreat",
         "itemIds": [
           2424

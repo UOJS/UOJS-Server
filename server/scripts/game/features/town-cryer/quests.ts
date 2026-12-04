@@ -132,10 +132,14 @@ const DESPISE_BOSSES = ['adrianthegloriouslord', 'androsthedreadlord'];
 
 // ---- the quests ---------------------------------------------------------------------------------
 
+/** The sound a Town Cryer quest plays as it is accepted, each of them alike. */
+const ACCEPT_SOUND = 0x2e8;
+
 /** A quest with one objective the quest's own script sees done. */
 const simpleObjective = (description: number) => ({ kind: 'simple' as const, description });
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.deep,
   title: 1154327, // Exploring the Deep
   description: 1158127,
@@ -149,6 +153,7 @@ mlQuest({
 });
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.hunt,
   title: 1155726, // Huntmaster's Challenge
   description: 1158132,
@@ -162,6 +167,7 @@ mlQuest({
 });
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.paladins,
   title: 1158093, // The Paladins of Trinsic
   description: 1158114,
@@ -176,6 +182,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.paladins2,
   title: 1158093,
   description: 1158096,
@@ -196,6 +203,7 @@ mlQuest({
 chain('paladins of trinsic', [QUESTS.paladins, QUESTS.paladins2]);
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.wrong,
   title: 1158150, // Righting Wrong
   description: 1158151,
@@ -208,6 +216,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.wrong2,
   title: 1158150,
   description: 1158155,
@@ -227,6 +236,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.wrong3,
   title: 1158150,
   description: 1158157,
@@ -240,6 +250,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.wrong4,
   title: 1158150,
   description: 1158163,
@@ -274,6 +285,7 @@ function takeOrders(who: Being): void {
 }
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.riches,
   title: 1158230, // Buried Riches
   description: 1158223,
@@ -286,6 +298,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.tools,
   title: 1158232, // Tools of the Trade
   description: 1158227,
@@ -303,6 +316,7 @@ mlQuest({
   },
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.chase,
   title: 1158239, // The Treasure Chase
   description: 1158365,
@@ -327,6 +341,7 @@ mlQuest({
 });
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.minoc,
   title: 1158259, // A Plea from Minoc
   description: 1158260,
@@ -339,6 +354,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.clearing,
   title: 1158263, // Clearing Covetous
   description: 1158264,
@@ -359,6 +375,7 @@ mlQuest({
   canOffer: (who) => quests(who)?.done(who, QUESTS.minoc) === true,
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.sacrifice,
   title: 1158271, // A Forced Sacrifice
   description: 1158268,
@@ -373,6 +390,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.sacrifice2,
   title: 1158271,
   description: 1158272,
@@ -392,6 +410,7 @@ mlQuest({
 chain('clearing covetous', [QUESTS.clearing, QUESTS.sacrifice, QUESTS.sacrifice2]);
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.blackthorn,
   title: 1158197, // A Visit to Castle Blackthorn
   description: 1158198,
@@ -405,6 +424,7 @@ mlQuest({
 });
 
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.wishes,
   title: 1158296, // Wishes of Wisps
   description: 1158318,
@@ -417,6 +437,7 @@ mlQuest({
   since: 'ej',
 });
 mlQuest({
+  acceptSound: ACCEPT_SOUND,
   key: QUESTS.whispering,
   title: 1158300, // Whispering with Wisps
   description: 1158301,

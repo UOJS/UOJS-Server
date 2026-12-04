@@ -1,7 +1,8 @@
 import { creature, castsSpells, lootPack, poisonBite } from '@uojs/server/scripting';
 
 /**
- * Night Terror. Goes for people on sight, casts spells, poisons with its blows (lethal).
+ * Night Terror. Goes for people on sight, casts spells (as a necromage: Necromancy and Magery), poisons with its
+ * blows (lethal).
  * No poison up to lethal harms it. From High Seas its body, cut open, gives one
  * at the Ritual the heart it asks for (quests/the-ritual.ts).
  * It came with Stygian Abyss, and is in no era before it.
@@ -28,6 +29,8 @@ export default creature('night terror', {
     Parrying: 65,
     Magery: 100,
     'Evaluating Intelligence': 110,
+    Necromancy: 120,
+    'Spirit Speak': 120,
   },
   armor: 54,
   resists: {

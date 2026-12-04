@@ -123,8 +123,9 @@ import {
  * Kept: each player's count and points (saved on the character), what is
  * placed, the vases and when the next is due (the store).
  *
- * Not followed of later years: the Wing Armor of Light, the cloak's form
- * for gargoyles, made by altering it. The Crook of Humility's damage
+ * The Cloak of Light is altered at a soul forge, by a grandmaster tailor or
+ * a tailoring alter contract, into the Wing Armor of Light, its gargoyle form
+ * (items.ts). Not followed: the Crook of Humility's damage
  * increase is 20, where the notes write it as "-20%"; a crook of Spell
  * Channeling with less damage is no reward the game's tables have.
  */

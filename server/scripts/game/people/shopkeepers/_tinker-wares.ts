@@ -3,7 +3,8 @@ import { ware } from '../_townsperson.ts';
 /**
  * A tinker's list, as the game has it: clocks, sextants and their parts,
  * keys and lockpicks, boards and iron, the tools of every trade, and four
- * instruments, with what a tinker pays for each where it buys them back (the
+ * instruments, and from Mondain's Legacy the statuette engraving tool
+ * (Publish 53), with what a tinker pays for each where it buys them back (the
  * third number) and how many it stocks where that is not twenty (the
  * fourth). The tinkers sell it, and others the game gives the same list
  * besides their own: Frazer, the golem crafter, the vagabond, Amelia of New
@@ -51,6 +52,8 @@ export const TINKER_WARES = [
   ware('tambourine', 21, 10),
   ware('lap harp', 21, 10),
   ware('lute', 21, 10),
+  // Publish 53 (June 2008): "Statuette engraving tools will be available, sold by NPC tinkers."
+  ware('statuette engraving tool', 1253, undefined, undefined, 'ml'),
 ];
 
 /**

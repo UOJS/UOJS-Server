@@ -11,6 +11,7 @@ import type { Pets } from '../../creatures/pets.ts';
 import type { Specializations } from '../../skills/specializations.ts';
 import { ingotKind } from '../../crafting/_materials.ts';
 import { confirmDialog, previews, windowKind } from '../../_ui/index.ts';
+import type { HeritageItems } from '../heritage-items/index.ts';
 
 const BEGIN_WINDOW = windowKind(0x7f8c, import.meta.url, 'the mad scientist quest begun');
 
@@ -73,9 +74,9 @@ previews(
  * ingots and twenty-five white scales. A clockwork scorpion and a vollem
  * never bond (game/creatures/pets.ts).
  *
- * Sutek's dirty gear, added to his reward with Publish 66 (May 2010), is
- * polished into a gear of Dawn's music box, which the game has not: it is
- * left out.
+ * Sutek's dirty gear (1115722) comes with his manual. Used, it is polished
+ * (1115723) into a gear of Dawn's Music Box (game/features/heritage-items):
+ * a rare song one time in twenty, else common or uncommon alike.
  *
  * Staff place the workshop (`[sutek`, the panel's World page, POST
  * /api/world/ter-mur "workshop"). Told: `sutek.mechanism` when a recipe is
@@ -281,6 +282,28 @@ const completed = item('completed clockwork assembly', {
     scientist(thing)?.lasting(thing, COMPLETED_SECONDS);
   },
   tooltip: (thing) => lifespanLine(thing),
+});
+
+/** Sutek's dirty gear: used, polished into a music box gear of a song rare one time in twenty, else common or uncommon alike. */
+const dirtyGear = item('suteks dirty gear', {
+  graphic: 0x1053,
+  hue: 1102,
+  since: 'sa',
+  onCreate(thing) {
+    thing.set('cliloc', 1115722); // Sutek's Dirty Gear
+    thing.set('weight', 1);
+  },
+  onUse(thing, by) {
+    const heritage = by.engine.service<HeritageItems>('heritage-items');
+    if (!heritage) return;
+    const roll = Math.random();
+    const rarity = roll < 0.05 ? 'rare' : Math.random() < 0.5 ? 'common' : 'uncommon';
+    const gear = by.give('dawns music gear', 1);
+    if (!gear) return;
+    heritage.setGearTrack(gear, rarity);
+    by.tellCliloc(1115723); // You have polished the dirty gear...
+    thing.consume(1);
+  },
 });
 
 const assemblies = Object.entries(ASSEMBLIES).map(([kind, one]) =>
@@ -632,4 +655,4 @@ const madScientist = system(
   },
 );
 
-export default [ingredient, mechanism, completed, ...assemblies, training, madScientist];
+export default [ingredient, mechanism, completed, dirtyGear, ...assemblies, training, madScientist];

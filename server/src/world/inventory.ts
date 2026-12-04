@@ -102,7 +102,11 @@ export function canReach(world: World, mobile: Mobile, item: ItemRecord): boolea
   const root = world.items.rootOf(item);
   if (!root) return false;
   if (root.kind === 'mobile') {
-    if (root.serial !== mobile.serial) return reachesInto(world, mobile, item, root.serial);
+    if (root.serial !== mobile.serial)
+      return (
+        reachesInto(world, mobile, item, root.serial) ||
+        reachesOnto(world, mobile, item, root.serial)
+      );
     // The bank box and what is in it are within reach only where the box was opened: a step away closes it.
     const bank = world.items.equippedOn(mobile.serial, Layer.bank);
     if (!bank || !world.items.isWithin(item, bank)) return true;
@@ -144,6 +148,45 @@ function reachesInto(world: World, mobile: Mobile, item: ItemRecord, carrier: nu
     creature.map === mobile.map &&
     Math.abs(creature.x - mobile.x) <= REACH &&
     Math.abs(creature.y - mobile.y) <= REACH
+  );
+}
+
+/**
+ * Whether someone may dress a creature: a mannequin by its owner, the "mannequins" system says
+ * (game/features/mannequins/index.ts), with the thing to be put on where it is asked of one.
+ */
+function dresses(world: World, mobile: Mobile, creature: Mobile, item?: ItemRecord): boolean {
+  if (!creature.npc) return false;
+  const mannequins = world.services.get('mannequins') as
+    { mayDress?(wearer: unknown, who: unknown, thing?: unknown): boolean } | undefined;
+  return (
+    mannequins?.mayDress?.(
+      world.handleOf?.(creature),
+      world.handleOf?.(mobile),
+      item && world.thingOf?.(item),
+    ) === true
+  );
+}
+
+/**
+ * Whether someone may take what a creature they dress wears straight off it, or (`putting`) put
+ * the thing they hold on it, from no further than they reach anything.
+ */
+function reachesOnto(
+  world: World,
+  mobile: Mobile,
+  item: ItemRecord,
+  wearer: number,
+  putting = false,
+): boolean {
+  const creature = world.mobiles.get(wearer);
+  if (!creature) return false;
+  if (!putting && (item.place.kind !== 'equipped' || item.place.parent !== wearer)) return false;
+  return (
+    creature.map === mobile.map &&
+    Math.abs(creature.x - mobile.x) <= REACH &&
+    Math.abs(creature.y - mobile.y) <= REACH &&
+    dresses(world, mobile, creature, putting ? item : undefined)
   );
 }
 
@@ -508,7 +551,28 @@ export function equip(
   const known = world.traits(item.itemId).layer;
   const layer = world.tileData ? known : known || requestedLayer;
   const wearable = layer >= 1 && layer <= Layer.lastWorn && !FIXED_LAYERS.includes(layer);
-  if (target !== mobile.serial || !wearable || world.items.equippedOn(mobile.serial, layer)) {
+  // Onto someone else's paperdoll: only a creature its system lets them dress (a mannequin, by its owner), which
+  // wears it as it would wear it itself; the system has said whether the thing may go on it.
+  if (target !== mobile.serial) {
+    const wearer = world.mobiles.get(target);
+    if (
+      !wearer ||
+      !wearable ||
+      world.items.equippedOn(wearer.serial, layer) ||
+      !reachesOnto(world, mobile, item, wearer.serial, true)
+    )
+      return putBack(world, mobile);
+    const problem =
+      handsProblem(world, wearer, item, layer) ?? strengthProblem(world, wearer, item);
+    if (problem) {
+      mobile.client?.send(out.clilocMessage(problem, 0x3b2, mobile.serial));
+      return putBack(world, mobile);
+    }
+    finishDrop(world, mobile, item, { kind: 'equipped', parent: wearer.serial, layer });
+    world.itemEquipped?.(wearer, item);
+    return;
+  }
+  if (!wearable || world.items.equippedOn(mobile.serial, layer)) {
     return putBack(world, mobile);
   }
   const forbidden = world.forbidden?.('equip', mobile, item);

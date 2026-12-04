@@ -469,7 +469,7 @@ export class World {
   }
 
   traits(itemId: number): ItemTraits {
-    return itemTraits(this.tileData, itemId);
+    return itemTraits(this.tileData, itemId, this.era);
   }
 
   map(id: number): GameMap {

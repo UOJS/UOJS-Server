@@ -3471,9 +3471,12 @@ export default system(
         const made = by.give(artifactTo, 1);
         if (!made) return done(1094728);
         const keepResists = thing.data['randomResist'] === true;
+        // Its name is the new make's own where that has one (the Cloak of Light's Wing Armor of Light).
+        const ownName = made.data['cliloc'] !== undefined;
         for (const [key, value] of Object.entries(thing.data))
           if (!NOT_CARRIED.has(key) && key !== 'alterTo' && key !== 'alterTrade')
-            if (key !== 'resists' || keepResists) made.set(key, value);
+            if (key !== 'resists' || keepResists)
+              if (key !== 'cliloc' || !ownName) made.set(key, value);
         made.set('alterTo', undefined);
         made.set('alterTrade', undefined);
         if (thing.hue) made.setHue(thing.hue);

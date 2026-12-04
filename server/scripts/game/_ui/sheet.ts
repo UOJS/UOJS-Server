@@ -211,7 +211,7 @@ export class Sheet<T> {
     width: number,
     name: string,
     value?: string,
-    options: { hue?: number; limit?: number } = {},
+    options: { hue?: number; limit?: number; height?: number } = {},
   ): this {
     if (options.limit !== undefined) this.limits.set(name, Math.max(0, Math.trunc(options.limit)));
     return this.add({
@@ -219,6 +219,7 @@ export class Sheet<T> {
       y,
       entry: name,
       width,
+      ...(options.height !== undefined ? { height: options.height } : {}),
       ...(value !== undefined ? { value } : {}),
       ...(options.hue !== undefined ? { hue: options.hue } : {}),
       ...(options.limit !== undefined ? { limit: Math.max(0, Math.trunc(options.limit)) } : {}),

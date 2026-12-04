@@ -86,9 +86,10 @@ import {
  * orange to every member not of their guild or alliance, and may be fought
  * without crime; between them help is refused anywhere. A non-member who
  * attacks a member who had not attacked them first becomes a participant:
- * orange to members and fought freely, until a player kills them (Publish
- * 86's "until another player kills them"), ten minutes pass since they last
- * fought, or they leave Felucca. A non-member who helps a member who is in a
+ * orange to members and fought freely, until a member kills them, two hours
+ * pass since they last fought, or they leave Felucca (Publish 87: the flag
+ * "will now be removed after 2 hours, or the participant is killed by a VvV
+ * player, whichever comes first"). A non-member who helps a member who is in a
  * fight with another member becomes one too, on that member's side. A
  * participant loses no skills on death. A member killed with an enemy's harm
  * on them loses a third of every skill for twenty minutes (the factions'
@@ -110,11 +111,11 @@ import {
  *   left; a sigil's picture when one is out. A non-member coming in is
  *   warned (1155583) with a way to the nearest moongate (1155647); still in
  *   the city a minute later, they are open to attack (1155584).
- * - Points: every minute, 300 to a side that is alone in the city (its
+ * - Points: every second, 20 to a side that is alone in the city (its
  *   members alive, seen and not in a house), told every two minutes (1154957;
- *   or 1154958 when the city is held by none); 600 for a kill, though not for
- *   the same victim again within five minutes; 1,000 for an altar; 500 for a
- *   sigil handed in.
+ *   or 1154958 when the city is held by none); 100 for a kill, though not for
+ *   the same victim again within five minutes (Publish 89's numbers); 1,000
+ *   for an altar; 500 for a sigil handed in.
  * - The altars: three in the city, one lit at a time ("Fight for the
  *   altar!"), the first a minute in, the next two minutes after one is
  *   claimed. Members in the city have an arrow to it. One side alone on it
@@ -133,9 +134,12 @@ import {
  *   priest, from two tiles, it is handed in, and the priests go four seconds
  *   later.
  * - Silver, to a side for each: an altar 100, a sigil 100, a kill 50, a trap
- *   disarmed 50, winning 100, each with 50 more for every side against it.
- *   When the battle ends every member of each side who fought in it is given
- *   their side's silver (up to their 10,000) and score, with their own kills,
+ *   disarmed 50, winning 100, each with 50 more for every side against it;
+ *   none for holding the city (Publish 87). When the battle ends every member
+ *   of each side who fought in it is given their side's silver (up to their
+ *   10,000), the silver of its kills, altars and sigils five times over where
+ *   their own guild had them and twice over where an allied guild did
+ *   (Publish 87's first update), and its score, with their own kills,
  *   deaths and the rest, and sees the battle's end (1154945 and the counts).
  *   Guilds' totals are kept for the guild leaderboard.
  *
@@ -181,8 +185,8 @@ import {
  * where it stands, "[vvv start", "[vvv end", "[vvv kick", "[vvv traders".
  */
 
-/** How long a non-member who fought or helped a member stays in the fight. */
-const PARTICIPANT_MINUTES = 10;
+/** How long a non-member who fought or helped a member stays in the fight (Publish 87: two hours). */
+const PARTICIPANT_MINUTES = 120;
 const MINUTE = 60_000,
   DAY = 86_400_000;
 const SKILL_LOSS_SECONDS = 20 * 60;
@@ -637,6 +641,8 @@ interface GuildStats {
 }
 interface PlayerStats {
   name: string;
+  /** Their guild, by id, as they fought: whose kills, altars and sigils are theirs five times over. */
+  guild?: string;
   kills: number;
   deaths: number;
   assists: number;
@@ -651,6 +657,9 @@ interface Team {
   guilds: string[];
   score: number;
   silver: number;
+  /** Of its silver, what its kills, altars and sigils brought (Publish 87): in all, and by the guilds that had them. */
+  earned?: number;
+  earnedBy?: Record<string, number>;
   kills: number;
   deaths: number;
   assists: number;
@@ -995,7 +1004,7 @@ export default system(
       );
       if (fighting) participate(by, to);
     }
-    /** Makes a participant of a non-member, or begins their ten minutes again. */
+    /** Makes a participant of a non-member, or begins their two hours again. */
     function participate(who: Being, friend?: Being): void {
       if (isVvV(who)) return;
       const was = participantOf(who.serial);
@@ -1009,7 +1018,7 @@ export default system(
       } satisfies Participant);
       if (!was) who.showAfresh();
     }
-    // A participant is one for ten minutes after they last fought or helped, and only on Felucca.
+    // A participant is one for two hours after they last fought or helped, and only on Felucca.
     every(10, () => {
       for (const key of store.keys()) {
         if (!key.startsWith('participant:')) continue;
@@ -1037,8 +1046,8 @@ export default system(
       harm.delete(victim.serial);
       if (!victim.isPlayer) return;
       dropSigilOf(victim);
-      // A participant is one no longer once a player kills them.
-      if (isParticipant(victim) && killer && owner(killer).isPlayer && !owner(killer).is(victim)) {
+      // A participant is one no longer once a member kills them (Publish 87).
+      if (isParticipant(victim) && killer && isVvV(killer) && !owner(killer).is(victim)) {
         store.delete(`participant:${victim.serial}`);
         after(0, () => !victim.gone && victim.showAfresh());
       }
@@ -1288,8 +1297,8 @@ export default system(
       if (!found.guilds.includes(t.guild)) found.guilds.push(t.guild);
       return found;
     };
-    const statsOf = (t: Team, who: Being): PlayerStats =>
-      (t.players[String(who.serial)] ??= {
+    const statsOf = (t: Team, who: Being): PlayerStats => {
+      const stats = (t.players[String(who.serial)] ??= {
         name: who.name,
         kills: 0,
         deaths: 0,
@@ -1298,6 +1307,26 @@ export default system(
         returned: 0,
         disarmed: 0,
       });
+      const guild = guildOf(owner(who))?.id;
+      if (guild !== undefined && stats.guild === undefined) stats.guild = guild;
+      return stats;
+    };
+    /** Silver for a kill, an altar or a sigil, had by these: theirs and their guilds' five times over at the end, their allies' twice (Publish 87). */
+    function earn(t: Team, amount: number, by: readonly Being[]): void {
+      t.silver += amount;
+      t.earned = (t.earned ?? 0) + amount;
+      const earnedBy = (t.earnedBy ??= {});
+      const guilds = new Set(
+        by.map((who) => guildOf(owner(who))?.id).filter((id) => id !== undefined),
+      );
+      for (const id of guilds) earnedBy[id] = (earnedBy[id] ?? 0) + amount;
+    }
+    /** What a member who fought for a side is given of its silver at the end. */
+    function silverOf(t: Team, stats: PlayerStats): number {
+      const earned = t.earned ?? 0;
+      const own = stats.guild !== undefined ? (t.earnedBy?.[stats.guild] ?? 0) : 0;
+      return t.silver - earned + own * BATTLE.guildFactor + (earned - own) * BATTLE.allyFactor;
+    }
     /** The sides against one: the battle's other sides. */
     const opposition = (b: Battle, t: Team): number =>
       b.teams.filter((o) => o.key !== t.key).length;
@@ -1328,7 +1357,7 @@ export default system(
             const until = b.killCooldown[String(victim.serial)] ?? 0;
             if (until <= Date.now()) {
               t.score += BATTLE.kill;
-              t.silver += silverFor(b, t, BATTLE.silver.kill);
+              earn(t, silverFor(b, t, BATTLE.silver.kill), [by]);
               say(b, `${by.name} has killed ${victim.name}!`);
               b.killCooldown[String(victim.serial)] =
                 Date.now() + BATTLE.killCooldownMinutes * MINUTE;
@@ -1348,7 +1377,7 @@ export default system(
         case 'vice':
         case 'virtue':
           t.score += BATTLE.turnIn;
-          t.silver += silverFor(b, t, BATTLE.silver.turnIn);
+          earn(t, silverFor(b, t, BATTLE.silver.turnIn), [by]);
           mine.returned++;
           t.returned++;
           if (type === 'vice') t.vice++;
@@ -1401,7 +1430,7 @@ export default system(
           if (!m?.active) continue;
           saveMember(serial, {
             ...m,
-            silver: Math.min(MOST_SILVER, m.silver + t.silver),
+            silver: Math.min(MOST_SILVER, m.silver + silverOf(t, stats)),
             score: m.score + t.score,
             kills: m.kills + stats.kills,
             deaths: m.deaths + stats.deaths,
@@ -1469,11 +1498,10 @@ export default system(
       if (now >= b.endsAt) return void end();
       const city = cityOfBattle(b);
       participation(b, city);
-      if (now - b.lastOccupation >= MINUTE) {
-        b.lastOccupation = now;
-        occupation(b, city);
-        if (!battle()) return;
-      }
+      // Held a second at a time (Publish 89: "20 per second of occupation").
+      b.lastOccupation = now;
+      occupation(b, city);
+      if (!battle()) return;
       if (b.nextAltarAt !== undefined && now >= b.nextAltarAt) {
         b.nextAltarAt = undefined;
         b.altarIndex = (b.altarIndex + 1) % b.altars.length;
@@ -1569,7 +1597,7 @@ export default system(
       }
     }
 
-    /** Every minute: a side alone in the city holds it. */
+    /** Every second: a side alone in the city holds it. */
     function occupation(b: Battle, city: VvVCity): void {
       const present = new Map<string, Being>();
       for (const who of shard.players()) {
@@ -1585,7 +1613,11 @@ export default system(
         const t = b.teams.find((one) => one.key === key)!;
         t.score += BATTLE.occupy;
         if (announce) tellVvV(SAYS.occupying, t.name);
-        checkScore(b);
+        // Its bar is shown afresh with the rest every five seconds; a win ends it at once.
+        if (t.score >= BATTLE.scoreToWin) {
+          saveBattle(b);
+          return void end();
+        }
       } else if (announce) tellVvV(SAYS.unoccupied);
       if (announce) b.nextAnnouncement = Date.now() + BATTLE.announceSeconds * 1000;
     }
@@ -1657,7 +1689,11 @@ export default system(
       if (!t) return;
       engine.sparkle({ map: FACET, ...altar.at }, 0x373a, 0x11b);
       t.score += BATTLE.altar;
-      t.silver += silverFor(b, t, BATTLE.silver.altar);
+      earn(
+        t,
+        silverFor(b, t, BATTLE.silver.altar),
+        on.filter((who) => team(b, who)?.key === t.key),
+      );
       say(b, `${t.name} claimed the altar!`);
       for (const who of shard.players()) if (inCity(who, cityOfBattle(b))) who.pointAt(undefined);
       b.nextAltarAt = Date.now() + BATTLE.nextAltarSeconds * 1000;

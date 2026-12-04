@@ -130,8 +130,8 @@ describe("Sutek's quest and the Mechanical Life Manual", () => {
     assert.equal(ML_QUESTS.get('perfect timing')?.title, 1112870);
     assert.deepEqual(
       ML_QUESTS.get('perfect timing')?.rewards.map((one) => one.item),
-      ['mechanical life manual'],
-      "the dirty gear of Dawn's music box is left out",
+      ['mechanical life manual', 'suteks dirty gear'],
+      'his manual and his dirty gear',
     );
     assert.deepEqual(ML_QUESTERS.get('sutek')?.quests, ['perfect timing']);
     assert.ok(w.scientist().generate() > 50);

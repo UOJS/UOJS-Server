@@ -284,10 +284,10 @@ test('the Anvil of Artifacts says when its aura is on and when a charge is refun
     values.map((value, i) => [i + 1, String(value)]);
   s.scripts.use(pat, anvil);
   pressArt(pat, 0xfb7, entries([10, 10, 0, 0, 0, 11, 0, 0, 0, 0]));
-  assert.equal(props(anvil)['uses'], 17);
+  assert.equal(props(anvil)['uses'], 14);
   assert.equal(s.clilocs(pat).at(-1), 1159449, 'A magical aura surrounds you');
   s.scripts.use(pat, anvil);
   pressArt(pat, 0xfb7); // REMOVE
-  assert.equal(props(anvil)['uses'], 18);
+  assert.equal(props(anvil)['uses'], 15);
   assert.deepEqual(s.clilocs(pat).slice(-2), [1159440, 1159448]);
 });

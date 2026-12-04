@@ -355,7 +355,7 @@ describe("Endless Journey's Anvil of Artifacts", () => {
       };
     });
     const deed = being(pat).give('anvil of artifacts deed', 1)!;
-    assert.equal(props(deed)['uses'], 18);
+    assert.equal(props(deed)['uses'], 15);
     s.scripts.use(pat, s.world.items.get(deed.serial)!);
     pressNth(pat, 0); // South
     s.pick(pat, { x: centre.x + 2, y: centre.y - 2 });
@@ -370,9 +370,9 @@ describe("Endless Journey's Anvil of Artifacts", () => {
     };
     s.scripts.use(pat, anvil);
     pressArt(pat, 0xfb7, entries([20, 0, 0, 0, 0], [5, 0, 0, 0, 0]));
-    assert.equal(props(anvil)['uses'], 18, 'a wrong total spends nothing');
+    assert.equal(props(anvil)['uses'], 15, 'a wrong total spends nothing');
     pressArt(pat, 0xfb7, entries([10, 10, 0, 0, 0], [11, 0, 0, 0, 0]));
-    assert.equal(props(anvil)['uses'], 17);
+    assert.equal(props(anvil)['uses'], 14);
     const anvils = s.world.services.get('anvil-of-artifacts') as unknown as {
       ready(by: Being): boolean;
     };
@@ -380,7 +380,7 @@ describe("Endless Journey's Anvil of Artifacts", () => {
     // REMOVE, from beside it: the use back.
     s.scripts.use(pat, anvil);
     pressArt(pat, 0xfb7);
-    assert.equal(props(anvil)['uses'], 18);
+    assert.equal(props(anvil)['uses'], 15);
     assert.equal(anvils.ready(being(pat)), false);
     // Again, and a plate chest made exceptional with the chosen resistances.
     s.scripts.use(pat, anvil);

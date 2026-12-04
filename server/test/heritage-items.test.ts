@@ -224,7 +224,7 @@ describe('the arms, armour and treasures', () => {
     assert.equal((helm.data['properties'] as Record<string, number>)['defendChance'], 15);
   });
 
-  test('Increased Karma Loss: a karma loss is greater by its share', async () => {
+  test('Increased Karma Loss: a karma loss other than a spell is not the greater for it', async () => {
     const { s, pat, being } = await world('ml');
     const fame = s.world.services.get('fame') as unknown as {
       awardKarma(who: Being, offset: number, tell?: boolean): void;
@@ -233,7 +233,8 @@ describe('the arms, armour and treasures', () => {
     assert.ok(being(pat).putOn(book, 1));
     being(pat).save('karma', 0);
     fame.awardKarma(being(pat), -100, false);
-    assert.equal(being(pat).saved['karma'], -105);
+    // Publish 36: only the karma lost for casting Necromancy (leftout-combat-magic.test.ts).
+    assert.equal(being(pat).saved['karma'], -100);
   });
 
   test('the Quiver of Infinity spares one shot in five', async () => {

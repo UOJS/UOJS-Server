@@ -117,6 +117,7 @@ export default [
     weight: 10,
     onCreate: (box) => box.set('weightReduction', JEWELRY_BOX.lighter),
     onUse: (box, by) => gifts(box)?.useJewelryBox(box, by),
+    onReceive: (box, given, by) => gifts(box)?.receiveJewel(box, given, by),
   }),
   named('holiday wreath', 0xa12e, 1029004, { since: 'ej', alsoGraphics: [0xa12f], weight: 1 }),
   named('candlelit holiday sign', SIGN.south[0], 1024759, {

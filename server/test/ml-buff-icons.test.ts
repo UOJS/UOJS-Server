@@ -195,8 +195,8 @@ describe('buff icons: the packet', () => {
 
   test("Mondain's Legacy's icons are 0x3E9 to 0x418, Stygian Abyss's 0x419 to 0x41E and orange petals' 0x44A and its bard masteries' 0x41F to 0x424, High Seas' fish pie 0x426 and its weapon moves' six, and Time of Legends' Humility and Spirituality 0x467 to 0x469 and the Dragon Turtle's bubbles 0x48D, and its skill masteries' 0x46A to 0x491, and Endless Journey's Caddellite Infused 0x4A2", () => {
     const numbers: number[] = Object.values(BUFF_ICONS).map((b) => b.icon);
-    assert.equal(numbers.length, 108);
-    assert.equal(new Set(numbers).size, 108);
+    assert.equal(numbers.length, 112);
+    assert.equal(new Set(numbers).size, 112);
     assert.equal(numbers.filter((n) => n >= 0x3e9 && n <= 0x418).length, 46);
     assert.deepEqual(
       numbers.filter((n) => n > 0x418).sort((a, b) => a - b),
@@ -217,12 +217,17 @@ describe('buff icons: the packet', () => {
         // Dual Wield, Block, Force Arrow, Feint, Psychic Attack and pierced armour.
         0x429,
         0x42a,
+        // The bard's Despair and Tribulation (Publish 71).
+        0x42c,
+        0x433,
         0x434,
         0x437,
         0x439,
         // Stygian Abyss's orange petals.
         0x44a,
         0x461,
+        // Frenzied Whirlwind's Slowed.
+        0x462,
         0x467,
         0x468,
         0x469,
@@ -231,6 +236,8 @@ describe('buff icons: the packet', () => {
           (n) => n !== 0x478 && n !== 0x48b,
         ),
         0x4a2,
+        // The Mystical Polymorph Totem's.
+        0x4a4,
       ],
     );
     assert.ok(!numbers.includes(0x3eb) && !numbers.includes(0x3ec));

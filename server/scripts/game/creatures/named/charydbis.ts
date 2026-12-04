@@ -1,6 +1,6 @@
 import { creature, castsSpells, lootPack, type Creature } from '@uojs/server/scripting';
 import { between, due, foesNear, harm, putOff, random } from './_sa-bosses.ts';
-import { aboard, damageShip, seaBosses, shipOf } from './_sea-bosses.ts';
+import { aboard, seaBosses, shipOf, waveShip } from './_sea-bosses.ts';
 
 /**
  * Charybdis, from High Seas (Publish 71, 21 July 2011): called up by her
@@ -12,8 +12,9 @@ import { aboard, damageShip, seaBosses, shipOf } from './_sea-bosses.ts';
  * - Every minute she sinks from sight, lightning striking everyone aboard
  *   her foe's ship (fifty to a hundred, by her health, forty at least), and
  *   three seconds later rises again close by and strikes once more.
- * - Every 45 to 80 seconds she lashes the ship of her foe within ten tiles,
- *   five to fifteen of its hit points.
+ * - Every 45 to 80 seconds she sends a wave at the ship of her foe within
+ *   ten tiles: five to fifteen of its hit points, and the ship, stopped, is
+ *   carried one step on the wave's way.
  *
  * Dead, her artifacts, body and the rest are game/creatures/sea-bosses.ts's, and her
  * tentacles die with her.
@@ -144,7 +145,7 @@ export default creature('charydbis', {
       return;
     if (due(self, 'tentacle')) tentacle(self);
     if (due(self, 'dive')) dive(self);
-    if (due(self, 'lash') && damageShip(self, self.target, 10, [5, 15]))
+    if (due(self, 'lash') && waveShip(self, self.target, 10, [5, 15]))
       putOff(self, 'lash', between(45, 80));
   },
   onDeath(self, _killer, corpse) {

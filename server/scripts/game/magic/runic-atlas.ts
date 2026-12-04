@@ -293,6 +293,13 @@ export default item('runic atlas', {
     atlas.set('selected', -1);
   },
   onUse: (atlas, by) => open(atlas, by),
-  onReceive: (atlas, given, by) => receive(atlas, given, by, MAX_RUNES),
+  onReceive: (atlas, given, by) => {
+    // The Runic Hunter's Atlas of the Deluxe Starter Pack (game/features/store-items/starter-pack.ts) takes no runes.
+    if (atlas.data['takesNoRunes'] === true) {
+      by.tellCliloc(1158336); // You may not add runes to this item.
+      return false;
+    }
+    return receive(atlas, given, by, MAX_RUNES);
+  },
   tooltip: (atlas) => [{ cliloc: 1060741, args: String(charges(atlas)) }], // charges: ~1_val~
 });

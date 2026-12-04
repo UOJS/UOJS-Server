@@ -44,6 +44,12 @@ import { COMMONS_MAP, inCommons } from '../britain-commons/_data.ts';
  *   is told what it came to (1151280) and their total (1151281). One thing
  *   in a hundred thrown away is not destroyed but turns up in the Cavern of
  *   the Discarded on Ter Mur.
+ * - The 16th anniversary's enormous Venus flytrap (Publish 83, September
+ *   2013: "functions just like a trash can which allows you to have more than
+ *   one trash can in your house and is tied to the Clean up points"), locked
+ *   down or secure in a house, is one too, open to anyone: what goes in "will
+ *   be digested in three minutes" (1154485), or at once when full ("I am
+ *   stuffed!", 1154484), and it says something of its meal as it empties.
  * - "Appraise For Cleanup", a trash barrel's menu (1151298, from two
  *   tiles): the cursor values things in one's pack again and again until it
  *   is put away, each and all they hold (1151271 to 1151274).
@@ -129,6 +135,8 @@ export interface CleanupBritannia {
   mailed(box: Thing, given: Thing, by: Being): void;
   honeypots(hive: Thing): number;
   useBeehive(hive: Thing, by: Being): void;
+  /** Told by the houses system as a thing is locked down or let go: a beehive's bees come and go. */
+  lockChanged(thing: Thing, locked: boolean): void;
   usePigment(pot: Thing, by: Being): void;
   useStewardDeed(deed: Thing, by: Being): void;
   /** A house's stewards, as vendors; and the storage they take. */
@@ -172,6 +180,10 @@ const BERSERK_HUE = 1255;
 const BESTIAL_HUE = 2010;
 const HONEY_MS = 4 * 3_600_000;
 const MOST_HONEY = 10;
+/** The 16th anniversary's flytrap, a trash can of Clean Up Britannia's. */
+const FLYTRAP = 'enormous venus flytrap';
+/** The bees about a beehive locked down. */
+const BEES = 2331;
 const STEWARD_STORAGE = 125;
 const EXCHANGE_WINDOW = windowKind(0x6c23, import.meta.url, 'the Cleanup Point Exchange');
 const BODY_WINDOW = windowKind(0x7f7d, import.meta.url, "a steward's body");
@@ -397,10 +409,13 @@ export default system(
 
     // ---- the trash barrels -----------------------------------------------------------
 
+    /** The 16th anniversary's enormous Venus flytrap (Publish 83): "functions just like a trash can ... tied to the Clean up points". */
+    const isFlytrap = (thing: Thing): boolean => thing.kind === FLYTRAP;
     const isBarrel = (thing: Thing): boolean =>
       thing.data['trash'] === true ||
       thing.kind === 'cleanup trash barrel' ||
-      thing.madeAs === 'cleanup trash barrel';
+      thing.madeAs === 'cleanup trash barrel' ||
+      isFlytrap(thing);
     const pendingOf = (barrel: Thing): Pending[] =>
       store.get<Pending[]>(`pending:${barrel.serial}`) ?? [];
     const keepPending = (barrel: Thing, list: Pending[]): void =>
@@ -422,6 +437,13 @@ export default system(
       const pile = !isBarrel(into) && !into.isContainer ? into : undefined;
       const barrel = barrelHolding(into);
       if (!barrel) return undefined;
+      // The flytrap eats only as a house's: locked down or secure in one, as the plant placed there was.
+      if (
+        isFlytrap(barrel) &&
+        barrel.data['lockedDown'] === undefined &&
+        barrel.data['secure'] === undefined
+      )
+        return { cliloc: 1061637 }; // You are not allowed to access this.
       const was = pile ? worth(pile) : 0;
       // Valued as it goes in; counted once the barrel empties, if it is still there.
       after(0, () => {
@@ -440,8 +462,9 @@ export default system(
           }
         }
         keepPending(barrel, list);
-        if (count(barrel) >= FULL_AT) return empty(barrel, 501478); // The trash is full!  Emptying!
-        by.tellCliloc(1010442); // The item will be deleted in three minutes
+        // The trash is full!  Emptying! / I am stuffed!  Let me make some room...
+        if (count(barrel) >= FULL_AT) return empty(barrel, isFlytrap(barrel) ? 1154484 : 501478);
+        by.tellCliloc(isFlytrap(barrel) ? 1154485 : 1010442); // The item will be digested / deleted in three minutes.
         // A barrel set out in town waits three minutes from the last thing; a house's empties as the house has it.
         if (barrel.data['trash'] !== true) {
           barrel.set('emptyAt', Date.now() + EMPTY_SECONDS * 1000);
@@ -509,7 +532,10 @@ export default system(
       const contents = barrel.contents();
       barrel.set('emptyAt', undefined);
       if (contents.length === 0) return keepPending(barrel, []);
-      barrel.sayCliloc(message, undefined, 0x3b2); // Emptying the trashcan!
+      // The flytrap says something of its meal as it empties ("mmm. . .", "burp." and six more).
+      const said =
+        isFlytrap(barrel) && message === 501479 ? 1042891 + Math.floor(Math.random() * 8) : message;
+      barrel.sayCliloc(said, undefined, 0x3b2); // Emptying the trashcan!
       const inside = new Set(contents.flatMap(allOf).map((one) => one.serial));
       const confirmed = pendingOf(barrel).filter((one) => inside.has(one.serial));
       keepPending(barrel, []);
@@ -940,8 +966,10 @@ export default system(
             return by.tellCliloc(1042083); // You cannot dye that.
           if (target.data['lockedDown'] !== undefined) return by.tellCliloc(1070932); // You may not dye artifacts and enhanced magic items which are locked down.
           const material = target.data['material'];
+          // And Endless Journey's Mystical Polymorph Totem (Publish 103: "Can be dyed with regular, pigment, and natural dyes").
           const dyeable =
             target.data['artifact'] === true ||
+            target.kind === 'mystical polymorph totem' ||
             (typeof material === 'string' && materialNamed(material) !== undefined);
           if (!dyeable) return by.tellCliloc(1070931); // You can only dye artifacts and enhanced magic items with this tub.
           target.setHue(pot.hue);
@@ -979,6 +1007,23 @@ export default system(
       // One taken from a full hive starts the bees again.
       if (pots >= MOST_HONEY) hive.set('honeyAt', Date.now() + HONEY_MS);
       hive.set('honey', pots - 1);
+    }
+
+    /** A beehive locked down in a house has its bees about it (2331), at its spot; let go, they are gone. */
+    function lockChanged(thing: Thing, locked: boolean): void {
+      if (thing.kind !== 'beehive') return;
+      const had =
+        typeof thing.data['bees'] === 'number' ? shard.thing(thing.data['bees']) : undefined;
+      if (!locked) {
+        if (had?.exists) had.remove();
+        thing.set('bees', undefined);
+        return;
+      }
+      if (had?.exists || !thing.spot || thing.map === undefined) return;
+      const bees = shard.create(BEES, { map: thing.map, ...thing.spot });
+      if (!bees) return;
+      bees.setFixed(true);
+      thing.set('bees', bees.serial);
     }
 
     const MAILBOX_FULL: Readonly<Record<number, number>> = { 0x4142: 0x4141, 0x4144: 0x4143 };
@@ -1418,6 +1463,7 @@ export default system(
       mailed,
       honeypots,
       useBeehive,
+      lockChanged,
       usePigment,
       useStewardDeed,
       stewardsIn,

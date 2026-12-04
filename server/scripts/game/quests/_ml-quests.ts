@@ -205,6 +205,8 @@ export interface MlQuestDef {
   canRefuseReward?: boolean;
   /** "You've completed a quest!  Don't forget to collect your reward." if not said. */
   completeMessage?: number;
+  /** The sound played to one who accepts it: 0x5B4 if not said (the Town Cryer's quests play 0x2E8). */
+  acceptSound?: number;
   /** Who may be offered it, beyond the engine's own rules: a race, a skill. */
   canOffer?(who: Being): boolean;
   /**

@@ -337,7 +337,7 @@ describe("Time of Legends: Publish 96's spells, and Publish 90's others", () => 
     for (const era of ['hs', 'tol'] as const) {
       const { s, being } = await world(era);
       const tamer = s.person(1, 'Tamer', 30, 30, { [TAMING]: 100 });
-      assert.equal(stallsFor(being(tamer)), era === 'tol' ? 5 : 3, era);
+      assert.equal(stallsFor(being(tamer)), era === 'tol' ? 7 : 5, era); // Stygian Abyss's two in both
 
       const fishing = s.world.services.get('fishing') as unknown as { sextant(by: Being): void };
       const navigator = s.person(2, 'Navigator', 1000, 1000);

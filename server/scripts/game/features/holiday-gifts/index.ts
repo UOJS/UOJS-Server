@@ -40,6 +40,13 @@ import {
   type SeasonalEvent,
 } from '../seasonal-events/_data.ts';
 import type { EndlessAccounts } from '../../social/endless-accounts.ts';
+import {
+  JEWELS_PER_PAGE,
+  jewelPages,
+  jewelryBoxSheet,
+  type JewelFilter,
+  type JewelSort,
+} from './_jewelry-box.ts';
 
 /**
  * The holiday gifts, each its era's, given to characters "at least 30 days
@@ -60,8 +67,8 @@ import type { EndlessAccounts } from '../../social/endless-accounts.ts';
  *     recipe for a chocolate nutcracker (dark, milk or white: a cook's, of a
  *     sweet cocoa butter, a gold foil sheet from the Valley of Eodon and cocoa
  *     liquor, wrapped in gold foil; unwrapped from the pack, 1156393, one time
- *     in ten it holds a Card of Semidar, 1156439) or the recipe for a runic
- *     atlas.
+ *     in ten it holds a Card of Semidar, 1156439), a Mannequin Deed
+ *     (game/features/mannequins/index.ts) or the recipe for a runic atlas.
  *   - **2016** (Publish 95, 1 December to 1 January): a box of grass, snow or
  *     sand tiles, three to a box, for a home.
  *   - **2017** (Publish 98.2, 1 to 31 December): the Holiday Bells, the
@@ -71,7 +78,13 @@ import type { EndlessAccounts } from '../../social/endless-accounts.ts';
  *     jewellery, "must be locked down to use", 1157727; rings, bracelets,
  *     necklaces, earrings and talismans only, 1157724; full, 1157723; dyed
  *     with furniture dyes, natural dyes and pigments; what it holds weighs a
- *     third).
+ *     third). Used, its window (_jewelry-box.ts) shows what it holds, fifty
+ *     to a page, by a filter kept with the box (ring, bracelet, earrings,
+ *     necklace, talisman or all); a piece clicked there goes back to the
+ *     pack, and ADD JEWELRY there asks for pieces to put in. Who may use it
+ *     is its Set Access in the house, its co-owners at first (1061637 to
+ *     others; 1010563 to one who drops something on it). Told:
+ *     `holiday-gift.jewel-taken` (the character, `box`, `thing`).
  *   - **2018** (Endless Journey, Publish 103, 4 December 2018 to 4 January
  *     2019): a wreath ("Made From Handpicked Trees Near" one of its places,
  *     1158828; dyed with regular dyes, pigments and natural dyes), a
@@ -94,9 +107,8 @@ import type { EndlessAccounts } from '../../social/endless-accounts.ts';
  * (30 days) is a setting. Events `holiday-gift.given` (the character,
  * `year`) and `holiday-gift.redeemed` (and `gift`).
  *
- * Left out, for want of a source: of 2015's, the Mannequin Deed (no
- * mannequins are on this server yet) and the Potted Snowfluff Tree (1156379:
- * no look of it is known); of 2016's, the Floor Mosaic, the Decorative Sleigh
+ * Left out, for want of a source: of 2015's, the Potted Snowfluff Tree
+ * (1156379: no look of it is known); of 2016's, the Floor Mosaic, the Decorative Sleigh
  * & Reindeer and the Snowy Holiday Tree (1157124 to 1157126: the client has
  * their pieces' looks but no source says how they are laid out); the names on
  * 2017's bells, ribbon and candy cane ("36 different characters", the event
@@ -128,6 +140,8 @@ export interface HolidayGifts {
   toggleLight(thing: Thing, by: Being): void;
   useDoveCage(cage: Thing, by: Being): void;
   useJewelryBox(box: Thing, by: Being): void;
+  /** Something dropped onto a jewelry box: whether it went in. */
+  receiveJewel(box: Thing, given: Thing, by: Being): boolean;
   useTreeDeed(deed: Thing, by: Being): void;
   useSpecialEdition(paper: Thing, by: Being): void;
   /** A dye on one of these gifts: undefined if it is none, else whether it was dyed. */
@@ -177,6 +191,22 @@ const NUTS: Readonly<Record<string, { hue: number; wrapped: number; bare: number
 };
 /** Where jewellery is worn: a ring (8), a talisman (9), a necklace (10), a bracelet (14), earrings (18). */
 const JEWELLERY_LAYERS = new Set([8, 9, 10, 14, 18]);
+/** The jewelry box's filter: each sort by where it is worn. */
+const JEWEL_SORTS: Readonly<Record<number, JewelSort>> = {
+  8: 'ring',
+  9: 'talisman',
+  10: 'necklace',
+  14: 'bracelet',
+  18: 'earrings',
+};
+const FILTER_KEYS: Readonly<Record<JewelFilter, true>> = {
+  ring: true,
+  bracelet: true,
+  earrings: true,
+  necklace: true,
+  talisman: true,
+  all: true,
+};
 
 const random = (n: number): number => Math.floor(Math.random() * n);
 const pick = <T>(list: readonly T[]): T => list[random(list.length)]!;
@@ -623,16 +653,94 @@ export default system(
         JEWELLERY_LAYERS.has(thing.wornOn) &&
         thing.arms === undefined);
 
+    /** Which sort of jewellery a piece is, for the box's filter: by where it is worn. */
+    const sortOfJewel = (thing: Thing): JewelSort | undefined =>
+      thing.kind === 'talisman' || thing.data['talisman'] !== undefined
+        ? 'talisman'
+        : thing.wornOn !== undefined
+          ? JEWEL_SORTS[thing.wornOn]
+          : undefined;
+    const filterOf = (box: Thing): JewelFilter => {
+      const kept = box.data['filter'];
+      return typeof kept === 'string' && kept in FILTER_KEYS ? (kept as JewelFilter) : 'all';
+    };
+    /** Whether someone may use the box: by the Set Access its house gives it, its co-owners' at first. */
+    const mayUseBox = (box: Thing, by: Being): boolean =>
+      use<{ lockedAccess(by: Being, thing: Thing): boolean }>('houses')?.lockedAccess(by, box) ??
+      true;
+    const secured = (box: Thing): boolean =>
+      box.data['lockedDown'] !== undefined && houseOf(box) !== undefined;
+
     function useJewelryBox(box: Thing, by: Being): void {
-      if (by.isStaff) return by.lookIn(box);
+      // Staff look into it as into any container, and have its window besides.
+      if (by.isStaff) by.lookIn(box);
       if (reach(box, by) > 2) return void by.tellCliloc(1019045, by); // I can't reach that.
-      if (box.data['lockedDown'] === undefined || !houseOf(box)) return void by.tellCliloc(1157727); // The jewelry box must be secured before you can use it.
-      by.lookIn(box);
+      if (!secured(box)) return void by.tellCliloc(1157727); // The jewelry box must be secured before you can use it.
+      showJewelryBox(box, by, 0);
     }
+
+    /** The box's window, at a page of what its filter lets through. */
+    function showJewelryBox(box: Thing, by: Being, page: number): void {
+      if (!box.exists || by.gone) return;
+      const filter = filterOf(box);
+      const list = box.contents().filter((one) => filter === 'all' || sortOfJewel(one) === filter);
+      const pages = jewelPages(list.length);
+      const at = Math.max(0, Math.min(page, pages - 1));
+      const shown = list
+        .slice(at * JEWELS_PER_PAGE, (at + 1) * JEWELS_PER_PAGE)
+        .map((one) => ({ serial: one.serial, graphic: one.graphic, hue: one.hue }));
+      jewelryBoxSheet({
+        filter,
+        count: list.length,
+        most: JEWELRY_BOX.most,
+        page: at,
+        pages,
+        shown,
+      }).showThen(by, (answer) => {
+        if (!answer || !box.exists || by.gone) return;
+        if (!mayUseBox(box, by)) return void by.tellCliloc(1061637); // You are not allowed to access this.
+        if (reach(box, by) > 2) return void by.tellCliloc(500446); // That is too far away.
+        if (!secured(box)) return void by.tellCliloc(1157727); // The jewelry box must be secured before you can use it.
+        const pressed = answer.pressed;
+        if (pressed === 'previous') return showJewelryBox(box, by, at - 1);
+        if (pressed === 'next') return showJewelryBox(box, by, at + 1);
+        if (pressed === 'first') return showJewelryBox(box, by, 0);
+        if (pressed === 'last') return showJewelryBox(box, by, pages - 1);
+        if (pressed === 'add') {
+          addJewelry(box, by, at);
+          return showJewelryBox(box, by, 0);
+        }
+        if ('filter' in pressed) {
+          box.set('filter', pressed.filter === 'all' ? undefined : pressed.filter);
+          return showJewelryBox(box, by, 0);
+        }
+        takeJewel(box, by, pressed.take);
+        showJewelryBox(box, by, 0);
+      });
+    }
+
+    /** A piece clicked in the window: let go from the house's lockdowns with the box and put in the pack. */
+    function takeJewel(box: Thing, by: Being, serial: number): void {
+      const thing = box.contents().find((one) => one.serial === serial);
+      if (!thing || !by.pack) return;
+      if (!by.pack.canHold(thing)) return void by.tellCliloc(500720); // You don't have enough room in your backpack!
+      use<{ release(thing: Thing): boolean }>('houses')?.release(thing);
+      thing.putIn(by.pack);
+      engine.announce('holiday-gift.jewel-taken', {
+        ...engine.describe(by),
+        box: box.serial,
+        thing: thing.serial,
+      });
+    }
+
     forbid('put', (by, { thing, into }) => {
       const target = 'graphic' in into ? into : undefined;
       const box = target?.kind === 'jewelry box' ? target : target?.container;
       if (!isJewelryBox(box)) return undefined;
+      if (box.data['lockedDown'] !== undefined && !mayUseBox(box, by)) {
+        by.tellCliloc(1010563, box, { hue: 946 }); // This container is secure.
+        return ' ';
+      }
       const why =
         box.data['lockedDown'] === undefined
           ? 1157727 // The jewelry box must be secured before you can use it.
@@ -646,14 +754,30 @@ export default system(
       return ' ';
     });
 
+    /** Something dropped onto the box: put in by the rules above, and the window shown a second later. */
+    function receiveJewel(box: Thing, given: Thing, by: Being): boolean {
+      const why = engine.forbidden('put', by, { thing: given, into: box });
+      if (why !== undefined) {
+        if (why.trim() !== '') by.tell(why);
+        return false;
+      }
+      if (!given.putIn(box)) return false;
+      engine.later(1, () => {
+        if (box.exists && !by.gone && secured(box) && reach(box, by) <= 2)
+          showJewelryBox(box, by, 0);
+      });
+      return true;
+    }
+
     /**
-     * ADD JEWELRY, from a secured box's menu: each ring, bracelet, necklace, earring or talisman targeted in
+     * ADD JEWELRY, from the box's window: each ring, bracelet, necklace, earring or talisman targeted in
      * the pack goes into the box, and the cursor comes back for the next until it is put away; a container
-     * targeted gives up every such thing in it.
+     * targeted gives up every such thing in it. The window comes back when the cursor is put away, after a
+     * container, and after what is not jewellery.
      */
-    function addJewelry(box: Thing, by: Being): void {
+    function addJewelry(box: Thing, by: Being, page = 0): void {
       if (reach(box, by) > 2) return void by.tellCliloc(1019045, by); // I can't reach that.
-      if (box.data['lockedDown'] === undefined || !houseOf(box)) return void by.tellCliloc(1157727); // The jewelry box must be secured before you can use it.
+      if (!secured(box)) return void by.tellCliloc(1157727); // The jewelry box must be secured before you can use it.
       by.tellCliloc(1157725); // Target rings, bracelets, necklaces, earrings, or talisman in your backpack. You may also target a sub-container to add contents to the the jewelry box. When done, press ESC.
       /** Puts one thing in, by the rules of whatever is put into the box: false once it will take no more. */
       const put = (thing: Thing): boolean => {
@@ -664,9 +788,15 @@ export default system(
         }
         return thing.putIn(box);
       };
+      const again = (): void => showJewelryBox(box, by, page);
       const ask = (): void =>
         by.pickThen((picked) => {
-          if (!picked || !box.exists || by.gone) return;
+          if (!box.exists || by.gone) return;
+          if (!picked) {
+            again();
+            return void by.tellCliloc(1157726); // You must be carrying the item to add it to the jewelry box.
+          }
+          if (!mayUseBox(box, by)) return void by.tellCliloc(1061637); // You are not allowed to access this.
           if (reach(box, by) > 2) return void by.tellCliloc(1019045, by); // I can't reach that.
           const thing = picked.thing;
           if (!thing || !by.pack || !thing.isWithin(by.pack)) return void by.tellCliloc(1157726); // You must be carrying the item to add it to the jewelry box.
@@ -675,8 +805,9 @@ export default system(
             return;
           }
           const jewels = thing.isContainer ? thing.contents().filter(isJewel) : [];
-          if (jewels.length === 0) return void by.tellCliloc(1157724); // This is not a ring, bracelet, necklace, earring, or talisman.
+          if (jewels.length === 0) by.tellCliloc(1157724); // This is not a ring, bracelet, necklace, earring, or talisman.
           for (const one of jewels) if (!put(one)) break;
+          again();
         });
       ask();
     }
@@ -787,8 +918,6 @@ export default system(
     type Menu = { cliloc: number; range: number; run: () => void }[];
     function thingMenu(viewer: Being, thing: Thing): Menu {
       if (thing.kind === 'candlelit holiday sign') return signMenu(viewer, thing);
-      if (isJewelryBox(thing) && thing.data['lockedDown'] !== undefined && houseOf(thing))
-        return [{ cliloc: 1157696, range: 2, run: () => addJewelry(thing, viewer) }]; // ADD JEWELRY
       return [];
     }
 
@@ -868,6 +997,7 @@ export default system(
       toggleLight,
       useDoveCage,
       useJewelryBox,
+      receiveJewel,
       useTreeDeed,
       useSpecialEdition,
       dyePlaced,

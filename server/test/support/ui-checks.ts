@@ -93,6 +93,22 @@ export const KNOWN: readonly ({
     why: "the game's own rewards list: its Status button is on every page, numbered 2 on each, each standing for the same",
   },
   {
+    window: 'mannequins',
+    rule: 'outside',
+    why: "the game's own Customize Body window of a mannequin: the boxes of Male and Female (1015327, 1015328), 180 wide from 205, reach past its 300 width; the words do not",
+  },
+  {
+    window: 'mannequins',
+    rule: 'overlap',
+    why: "the game's own Customize Body window of a mannequin: its round buttons (4005, 4006, 22 tall) are 20 apart",
+  },
+  {
+    window: 'mannequins',
+    rule: 'overlap',
+    art: 'client',
+    why: "the game's own Customize Body window of a mannequin: its round buttons (4005, 4006, 22 tall) are 20 apart",
+  },
+  {
     window: 'runic atlas',
     rule: 'overlap',
     art: 'made-up',

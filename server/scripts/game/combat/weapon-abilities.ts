@@ -155,11 +155,11 @@ const random = (n: number): number => Math.floor(Math.random() * n);
  * 1063024):
  *
  * - Bladeweave (30): as each swing begins, the blade weaves into one of nine other moves at random (Armor Ignore, Bleed Attack, Concussion Blow, Crushing Blow, Double Strike, Mortal Strike, Paralyzing Blow, Block or Feint: "You weave your blade to the ~1_type~ position", 1072841), which that blow then is in every way; Bladeweave's own thirty is what is paid, whichever it is.
- * - Force Arrow (20): for ten seconds the target is ten less able to dodge the archer's blows (Defense Chance Increase, against them alone; a second arrow while it holds begins the ten seconds again), and four times in ten they lose sight of whom they were fighting.
+ * - Force Arrow (15; 20 from High Seas): for ten seconds the target is ten less able to dodge the archer's blows (Defense Chance Increase, against them alone; a second arrow while it holds begins the ten seconds again), and four times in ten they lose sight of whom they were fighting.
  * - Lightning Arrow (20): lightning strikes the target, and arcs to as many as two others within five tiles of them whom the archer could shoot, 29 to 40 energy harm each; the shot spends no arrow.
  * - Psychic Attack (30): for ten seconds the target's Spell Damage Increase and Lower Mana Cost are each 15 less (begun again by another while it holds).
- * - Serpent Arrow (25): poisons the target, by the archer's Poisoning: lesser, regular above 65, greater above 85, deadly at 100.
- * - Force of Nature (35): a second later the target takes 15 to 35 harm through all resistances; and for up to thirty-six seconds the attacker's blows at them are harder by the attacker's strength less fifty, in per cent (fifty at least, a hundred at most). It ends sooner if the target dies, goes more than ten tiles off or to another facet, or twenty seconds go by without a blow of the attacker's landing on them; a new one by the same attacker takes its place.
+ * - Serpent Arrow (40; 25 from High Seas): poisons the target, by the archer's Poisoning: lesser, regular above 65, greater above 85, deadly at 100.
+ * - Force of Nature (40; 35 from High Seas): a second later the target takes 15 to 35 harm through all resistances; and for up to thirty-six seconds the attacker's blows at them are harder by the attacker's strength less fifty, in per cent (fifty at least, a hundred at most). It ends sooner if the target dies, goes more than ten tiles off or to another facet, or twenty seconds go by without a blow of the attacker's landing on them; a new one by the same attacker takes its place. From High Seas' Publish 81 every twelfth blow at the target (the first being the blow that laid it) stuns them for two seconds, one at 90 Resisting Spells or more (1004013, 1004014), and taking up or putting away a weapon begins the count again.
  *
  * Choices made for these: Bladeweave is the woven move whole (its harm,
  * its accuracy, its effect), for Bladeweave's own mana; Force Arrow and
@@ -356,6 +356,9 @@ const PSYCHIC_MALUS = 15;
 const NATURE_SECONDS = 36;
 const NATURE_IDLE_SECONDS = 20;
 const NATURE_RANGE = 10;
+/** High Seas' Publish 81: every twelfth blow at its target stuns them, two seconds, one at 90 Resisting Spells or more. */
+const NATURE_STUN_HITS = 12;
+const NATURE_STUN = { seconds: 2, less: 1, resisted: 90 } as const;
 /** Stygian Abyss's: the harm of Infused Throw and of each blow of a Mystic Arc; Concussion Blow's. */
 const THROW_MOVE_HARM = 15;
 const CONCUSSION = { harm: 10, seconds: 6, immune: 10 } as const;
@@ -480,7 +483,10 @@ export default system(
     const weaving = new Map<number, Move>();
     const forceArrows = new Map<number, Map<number, { until: number; malus: number }>>();
     const psychic = new Map<number, number>();
-    const natures = new Map<number, { target: number; until: number; lastHit: number }>();
+    const natures = new Map<
+      number,
+      { target: number; until: number; lastHit: number; hits: number }
+    >();
     /** Stygian Abyss's Concussion Blow: whose mana is drained (what is owed back, and until when), and who is spared another until when. */
     const concussed = new Map<number, { owed: number; until: number }>();
     const concussionSpared = new Map<number, number>();
@@ -872,7 +878,10 @@ export default system(
         striking.delete(attacker.serial);
         // A blow at the target of one's Force of Nature keeps it going.
         const nature = natures.get(attacker.serial);
-        if (nature?.target === target.serial) nature.lastHit = engine.now();
+        if (nature?.target === target.serial) {
+          nature.lastHit = engine.now();
+          if (hs() && ++nature.hits % NATURE_STUN_HITS === 0) natureStun(attacker, target, nature);
+        }
         const move = current(attacker, false);
         const woven = move !== undefined && weaving.get(attacker.serial) === move;
         if (woven && move.name !== 'ConcussionBlow' && valid(attacker, move))
@@ -1200,6 +1209,8 @@ export default system(
         target: target.serial,
         until: engine.now() + NATURE_SECONDS,
         lastHit: engine.now(),
+        // The blow that laid it is the first of the twelve (High Seas' Publish 81).
+        hits: 1,
       };
       natures.set(attacker.serial, nature);
       const goes = (): boolean =>
@@ -1221,6 +1232,28 @@ export default system(
         });
       };
       tick(true);
+    }
+
+    /**
+     * Every twelfth blow at the target of one's Force of Nature stuns them,
+     * from High Seas' Publish 81: two seconds, one for a target of 90
+     * Resisting Spells or more; the count begins again.
+     */
+    function natureStun(attacker: Being, target: Being, nature: { hits: number }): void {
+      nature.hits = 0;
+      target.paralyze(
+        target.skill('Resisting Spells') >= NATURE_STUN.resisted
+          ? NATURE_STUN.less
+          : NATURE_STUN.seconds,
+      );
+      attacker.tellCliloc(1004013); // You successfully stun your opponent!
+      target.tellCliloc(1004014); // You have been stunned!
+    }
+
+    /** Taking up a weapon, or putting one away, begins a Force of Nature's count of blows again (Publish 81). */
+    function natureHandsChanged(who: Being): void {
+      const nature = natures.get(who.serial);
+      if (nature) nature.hits = 0;
     }
 
     /** What a Force of Nature adds to the attacker's blows at a target, in per cent: none if it is not on them. */
@@ -1454,6 +1487,8 @@ export default system(
       const until = engine.now() + seconds;
       slowed.set(who.serial, until);
       who.setSpeed('walk');
+      // From High Seas (Publish 81) its icon, for as long: Slowed.
+      if (hs()) icons()?.show(who, 'slowed', { seconds });
       engine.later(seconds, () => {
         if (slowed.get(who.serial) !== until) return;
         slowed.delete(who.serial);
@@ -2028,6 +2063,7 @@ export default system(
 
     provide('weapon-abilities', {
       ...specials,
+      handsChanged: natureHandsChanged,
       /** Whether someone is spared paralysis for now, after a Paralyzing Blow (or a mastery's Shield Bash). */
       paralysisImmune: immune,
       /** Someone held fast for so many seconds by a blow: spared it for as long after, as after a Paralyzing Blow. */
