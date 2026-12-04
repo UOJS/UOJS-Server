@@ -538,7 +538,7 @@ export default system(
     after(0, bringOver);
 
     command('worldspawns', {
-      access: 'admin',
+      access: 'gm',
       usage: 'worldspawns [remove]',
       help: "raises spawners from the world's spawns, for the maps and era the world has; with remove, takes them away again",
       run(by: Being, args) {

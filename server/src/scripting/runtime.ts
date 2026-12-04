@@ -1,4 +1,5 @@
 import { OWN, setGameFolder } from './fresh-helpers.ts';
+import type { OwnerWork } from '../profiler.ts';
 import type { ApiFault, CharacterStanding, CleanView, ListedApi } from './system-api.ts';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
@@ -67,6 +68,21 @@ export function rollAmount(amount: Loot['amount']): number {
     return total;
   }
   return amount[0] + Math.floor(Math.random() * (amount[1] - amount[0] + 1));
+}
+
+/**
+ * A spawner's spec a script gives, checked for its shape and bounds as the
+ * panel's are and given back as it is to be kept; throws, saying what is
+ * wrong, where it will not do.
+ */
+function scriptSpec(given: SpawnerSpec): SpawnerSpec {
+  const checked = checkSpawnerSpec(
+    given,
+    () => true,
+    () => true,
+  );
+  if ('problem' in checked) throw new Error(`spawner spec: ${checked.problem}`);
+  return checked.spec;
 }
 
 function aosInEra(aos: NonNullable<WeaponNumbers['aos']>, era: EraKey): WeaponDefinition['aos'] {
@@ -260,6 +276,7 @@ import {
   type EraSpan,
 } from '../world/eras.ts';
 import { startCitiesNow } from '../world/definitions.ts';
+import { checkSpawnerSpec, type SpawnerSpec } from '../world/spawner-spec.ts';
 import { creatureSettings, withCreatureSettings } from './creature-settings.ts';
 import { forgetLists, sendLists, sendRevisions, tooltipsOn } from '../world/tooltips.ts';
 
@@ -955,6 +972,13 @@ export class ScriptSystem {
   private readonly deps: ScriptDeps;
   /** Measures every piece of script work by where it is ("system creatures, a timer"): the server's profiler. */
   measure: (<T>(label: string, run: () => T) => T) | undefined;
+  /** The profiler's claims and totals by owner, for systems to count their work and read it. */
+  work:
+    | {
+        claim(owner: string, match: (label: string) => boolean): () => void;
+        of(owner: string): OwnerWork;
+      }
+    | undefined;
 
   constructor(deps: ScriptDeps) {
     this.deps = deps;
@@ -2215,8 +2239,17 @@ export class ScriptSystem {
         const mobile = this.mobileOf(creature);
         if (mobile?.npc) this.think(mobile);
       },
-      addSpawner: (spawner) => world.addSpawner(spawner),
-      changeSpawner: (id, change) => world.changeSpawner(id, change),
+      // A spec is checked as the panel's are, for its shape and bounds, and kept as checked. A kind or
+      // group nobody has is left to the spawner to say it cannot make, as for the content's spawns.
+      addSpawner: (spawner) =>
+        world.addSpawner(
+          spawner.spec === undefined ? spawner : { ...spawner, spec: scriptSpec(spawner.spec) },
+        ),
+      changeSpawner: (id, change) =>
+        world.changeSpawner(
+          id,
+          change.spec === undefined ? change : { ...change, spec: scriptSpec(change.spec) },
+        ),
       removeSpawner: (id) => {
         if (!world.deleteSpawner(id)) return false;
         deps.npcs.clearSpawner(id);

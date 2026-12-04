@@ -1725,7 +1725,7 @@ export default system(
     }
 
     command('npcships', {
-      access: 'admin',
+      access: 'gm',
       usage: 'npcships [spawn pirate|merchant | round | clear | boards]',
       help: "says how the pirates and merchants stand; spawn puts one out where you stand at sea (or ahead of you), round fills every stretch of sea, clear sinks them all, boards places the Sea Market's bounty boards",
       run(by, args) {

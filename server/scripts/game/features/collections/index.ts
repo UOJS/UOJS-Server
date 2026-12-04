@@ -1238,7 +1238,7 @@ export default system(
     }
 
     command('collections', {
-      access: 'admin',
+      access: 'gm',
       usage: 'collections [place | remove | points <collection> <facet> <points>]',
       help: "says how the Community Collections stand; place puts Sam of the Britain Library's Britannia's Waters section where the world's spawns leave him out (remove takes him away); points sets a collection's points on a facet (0 Felucca, 1 Trammel)",
       run(by, args) {

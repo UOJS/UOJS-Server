@@ -1198,7 +1198,7 @@ export default system(
     }
 
     command('casino', {
-      access: 'admin',
+      access: 'gm',
       usage: 'casino [place | remove]',
       help: "says how Fortune's Fire Casino stands; place puts it up on Trammel's Fire Island (remove takes it away)",
       run(by, args) {

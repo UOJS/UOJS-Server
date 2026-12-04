@@ -3822,3 +3822,14 @@ h4.sp-pad {
 .sp-bulk .fields > button {
   margin-top: 1.45rem;
 }
+
+/* ---- Games: every game mode alike ---- */
+
+.games {
+  display: grid;
+  gap: 1rem;
+}
+
+.game-card h3 {
+  margin: 1rem 0 0.25rem;
+}

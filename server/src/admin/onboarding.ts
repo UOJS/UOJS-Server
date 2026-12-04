@@ -56,6 +56,8 @@ const PIECES: readonly {
   /** The era it comes with, where it is not every era's; and the one that took it away, where one did. */
   since?: EraKey;
   until?: EraKey;
+  /** Why the era of `until` has none of it, said on its greyed-out row. */
+  gone?: string;
   /** Placed from the content folder (its decoration and spawn files): nothing without it. */
   content?: true;
 }[] = [
@@ -90,6 +92,7 @@ const PIECES: readonly {
     service: 'factions',
     path: '/api/world/factions',
     until: 'hs',
+    gone: 'Vice vs Virtue took the place of Factions.',
   },
   {
     key: 'vvv',
@@ -146,6 +149,7 @@ const PIECES: readonly {
     body: { quest: 'haven' },
     since: 'aos',
     until: 'ml',
+    gone: "New Haven took the place of the Haven of before, and Uzeraan's Turmoil went with it.",
   },
   {
     key: 'dark-tides',
@@ -521,7 +525,7 @@ export function buildOnboardingApi(deps: {
                 ? { why: "This world's map has New Haven, where Uzeraan's mansion stood." }
                 : gone
                   ? {
-                      why: `${eraOf(piece.until!).name}'s era has New Haven in place of the Haven of before, and no Uzeraan's Turmoil.`,
+                      why: `It ended with ${eraOf(piece.until!).name}: ${piece.gone ?? `that era has no ${piece.label}.`}`,
                     }
                   : !inEra
                     ? { why: `It comes with ${eraOf(piece.since!).name}.` }
@@ -529,7 +533,7 @@ export function buildOnboardingApi(deps: {
                       ? {
                           why: settings.hosted
                             ? 'It is placed from the content your host provides, which this shard has none of: ask your host for it.'
-                            : 'It is placed from the content folder, which this shard has none of: set it on the first page, and restart.',
+                            : 'It is placed from the content folder, which this shard has none of: set it on the first page.',
                         }
                       : !offered
                         ? { why: 'Its script is switched off.' }

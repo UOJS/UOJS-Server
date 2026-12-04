@@ -108,7 +108,7 @@ export const LOGIN_SETTINGS: readonly {
   {
     key: 'backupsToKeep',
     label: 'Backups to keep',
-    help: 'How many backup copies of the accounts to keep.',
+    help: 'How many backup copies of the accounts to keep, 1 or more. backupIntervalMinutes in the config file says how often one is made; 0 there makes none.',
     type: 'number',
   },
 ];
@@ -136,6 +136,10 @@ export const defaultLoginConfig: LoginConfig = {
   shardsDir: 'shards',
   logLevel: 'info',
 };
+
+/** The ports the panel and the API are given as a rule, kept free for them while they are off. */
+export const USUAL_PANEL_PORT = 2594;
+export const USUAL_API_PORT = 2595;
 
 /** The shortest secret taken: one a shard could not be made to guess. */
 const SHORTEST_SECRET = 16;

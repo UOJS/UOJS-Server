@@ -1642,7 +1642,7 @@ export default system(
     }
 
     command('treasuresofkhaldun', {
-      access: 'admin',
+      access: 'gm',
       usage: 'treasuresofkhaldun [place | remove | camp | chests | status]',
       help: "places the Treasures of Khaldun's people, Khal Ankur's champion spawn and the hidden chests (while the event's setting runs it); remove takes them away; camp lays the camp before Khaldun again; chests hides the chests afresh; status says how it stands",
       run(by, args) {

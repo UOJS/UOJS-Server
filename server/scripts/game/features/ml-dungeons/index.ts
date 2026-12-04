@@ -994,7 +994,7 @@ export default system(
         )}; the Citadel's ${s.walls} secret walls and ${s.switches} switches; ${s.placed} things placed in all.`;
     };
     command('mldungeons', {
-      access: 'admin',
+      access: 'gm',
       usage: 'mldungeons [remove | status]',
       help: "places the ways into Mondain's Legacy's dungeons and the Citadel's secret walls, for the maps the world has; with remove takes them away; with status says how each dungeon stands",
       run(by, args) {

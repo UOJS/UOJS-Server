@@ -586,7 +586,7 @@ export default system(
     }
 
     command('shame', {
-      access: 'admin',
+      access: 'gm',
       usage: 'shame [place | remove | reset | raise-walls | status | points <amount>]',
       help: "places Shame's Guardian's Altars and cave troll walls on Felucca and Trammel; remove takes them away, reset readies the altars",
       run(by, args) {

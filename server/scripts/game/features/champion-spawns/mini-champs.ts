@@ -414,7 +414,7 @@ export default system(
     }
 
     command('minichamps', {
-      access: 'admin',
+      access: 'gm',
       usage: 'minichamps [remove | status]',
       help: "places the Stygian Abyss's thirteen mini-champions on Ter Mur; with remove takes them away with their creatures",
       run(by: Being, args) {

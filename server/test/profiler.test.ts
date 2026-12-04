@@ -54,6 +54,42 @@ describe('the profiler', () => {
     );
   });
 
+  test("a system's claim counts its creatures' work as its own, until let go", () => {
+    const { profiler, work } = measured();
+    const letGo = profiler.claim('system game', (label) => label.startsWith('creature game '));
+    profiler.measure('system game, a timer', work(4));
+    profiler.measure('creature game orc, onThink', work(6));
+    profiler.measure('creature rabbit, onThink', work(1));
+    assert.deepEqual(
+      profiler.byOwner().map((one) => [one.owner, one.selfMs]),
+      [
+        ['system game', 10],
+        ['creature', 1],
+      ],
+    );
+    const mine = profiler.workOf('system game');
+    assert.deepEqual(
+      [mine.minute, mine.tenMinutes],
+      [
+        { calls: 2, selfMs: 10 },
+        { calls: 2, selfMs: 10 },
+      ],
+    );
+    assert.deepEqual(
+      mine.top.map((one) => one.label),
+      ['creature game orc, onThink', 'system game, a timer'],
+    );
+    letGo();
+    assert.deepEqual(
+      profiler
+        .byOwner()
+        .map((one) => one.owner)
+        .sort(),
+      ['creature', 'system game'],
+    );
+    assert.equal(profiler.workOf('system game').tenMinutes.selfMs, 4);
+  });
+
   test('a slow call is told of once, and the same again within a minute is counted on it', () => {
     const { clock, profiler, told, work } = measured();
     profiler.measure('packet 0x02', work(40), 'Hero');

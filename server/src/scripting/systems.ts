@@ -651,6 +651,15 @@ export class SystemHost {
           loop.cancel(timer);
         };
       },
+      countWork: (match) => {
+        const work = scripts.work;
+        if (!work) return;
+        const owner = `system ${system}`;
+        const stop = work.claim(owner, (label) => label.startsWith(`${owner},`) || match(label));
+        this.unsubscribe.push(stop);
+        running.stops.push(stop);
+      },
+      work: () => scripts.work?.of(`system ${system}`),
       region: (name, shapes, script = {}) => {
         if (shapes.length === 0) throw new Error(`the region "${name}" covers nowhere`);
         for (const shape of shapes) checkShape(name, shape);

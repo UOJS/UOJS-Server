@@ -55,6 +55,8 @@ async function start(): Promise<UoServer> {
     configPath: resolve(CONFIG_FILE),
     onShutdown: shutdown,
     onRestart: restart,
+    // A shard the login service runs has a channel to it, and is started again from its panel.
+    runByService: process.send !== undefined,
   }).catch((error: unknown) => {
     // Account names that clash with the login service's are in the log already, with what to do about them.
     if (error instanceof AccountClashError) process.exit(1);

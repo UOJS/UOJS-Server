@@ -282,7 +282,7 @@ export default system(
       return taken;
     }
     command('fishmongers', {
-      access: 'admin',
+      access: 'gm',
       usage: 'fishmongers [place | remove]',
       help: "says how the fishmongers stand; place puts a fishmonger at each port's docks on Felucca and Trammel (remove takes them away)",
       run(by, args) {

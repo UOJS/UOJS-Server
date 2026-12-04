@@ -164,7 +164,7 @@ export default system(
     }
 
     command('britaincommons', {
-      access: 'admin',
+      access: 'gm',
       usage: 'britaincommons [place | remove | status]',
       help: "places Britain Commons' banker and stable master on Trammel; remove takes them away; status says how it stands",
       run(by, args) {

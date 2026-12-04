@@ -228,7 +228,7 @@ export default system(
       });
 
     command('stealables', {
-      access: 'admin',
+      access: 'gm',
       usage: 'stealables [place | remove | lay | status] [region]',
       help: "places the dungeons' stealable artifacts of the era (or one dungeon's: yomotsu, fan dancer, bedlam, abyss, underworld, ararat, blackthorn, eodon; Doom's come with [doom); with remove takes them away; with lay lays those missing now; with status says how many stand",
       run(by: Being, args) {

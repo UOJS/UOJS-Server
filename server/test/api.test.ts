@@ -350,6 +350,14 @@ describe('api', () => {
     }> => (await (await call(`/v1/character/items?serial=${sam}`, secret)).json()) as never;
     const create = (body: Record<string, unknown>): Promise<Response> =>
       call('/v1/items/create', secret, body);
+    // The catalogue says all it takes, and where a character is: its map too.
+    assert.ok(CATALOG['/api/items/create']?.params?.['kind']);
+    const where = (await (await call(`/v1/character?serial=${sam}`, secret)).json()) as {
+      map: number;
+      x: number;
+    };
+    assert.equal(where.map, 0);
+    assert.equal(typeof where.x, 'number');
 
     const before = await owned();
     assert.deepEqual(

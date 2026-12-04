@@ -48,8 +48,8 @@ import {
  * - [spawnershow [range]: the spawners near, with how far each is, and their
  *   areas marked for a while by sparkles only the one who asked sees.
  *
- * Anyone of the staff may look; changing a spawner is an administrator's, as
- * [setspawner is.
+ * Game masters and administrators may look and change, as on the panel and
+ * in the staff tool, and as [setspawner may.
  */
 
 /** A spawner in a window of its own, and lists of spawners: windows of their own. */
@@ -68,8 +68,8 @@ const SHOW_MOST = 10;
 const MARKS_ROUND = 28;
 /** The most spawners a list shows. */
 const LIST_MOST = 500;
-/** The rank that may change a spawner: an administrator. */
-const ADMIN = 2;
+/** The rank that may change a spawner: a game master, as on the panel. */
+const GAME_MASTER = 1;
 
 /** The art of the marks: a column of fire where the spawner stands, sparkles round its area. */
 const MARK_SPAWNER = 0x3709;
@@ -1033,7 +1033,7 @@ export function spawnerSheet(view: SpawnerView, state: SpawnerEditState): Laid<S
   const foot = text(
     may
       ? 'Set changes it: every change is checked before it is kept; what it makes, where and when remake what it has out, a name or tag does not.'
-      : 'Only an administrator may change a spawner.',
+      : 'Only a game master may change a spawner.',
     { tone: 'label', crop: true, width: 'grow' },
   );
 
@@ -1174,8 +1174,8 @@ export default system(
   ({ engine, command, use }) => {
     const spawning = (): Spawning | undefined => use<Spawning>('creatures');
     const groups = (): Groups | undefined => use<Groups>('spawn-groups');
-    const mayChange = (by: Being): boolean => by.isStaff && by.staffRank >= ADMIN;
-    const NO_ACCESS = 'Only an administrator may change a spawner.';
+    const mayChange = (by: Being): boolean => by.isStaff && by.staffRank >= GAME_MASTER;
+    const NO_ACCESS = 'Only a game master may change a spawner.';
 
     const whereOf = (s: SpawnerRow): string => `${engine.mapName(s.map)} ${s.x}, ${s.y}, ${s.z}`;
     const nameOf = (s: SpawnerRow): string => s.spec?.name ?? `spawner ${s.id}`;
@@ -1685,7 +1685,7 @@ export default system(
       ['spawneron', false],
     ] as const)
       command(name, {
-        access: 'admin',
+        access: 'gm',
         usage: `${name} <id | here>`,
         help: off
           ? 'turns a spawner off: kept, but making nothing, and what it has out taken away'
@@ -1835,7 +1835,7 @@ previews(
         editState({ page: 'where' }),
       ),
     'when, set off by players': () => spawnerSheet(sampleView(), editState({ page: 'when' })),
-    'tools, for a game master': () =>
+    'tools, looked at by one who may not change it': () =>
       spawnerSheet(
         sampleView({
           mayChange: false,

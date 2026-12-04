@@ -1491,7 +1491,7 @@ export default system(
     }
 
     command('peerless', {
-      access: 'admin',
+      access: 'gm',
       usage: 'peerless [status | remove | reset <altar>]',
       help: "raises the peerless altars of Mondain's Legacy's dungeons (their altars, pillars, gate and the pads out of the bosses' rooms); with remove takes them away; with status says how each stands; with reset ends an altar's encounter (bedlam:3, grove:1, citadel:3, palace:0, prism:1, weald:2)",
       run(by: Being, args) {

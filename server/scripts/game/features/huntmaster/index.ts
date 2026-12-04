@@ -1233,7 +1233,7 @@ export default system(
     }
 
     command('huntmaster', {
-      access: 'admin',
+      access: 'gm',
       usage: 'huntmaster [place | remove | endmonth | reset]',
       help: "says how the Huntmaster's Challenge stands; place puts the Huntmaster and the trophy display in Skara Brae's Ranger's Guild on Felucca and Trammel (remove takes them away); endmonth ends the month's contest now; reset clears its leads",
       run(by, args) {

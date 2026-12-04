@@ -669,7 +669,7 @@ export default system(
     }
 
     command('emino', {
-      access: 'admin',
+      access: 'gm',
       usage: 'emino [remove | status]',
       help: "raises what Emino's Undertaking needs at the ninja's dojo on Malas and in its cave: the guardians' barrier, the green, blue and white tiles and the katana's chest, spawners for Emino, Zoel and the inn's figures where none stands, and the cave's henchmen; with remove takes them away; with status says how it stands",
       run(by: Being, args) {

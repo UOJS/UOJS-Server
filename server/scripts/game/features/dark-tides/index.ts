@@ -1206,7 +1206,7 @@ export default system(
     };
 
     command('darktides', {
-      access: 'admin',
+      access: 'gm',
       usage: 'darktides [remove | status]',
       help: "places the things of Dark Tides, the necromancer's quest, on Malas (the teleporters, Maabus's coffin, the Crystal Cave's barrier and box of scrolls, the Vault of Secrets' barrier); with remove takes them away; with status says how it stands",
       run(by, args) {

@@ -293,7 +293,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   {
     key: 'contentDir',
     label: 'Content folder',
-    help: 'Holds the creatures, crafts, towns, spawns and decoration tools/content-extract writes. Use "Reload content" to read it again without a restart.',
+    help: 'Holds the creatures, crafts, towns, spawns and decoration tools/content-extract writes. Read again as soon as it is changed; "Reload content" reads it again after its files change.',
     section: 'Game data',
     type: 'text',
     optional: true,

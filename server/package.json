@@ -24,6 +24,8 @@
     "./schedule": "./scripts/game/schedule/_api.ts",
     "./encounters": "./scripts/game/encounters/_api.ts",
     "./definitions": "./scripts/game/definitions/_api.ts",
-    "./currencies": "./scripts/game/currencies/_api.ts"
+    "./currencies": "./scripts/game/currencies/_api.ts",
+    "./quests": "./scripts/game/quests/_ml-quests.ts",
+    "./games": "./scripts/game/games/_api.ts"
   }
 }

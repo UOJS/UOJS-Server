@@ -574,7 +574,7 @@ export default system(
     }
 
     command('honesty', {
-      access: 'admin',
+      access: 'gm',
       usage: 'honesty [boxes | unboxes | generate | spawn | clear]',
       help: "says how Honesty's lost items stand; with boxes puts up the lost and found boxes, unboxes takes them away, generate makes lost items now, spawn makes one at your feet, clear takes away those lying about",
       run(by, args) {

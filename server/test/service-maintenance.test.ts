@@ -16,6 +16,7 @@ import { createLogger } from '../src/log.ts';
 import { defaultLoginConfig, loadLoginConfig } from '../src/login/config.ts';
 import { LoginDatabase } from '../src/login/login-db.ts';
 import { LoginService } from '../src/login/login-service.ts';
+import { firstShardPort } from '../src/login/panel-side.ts';
 import { ShardManager } from '../src/login/shard-manager.ts';
 import { askRestore, backupsDir, pendingRestore } from '../src/storage/backups.ts';
 import { scheduleMaintenance } from '../src/storage/maintenance.ts';
@@ -313,4 +314,16 @@ test('audit append failures are logged while the entry remains available in memo
   });
   assert.equal(audit.entries.length, 1);
   assert.match(await reported, /could not write admin audit log/);
+});
+
+test("a new shard is not offered the panel's or the API's usual port while they are off", () => {
+  const taken = [2593, 2600];
+  assert.equal(firstShardPort({ port: 2593, panelPort: null, apiPort: null }, taken), 2596);
+  // Turned on at their usual ports, they are taken.
+  assert.equal(
+    firstShardPort({ port: 2593, panelPort: 2594, apiPort: 2595 }, [...taken, 2594, 2595]),
+    2596,
+  );
+  // Turned on elsewhere, their usual ports are free to offer.
+  assert.equal(firstShardPort({ port: 2593, panelPort: 8080, apiPort: 8081 }, taken), 2594);
 });

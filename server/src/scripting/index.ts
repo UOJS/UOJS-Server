@@ -65,6 +65,7 @@ export type {
   Store,
   SystemKind,
   SystemTools,
+  SystemWork,
   Verdict,
 } from './api.ts';
 export type { EffectBlend, EffectPlace, EffectSpec } from './api.ts';

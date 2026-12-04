@@ -2120,7 +2120,7 @@ export default system(
     }
 
     command('arenas', {
-      access: 'admin',
+      access: 'gm',
       usage: 'arenas [raise | lower | status | cancel <arena> | reset <arena>]',
       help: "raises the duelling arenas (their stones, exit banners and Arena Managers) on Felucca and Trammel; lower takes them away; cancel calls off an arena's duels; reset clears its rankings; status says how they stand",
       run(by, args) {

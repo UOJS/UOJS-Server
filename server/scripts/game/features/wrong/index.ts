@@ -787,7 +787,7 @@ export default system(
     }
 
     command('wrong', {
-      access: 'admin',
+      access: 'gm',
       usage: 'wrong [place | remove | bedrolls | refill | status]',
       help: "places Wrong's prison maze, barred doors, treasure room, bedrolls and stealables on Felucca and Trammel; remove takes them away",
       run(by, args) {

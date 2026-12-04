@@ -617,7 +617,7 @@ const madScientist = system(
     }
 
     command('sutek', {
-      access: 'admin',
+      access: 'gm',
       usage: 'sutek [remove | status]',
       help: "places Sutek the Mage's workshop in the Stygian Abyss on Ter Mur: Sutek and the fifty-five things of his tables; with remove takes them away",
       run(by, args) {

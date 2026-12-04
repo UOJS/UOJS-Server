@@ -2055,7 +2055,7 @@ export default system(
     }
 
     command('shadowguard', {
-      access: 'admin',
+      access: 'gm',
       usage: 'shadowguard [status | remove | reset <1-17> | complete <name> | clear <name>]',
       help: "raises Shadowguard on Ter Mur (the lobby's crystal ball, doors and ankh, and the rooftops' centrepieces); with remove takes it away; with status says how each instance stands; with reset ends an instance's encounter, everyone put out; with complete gives a player the five towers, with clear takes them away",
       run(by: Being, args) {

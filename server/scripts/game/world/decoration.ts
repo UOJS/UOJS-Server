@@ -1111,7 +1111,7 @@ export default system(
     });
 
     command('decorate', {
-      access: 'admin',
+      access: 'gm',
       usage: 'decorate [remove]',
       help: "places the world's decoration, for the maps and era the world has; with remove, takes it away again",
       run(by: Being, args) {

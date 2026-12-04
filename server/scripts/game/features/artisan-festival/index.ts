@@ -846,7 +846,7 @@ export default system(
     }
 
     command('artisanfestival', {
-      access: 'admin',
+      access: 'gm',
       usage: 'artisanfestival [start | claim | next | grow | stop]',
       help: "says how the Artisan Festival stands; start begins a round now, claim draws the raffle and sets out Santa's Gift Bag, next goes on to the next city, grow grows the tree a stage, stop ends it",
       run(by, args) {

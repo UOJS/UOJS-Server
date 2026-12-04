@@ -89,7 +89,7 @@ describe('staff commands and creatures', () => {
     assert.deepEqual(await command(gm, '[where'), ['You are at 10 10 0 in Test.']);
     assert.match((await command(gm, '[nonsense'))[0] ?? '', /Unknown command/);
     // Admin-only commands look like they do not exist to a gm.
-    assert.match((await command(gm, '[spawner rabbit 2'))[0] ?? '', /Unknown command/);
+    assert.match((await command(gm, '[demolish'))[0] ?? '', /Unknown command/);
     assert.ok((await command(gm, '[help')).some((line) => line.startsWith('[go ')));
     await listener.ping();
     assert.equal(listener.heard.length, 0);

@@ -72,6 +72,37 @@ describe("a shard's first setup", () => {
     assert.equal(read(server).state.done, true);
   });
 
+  test("a shard's status says whether a login service runs it, so the panel says where it is started again", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'uojs-onboarding-'));
+    made.push(dataDir);
+    const server = await UoServer.create(
+      { ...defaultConfig, port: 0, dataDir, logLevel: 'silent' },
+      { onShutdown: () => undefined, runByService: true },
+    );
+    running.push(server);
+    const status = (await server.actions.reads['/api/status']!('boss', new URLSearchParams())) as {
+      canShutDown: boolean;
+      runByService: boolean;
+    };
+    assert.equal(status.canShutDown, true);
+    assert.equal(status.runByService, true);
+    const alone = (await (
+      await shard()
+    ).actions.reads['/api/status']!('boss', new URLSearchParams())) as { runByService: boolean };
+    assert.equal(alone.runByService, false);
+  });
+
+  test('a piece a later era ended says why in its own words', async () => {
+    const server = await shard();
+    server.ctx.world.setEra('hs', { by: 'a test', backup: null });
+    const pieces = read(server).world.pieces;
+    const factions = pieces.find((piece) => piece.key === 'factions');
+    assert.equal(factions?.offered, false);
+    assert.match(factions?.why ?? '', /^It ended with High Seas: Vice vs Virtue/);
+    assert.doesNotMatch(factions?.why ?? '', /Haven/);
+    assert.match(pieces.find((piece) => piece.key === 'haven')?.why ?? '', /New Haven/);
+  });
+
   test('with a content folder its decoration is offered, and raising says how much it placed', async () => {
     const content = await mkdtemp(join(tmpdir(), 'uojs-onboarding-content-'));
     made.push(content);
@@ -98,6 +129,17 @@ describe("a shard's first setup", () => {
     assert.deepEqual(answer.data, { made: 0 });
     const champions = await act(server, '/api/world/champions');
     assert.ok(Number(champions.data['made']) >= 0);
+
+    // Set on the first page of a shard that had none, it is read at once: no restart is waited for.
+    const later = await shard();
+    assert.equal(
+      read(later).world.pieces.find((piece) => piece.key === 'decoration')?.offered,
+      false,
+    );
+    await act(later, '/api/settings/update', { changes: { contentDir: content } });
+    const after = read(later) as Setup & { pendingRestart: string[] };
+    assert.equal(after.world.pieces.find((piece) => piece.key === 'decoration')?.offered, true);
+    assert.deepEqual(after.pendingRestart, []);
   });
 
   test('looks at a client folder for an era: what it has, and what the era wants of it', async () => {

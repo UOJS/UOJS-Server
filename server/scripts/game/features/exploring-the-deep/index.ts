@@ -1559,7 +1559,7 @@ export default system(
     }
 
     command('exploringthedeep', {
-      access: 'admin',
+      access: 'gm',
       usage: 'exploringthedeep [place | remove | reset | step <0-7>]',
       help: "says how Exploring the Deep stands; place puts its people and things, remove takes them away, reset readies its lockers and plates; step sets one's own step",
       run(by, args) {

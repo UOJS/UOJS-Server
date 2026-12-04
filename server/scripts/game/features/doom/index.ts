@@ -1426,7 +1426,7 @@ export default system(
     };
 
     command('doom', {
-      access: 'admin',
+      access: 'gm',
       usage: 'doom [remove | status]',
       help: "raises Dungeon Doom on Malas (the Gauntlet's doors, pentagrams and healer, the ferry's bell, the lever puzzle, the guardian room); with remove takes it away; with status says how it stands",
       run(by: Being, args) {

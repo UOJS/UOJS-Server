@@ -1096,7 +1096,7 @@ export default system(
     }
 
     command('sorcerersdungeon', {
-      access: 'admin',
+      access: 'gm',
       usage: 'sorcerersdungeon [place | remove | room <0-8> | leader | status]',
       help: "places the Treasures of the Sorcerer's Dungeon's Researcher and camp (while the event's setting runs it); remove takes them and the rooms' creatures away; room wakes a room by its number; leader brings the awake room's leader now; status says how it stands",
       run(by, args) {

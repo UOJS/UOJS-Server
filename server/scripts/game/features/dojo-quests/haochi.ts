@@ -738,7 +738,7 @@ export default system(
     }
 
     command('haochi', {
-      access: 'admin',
+      access: 'gm',
       usage: 'haochi [remove | status]',
       help: "raises what Haochi's Trials needs at the samurai's dojo on Malas: its candles, treasure chests and the katana's tile, spawners for Haochi, his guardsmen, Relnia, the dragon and the imp where none stands, and the trials' young ronin, cursed souls, wolves, cats and young ninja; with remove takes them away; with status says how it stands",
       run(by: Being, args) {

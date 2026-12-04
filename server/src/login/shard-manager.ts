@@ -169,18 +169,31 @@ export class ShardManager {
     return join(this.root, folder, 'manager.json');
   }
 
-  /** Reads the shards' folders: each with a config.json is a shard of the service's. */
-  private scan(): void {
+  /**
+   * Reads the shards' folders: each with a config.json is a shard of the
+   * service's. Read again as the shards are listed, so a folder put back (from
+   * shards/deleted, say) is found without restarting the service; `quiet` says
+   * nothing of the archive folder, said once as the service started.
+   */
+  private scan(quiet = false): void {
     if (!existsSync(this.root)) return;
     for (const entry of readdirSync(this.root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !existsSync(this.configPath(entry.name))) continue;
       if (entry.name.toLowerCase() === ARCHIVE_FOLDER) {
-        this.log.warn(
-          `shard folder ${entry.name} is reserved for archives; move this shard and update its configured paths before starting it`,
-        );
+        if (!quiet)
+          this.log.warn(
+            `shard folder ${entry.name} is reserved for archives; move this shard and update its configured paths before starting it`,
+          );
         continue;
       }
-      this.load(entry.name);
+      if (!quiet) this.load(entry.name);
+      else if (!this.shards.has(entry.name))
+        try {
+          this.load(entry.name);
+        } catch (error) {
+          // A config being written as the folder is read, or one broken by hand: tried again next time.
+          this.log.debug(`shard folder ${entry.name} could not be read: ${String(error)}`);
+        }
     }
   }
 
@@ -216,9 +229,12 @@ export class ShardManager {
   }
 
   list(): ManagedShard[] {
-    // A shard's name and port may have been changed on its own panel: read again each time.
+    // A shard's name and port may have been changed on its own panel, and a folder put back or
+    // taken away by hand: read again each time. A shard still running is kept until it stops.
+    this.scan(true);
     for (const folder of [...this.shards.keys()])
       if (existsSync(this.configPath(folder))) this.load(folder);
+      else if (!this.running.has(folder)) this.shards.delete(folder);
     return [...this.shards.values()]
       .map((shard) => ({ ...shard, output: [...shard.output] }))
       .sort((a, b) => a.name.localeCompare(b.name));

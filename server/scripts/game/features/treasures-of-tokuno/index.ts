@@ -773,7 +773,7 @@ export default system(
     }
 
     command('tokunotreasures', {
-      access: 'admin',
+      access: 'gm',
       usage: 'tokunotreasures [remove | status]',
       help: 'places the blockers about Ihara Soko in Zento, for the Treasures of Tokuno; with remove takes them away; with status says how the treasures stand',
       run(by, args) {

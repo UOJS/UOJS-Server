@@ -1313,7 +1313,7 @@ export default system(
     }
 
     command('risingtide', {
-      access: 'admin',
+      access: 'gm',
       usage: 'risingtide [place | remove | beacon <zone> | status]',
       help: "places Rising Tide's Black Market Merchants and plunderbeacons (while its setting runs it); remove takes them away; beacon puts out a plunderbeacon in a zone; status says how it stands",
       run(by, args) {

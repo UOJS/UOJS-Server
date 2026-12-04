@@ -66,6 +66,8 @@ export interface ServerOptions {
   onShutdown?: () => void;
   /** Lets the admin panel restart the server, as after a setting that is read when it starts. */
   onRestart?: () => void;
+  /** Run by a login service (login/shard-manager.ts), which starts it again from its own panel. */
+  runByService?: boolean;
 }
 
 export class UoServer {
@@ -129,6 +131,7 @@ export class UoServer {
       endSessionsOf: (account, except) => this.admin?.endSessionsOf(account, except),
       shutdown: options.onShutdown,
       restart: options.onRestart,
+      runByService: options.runByService === true,
     });
     this.requests = new PanelRequests(ctx, this.actions, this.audit, (account) =>
       this.admin?.endSessionsOf(account),
@@ -153,6 +156,12 @@ export class UoServer {
     if (key === 'logLevel') log.setLevel(config.logLevel);
     if (key === 'scriptsDir' || key === 'gameScriptsDir')
       void this.ctx.scripts.load(scriptsPath(config.scriptsDir));
+    if (key === 'contentDir') {
+      // Read at once, as Reload content does, with the scripted creatures laid over it again.
+      const { world } = this.ctx;
+      world.content = loadContent(config.contentDir, log, world.haven, world.maginciaOnMap);
+      this.ctx.scripts.apply();
+    }
     if ((key === 'saveIntervalMs' || key === 'backupIntervalMinutes') && this.timers.length > 0)
       this.armTimers();
   }
@@ -277,6 +286,10 @@ export class UoServer {
       gameDir: () => scriptsPath(config.gameScriptsDir),
     });
     scripts.measure = (label, run) => profiler.measure(label, run);
+    scripts.work = {
+      claim: (owner, match) => profiler.claim(owner, match),
+      of: (owner) => profiler.workOf(owner),
+    };
     world.moved = (mobile) => scripts.moved(mobile);
     npcs.scripts = scripts;
     world.arrived = (mobile) => scripts.stepped(mobile);

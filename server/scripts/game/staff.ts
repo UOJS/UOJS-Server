@@ -53,9 +53,13 @@ import {
  * squelched is. [clear leaves a house be: what stands or lies in one, its
  * doors and sign, and whoever works in it.
  *
- * To add a command of your own, write a system of your own beside this one;
- * to change one of these, copy this file into your shard's scripts under the
- * same system name and edit it there.
+ * To add a command of your own, write a system of your own beside this one.
+ * To do one of these differently, give yours a name of its own there (a
+ * command's name belongs to one system). Copying this file out to change it
+ * does not work as it stands: it imports the game's own helpers beside it
+ * (./_props.ts, ./housing/houses.ts and others) by their paths, which have no
+ * @uojs/server/... name, and a system of the same name replaces all of these
+ * commands at once.
  */
 
 const within = (text: string | undefined, usual: number, most: number): number =>
@@ -562,7 +566,7 @@ export default system(
     });
 
     command('spawner', {
-      access: 'admin',
+      access: 'gm',
       usage: 'spawner <creature> <count> [range] [respawn seconds]',
       help: 'places a spawner here that keeps that many alive, and is saved',
       run(by, args) {
@@ -605,7 +609,7 @@ export default system(
     });
 
     command('setspawner', {
-      access: 'admin',
+      access: 'gm',
       usage:
         'setspawner <id> [creature=<kind>] [count=<1-50>] [range=<0-300>] [respawn=<seconds>] [here]',
       help: 'changes a spawner, keeping its number: what it keeps, how many, how far, how soon, or (here) moves it to you',
@@ -643,7 +647,7 @@ export default system(
     });
 
     command('delspawner', {
-      access: 'admin',
+      access: 'gm',
       usage: 'delspawner <id>',
       help: 'removes a spawner and its creatures',
       run(by, args) {

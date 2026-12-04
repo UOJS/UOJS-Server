@@ -976,7 +976,7 @@ export default system(
     }
 
     command('treasuresofdoom', {
-      access: 'admin',
+      access: 'gm',
       usage: 'treasuresofdoom [place | remove | vases | status]',
       help: "places the Treasures of Doom's camp, plaque, sign, moongate and vases (while the event's setting runs it); with remove takes them away; vases lays the missing vases now; status says how it stands",
       run(by, args) {

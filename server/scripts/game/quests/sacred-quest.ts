@@ -165,7 +165,7 @@ const sacredQuest = system(
     });
 
     command('sacredquest', {
-      access: 'admin',
+      access: 'gm',
       usage: 'sacredquest [remove]',
       help: 'places the Shrine of Singularity in the Holy City of Ter Mur, where the Sacred Quest is begun; with remove takes it away',
       run(by, args) {

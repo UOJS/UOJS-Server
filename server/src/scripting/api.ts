@@ -172,11 +172,12 @@ export interface Engine {
     options?: { message?: 'chaos shrine' | 'virtue shrine' | 'healer' | 'generic'; price?: number },
   ): void;
   /**
-   * The game's clock, in seconds since the server started. It begins again
-   * at nothing each time the server starts, so it is for what lasts no
-   * longer than the server runs (a wait, a cooldown kept in `data`): never
-   * save it, or a moment worked out from it (in a `store`, with `save`, or on
-   * a thing with `set`). What must hold over a restart is kept by `wallClock`.
+   * The game's clock, in seconds. It is saved with the world and runs on
+   * from where it stood when the server starts again, the time the server
+   * was down not counted: it is for waits in the game (a cooldown kept in
+   * `data`, a creature's next move). A moment that must count the time the
+   * server was down too (in a `store`, with `save`, or on a thing with
+   * `set`) is kept by `wallClock`.
    */
   now(): number;
   /**
@@ -747,6 +748,13 @@ export interface Engine {
   stepFrom(at: Spot, direction: number): Spot | undefined;
   /** Has a creature's own script do what its kind does of its own accord: its onThink and its abilities. */
   creatureThinks(creature: Being): void;
+  /**
+   * Places a spawner, saved with the world. A `spec` is checked for its shape
+   * and bounds as the panel's are, and kept as checked; one that will not do
+   * throws, saying why. A creature or item kind, or a spawn group, that does
+   * not exist is not refused: the spawner says it cannot make it. To refuse
+   * those too, check the spec first with `checkSpawnerSpec`.
+   */
   addSpawner(spawner: {
     kind: string;
     count: number;
@@ -758,7 +766,7 @@ export interface Engine {
     respawnSeconds: number;
     spec?: SpawnerSpec;
   }): { id: number; range: number; respawnSeconds: number };
-  /** Changes a spawner where it is, keeping its number (only what is given): a new creature, place or range makes its creatures again. The spawner as it now is; nothing if there was none of that number. */
+  /** Changes a spawner where it is, keeping its number (only what is given): a new creature, place or range makes its creatures again. A `spec` is checked as addSpawner's is. The spawner as it now is; nothing if there was none of that number. */
   changeSpawner(
     id: number,
     change: Partial<{
@@ -3122,6 +3130,14 @@ export interface Shard {
 }
 
 /** What a system is handed to set itself up with. */
+/** A system's share of the server's time: see `SystemTools.work`. */
+export interface SystemWork {
+  owner: string;
+  minute: { calls: number; selfMs: number };
+  tenMinutes: { calls: number; selfMs: number };
+  top: { label: string; calls: number; selfMs: number; totalMs: number; maxMs: number }[];
+}
+
 export interface SystemTools {
   /** The server's own machinery, for what cannot be done through a being or a thing. */
   engine: Engine;
@@ -3245,6 +3261,14 @@ export interface SystemTools {
   every(seconds: number, run: () => void): void;
   /** Does something once, later. Returns a way to call it off. Called off, like `every`, when the scripts are read again: what must be finished whatever comes (someone held fast let go) is `engine.later`'s. */
   after(seconds: number, run: () => void): () => void;
+  /**
+   * Counts more work as this system's on the Performance page, and in `work()`: each label
+   * (`creature <kind>, onThink`, `item <kind>, onStep`) `match` says, whatever its first word.
+   * A game counts its own creatures and things this way. Let go when the scripts are read again.
+   */
+  countWork(match: (label: string) => boolean): void;
+  /** The server's time this system took (its own, and what it counts with `countWork`): over the last minute and ten minutes, and its labels that took most. Nothing where the server is not measuring. */
+  work(): SystemWork | undefined;
   /** Marks out a region, as one or more shapes (rectangles of [x, y, width, height], circles, polygons), and says what happens when a player crosses its edge. */
   region(name: string, shapes: readonly Shape[], script?: RegionScript): void;
   /**

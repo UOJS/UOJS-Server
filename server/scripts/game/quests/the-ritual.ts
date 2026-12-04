@@ -1262,7 +1262,7 @@ const ritual = system(
     }
 
     command('ritual', {
-      access: 'admin',
+      access: 'gm',
       usage: 'ritual [place | remove | oakwhisper]',
       help: "says how the Ritual's places stand; with place raises the lotus puzzle, its teleporters and Bexil's blockers, remove takes them away, oakwhisper puts Queen Oakwhisper at your feet",
       run(by, args) {

@@ -1496,7 +1496,7 @@ export default system(
     }
 
     command('sapeerless', {
-      access: 'admin',
+      access: 'gm',
       usage: 'sapeerless [status | remove | reset <medusa|dragon> <1-3>]',
       help: "raises Stygian Abyss's instanced lairs (Medusa's and the Stygian Dragon's platforms, braziers, lights and the gates out, and the serpents' nests); with remove takes them away; with status says how each copy stands; with reset frees a copy, everyone put out",
       run(by: Being, args) {

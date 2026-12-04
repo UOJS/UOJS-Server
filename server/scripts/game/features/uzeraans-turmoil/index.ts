@@ -1087,7 +1087,7 @@ export default system(
     }
 
     command('haven', {
-      access: 'admin',
+      access: 'gm',
       usage: 'haven [remove | status]',
       help: "raises the people of Uzeraan's Turmoil in Trammel's Haven (Uzeraan, his guards, Schmendrick and his apprentice's body, the Dryad), the quest's teleporter and blood chest, and the horde minions and restless souls; with remove takes them away; with status says how it stands",
       run(by: Being, args) {

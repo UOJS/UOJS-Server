@@ -601,7 +601,7 @@ export default system(
     }
 
     command('humility', {
-      access: 'admin',
+      access: 'gm',
       usage: 'humility [remove | status]',
       help: 'places Gareth and the seven humble citizens of the Cloak of Humility on Felucca and Trammel, as spawners; with remove takes them away; with status says how it stands',
       run(by, args) {

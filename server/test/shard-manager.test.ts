@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,31 @@ async function until(what: string, test: () => boolean, ms = 60_000): Promise<vo
   }
   assert.fail(`timed out waiting: ${what}`);
 }
+
+test('a shard folder put back, or taken away, by hand is found without a restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'uojs-managed-scan-'));
+  try {
+    const shards = new ShardManager(join(root, 'shards'), createLogger('silent'));
+    assert.deepEqual(shards.list(), []);
+    // Put back from shards/deleted, as the guide says.
+    await mkdir(join(root, 'shards', 'deleted', 'malas-old'), { recursive: true });
+    await writeFile(
+      join(root, 'shards', 'deleted', 'malas-old', 'config.json'),
+      JSON.stringify({ serverName: 'Malas', port: 2700 }),
+    );
+    assert.deepEqual(shards.list(), []);
+    await rename(join(root, 'shards', 'deleted', 'malas-old'), join(root, 'shards', 'malas'));
+    assert.deepEqual(
+      shards.list().map((shard) => [shard.folder, shard.name, shard.port, shard.state]),
+      [['malas', 'Malas', 2700, 'stopped']],
+    );
+    // Moved away again while stopped: gone from the list.
+    await rename(join(root, 'shards', 'malas'), join(root, 'shards', 'deleted', 'malas-again'));
+    assert.deepEqual(shards.list(), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 /** The shards a login service makes and runs, each a process of its own. */
 describe('the login service makes and runs shards', () => {

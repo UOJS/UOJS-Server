@@ -128,6 +128,8 @@ export interface AdminDeps {
   shutdown: (() => void) | undefined;
   /** Restarts the server in its process, when it was started in a way that allows it. */
   restart?: (() => void) | undefined;
+  /** Run by a login service, which starts it again from its own panel's Login service page. */
+  runByService?: boolean;
 }
 
 const MAX_CREATURES_ON_MAP = 3000;
@@ -1568,6 +1570,7 @@ export function buildApi(deps: AdminDeps): {
         },
         pendingRestart: settings.pendingRestart.length,
         canShutDown: deps.shutdown !== undefined,
+        runByService: deps.runByService === true,
       };
     },
 
@@ -1727,6 +1730,7 @@ export function buildApi(deps: AdminDeps): {
         // Human, elf or gargoyle: what they were made as, or for an older character what their body is.
         race: record.race ?? raceOfBody(record.body),
         body: record.body,
+        map: record.map,
         x: record.x,
         y: record.y,
         z: record.z,

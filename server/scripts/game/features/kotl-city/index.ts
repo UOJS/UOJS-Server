@@ -1504,7 +1504,7 @@ export default system(
     }
 
     command('kotlcity', {
-      access: 'admin',
+      access: 'gm',
       usage: 'kotlcity [place | remove | reset | simulate | end | status]',
       help: "places Kotl City's fixtures, chests and Hal (from Time of Legends, where Ter Mur is open); remove takes them away; reset sets the city as it first was; simulate begins the battle simulation, end ends it; status says how it stands",
       run(by, args) {

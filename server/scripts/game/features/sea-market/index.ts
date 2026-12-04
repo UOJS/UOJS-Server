@@ -204,7 +204,7 @@ export default system(
       return taken;
     }
     command('seamarket', {
-      access: 'admin',
+      access: 'gm',
       usage: 'seamarket [place | remove]',
       help: 'says how the Sea Market stands; place puts its dockmaster, shipwright, boat painter and docks alchemists on Felucca and Trammel (remove takes them away)',
       run(by, args) {

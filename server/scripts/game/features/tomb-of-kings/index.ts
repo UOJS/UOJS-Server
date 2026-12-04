@@ -869,7 +869,7 @@ const tombOfKings = system(
     }
 
     command('tombofkings', {
-      access: 'admin',
+      access: 'gm',
       usage: 'tombofkings [remove | status]',
       help: "places the Tomb of Kings' levers, chambers, Serpent's Breath, bridge, guardians and Arisen on Ter Mur; with remove takes them away",
       run(by, args) {

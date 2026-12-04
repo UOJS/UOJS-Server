@@ -262,7 +262,7 @@ describe('[spawneredit: a spawner in a window', () => {
     assert.equal(spawner(id).kind, 'orc');
   });
 
-  test('tools: off and on, bring it here, delete when agreed; a game master looks but does not change', async () => {
+  test('tools: off and on, bring it here, delete when agreed; a game master changes it too', async () => {
     const { s, admin, place, spawner } = await setUp();
     const { id } = place();
     s.scripts.command(admin, `[spawneredit ${id}`);
@@ -278,20 +278,19 @@ describe('[spawneredit: a spawner in a window', () => {
     press(s, admin, '', { typed: 'farm, hens' });
     assert.deepEqual(spawner(id).spec?.tags, ['farm', 'hens']);
 
+    // A game master changes a spawner as on the panel and in the staff tool.
     const gm = s.person(2, 'Gamemaster', 40, 31);
     gm.accessLevel = 1;
     s.scripts.command(gm, `[spawneredit ${id}`);
-    const w = windowOf(s, gm);
-    assert.match(w.text, /Only an administrator may change a spawner/);
-    assert.equal(
-      w.buttons.some((one) => one.label === 'Change' || one.label === 'Add an entry'),
-      false,
-    );
-    press(s, gm, 'Open', { row: 'chicken' });
-    assert.equal(
-      windowOf(s, gm).buttons.some((one) => one.label === 'Set'),
-      false,
-    );
+    assert.doesNotMatch(windowOf(s, gm).text, /may change a spawner/);
+    press(s, gm, 'Tools');
+    press(s, gm, 'Set', { row: 'Tags' });
+    press(s, gm, '', { typed: 'farm' });
+    assert.deepEqual(spawner(id).spec?.tags, ['farm']);
+    s.scripts.command(gm, `[spawneroff ${id}`);
+    assert.equal(spawner(id).spec?.off, true);
+    s.scripts.command(gm, `[spawneron ${id}`);
+    assert.equal(spawner(id).spec?.off, undefined);
 
     press(s, admin, 'Delete');
     press(s, admin, '');
@@ -368,4 +367,35 @@ describe('the other spawner commands', () => {
     s.clock.advance(3500);
     assert.ok(effects(admin) > first);
   });
+});
+
+test("a script's spawner spec is checked as the panel's is", () => {
+  const s = scene();
+  const at = {
+    kind: 'chicken',
+    count: 1,
+    map: 0,
+    x: 40,
+    y: 40,
+    z: 0,
+    range: 4,
+    respawnSeconds: 60,
+  };
+  assert.throws(
+    () => s.scripts.engine.addSpawner({ ...at, spec: { perSpawn: 500 } }),
+    /spawner spec: /,
+  );
+  // A kind nobody has is not refused: the spawner says it cannot make it.
+  const { id } = s.scripts.engine.addSpawner({
+    ...at,
+    spec: { entries: [{ kind: 'no such creature' }], minDelay: 30 },
+  });
+  assert.equal(s.world.spawners.get(id)?.spec?.minDelay, 30);
+  assert.throws(
+    () =>
+      s.scripts.engine.changeSpawner(id, {
+        spec: { tags: Array.from({ length: 50 }, (_, i) => `tag ${i}`) },
+      }),
+    /spawner spec: /,
+  );
 });

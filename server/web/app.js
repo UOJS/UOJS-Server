@@ -4651,6 +4651,7 @@ const SECTION_AREAS = {
   accounts: ['accounts'],
   world: ['world'],
   spawners: ['world'],
+  games: ['content'],
   props: ['world'],
   decorate: ['items'],
   content: ['content'],
@@ -4686,6 +4687,7 @@ const BACK = {
   overview: 'Overview',
   ingame: 'In game',
   props: 'Properties',
+  games: 'Games',
 };
 
 // ---- the first setup's pages ----------------------------------------------------------
@@ -4976,7 +4978,7 @@ function onboardingShard(data) {
       el(
         'p',
         { class: 'card-foot' },
-        'The folders are read when the server starts: a change to them takes effect once it is restarted, which the last page offers.',
+        'The client folders are read when the server starts: a change to them takes effect once it is restarted, which the last page offers. The content folder is read as soon as it is saved.',
       ),
     onboardingFoot(at, save, 'Save and go on'),
   );
@@ -5149,10 +5151,9 @@ function onboardingWorld(data) {
   };
   const foot = onboardingFoot(at, () => raise(), 'Raise the ticked');
   const primary = foot.querySelector('.row > button:last-child');
-  // The world is filled from what the client and content folders hold: those waiting for a restart come first.
-  const folders = ['uoDataDir', 'contentDir', 'eraDataDirs'].filter((key) =>
-    data.pendingRestart.includes(key),
-  );
+  // The world is filled from what the client folders hold: those waiting for a restart come first.
+  // The content folder is read again as soon as it is changed, so it never waits.
+  const folders = ['uoDataDir', 'eraDataDirs'].filter((key) => data.pendingRestart.includes(key));
   const first =
     folders.length > 0 &&
     el(
@@ -5161,7 +5162,7 @@ function onboardingWorld(data) {
       el(
         'p',
         null,
-        'The client and content folders chosen are read when the server starts: restart it first, so the world is filled from the maps and content it will have.',
+        'The client folders chosen are read when the server starts: restart it first, so the world is filled from the maps it will have.',
       ),
       data.canRestart && el('div', { class: 'row' }, button('Restart now', onboardingRestart)),
     );
@@ -19770,7 +19771,12 @@ const sections = {
           el(
             'div',
             { class: 'stack grow2' },
-            card(null, head('Settings'), (parts.settings = el('div'))),
+            card(
+              null,
+              head('Settings'),
+              (parts.serviceRestart = el('div')),
+              (parts.settings = el('div')),
+            ),
             card(null, head('Where it listens'), (parts.ports = el('div', { class: 'pad' }))),
             card(
               { class: 'pad' },
@@ -19878,7 +19884,12 @@ const sections = {
             el(
               'div',
               { class: 'setting-text' },
-              el('div', { class: 'setting-name' }, el('label', { for: id }, spec.label)),
+              el(
+                'div',
+                { class: 'setting-name' },
+                el('label', { for: id }, spec.label),
+                spec.restart && el('span', { class: 'tags' }, tag('after restart')),
+              ),
               el('p', { class: 'muted' }, spec.help),
             ),
             el('div', { class: 'setting-control' }, input),
@@ -19912,13 +19923,33 @@ const sections = {
               overview.hosted
                 ? 'Each takes effect at once, and is kept.'
                 : overview.configFile
-                  ? `Each takes effect at once, and is saved to ${overview.configFile}.`
+                  ? `Each is saved to ${overview.configFile}, and takes effect at once but those marked: they wait for the service to be restarted.`
                   : 'The service was started without a config file, so changes last until it stops.',
             ),
             el('div', { class: 'row pad' }, el('button', { type: 'submit' }, 'Save')),
           ),
         );
       }
+      // A setting the service reads as it starts waits for a restart: say so, and offer it where the panel can.
+      const waiting = overview.settings
+        .filter((spec) => overview.pendingRestart.includes(spec.key))
+        .map((spec) => spec.label);
+      parts.serviceRestart.replaceChildren(
+        ...(waiting.length === 0
+          ? []
+          : [
+              el(
+                'div',
+                { class: 'pad row' },
+                el(
+                  'p',
+                  { class: 'callout warn' },
+                  `${waiting.join(', ')} ${waiting.length === 1 ? 'is' : 'are'} saved and ${waiting.length === 1 ? 'waits' : 'wait'} for the login service to be restarted.${overview.canRestart ? '' : ' Restart it from wherever it was started.'}`,
+                ),
+                overview.canRestart && button('Restart now', serviceRestart),
+              ),
+            ]),
+      );
       const { ports } = overview;
       parts.ports.replaceChildren(
         el(
@@ -20110,7 +20141,7 @@ const sections = {
                 'p',
                 { class: 'muted' },
                 canStop
-                  ? hosted
+                  ? hosted || state.status.runByService
                     ? 'Shutting down disconnects everyone, saves the world and stops the shard. It is started again from the Login service page.'
                     : 'Shutting down disconnects everyone, saves the world and stops the server. Starting it again happens outside this panel.'
                   : 'This server was started in a way that does not let the panel stop it.',
@@ -20125,9 +20156,10 @@ const sections = {
                     {},
                     {
                       title: 'Shut down the server?',
-                      text: hosted
-                        ? 'Everyone is disconnected, and the shard stays stopped until it is started again from the Login service page.'
-                        : 'Everyone is disconnected and the panel stops answering until the server is started again.',
+                      text:
+                        hosted || state.status.runByService
+                          ? 'Everyone is disconnected, and the shard stays stopped until it is started again from the Login service page.'
+                          : 'Everyone is disconnected and the panel stops answering until the server is started again.',
                       ok: 'Shut down',
                     },
                   ),
@@ -20307,6 +20339,11 @@ const sections = {
         card(
           null,
           el('div', { class: 'card-head' }, el('h2', null, 'By whose work, over ten minutes')),
+          el(
+            'p',
+            { class: 'muted' },
+            "A system's own work, and what it counts as its own: a game mode's creatures and things are its system's.",
+          ),
           (parts.perfOwners = el('div')),
         ),
         card(
@@ -23513,6 +23550,372 @@ function spawnerWhereOptions() {
     ['view', 'In the live map’s view'],
   ];
 }
+
+// ---- Games: every game mode built on the games library, alike ------------------------------------
+//
+// Each system that offers the library's `game` read is a game: its gate, its fields and the runs on
+// them, the line for a field, the season and staff's bonus events, with the game's own actions to
+// act on them. What is the game's alone (Survivors' heat, Siege's renown) stays on its own page.
+
+/** The forms of each game's Set a bonus event, kept between redraws so that what is typed stays. */
+const gameEventForms = new Map();
+
+/** One of a game's own actions, by name, done with what it is given (after its confirmation). */
+function gameAct(entry, name, body = {}) {
+  const action = entry.actions.find((one) => one.name === name);
+  if (!action) return undefined;
+  return act(
+    '/api/scripts/act',
+    { system: entry.system, action: name, ...body },
+    action.confirm
+      ? { title: `${action.label}?`, text: action.confirm, ok: action.label }
+      : undefined,
+  );
+}
+const gameHas = (entry, name) => entry.actions.some((one) => one.name === name);
+/** Each game's last ground check, kept across redraws: it is asked for, not fetched with the page. */
+const gameGround = new Map();
+/** A game's key in it: the same game on another shard is another check. */
+const groundKey = (system) => `${state.shard ?? ''}:${system}`;
+
+/** The ground check's findings: a line a field, and a few of the tiles at fault. */
+function groundFindings(system) {
+  const found = gameGround.get(groundKey(system));
+  if (!found) return null;
+  if (found.error) return el('p', { class: 'error' }, found.error);
+  return el(
+    'ul',
+    { class: 'plain' },
+    ...found.fields.map((field) => {
+      const where = `Field ${field.field} (${field.width}×${field.height} at ${field.x}, ${field.y})`;
+      if (!field.checked)
+        return el(
+          'li',
+          null,
+          tag('not known', 'info'),
+          ` ${where}: the map's files are not there to read.`,
+        );
+      if (field.fit) return el('li', null, tag('fit', 'good'), ` ${where}: open, level and clear.`);
+      const counts = [
+        field.blocked > 0 &&
+          plural(field.blocked, 'tile nobody may stand on', 'tiles nobody may stand on'),
+        field.uneven > 0 && plural(field.uneven, 'tile off its level', 'tiles off its level'),
+        field.fixtures > 0 &&
+          plural(
+            field.fixtures,
+            "tile with the map's own things",
+            "tiles with the map's own things",
+          ),
+        field.houses > 0 && plural(field.houses, 'tile under a house', 'tiles under a house'),
+        field.things > 0 &&
+          plural(
+            field.things,
+            'tile with something lying on it',
+            'tiles with something lying on it',
+          ),
+      ].filter(Boolean);
+      return el(
+        'li',
+        null,
+        tag('not fit', 'warn'),
+        ` ${where}: ${counts.join(', ')}. `,
+        el(
+          'span',
+          { class: 'muted' },
+          field.faults.map((one) => `${one.x}, ${one.y}: ${one.why}`).join('; '),
+        ),
+      );
+    }),
+  );
+}
+
+async function checkGameGround(entry) {
+  try {
+    gameGround.set(
+      groundKey(entry.system),
+      await api(
+        `/api/scripts/read?${new URLSearchParams({ system: entry.system, read: 'ground' })}`,
+      ),
+    );
+  } catch (error) {
+    gameGround.set(groundKey(entry.system), { error: error.message ?? String(error) });
+  }
+  refresh(true);
+}
+
+/** Each game's last search for other ground, kept as the ground check is. */
+const gameSearch = new Map();
+
+async function findGameGround(entry) {
+  try {
+    gameSearch.set(
+      groundKey(entry.system),
+      await api(
+        `/api/scripts/read?${new URLSearchParams({ system: entry.system, read: 'find-ground' })}`,
+      ),
+    );
+  } catch (error) {
+    gameSearch.set(groundKey(entry.system), { error: error.message ?? String(error) });
+  }
+  refresh(true);
+}
+
+/** What a search for other ground found: each spot's corner, to give the game's fields. */
+function groundSearchFindings(system) {
+  const found = gameSearch.get(groundKey(system));
+  if (!found) return null;
+  if (found.error) return el('p', { class: 'error' }, found.error);
+  const said = [
+    found.spots.length === 0
+      ? 'No open ground of this size was found near the fields.'
+      : `Open ground for ${plural(found.spots.length, 'field', 'fields')} of this size, nearest the first field first. Give a field these corners in the game's data to move it.`,
+    `${plural(found.looked, 'place', 'places')} looked at${found.timedOut ? ', when the search’s time ran out' : ''}.`,
+  ].join(' ');
+  return el(
+    'div',
+    null,
+    el('p', { class: 'muted' }, said),
+    found.spots.length > 0 &&
+      el(
+        'ul',
+        { class: 'plain' },
+        ...found.spots.map((spot) =>
+          el(
+            'li',
+            null,
+            tag('open', 'good'),
+            ` ${spot.x}, ${spot.y} (${spot.width}×${spot.height}), ${plural(spot.away, 'tile', 'tiles')} from the first field.`,
+          ),
+        ),
+      ),
+  );
+}
+
+/** What a game cost the server: its own work and its creatures' and things'. */
+function gameWork(work, system) {
+  if (!work) return null;
+  const share = (ms, minutes) => ((ms / (minutes * 60_000)) * 100).toFixed(2);
+  return el(
+    'p',
+    { class: 'muted' },
+    `Server time: ${work.minuteMs.toLocaleString()} ms in the last minute (${share(work.minuteMs, 1)}% of one core), ${work.tenMinutesMs.toLocaleString()} ms in the last ten (${share(work.tenMinutesMs, 10)}%).`,
+    work.top.length > 0
+      ? ` Most: ${work.top
+          .slice(0, 3)
+          .map(
+            (one) =>
+              `${one.label.replace(`system ${system}, `, '')} (${one.ms.toLocaleString()} ms)`,
+          )
+          .join(', ')}.`
+      : '',
+  );
+}
+
+/** A game's card on the Games page. */
+function gameCard(entry) {
+  const game = entry.game;
+  const [one, many] = game.run;
+  const head = el(
+    'div',
+    { class: 'card-head' },
+    el('h2', { class: 'grow' }, game.title),
+    game.gate
+      ? tag(`${game.gateName ?? 'Gate'} placed`, 'good')
+      : tag(`${game.gateName ?? 'Gate'} not placed`, 'warn'),
+    tag(
+      `${game.free} of ${plural(game.fields, 'field', 'fields')} free`,
+      game.free > 0 ? '' : 'warn',
+    ),
+  );
+  const controls = el(
+    'div',
+    { class: 'row' },
+    game.gate
+      ? gameHas(entry, 'remove') && button('Take the gate away', () => gameAct(entry, 'remove'))
+      : gameHas(entry, 'place') &&
+          button('Place the gate', () => gameAct(entry, 'place'), 'primary'),
+    gameHas(entry, 'reset-hall') &&
+      game.halls > 0 &&
+      button('Empty the Halls', () => gameAct(entry, 'reset-hall'), 'danger'),
+    entry.reads.includes('ground') &&
+      button(
+        gameGround.has(groundKey(entry.system)) ? 'Check the ground again' : 'Check the ground',
+        () => checkGameGround(entry),
+      ),
+    entry.reads.includes('find-ground') &&
+      button(
+        gameSearch.has(groundKey(entry.system)) ? 'Find other ground again' : 'Find other ground',
+        () => findGameGround(entry),
+      ),
+  );
+  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const runs = table(
+    ['Field', 'On it', 'Time', 'Watching', ''],
+    game.runs.map((run) =>
+      el(
+        'tr',
+        null,
+        el('td', null, String(run.field)),
+        el(
+          'td',
+          null,
+          ...run.holders.flatMap((h, i) => [
+            i > 0 ? ', ' : '',
+            button(h.name, () => openCharacter(h.serial), 'link'),
+            h.offline ? el('span', { class: 'muted' }, ' (out of the game)') : '',
+          ]),
+        ),
+        el('td', null, run.left === null ? `for ${clock(run.seconds)}` : `${clock(run.left)} left`),
+        el('td', null, String(run.watchers)),
+        el(
+          'td',
+          { class: 'actions' },
+          gameHas(entry, 'end') &&
+            button(
+              `End the ${one}`,
+              () => gameAct(entry, 'end', { field: run.field }),
+              'quiet small',
+            ),
+        ),
+      ),
+    ),
+    `No ${one} is under way.`,
+  );
+  const waiting = [
+    game.line.length > 0 &&
+      `In line for a field: ${game.line.map((who) => who.name ?? `#${who.serial}`).join(', ')}.`,
+    ...game.held.map(
+      (held) => `Field ${held.field} is held for ${held.name ?? `#${held.serial}`} to begin on.`,
+    ),
+  ].filter(Boolean);
+  const season = game.season
+    ? el(
+        'div',
+        null,
+        el('h3', null, `The season: ${game.season.name}`),
+        el(
+          'p',
+          { class: 'muted' },
+          game.season.top.length === 0
+            ? `Nobody has any points yet (${game.season.points}). It ends in ${duration(Math.max(0, Math.round(game.season.endsAt - Date.now() / 1000)))}.`
+            : `${game.season.top.map((t) => `${t.place}. ${t.name} (${t.points.toLocaleString()})`).join(', ')}. Points are ${game.season.points}; it ends in ${duration(Math.max(0, Math.round(game.season.endsAt - Date.now() / 1000)))}.`,
+        ),
+        gameHas(entry, 'settle-season') &&
+          el(
+            'div',
+            { class: 'row' },
+            button('Settle the season now', () => gameAct(entry, 'settle-season')),
+          ),
+      )
+    : null;
+  let events = null;
+  if (game.events) {
+    const listed = [...game.events.on, ...game.events.coming];
+    const schedule = entry.actions.find((a) => a.name === 'schedule-event');
+    let form = gameEventForms.get(entry.system);
+    if (schedule && !form) {
+      form = scriptActionForm(entry.system, schedule);
+      gameEventForms.set(entry.system, form);
+    }
+    events = el(
+      'div',
+      null,
+      el('h3', null, 'Bonus events'),
+      listed.length === 0
+        ? el('p', { class: 'empty' }, 'None on, and none to come.')
+        : el(
+            'ul',
+            { class: 'plain' },
+            ...listed.map((one) =>
+              el(
+                'li',
+                { class: 'row' },
+                tag(
+                  one.state === 'on' ? 'on now' : 'to come',
+                  one.state === 'on' ? 'good' : 'info',
+                ),
+                el('span', { class: 'grow' }, `${one.words}: ${one.shown} (event ${one.id})`),
+                gameHas(entry, 'cancel-event') &&
+                  button(
+                    one.state === 'on' ? 'End it now' : 'Cancel',
+                    () => gameAct(entry, 'cancel-event', { id: one.id }),
+                    'quiet small',
+                  ),
+              ),
+            ),
+          ),
+      form,
+    );
+  }
+  return card(
+    { class: 'game-card' },
+    head,
+    controls,
+    groundFindings(entry.system),
+    groundSearchFindings(entry.system),
+    runs,
+    waiting.length > 0 && el('p', null, waiting.join(' ')),
+    el(
+      'p',
+      { class: 'card-foot' },
+      [
+        `Up to ${game.most} in a party.`,
+        game.rejoin !== null
+          ? `One who leaves the game mid-${one} may come back to it within ${game.rejoin} seconds.`
+          : `One who leaves the game leaves the ${one}.`,
+        game.week !== null ? 'Each week has a Hall of its own, beside the Halls of all time.' : '',
+        `${many.charAt(0).toUpperCase() + many.slice(1)} are watched from the gate, or with the game's command.`,
+      ]
+        .filter(Boolean)
+        .join(' '),
+    ),
+    gameWork(game.work, entry.system),
+    season,
+    events,
+  );
+}
+
+sections.games = {
+  title: 'Games',
+  lede: "The shard's game modes: each one's gate, its fields and the runs on them, the line for a field, the season and staff's bonus events.",
+  enter(root) {
+    root.append((parts.games = el('div', { class: 'games' })));
+  },
+  fetch: async (api) => {
+    const listed =
+      (await api('/api/scripts/apis').catch(otherwise({ systems: [] }, 403, 404)))?.systems ?? [];
+    const games = listed.filter((one) => one.reads.some((read) => read.name === 'game'));
+    return {
+      games: await Promise.all(
+        games.map(async (one) => ({
+          system: one.system,
+          actions: one.actions,
+          reads: one.reads.map((read) => read.name),
+          game: await api(
+            `/api/scripts/read?${new URLSearchParams({ system: one.system, read: 'game' })}`,
+          ).catch(() => null),
+        })),
+      ),
+    };
+  },
+  draw({ games }) {
+    const shown = games.filter((one) => one.game);
+    parts.games.replaceChildren(
+      ...(shown.length === 0
+        ? [
+            card(
+              null,
+              el(
+                'p',
+                { class: 'empty' },
+                'No game mode is running on this shard. Game modes are script packages built on the games library: Britannian Survivors, Siege of the Keep and Gem Rush are among the sample scripts.',
+              ),
+            ),
+          ]
+        : shown.map(gameCard)),
+    );
+  },
+};
 
 sections.spawners = {
   title: 'Spawners',

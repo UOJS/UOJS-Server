@@ -3088,7 +3088,7 @@ export default system(
     }
 
     command('factions', {
-      access: 'admin',
+      access: 'gm',
       usage:
         'factions [remove | status | town <town> <faction|none> | silver <faction> <amount> | kick | ban | unban]',
       help: 'raises the factions on Felucca (stones, monoliths and sigils); with remove takes them away; with status says how each faction and town stands; kick puts the player picked out of their faction, ban bars their account from the factions (and puts its characters out), unban lifts that',

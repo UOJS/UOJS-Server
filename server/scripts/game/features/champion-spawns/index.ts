@@ -1461,7 +1461,7 @@ export default system(
     }
 
     command('champions', {
-      access: 'admin',
+      access: 'gm',
       usage: 'champions [remove | status]',
       help: 'raises the champion spawns for the maps and era the world has; with remove takes them away; with status says how each stands',
       run(by: Being, args) {

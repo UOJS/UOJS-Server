@@ -122,7 +122,7 @@ const salisSystem = system(
     every(60, () => void place());
 
     command('salis', {
-      access: 'admin',
+      access: 'gm',
       usage: 'salis [place | remove]',
       help: "puts the spawners of Salis the Ophidian Cook in the Lost Lands' temple (Trammel and Felucca); with remove takes them away until placed again; alone says where they are",
       run(by, args) {

@@ -62,6 +62,15 @@ export interface LabelTotals {
   maxMs: number;
 }
 
+/** One owner's work: over the last minute and the last ten minutes, and its labels that took most. */
+export interface OwnerWork {
+  owner: string;
+  minute: { calls: number; selfMs: number };
+  tenMinutes: { calls: number; selfMs: number };
+  /** Over the last ten minutes, the most first. */
+  top: LabelTotals[];
+}
+
 /** A label's part of a slow tick or a stall. */
 export interface WithinEntry {
   label: string;
@@ -127,6 +136,8 @@ export class Profiler {
   private readonly past = new Map<string, LabelTotals>();
   /** Whose work each label is, worked out once. */
   private readonly owners = new Map<string, string>();
+  /** Labels claimed by an owner other than their first word says (a game's creatures, as the game's). */
+  private readonly claims: { owner: string; match: (label: string) => boolean }[] = [];
   private readonly buckets: Bucket[] = [];
   private inTick: Map<string, number> | undefined;
   private readonly lately: Lately[] = [];
@@ -260,8 +271,7 @@ export class Profiler {
   byOwner(): { owner: string; calls: number; selfMs: number }[] {
     const owners = new Map<string, { owner: string; calls: number; selfMs: number }>();
     for (const one of this.summed('tenMinutes').values()) {
-      let owner = this.owners.get(one.label);
-      if (owner === undefined) this.owners.set(one.label, (owner = ownerOf(one.label)));
+      const owner = this.ownerOfLabel(one.label);
       const kept = owners.get(owner) ?? { owner, calls: 0, selfMs: 0 };
       kept.calls += one.calls;
       kept.selfMs += one.selfMs;
@@ -270,6 +280,57 @@ export class Profiler {
     return [...owners.values()]
       .sort((a, b) => b.selfMs - a.selfMs)
       .map((one) => ({ ...one, selfMs: round(one.selfMs) }));
+  }
+
+  /**
+   * Counts the labels `match` says as `owner`'s work, whatever their first word: a game's own
+   * creatures and things ("creature siege orc, onThink") as the game's ("system siege-of-the-keep").
+   * The first claim that matches wins. Returns a way to let them go.
+   */
+  claim(owner: string, match: (label: string) => boolean): () => void {
+    const claim = { owner, match };
+    this.claims.push(claim);
+    this.owners.clear();
+    return () => {
+      const at = this.claims.indexOf(claim);
+      if (at >= 0) this.claims.splice(at, 1);
+      this.owners.clear();
+    };
+  }
+
+  /** One owner's work, as `byOwner` counts it. */
+  workOf(owner: string): OwnerWork {
+    const sum = (span: 'minute' | 'tenMinutes') => {
+      const mine = [...this.summed(span).values()].filter(
+        (one) => this.ownerOfLabel(one.label) === owner,
+      );
+      return {
+        mine,
+        calls: mine.reduce((n, one) => n + one.calls, 0),
+        selfMs: round(mine.reduce((n, one) => n + one.selfMs, 0)),
+      };
+    };
+    const minute = sum('minute');
+    const ten = sum('tenMinutes');
+    return {
+      owner,
+      minute: { calls: minute.calls, selfMs: minute.selfMs },
+      tenMinutes: { calls: ten.calls, selfMs: ten.selfMs },
+      top: ten.mine
+        .sort((a, b) => b.selfMs - a.selfMs)
+        .slice(0, 5)
+        .map(rounded),
+    };
+  }
+
+  /** Whose work a label is: a claim's, else by its first word. Worked out once a label. */
+  private ownerOfLabel(label: string): string {
+    let owner = this.owners.get(label);
+    if (owner === undefined) {
+      owner = this.claims.find((claim) => matches(claim, label))?.owner ?? ownerOf(label);
+      this.owners.set(label, owner);
+    }
+    return owner;
   }
 
   /** Forgets every total and every piece of slow work. */
@@ -361,6 +422,15 @@ export function describeSlow(entry: SlowEntry): string {
 }
 
 /** Whose work a label is: the script system, or the kind of work. */
+/** Whether a claim takes a label: one whose match fails takes nothing. */
+function matches(claim: { match: (label: string) => boolean }, label: string): boolean {
+  try {
+    return claim.match(label);
+  } catch {
+    return false;
+  }
+}
+
 export function ownerOf(label: string): string {
   if (label.startsWith('system ')) return label.split(',')[0]!;
   // The first word, without the colon or comma after it ("schedule: holiday gift" is the schedule's).

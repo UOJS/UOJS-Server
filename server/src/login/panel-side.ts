@@ -15,7 +15,7 @@ import type { PanelAnswer, PanelRequest } from '../admin/panel-requests.ts';
 import type { ApiSide } from '../api/api-server.ts';
 import type { Logger } from '../log.ts';
 import { EVENT_TYPES, matchesType } from '../events.ts';
-import { LOGIN_SETTINGS, type LoginConfig } from './config.ts';
+import { LOGIN_SETTINGS, USUAL_API_PORT, USUAL_PANEL_PORT, type LoginConfig } from './config.ts';
 import type { Hosted } from './hosted.ts';
 import type { LoginDatabase } from './login-db.ts';
 import { portFree, type ShardManager } from './shard-manager.ts';
@@ -101,14 +101,11 @@ export class ServicePanel {
     ].filter((port): port is number => port !== null && port !== 0);
   }
 
-  /** The first port after the players' that nothing has. */
+  /** The first port after the players' that nothing has, nor the panel's and API's usual ones. */
   private freePort(): number {
     // A hosted service's shards take the ports its host lets players reach: 0 when it has none left.
     if (this.shards?.limits) return this.shards.freeHostedPorts()[0] ?? 0;
-    const taken = this.takenPorts();
-    let port = this.config.port + 1;
-    while (taken.includes(port)) port++;
-    return port;
+    return firstShardPort(this.config, this.takenPorts());
   }
 
   /** What a host allows the service, where one runs it for a customer; null for a service that is its owner's. */
@@ -509,8 +506,8 @@ export class ServicePanel {
       shards: this.directory.shardList(),
       // What a shard run by hand is pointed at: a hosted service has none.
       service: hosted ? null : { host: config.serviceHost, port: config.servicePort },
-      // The ports already taken, so the one suggested for a new shard is free.
-      taken: this.takenPorts(),
+      // The ports already taken, and the panel's and API's usual ones, so the one suggested for a new shard is free.
+      taken: avoidedPorts(this.config, this.takenPorts()),
       managed: this.managed(),
       admins: this.directory.admins.all().map((one) => one.account),
       pendingRestart: [...this.waiting],
@@ -608,7 +605,10 @@ export class ServicePanel {
         if (!Number.isInteger(number) || number < 0 || number > 1_000_000)
           throw new HttpError(400, `${spec.label} must be a whole number, 0 or more.`);
         if (spec.key === 'backupsToKeep' && number < 1)
-          throw new HttpError(400, `${spec.label} must be 1 or more.`);
+          throw new HttpError(
+            400,
+            `${spec.label} must be 1 or more. To make no backups, set backupIntervalMinutes to 0 in the config file.`,
+          );
         parsed[spec.key] = number;
       } else if (spec.key === 'host') {
         const text = typeof value === 'string' ? value.trim() : '';
@@ -650,4 +650,31 @@ export class ServicePanel {
     const labels = keys.map((key) => LOGIN_SETTINGS.find((one) => one.key === key)!.label);
     return `Changed: ${labels.join(', ')}.`;
   }
+}
+
+/**
+ * The ports a new shard is not offered: those taken, and the panel's and the
+ * API's usual ports while they are off, so turning either on later finds its
+ * port free.
+ */
+export function avoidedPorts(
+  config: Pick<LoginConfig, 'panelPort' | 'apiPort'>,
+  taken: readonly number[],
+): number[] {
+  return [
+    ...taken,
+    ...(config.panelPort === null ? [USUAL_PANEL_PORT] : []),
+    ...(config.apiPort === null ? [USUAL_API_PORT] : []),
+  ];
+}
+
+/** The port offered to a new shard: the first after the players' that is not avoided. */
+export function firstShardPort(
+  config: Pick<LoginConfig, 'port' | 'panelPort' | 'apiPort'>,
+  taken: readonly number[],
+): number {
+  const avoided = avoidedPorts(config, taken);
+  let port = config.port + 1;
+  while (avoided.includes(port)) port++;
+  return port;
 }
