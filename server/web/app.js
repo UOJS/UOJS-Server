@@ -597,6 +597,176 @@ function notice(text, failed = false, sticky = false) {
  * it asks for that and tries once more. Resolves with the server's answer when
  * the action ran, and false when it did not.
  */
+/** A time as a datetime-local field shows it: this computer's own clock, to the minute. */
+function localMinute(date) {
+  const shifted = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return shifted.toISOString().slice(0, 16);
+}
+
+/**
+ * A character's Belongings as they were at a minute the change journal keeps, read on asking: each
+ * thing with where it is now, and what is no longer in the world ticked to be made anew (new serials)
+ * in their pack or bank. What is still in the world is moved back, not made twice.
+ */
+function lookBackView(c) {
+  const serial = c.serial;
+  if (state.lookBack?.serial !== serial)
+    state.lookBack = {
+      serial,
+      at: localMinute(new Date(Date.now() - 60 * 60_000)),
+      looked: null,
+      picked: new Set(),
+      busy: false,
+    };
+  const back = state.lookBack;
+  const time = el('input', {
+    type: 'datetime-local',
+    value: back.at,
+    'aria-label': 'When to look back at',
+  });
+  time.addEventListener('input', () => (back.at = time.value));
+  const look = async () => {
+    if (!time.value) return;
+    back.busy = true;
+    redraw();
+    try {
+      const at = new Date(time.value).toISOString();
+      back.looked = await api(
+        `/api/characters/look-back?${new URLSearchParams({ serial: String(serial), at })}`,
+      );
+      back.picked = new Set();
+    } catch (problem) {
+      if (problem instanceof SignedOut) void showSignIn();
+      else notice(problem.message, true);
+    } finally {
+      back.busy = false;
+      redraw();
+    }
+  };
+  const bar = el(
+    'div',
+    { class: 'look-back-bar' },
+    el('label', null, 'At ', time),
+    button(back.busy ? 'Looking…' : 'Look', () => void look()),
+    el(
+      'span',
+      { class: 'muted' },
+      'Read from the backup made before it and the change journal; nothing in the world is touched.',
+    ),
+  );
+  if (!back.looked)
+    return el(
+      'div',
+      null,
+      bar,
+      el(
+        'p',
+        { class: 'muted look-back-note' },
+        'Choose a minute and press Look to see what they wore and carried then, had in their bank and kept in their houses, and where each thing is now.',
+      ),
+    );
+  const make = (bank) =>
+    act('/api/characters/recreate', {
+      serial,
+      at: back.looked.moment.at,
+      items: [...back.picked],
+      bank,
+    }).then((done) => {
+      if (done) back.picked = new Set();
+    });
+  /** One part of what they had (on them, in the bank, in a house), with what was in each thing. */
+  const part = (items, emptyText) => {
+    const rows = [];
+    const walk = (within, depth) => {
+      for (const item of within) {
+        rows.push({ item, depth });
+        walk(item.contents, depth + 1);
+      }
+    };
+    walk(items, 0);
+    const drawn = table(
+      ['', 'What', 'Amount', 'Serial', 'Now'],
+      rows.map(({ item, depth }) => {
+        const gone = item.now === null;
+        const tick = el('input', {
+          type: 'checkbox',
+          'aria-label': `Make ${item.name || hex(item.itemId)} anew`,
+          checked: back.picked.has(item.serial),
+          disabled: !gone,
+        });
+        tick.addEventListener('change', () => {
+          if (tick.checked) back.picked.add(item.serial);
+          else back.picked.delete(item.serial);
+          redraw();
+        });
+        const what = el(
+          'td',
+          null,
+          item.name || el('span', { class: 'muted' }, 'Unnamed'),
+          item.worn && tag('worn'),
+          item.hue > 0 && tag(`hue ${item.hue}`),
+        );
+        if (depth > 0) what.style.paddingLeft = `${1 + depth * 1.375}rem`;
+        return el(
+          'tr',
+          null,
+          el('td', null, tick),
+          what,
+          el('td', null, item.amount),
+          el('td', { class: 'mono' }, hex(item.serial)),
+          el('td', null, gone ? tag('no longer in the world', 'warn') : item.now),
+        );
+      }),
+      emptyText,
+    );
+    // The same columns in every part, so that they line up one under another.
+    drawn.classList.add('look-back-table');
+    return drawn;
+  };
+  const { looked } = back;
+  return el(
+    'div',
+    null,
+    bar,
+    el(
+      'p',
+      { class: 'look-back-note' },
+      `As at ${when(looked.moment.at)}, where ${looked.character.name} stood at ${looked.character.x}, ${looked.character.y}.`,
+    ),
+    el('h3', { class: 'look-back-part' }, 'Worn and carried'),
+    part(looked.items, 'They had nothing on them then.'),
+    el('h3', { class: 'look-back-part' }, 'Bank'),
+    part(looked.bank?.contents ?? [], 'Their bank was empty then.'),
+    ...looked.houses.flatMap((house) => [
+      el(
+        'h3',
+        { class: 'look-back-part' },
+        `${house.name || 'House'} `,
+        el('span', { class: 'muted' }, `${hex(house.serial)}, at ${house.x}, ${house.y}`),
+      ),
+      part(house.items, 'Nothing was locked down or secure in it then.'),
+    ]),
+    looked.houses.length === 0 &&
+      el('p', { class: 'muted look-back-note' }, 'They owned no house then.'),
+    el(
+      'div',
+      { class: 'look-back-bar' },
+      ...[
+        button('Make anew in their pack', () => void make(false), 'primary'),
+        button('In their bank', () => void make(true)),
+      ].map((made) => {
+        made.disabled = back.picked.size === 0;
+        return made;
+      }),
+      el(
+        'span',
+        { class: 'muted' },
+        'Made with new serials, with what was in them; what was in a house comes no longer locked down, for its owner to place again. What is still in the world cannot be ticked: move it back instead, or there would be two.',
+      ),
+    ),
+  );
+}
+
 async function act(path, body, confirm) {
   const session = worldSession();
   if (confirm && !(await ask({ danger: true, ...confirm }))) return false;
@@ -11156,7 +11326,7 @@ const sections = {
                       { x: you.x, y: you.y, range: game.clear },
                       {
                         title: 'Clear this area?',
-                        text: `Every creature and loose item within ${game.clear} tiles of you is removed.`,
+                        text: `Every creature and loose item within ${game.clear} tiles of you is removed, but for players' pets, hirelings and vendors and anything of a house.`,
                         ok: 'Clear area',
                       },
                     );
@@ -11941,7 +12111,7 @@ const sections = {
                     { serial: c.serial },
                     {
                       title: `Delete ${c.name}?`,
-                      text: 'The character and everything they own are removed. This cannot be undone.',
+                      text: 'The character and what they carry are removed. Their houses pass to another character of their account, or are condemned or pulled down; their ships sink; their pets are let go. This cannot be undone.',
                       ok: 'Delete character',
                     },
                   )
@@ -13895,6 +14065,7 @@ const sections = {
             ['worn', `Worn ${b.worn.length}`],
             ['pack', `Pack ${b.pack.length}`],
             ['bank', `Bank ${b.bank.length}`],
+            ['back', 'Look back'],
           ],
           state.itemTab,
           (key) => {
@@ -13920,6 +14091,10 @@ const sections = {
             ),
           'danger',
         );
+      if (state.itemTab === 'back') {
+        parts.items.replaceChildren(lookBackView(c));
+        return;
+      }
       const worn = state.itemTab === 'worn';
       parts.items.replaceChildren(
         table(
@@ -16658,7 +16833,7 @@ const sections = {
         ),
         clear: tool(
           'Clear an area',
-          'Removes creatures and loose items around a spot. Doors, house signs and players stay. The dashed square on the map is what would be cleared.',
+          'Removes creatures and loose items around a spot. Players, their pets, hirelings and vendors, and anything of a house or ship stay. The dashed square on the map is what would be cleared.',
           [
             ...spotFields(),
             { name: 'range', label: 'Range (tiles)', type: 'number', min: 0, max: 30, value: 5 },
@@ -16667,7 +16842,7 @@ const sections = {
           (values) =>
             act('/api/world/clear', values, {
               title: 'Clear this area?',
-              text: `Every creature and loose item within ${values.range} tiles of ${values.x}, ${values.y} is removed.`,
+              text: `Every creature and loose item within ${values.range} tiles of ${values.x}, ${values.y} is removed, but for players' pets, hirelings and vendors and anything of a house.`,
               ok: 'Clear area',
             }),
         ),
@@ -18287,7 +18462,7 @@ const sections = {
                           { serial: h.serial },
                           {
                             title: `Demolish "${h.name}"?`,
-                            text: 'Its door and sign go with it.',
+                            text: 'What is locked down or secure in it is left loose, its add-ons become deeds and its moving crate is left below its sign. Nothing is given back. A house with contract vendors, an auction running or a guildstone is refused.',
                             ok: 'Demolish',
                           },
                         ),
@@ -21568,12 +21743,14 @@ const sections = {
               { class: 'muted' },
               'The world as it is when the server stops is kept as a backup of its own first, so going back can be undone too. Nothing is changed while the server runs.',
             ),
+            el('h2', null, 'Going back to a minute'),
+            (parts.minute = el('div')),
           ),
         ),
       );
     },
     fetch: (api) => api('/api/backups'),
-    draw({ folder, everyMinutes, keep, backups, restoreAtStart, restoredFrom }) {
+    draw({ folder, everyMinutes, keep, backups, restoreAtStart, restoredFrom, journal }) {
       $('lede').textContent =
         `Copies of the world, kept in ${folder}. The schedule and how many are kept are set under Saving in Settings.`;
       const newest = backups.reduce(
@@ -21588,16 +21765,80 @@ const sections = {
             everyMinutes > 0 ? `Every ${everyMinutes} min` : 'Off',
             everyMinutes > 0 ? '' : 'only made by hand',
           ],
-          ['Kept', `Newest ${keep}`],
+          ['Kept', `Newest ${keep}`, journal && 'and one in six hours within the changes kept'],
           ['Last backup', newest ? ago(newest.modified) : 'None yet'],
           [
             'On disk',
             backups.length > 0 ? bytes(backups.reduce((sum, b) => sum + b.bytes, 0)) : 'Nothing',
             backups.length > 0 && plural(backups.length, 'file', 'files'),
           ],
+          [
+            'Changes kept',
+            journal ? `${journal.hours} h` : 'Off',
+            journal ? `${bytes(journal.bytes)} of changes` : 'set under Saving in Settings',
+          ],
         ]),
       );
       const admin = state.role === 'admin';
+      // Any minute the change journal reaches: the backup before it, carried forward.
+      const minute = el('input', {
+        type: 'datetime-local',
+        'aria-label': 'The minute to start from',
+        ...(journal?.reach
+          ? {
+              // The first whole minute in reach: one before it would find nothing.
+              min: localMinute(new Date(Date.parse(journal.reach.from) + 59_999)),
+              max: localMinute(new Date(journal.reach.to)),
+              value: localMinute(new Date(journal.reach.to)),
+            }
+          : {}),
+      });
+      parts.minute.replaceChildren(
+        ...(!journal
+          ? [
+              el(
+                'p',
+                { class: 'muted' },
+                'The change journal is off. Set Keep changes for (hours) under Saving in Settings to start the world from any minute in that time.',
+              ),
+            ]
+          : !journal.reach
+            ? [
+                el(
+                  'p',
+                  { class: 'muted' },
+                  `Changes are kept for ${journal.hours} hours. The world can be started from a minute once a backup has been made to carry forward from.`,
+                ),
+              ]
+            : [
+                el(
+                  'p',
+                  { class: 'muted' },
+                  `Any minute from ${when(journal.reach.from)} to ${when(journal.reach.to)}: the backup made before it, carried forward by the changes kept. Like a backup, it is done at the next start.`,
+                ),
+                admin &&
+                  el(
+                    'div',
+                    { class: 'look-back-bar' },
+                    minute,
+                    button(
+                      'Start from this minute',
+                      () =>
+                        minute.value &&
+                        act(
+                          '/api/backups/restore',
+                          { at: new Date(minute.value).toISOString() },
+                          {
+                            title: 'Start the world from this minute?',
+                            text: `The next time the server starts, the world is as it was at ${minute.value.replace('T', ' ')}. Everything since is set aside: the world as it is then is kept as a backup first, so this can be undone the same way. Nothing changes until the server is restarted.`,
+                            ok: 'Start from this minute',
+                          },
+                        ),
+                      'small',
+                    ),
+                  ),
+              ]),
+      );
       const startFrom = (b) =>
         act(
           '/api/backups/restore',
@@ -21615,7 +21856,9 @@ const sections = {
               el(
                 'div',
                 { class: 'notice warn backup-note', role: 'status' },
-                `The world will start from ${restoreAtStart.backup} the next time the server starts, as ${restoreAtStart.by} asked. `,
+                restoreAtStart.moment
+                  ? `The world will start as it was at ${when(restoreAtStart.moment.at)} the next time the server starts (${restoreAtStart.backup}, carried forward), as ${restoreAtStart.by} asked. `
+                  : `The world will start from ${restoreAtStart.backup} the next time the server starts, as ${restoreAtStart.by} asked. `,
                 admin &&
                   button(
                     'Take it back',
@@ -21630,7 +21873,7 @@ const sections = {
               el(
                 'p',
                 { class: 'muted backup-note' },
-                `This run started from ${restoredFrom.restored}.${restoredFrom.kept ? ` The world as it was is kept as ${restoredFrom.kept}.` : ''}`,
+                `This run started ${restoredFrom.moment ? `as the world was at ${when(restoredFrom.moment)} (${restoredFrom.restored}, carried forward)` : `from ${restoredFrom.restored}`}.${restoredFrom.kept ? ` The world as it was is kept as ${restoredFrom.kept}.` : ''}`,
               ),
             ]
           : []),
@@ -21653,7 +21896,12 @@ const sections = {
                 { class: 'row-action' },
                 admin
                   ? restoreAtStart?.backup === b.name
-                    ? tag('at the next start', 'warn')
+                    ? tag(
+                        restoreAtStart.moment
+                          ? 'carried forward at the next start'
+                          : 'at the next start',
+                        'warn',
+                      )
                     : button('Start from this', () => startFrom(b), 'quiet small')
                   : '',
               ),
@@ -21664,7 +21912,9 @@ const sections = {
       );
       parts.foot.textContent =
         scheduled >= keep
-          ? 'The oldest scheduled backup is deleted when the next one is made. Those kept for a reason stay until removed by hand.'
+          ? journal
+            ? `The oldest scheduled backup is deleted when the next one is made, but for one in each six hours of the last ${journal.hours}, kept so any minute can be gone back to. Those kept for a reason stay until removed by hand.`
+            : 'The oldest scheduled backup is deleted when the next one is made. Those kept for a reason stay until removed by hand.'
           : 'Those kept for a reason, such as before a move to another era, stay until removed by hand.';
     },
   },
@@ -25107,10 +25357,24 @@ function drawChrome() {
     s.pendingRestart > 0 &&
       `${s.pendingRestart} ${s.pendingRestart === 1 ? 'setting is' : 'settings are'} saved and waiting for the server to be restarted.`,
     s.restoreAtStart &&
-      `The world will start from the backup ${s.restoreAtStart} when the server is next restarted.`,
+      (s.restoreMomentAt
+        ? `The world will start as it was at ${when(s.restoreMomentAt)} when the server is next restarted.`
+        : `The world will start from the backup ${s.restoreAtStart} when the server is next restarted.`),
   ].filter(Boolean);
   $('restart-note').hidden = waiting.length === 0;
   $('restart-note').textContent = waiting.join(' ');
+  // What could not be saved: the rest of the world was, and it is tried again at every save.
+  const unsaved = ofService || s.noShard ? [] : (s.save?.unsaved ?? []);
+  $('unsaved-note').hidden = unsaved.length === 0;
+  if (unsaved.length > 0) {
+    const named = unsaved.slice(0, 3).map((one) => one.what);
+    const more = unsaved.length - named.length;
+    $('unsaved-note').textContent =
+      `${unsaved.length === 1 ? 'One thing in the world could' : `${unsaved.length} things in the world could`} not be saved: ` +
+      `${named.join(', ')}${more > 0 ? ` and ${more} more` : ''}. ` +
+      `Everything else is saved, and ${unsaved.length === 1 ? 'it is' : 'they are'} tried again at every save; ` +
+      `if the shard stops first, ${unsaved.length === 1 ? 'it comes back' : 'they come back'} as last saved. The Logs page says why.`;
+  }
 }
 
 let activeRefresh;
@@ -25266,6 +25530,7 @@ async function start() {
   $('map-card').hidden = true;
   $('shard-line').textContent = '';
   $('restart-note').hidden = true;
+  $('unsaved-note').hidden = true;
   if ($('ask').open) $('ask').close('cancel');
   state.lastData = null;
   state.status = null;

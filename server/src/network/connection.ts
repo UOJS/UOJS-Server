@@ -1,3 +1,4 @@
+import type { Journal } from '../storage/journal.ts';
 import type { CpuRecorder } from '../cpu-profile.ts';
 import type { Profiler } from '../profiler.ts';
 import type { Socket } from 'node:net';
@@ -101,8 +102,12 @@ export interface ServerContext {
    * saying why, if it cannot.
    */
   changeEra(to: EraKey, by: string): Promise<{ from: EraKey; to: EraKey; backup: string }>;
-  /** The backup this run of the server was started from, if it was asked to start from one. */
-  restoredFrom: { restored: string; kept: string | null } | undefined;
+  /** The backup this run of the server was started from (and the moment, if taken back to one), if it was asked to. */
+  restoredFrom: { restored: string; kept: string | null; moment?: string } | undefined;
+  /** The world's change journal, unless config.journalHours turns it off. */
+  journal?: Journal;
+  /** Closes the journal's open batch now (journal.ts), so its newest moment is this minute. */
+  closeBatch?(): void;
   /** Port actually bound, which differs from config.port when that is 0. */
   listenPort: number;
   /** The login service, on a shard that shares its accounts with others (config.loginService). */

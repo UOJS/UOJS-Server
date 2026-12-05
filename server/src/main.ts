@@ -70,6 +70,13 @@ let server = await start();
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
+// The last guard: a promise that fails with nothing to catch it (async work of a script that the
+// runtime never saw) is logged, and the shard carries on, rather than every player being dropped.
+process.on('unhandledRejection', (reason: unknown) => {
+  server.ctx.log.error(
+    `a promise failed with nothing to catch it: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`,
+  );
+});
 // A shard the login service runs (login/shard-manager.ts) is asked to stop over the channel to it, so that it
 // saves first on every system; and stops if the service is gone, to be started again by it when it is back.
 if (process.send) {

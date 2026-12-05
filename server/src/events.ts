@@ -20,6 +20,8 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'server.started': 'The server finished starting and is accepting players.',
   'server.stopping': 'The server is shutting down.',
   'server.backup': 'A backup of the world was written.',
+  'server.unsaved':
+    'Something in the world could not be saved for what it is (`what`, `message`), such as a value a script keeps that cannot be written. The rest was saved; it is tried again at every save, and told once.',
   'server.slow-tick':
     'A tick of the game loop took longer than the profiler allows (`ms`), with the work that took most of it (`within`: `label`, `ms`); the same again within a minute is counted (`repeats`, `worstMs`) and not announced again.',
   'server.slow-call':
@@ -29,9 +31,9 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'server.profile':
     'A CPU profile recording is done (`name`, `seconds`, `busyPercent`, and the five functions that took the most time of their own, `top`).',
   'server.restore':
-    'A restore from a backup was asked for, to be done when the server next starts, or the asking was taken back.',
+    'A restore from a backup was asked for, to be done when the server next starts, or the asking was taken back. With `moment`, the world is to start as it was then: the backup, carried forward by the change journal.',
   'server.restored':
-    'The server started from a backup, as was asked; the world as it was is kept as a backup of its own.',
+    'The server started from a backup, as was asked (or from a `moment`, the backup carried forward by the change journal); the world as it was is kept as a backup of its own.',
   'era.changed':
     'The world moved to another era. A backup made just before is kept, and is the way back.',
   'settings.changed': 'A setting was changed on the running server.',
@@ -63,6 +65,8 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'player.speech': 'A player said something aloud.',
   'player.resurrected': 'A dead player was brought back to life.',
   'staff.command': 'A staff member ran a command in the game.',
+  'items.recreated':
+    "Staff made anew, with new serials, things a character had at a moment the change journal keeps (`character`, `name`, `moment`, `bank`, `by`, and `items`: each one's old serial `from`, new `serial`, `itemId` and `amount`).",
   'staff.frozen': 'Staff froze a player where they stand ([freeze, or the panel).',
   'staff.unfrozen': 'Staff let a frozen player move again.',
   'staff.squelched': 'Staff squelched a player: their words go nowhere until unsquelched.',
@@ -96,7 +100,8 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
     "From Stygian Abyss on: a player hatched a chicken lizard egg (`battle` for a battle chicken lizard), or from Time of Legends the Dragon Turtle's egg (`dragonTurtle`).",
   'battle-chickens.cooped':
     'From Stygian Abyss on: a player kept a chicken in a chicken coop (`master`, `pet`).',
-  'pet.released': 'A pet was let go by its master, or went wild for want of care.',
+  'pet.released':
+    "A pet was let go by its master, or went wild for want of care, or was let go as its master's character was deleted (why: master deleted; one stabled is gone).",
   'pet.transferred': 'A pet was given by one player to another.',
   'pet.renamed':
     'A creature was given a new name from its paperdoll: by its master, or by staff (who may rename anyone of a lower rank).',

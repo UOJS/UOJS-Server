@@ -43,6 +43,8 @@ const DEATH_SHROUD = 0x204e;
 const ROBE = 0x1f03;
 const DEATH_ROBE_HUE = 2301;
 const { layers } = client;
+/** Where the box of a secure trade hangs on its owner (src/world/secure-trade.ts). */
+const TRADE_BOX_LAYER = 0x40;
 const SOUND_GATHER = 0x3e3;
 /** "You quickly gather all of your belongings." / "You gather some of your belongings. The rest remain on the corpse." */
 const GATHERED_ALL = 1062471;
@@ -110,8 +112,27 @@ export default system(
     }
 
     const cursed = (thing: Thing): boolean => thing.data['cursed'] === true;
+
+    /**
+     * Death ends a secure trade: what the dying offered is still theirs, and comes back to their
+     * pack before anything else is done, to go with the rest of it; what the pack will not hold by
+     * then lies at their feet. The trade itself is closed when it is next looked at, which gives
+     * the other back their own (src/world/secure-trade.ts: a dead trader's tick is never taken).
+     */
+    function takeBackOffered(victim: Being): void {
+      const pack = victim.pack;
+      for (const { thing: box, layer } of victim.worn()) {
+        if (layer !== TRADE_BOX_LAYER) continue;
+        for (const offered of box.contents()) {
+          if (pack?.canHold(offered) || (pack && victim.isStaff)) victim.stow(offered);
+          else offered.place({ map: victim.map, x: victim.x, y: victim.y, z: victim.z });
+        }
+      }
+    }
+
     /** Lays out the body of a player who has just died and moves their belongings into it, all but what is blessed (a decoded treasure map, from Age of Shadows on) and what insurance keeps with them (game/economy/insurance.ts); what is cursed goes to the body even from the young. */
     function layOut(victim: Being, killer?: Being): Thing {
+      takeBackOffered(victim);
       const take: Thing[] = [];
       const insurance = use<{ keeps(victim: Being, thing: Thing, killer?: Being): boolean }>(
         'insurance',

@@ -58,16 +58,21 @@ export function audience(world: World, place: ItemPlace): Mobile[] {
 
 /** Tells clients about an item where it now is. */
 export function announceItem(world: World, item: ItemRecord): void {
+  for (const mobile of audience(world, item.place)) showItemTo(world, mobile, item);
+}
+
+/** Shows one of those who may see an item where it is; false if they may not see it there. */
+function showItemTo(world: World, mobile: Mobile, item: ItemRecord): boolean {
   const place = item.place;
-  for (const mobile of audience(world, place)) {
-    // What is kept for others in a container is not shown to them (seesItem).
-    if (place.kind === 'container' && !seesItem(mobile, item)) continue;
-    const version = mobile.client?.version;
-    if (place.kind === 'world') showGroundItem(world, mobile, item);
-    else if (place.kind === 'equipped') mobile.client?.send(out.wornItem(item));
-    else if (place.kind === 'container') mobile.client?.send(out.containerItem(item, version));
-    if (place.kind !== 'world') sendRevisions(world, mobile, [item.serial]);
-  }
+  // What is kept for others in a container is not shown to them (seesItem).
+  if (place.kind === 'held' || (place.kind === 'container' && !seesItem(mobile, item)))
+    return false;
+  const version = mobile.client?.version;
+  if (place.kind === 'world') showGroundItem(world, mobile, item);
+  else if (place.kind === 'equipped') mobile.client?.send(out.wornItem(item));
+  else mobile.client?.send(out.containerItem(item, version));
+  if (place.kind !== 'world') sendRevisions(world, mobile, [item.serial]);
+  return true;
 }
 
 /** Moves an item to a spot on the ground, and tells whoever could see it before or can now. */
@@ -224,14 +229,38 @@ export function heldReturnPlace(
     : { kind: 'world', map: mobile.map, x: mobile.x, y: mobile.y, z: mobile.z };
 }
 
+/** Whether what someone lifted is still on their cursor: a script may have used it up or moved it meanwhile. */
+function stillHeld(world: World, mobile: Mobile, item: ItemRecord): boolean {
+  return (
+    world.items.get(item.serial) === item &&
+    item.place.kind === 'held' &&
+    item.place.by === mobile.serial
+  );
+}
+
+/**
+ * What someone lifted is no longer on their cursor: used up, or put somewhere
+ * by a script (an ethereal mount's statuette, into the mount it became). The
+ * lift is over and the thing stays where it is now; nothing is moved back, so
+ * it is never in two places. Their client lets go of it and is shown it where
+ * it is, or told it is gone if they cannot see it there.
+ */
+function letGo(world: World, mobile: Mobile, item: ItemRecord): void {
+  mobile.holding = undefined;
+  if (!mobile.client) return;
+  mobile.client.send(out.dropAccepted());
+  const here = world.items.get(item.serial) === item;
+  if (!here || !audience(world, item.place).includes(mobile) || !showItemTo(world, mobile, item))
+    mobile.client.send(removeObject(item.serial));
+}
+
 /** Puts the held item back where it came from, or failing that in the pack or at the player's feet. */
 export function putBack(world: World, mobile: Mobile): void {
   const holding = mobile.holding;
   if (!holding) return;
-  mobile.holding = undefined;
   const { item, origin } = holding;
-  // What was held may be gone meanwhile (used up, taken away by a script): there is nothing to put back.
-  if (world.items.get(item.serial) !== item) return;
+  if (!stillHeld(world, mobile, item)) return letGo(world, mobile, item);
+  mobile.holding = undefined;
 
   const place = heldReturnPlace(world, mobile, holding);
   if (place !== origin && place.kind === 'container') Object.assign(place, spotIn());
@@ -383,8 +412,8 @@ export function drop(
   const holding = mobile.holding;
   if (!holding || holding.item.serial !== serial) return;
   const { item } = holding;
-  // What was held may be gone meanwhile (used up, taken away by a script).
-  if (world.items.get(serial) !== item) return putBack(world, mobile);
+  // What was held may be gone meanwhile (used up, or put somewhere by a script): the lift is over.
+  if (!stillHeld(world, mobile, item)) return letGo(world, mobile, item);
 
   if (target === NO_CONTAINER) {
     const map = world.map(mobile.map);
@@ -545,8 +574,8 @@ export function equip(
   const holding = mobile.holding;
   if (!holding || holding.item.serial !== serial) return;
   const { item } = holding;
-  // What was held may be gone meanwhile (used up, taken away by a script).
-  if (world.items.get(serial) !== item) return putBack(world, mobile);
+  // What was held may be gone meanwhile (used up, or put somewhere by a script): the lift is over.
+  if (!stillHeld(world, mobile, item)) return letGo(world, mobile, item);
 
   const known = world.traits(item.itemId).layer;
   const layer = world.tileData ? known : known || requestedLayer;

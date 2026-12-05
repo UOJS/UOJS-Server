@@ -29,6 +29,11 @@ export interface Config {
   backupIntervalMinutes: number;
   /** How many backup copies to keep. */
   backupsToKeep: number;
+  /**
+   * How many hours of changes the journal keeps, so the world can be started from any minute in that
+   * time and staff can look back at what a character had. 0 turns the journal off.
+   */
+  journalHours: number;
   /** Folder of the UO client files (tiledata.mul, map and statics files). Null runs without terrain. */
   uoDataDir: string | null;
   /**
@@ -130,6 +135,7 @@ export const defaultConfig: Config = {
   saveIntervalMs: 1000,
   backupIntervalMinutes: 60,
   backupsToKeep: 5,
+  journalHours: 24,
   uoDataDir: null,
   eraDataDirs: null,
   contentDir: null,
@@ -223,6 +229,12 @@ export function validateConfig(config: Config): Config {
     throw new Error(
       'backupIntervalMinutes must be nonnegative and fit in a whole number of milliseconds',
     );
+  if (
+    !Number.isInteger(config.journalHours) ||
+    config.journalHours < 0 ||
+    config.journalHours > 720
+  )
+    throw new Error('journalHours must be a whole number from 0 to 720');
   if (typeof config.adminSecureCookies !== 'boolean')
     throw new Error('adminSecureCookies must be true or false');
   if (!(config.tickMs >= 10 && config.tickMs <= 1000))

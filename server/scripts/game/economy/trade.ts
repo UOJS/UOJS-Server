@@ -769,7 +769,7 @@ export default system(
       if (engine.forbidden('buy', buyer, vendor) !== undefined) return done();
 
       const shop = shopOf(vendor, listing);
-      const chosen: { thing: Thing; entry: StockEntry; amount: number }[] = [];
+      const chosen: { thing: Thing; entry: StockEntry; amount: number; price: number }[] = [];
       let total = 0;
       for (const line of wanted) {
         const stocked = shop.lines.get(line.serial);
@@ -779,8 +779,9 @@ export default system(
           : Math.min(stocked.thing.amount, MAX_SEPARATE);
         const amount = Math.min(most, Math.floor(line.amount));
         if (!(amount >= 1)) continue;
-        chosen.push({ ...stocked, amount });
-        total += priced('buyPrice', buyer, vendor, asking(vendor, stocked.entry)) * amount;
+        const price = priced('buyPrice', buyer, vendor, asking(vendor, stocked.entry));
+        chosen.push({ ...stocked, amount, price });
+        total += price * amount;
       }
       if (chosen.length === 0) {
         vendor.say('Thou hast bought nothing!');
@@ -807,6 +808,7 @@ export default system(
             buyer,
             total,
           ) ?? 0);
+      const gross = total;
       total -= discount;
       const pack = buyer.pack;
       const purse = pack?.gold ?? 0;
@@ -818,18 +820,30 @@ export default system(
         vendor.say('Begging thy pardon, but thou canst not afford that.');
         return done();
       }
+      // Paid for before it is handed over, the purse first and the bank for the rest; whatever
+      // then cannot be made is given back below, so that nothing is paid for and not had.
+      let fromPurse = 0;
       let fromBank = 0;
       if (!free) {
-        const fromPurse = Math.min(total, purse);
+        fromPurse = Math.min(total, purse);
         fromBank = total - fromPurse;
-        pack?.takeGold(fromPurse);
-        if (fromBank > 0) takeFromBank(buyer, fromBank);
+        if (fromPurse > 0 && !pack?.takeGold(fromPurse)) {
+          vendor.say('Begging thy pardon, but thou canst not afford that.');
+          return done();
+        }
+        if (fromBank > 0 && !takeFromBank(buyer, fromBank)) {
+          giveGold(buyer, fromPurse);
+          vendor.say('Begging thy pardon, but thou canst not afford that.');
+          return done();
+        }
       }
 
       let atFeet = false;
-      for (const { thing, entry, amount } of chosen) {
-        thing.setAmount(thing.amount - amount);
-        if (economic(entry)) enter(vendor, entry, 'bought', amount);
+      /** What was asked for and could not be made, at the price asked. */
+      let unmade = 0;
+      const had: { entry: StockEntry; amount: number }[] = [];
+      for (const { thing, entry, amount, price } of chosen) {
+        let got = 0;
         if (entry.creature) {
           for (let i = 0; i < amount; i++) {
             const made = engine.makeCreature(
@@ -837,25 +851,51 @@ export default system(
               { map: buyer.map, x: buyer.x, y: buyer.y, z: buyer.z },
               1,
             );
-            if (made) pets?.adopt(made, buyer);
+            if (!made) continue;
+            pets?.adopt(made, buyer);
+            got++;
           }
-          continue;
-        }
-        const stackable = engine.stacks(entry.graphic);
-        // One pile, or so many separate things; each goes in the pack if it fits and at the buyer's feet if not.
-        for (let i = 0; i < (stackable ? 1 : amount); i++) {
-          const count = stackable ? amount : 1;
-          // A thing of a scripted kind is made as that kind; a plain thing is simply made.
-          const what = entry.kind ?? entry.graphic;
-          let made: Thing | undefined;
-          if (pack !== undefined && pack.fits(entry.graphic, count)) made = pack.add(what, count);
-          else {
-            made = buyer.drop(what, count);
-            atFeet = true;
+        } else {
+          const stackable = engine.stacks(entry.graphic);
+          // One pile, or so many separate things; each goes in the pack if it fits and at the buyer's feet if not.
+          for (let i = 0; i < (stackable ? 1 : amount); i++) {
+            const count = stackable ? amount : 1;
+            // A thing of a scripted kind is made as that kind; a plain thing is simply made.
+            const what = entry.kind ?? entry.graphic;
+            let made: Thing | undefined;
+            if (pack !== undefined && pack.fits(entry.graphic, count)) made = pack.add(what, count);
+            else {
+              made = buyer.drop(what, count);
+              if (made) atFeet = true;
+            }
+            if (!made) continue;
+            got += count;
+            // In the colour it was shown in (a thing apart: a pile takes the colour of what it joins).
+            if (entry.hue && !stackable) made.setHue(entry.hue);
           }
-          // In the colour it was shown in (a thing apart: a pile takes the colour of what it joins).
-          if (made && entry.hue && !stackable) made.setHue(entry.hue);
         }
+        // Only what was handed over leaves the shelf.
+        if (got > 0) {
+          thing.setAmount(thing.amount - got);
+          if (economic(entry)) enter(vendor, entry, 'bought', got);
+          had.push({ entry, amount: got });
+        }
+        unmade += (amount - got) * price;
+      }
+      // What could not be made is given back, less its share of any discount: to the bank as far
+      // as it came from there, the rest to the purse.
+      const refund = free || gross <= 0 ? 0 : Math.min(total, Math.floor((unmade * total) / gross));
+      if (refund > 0) {
+        const toBank = Math.min(refund, fromBank);
+        const back = toBank > 0 ? depositInBank(buyer, toBank) : 0;
+        giveGold(buyer, refund - back);
+        fromBank -= toBank;
+        total -= refund;
+      }
+      if (had.length === 0) {
+        buyer.refreshStatus();
+        vendor.say('Thou hast bought nothing!');
+        return done();
       }
       if (atFeet) buyer.tell('Your backpack cannot hold it all. The rest is at your feet.');
 
@@ -875,7 +915,7 @@ export default system(
         buyer: engine.describe(buyer),
         vendor: vendor.name,
         total: free ? 0 : total,
-        items: chosen.map((c) => ({
+        items: had.map((c) => ({
           itemId: c.entry.graphic,
           amount: c.amount,
           ...(c.entry.kind !== undefined ? { kind: c.entry.kind } : {}),
@@ -1074,6 +1114,15 @@ export default system(
       }
       owner.refreshStatus();
       return true;
+    }
+
+    /** Gives someone gold back: into their pack if it will hold it, at their feet if not. */
+    function giveGold(owner: Being, amount: number): void {
+      if (amount <= 0) return;
+      const pack = owner.pack;
+      if (pack?.fits(GOLD, amount)) pack.add(GOLD, amount);
+      else owner.drop(GOLD, amount);
+      owner.refreshStatus();
     }
 
     /**

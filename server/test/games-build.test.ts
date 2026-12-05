@@ -11,14 +11,16 @@ import {
   type BuildSpec,
   type Built,
   type StructurePress,
+  type StructureView,
 } from '../scripts/game/games/_build.ts';
 import { testMetrics } from './support/test-metrics.ts';
 
 /**
  * The games library's building (scripts/game/games/_build.ts): structures put on a run's field on
  * the tiles allowed, one to a tile, paid from the game's purse; refused in the order the sample
- * siege refuses; raised, sold back for a share, undone for all within so many seconds, aimed and
- * credited; its menu and each one's window answered; and let go as the run ends. With a made-up
+ * siege refuses; raised, mended, sold back for a share, undone for all within so many seconds,
+ * aimed and credited; shared with the run or its builder's own; its menu and each one's window
+ * answered; and let go as the run ends. With a made-up
  * game: a clock, people who are told things and given cursors, an instance that makes things.
  */
 
@@ -802,6 +804,105 @@ describe('building', () => {
     assert.deepEqual(w.told(2), ['That is not of your keep.']);
     b.use(b.at(r, 44)!.serial, w.person(3));
     assert.deepEqual(w.told(3), ['That is not of your keep.']);
+  });
+
+  test('mended from its window: so many hits for so much, a rest between; whole, resting, short or not mended, said; the game told', () => {
+    const w = world();
+    const own = windows<StructureView<Kind, Aim, { readyAt: number }>, StructurePress<Aim>>();
+    const mended: string[] = [];
+    const { b, log } = siegeLike(w, {
+      window: { draw: own.draw },
+      hits: (_run, k) => (k.key === 'tower' ? 50 : 0),
+      repair: (_run, one) =>
+        one.kind.key === 'tower' ? { hits: 20, cost: 4, rest: 2 } : undefined,
+      mended: (_run, one, h, hits) => void mended.push(`${one.kind.key} ${hits} P${h.serial}`),
+    });
+    const r = w.run(100);
+    const { who, holder } = w.join(r, 1);
+    b.build(r, holder, kind('tower'), at(3, 3));
+    const tower = b.at(r, 33)!;
+    // Whole: nothing offered, and nothing done.
+    b.use(tower.serial, who);
+    assert.equal(own.last()!.view.mend, undefined);
+    assert.equal(own.last()!.view.yours, true, 'anyone’s own, without `shared`');
+    own.last()!.press('mend');
+    assert.deepEqual(w.told(1), ['It needs no mending.']);
+    // Battered: a mending offered, ready; pressed, paid for and done, the game told.
+    b.strike(r, tower, 30);
+    b.use(tower.serial, who);
+    assert.deepEqual(own.last()!.view.mend, { hits: 20, cost: 4, ready: true });
+    log.length = 0;
+    own.last()!.press('mend');
+    assert.equal(tower.hits, 40);
+    assert.equal(r.gold, 66);
+    assert.deepEqual(log, ['spend 4 mend']);
+    assert.deepEqual(mended, ['tower 20 P1']);
+    assert.equal(tower.spent, 30, 'mending is not counted in what it brings back');
+    // Resting: shown so, and said; no more than it lacks after.
+    assert.deepEqual(own.last()!.view.mend, { hits: 10, cost: 4, ready: false });
+    own.last()!.press('mend');
+    assert.equal(w.told(1).at(-1), 'It was mended a moment ago: 2 more seconds.');
+    w.pass(2);
+    assert.equal(b.mendFor(r, tower, holder), undefined);
+    assert.equal(tower.hits, 50);
+    assert.deepEqual(mended, ['tower 20 P1', 'tower 10 P1']);
+    // Short of the money.
+    b.strike(r, tower, 30);
+    w.pass(2);
+    r.gold = 3;
+    assert.equal(b.mendFor(r, tower, holder), 'That costs 4 gold: the party has 3.');
+    assert.equal(tower.hits, 20);
+    // A kind that takes no striking, or that the game does not mend.
+    r.gold = 100;
+    b.build(r, holder, kind('wall'), at(6, 6));
+    assert.equal(b.mendFor(r, b.at(r, 66)!, holder), 'It needs no mending.');
+  });
+
+  test('shared: others of the run open a shared kind’s window, raise and mend it; selling and undoing stay with its builder', () => {
+    const w = world();
+    const own = windows<StructureView<Kind, Aim, { readyAt: number }>, StructurePress<Aim>>();
+    const { b, log } = siegeLike(w, {
+      window: { draw: own.draw },
+      undo: 10,
+      shared: (_run, k) => k.key === 'tower',
+      hits: (_run, k) => (k.key === 'tower' ? 50 : 0),
+      repair: () => ({ hits: 20, cost: 4 }),
+      words: { notBuilder: 'That is theirs to sell.' },
+    });
+    const r = w.run(300);
+    const one = w.join(r, 1);
+    const two = w.join(r, 2);
+    b.build(r, one.holder, kind('tower'), at(3, 3));
+    b.build(r, one.holder, kind('archer'), at(4, 4));
+    const tower = b.at(r, 33)!;
+    const archer = b.at(r, 44)!;
+    assert.deepEqual([b.yours(tower, one.holder), b.yours(tower, two.holder)], [true, false]);
+    // Another of the run: the tower's window, not theirs; no selling or undoing it.
+    b.use(tower.serial, two.who);
+    assert.equal(own.last()!.view.yours, false);
+    log.length = 0;
+    own.last()!.press('undo');
+    own.last()!.press('sell');
+    assert.deepEqual(w.told(2), ['That is theirs to sell.', 'That is theirs to sell.']);
+    assert.ok(b.at(r, 33));
+    assert.deepEqual(log, []);
+    // But raised and mended by them.
+    own.last()!.press('raise');
+    assert.equal(tower.rank, 2);
+    b.strike(r, tower, 10);
+    assert.equal(b.mendFor(r, tower, two.holder), undefined);
+    assert.equal(tower.hits, 50);
+    // A kind not shared: its window is its builder's alone.
+    const windowsBefore = own.all.length;
+    b.use(archer.serial, two.who);
+    assert.equal(own.all.length, windowsBefore);
+    assert.equal(w.told(2).at(-1), 'That is theirs to sell.');
+    // Its builder: theirs, undone for all it cost.
+    b.use(tower.serial, one.who);
+    assert.equal(own.last()!.view.yours, true);
+    own.last()!.press('undo');
+    assert.equal(b.at(r, 33), undefined);
+    assert.deepEqual(w.told(1), ['Undone: 80 back.']);
   });
 
   test('no window: double-clicks are not answered', () => {

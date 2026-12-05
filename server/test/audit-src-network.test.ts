@@ -10,7 +10,7 @@ import { AccountStore, type AccountRecord } from '../src/accounts/account-store.
 import { AccountSecurity, type FirewallEntry } from '../src/accounts/security.ts';
 import { Connection, type ServerContext } from '../src/network/connection.ts';
 import { askRestore, backupsDir, restoreIfAsked } from '../src/storage/backups.ts';
-import { SqliteStore } from '../src/storage/sqlite-store.ts';
+import { SCHEMA_VERSION, SqliteStore } from '../src/storage/sqlite-store.ts';
 import { World } from '../src/world/world.ts';
 import { startTestServer, type TestServer } from './support/client.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
@@ -81,7 +81,7 @@ describe('the world database', () => {
     assert.deepEqual(saved(path), [kept.serial]);
   });
 
-  test('a record that cannot be written is passed over and told, and everything else is saved', async () => {
+  test('a record that cannot be written is passed over, told once and tried again, and everything else is saved', async () => {
     const path = join(await folder(), 'world.db');
     const store = SqliteStore.open(path);
     const world = new World(TEST_MAPS);
@@ -93,11 +93,19 @@ describe('the world database', () => {
     assert.equal(store.flush(world) > 0, true);
     assert.equal(store.problems.length, 1);
     assert.match(store.problems[0] ?? '', new RegExp(`^item ${bad.serial} could not be saved`));
-    assert.equal(world.changes.size, 0, 'nothing is left to hold the next save back');
-    // Made whole, it is saved as anything else is; and a save with nothing wrong tells nothing.
+    // It is kept to be tried again, and listed as unsaved; the next save tries it and does not tell it again.
+    assert.deepEqual([...world.changes.items], [bad]);
+    assert.deepEqual([...store.unsaved.keys()], [`item ${bad.serial}`]);
+    const since = store.unsaved.get(`item ${bad.serial}`)?.since;
+    store.flush(world);
+    assert.deepEqual(store.problems, []);
+    assert.equal(store.unsaved.get(`item ${bad.serial}`)?.since, since);
+    // Made whole, it is saved as anything else is, and is no longer unsaved.
     world.items.setAmount(bad, 12);
     store.flush(world);
     assert.deepEqual(store.problems, []);
+    assert.equal(store.unsaved.size, 0);
+    assert.equal(world.changes.size, 0);
     store.close();
     assert.deepEqual(saved(path), [good.serial, bad.serial]);
   });
@@ -133,7 +141,7 @@ describe('the world database', () => {
     assert.equal(saved(path).length, 2);
 
     askRestore(dir, made.slice(backupsDir(dir).length + 1), 'the test');
-    const done = await restoreIfAsked(dir, quiet);
+    const done = await restoreIfAsked(dir, quiet, SCHEMA_VERSION);
     assert.equal(done?.restored, made.slice(backupsDir(dir).length + 1));
     assert.deepEqual(saved(path), [first.serial]);
     assert.equal(existsSync(`${path}.restoring`), false);

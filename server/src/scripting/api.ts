@@ -412,6 +412,11 @@ export interface Engine {
    * in milliseconds, as they are saved.
    */
   character(serial: number): CharacterBooks | undefined;
+  /**
+   * Whether a character's saved record could not be read as the shard started: they are left out of
+   * the world, but not deleted. What tidies up after deleted characters leaves theirs alone.
+   */
+  characterLeftOut(serial: number): boolean;
   /** Tells whoever keeps the peace that someone has done something criminal, or that someone has done another harm. */
   reportCrime(who: Being): void;
   reportHarm(attacker: Being, target: Being): void;
@@ -1254,8 +1259,8 @@ export interface Being {
   face(direction: number): void;
   /** Has them take one step in a direction, by the rules everything walks by. False, and nothing done, if the way is blocked or they are held fast (paralysed or frozen). */
   step(direction: number, running?: boolean): boolean;
-  /** A way round what stands between them and someone: the directions to walk, one after another. Nothing if there is none near enough to find. */
-  pathTo(target: Being): number[] | undefined;
+  /** A way round what stands between them and someone, or a tile: the directions to walk, one after another, to stand beside it. Nothing if there is none near enough to find. */
+  pathTo(target: Being | { x: number; y: number }): number[] | undefined;
   /** Makes one of the client's movements: a swing, a flinch. */
   animate(action: number, frames?: number): void;
   /** Has their client show them swinging at someone. */

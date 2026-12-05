@@ -98,7 +98,9 @@ export { BOAT_TYPES } from './_ships.ts';
  * ("State: Pristine", 1116580 on). When its time is up, with no player aboard
  * and not under way, it goes down: its tillerman cries out five times, five
  * seconds apart (1007168 to 1007172), and it is gone with all that is on
- * it. The ship is not seen to settle lower in the water as it goes.
+ * it. The ship is not seen to settle lower in the water as it goes. A
+ * ship whose owner's character is deleted is abandoned for them: nobody may
+ * dock or sail it again, and five minutes later it goes down.
  *
  * A map with a course plotted on it (its pins), given to the tillerman by
  * one aboard, is the ship's course ("A map!"; 502575 for a blank one, 502576
@@ -732,6 +734,7 @@ export default system(
     after,
     nameAs,
     onGive,
+    on,
   }) => {
     const hs = (): boolean => engine.era.atLeast('hs');
     const dataOf = (ship: number): BoatData | undefined => store.get<BoatData>(`boat:${ship}`);
@@ -3070,6 +3073,33 @@ export default system(
         if (now?.abandoned === at) sink(ship, 'abandoned');
       });
     }
+
+    /**
+     * A character deleted: each ship they owned is abandoned for them, and goes down five minutes later as an
+     * abandoned ship does, with all aboard it and in its hold, for nobody may dock or sail it again; and they are
+     * taken off every other ship's access list.
+     */
+    on('character.deleted', (event) => {
+      const serial = Number(event['serial']);
+      if (!Number.isInteger(serial)) return;
+      for (const ship of ships()) {
+        const data = dataOf(ship);
+        if (!data) continue;
+        if (data.owner === serial) {
+          if (data.abandoned !== undefined) continue;
+          const at = Date.now() + ABANDON_MINUTES * 60000;
+          save(ship, { ...data, abandoned: at });
+          shard.log(`a ship (0x${ship.toString(16)}) is abandoned: its owner was deleted`);
+          after(ABANDON_MINUTES * 60, () => {
+            if (dataOf(ship)?.abandoned === at) sink(ship, 'abandoned');
+          });
+        } else if (data.access?.list[String(serial)] !== undefined) {
+          const list = { ...data.access.list };
+          delete list[String(serial)];
+          save(ship, { ...data, access: { ...data.access, list } });
+        }
+      }
+    });
 
     function dockmasterDock(by: Being, master: Being): void {
       const ship = shipOwnedBy(by.serial);

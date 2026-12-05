@@ -30,6 +30,35 @@ import type { EventBus } from '../events.ts';
 
 /** How long a request to the service may take before it counts as not answered. */
 const REQUEST_MS = 10_000;
+/**
+ * Failures that mean the request never reached the service: nothing was done there. Any other
+ * (no answer in time, the connection lost after it was sent) leaves it unknown whether it was.
+ */
+const NOT_SENT = new Set([
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ECONNABORTED',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_SOCKET_CLOSED_BEFORE_SEND',
+]);
+
+/** Whether a failed fetch can have reached the service. */
+function maybeSent(error: unknown): boolean {
+  const cause = (error as { cause?: { code?: unknown } } | undefined)?.cause;
+  const code = typeof cause?.code === 'string' ? cause.code : undefined;
+  return code === undefined || !NOT_SENT.has(code);
+}
+
+/**
+ * What staff are told when a change was asked of the service and no answer came: it may have been
+ * made. If it was, the service tells every shard, and this one's copy shows it in a few seconds.
+ */
+export function outcomeUnknown(what: string): string {
+  return `The login service did not answer in time, so it is not known yet whether ${what}. It may have been done: if it was, every shard is told, and this shard's Accounts page shows it within a few seconds (so does the login service's own panel). Look there before asking again.`;
+}
 /** How long after losing the service a shard tries again. */
 const RETRY_MS = 5000;
 /** How often a shard tells the service how many players it has. */
@@ -115,35 +144,55 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
   private unsubscribe: (() => void) | undefined;
   /** Events not yet passed to the service. */
   private outbox: ShardEvents['events'] = [];
+  /**
+   * The latest account revision the service has told this shard of, deletions too, while it runs:
+   * sent as it joins again, so a service whose database went back knows what it lost.
+   */
+  private seen = 0;
   private running: Promise<void> | undefined;
   private wake: (() => void) | undefined;
 
-  constructor(url: string, secret: string, side: ShardSide) {
+  /** How long a request may take before it counts as not answered. */
+  private readonly requestMs: number;
+
+  constructor(url: string, secret: string, side: ShardSide, options: { requestMs?: number } = {}) {
     this.url = url.replace(/\/+$/, '');
     this.secret = secret;
     this.side = side;
+    this.requestMs = options.requestMs ?? REQUEST_MS;
   }
 
   // ---- asking the service ---------------------------------------------------------
 
-  private async request<T>(path: string, body: unknown): Promise<T> {
+  /**
+   * Asks the service. `change` says, for a change to an account, what was asked ("the account bob
+   * was deleted"): where no answer comes once it may have reached the service, staff are told it
+   * is not known yet whether it was done, rather than that it was not (a 504).
+   */
+  private async request<T>(path: string, body: unknown, change?: string): Promise<T> {
     let response: Response;
+    let read: unknown;
     try {
       response = await fetch(`${this.url}${path}`, {
         method: 'POST',
         headers: { authorization: `Bearer ${this.secret}`, 'content-type': 'application/json' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(REQUEST_MS),
+        signal: AbortSignal.timeout(this.requestMs),
       });
+      // What is not JSON is no answer: a refusal still says its status, but a "yes" that cannot be read is the service (or what stands before it) at fault.
+      read = (await response.json().catch((error: unknown) => {
+        // The answer was on its way: the service had its say, and the time ran out in it.
+        if (change && (error as Error | undefined)?.name === 'TimeoutError') throw error;
+        return undefined;
+      })) as unknown;
     } catch (error) {
       this.problem =
         error instanceof Error
           ? ((error.cause as Error | undefined)?.message ?? error.message)
           : String(error);
+      if (change && maybeSent(error)) throw new LoginServiceError(504, outcomeUnknown(change));
       throw new LoginServiceError(503, UNREACHABLE);
     }
-    // What is not JSON is no answer: a refusal still says its status, but a "yes" that cannot be read is the service (or what stands before it) at fault.
-    const read = (await response.json().catch((): undefined => undefined)) as unknown;
     const answer = (read !== null && typeof read === 'object' ? read : {}) as T & {
       error?: string;
     };
@@ -161,24 +210,52 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     return answer;
   }
 
-  create(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
-    return this.request('/accounts/create', { username, password });
+  async create(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
+    try {
+      return await this.request(
+        '/accounts/create',
+        { username, password },
+        `the account ${username} was made`,
+      );
+    } catch (error) {
+      // Said as the problem, so the panel shows it in the service's words.
+      if (error instanceof LoginServiceError) return { problem: error.message };
+      throw error;
+    }
   }
 
-  setPassword(
+  async setPassword(
     username: string,
     password: string,
     accountId?: string,
   ): Promise<{ problem: string } | SharedAccount> {
-    return this.request('/accounts/password', { username, password, accountId });
+    try {
+      return await this.request(
+        '/accounts/password',
+        { username, password, accountId },
+        `the password of ${username} was changed`,
+      );
+    } catch (error) {
+      // Said as the problem, so the panel shows it in the service's words (unreachable, not saved, not known yet).
+      if (error instanceof LoginServiceError) return { problem: error.message };
+      throw error;
+    }
   }
 
   update(username: string, changes: AccountChanges, accountId?: string): Promise<SharedAccount> {
-    return this.request('/accounts/update', { username, changes, accountId });
+    return this.request(
+      '/accounts/update',
+      { username, changes, accountId },
+      `the change to ${username} was made`,
+    );
   }
 
   async remove(username: string, accountId?: string): Promise<void> {
-    await this.request('/accounts/delete', { username, accountId });
+    await this.request(
+      '/accounts/delete',
+      { username, accountId },
+      `the account ${username} was deleted`,
+    );
   }
 
   async block(line: FirewallEntry): Promise<string | undefined> {
@@ -226,17 +303,21 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
       shard: this.side.address().name,
       serviceId: this.side.serviceId(),
       accountIdentities: true,
+      ...(this.seen > 0 ? { seen: this.seen } : {}),
       accounts: [...accounts.all()].map(sharedOf),
       firewall: [...security.firewall],
       roles: this.roles(),
       endpoints: this.side.endpoints(),
     });
     if (!answer.ok) throw new AccountClashError(answer.clashes);
+    // Another service's revisions say nothing of this one's.
+    if (answer.serviceId !== this.side.serviceId()) this.seen = 0;
     for (const name of answer.deleted) this.side.deleted(name);
     const theirs = new Set(answer.accounts.map((account) => AccountStore.key(account.username)));
     for (const grant of this.side.roles())
       if (!accounts.get(grant.account)) this.side.deleted(grant.account);
     for (const account of answer.accounts) {
+      this.saw(account.accountRevision);
       const existing = accounts.get(account.username);
       // A successful first join to a different service validated the local credential.
       if (
@@ -537,11 +618,17 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     }
   }
 
+  private saw(revision: number | undefined): void {
+    if (typeof revision === 'number' && Number.isSafeInteger(revision))
+      this.seen = Math.max(this.seen, revision);
+  }
+
   private apply(event: ServiceEvent): void {
     const { accounts, security } = this.side;
     switch (event.type) {
       case 'account':
         accounts.share(event.account);
+        this.saw(event.account.accountRevision);
         if (event.account.banned) this.side.banned?.(event.account.username);
         break;
       case 'account-deleted':
@@ -551,6 +638,7 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
           accounts.get(event.username)?.accountId === event.accountId
         )
           this.side.deleted(event.username);
+        this.saw(event.accountRevision);
         break;
       case 'firewall':
         security.applyFirewall(event.entries, event.change);

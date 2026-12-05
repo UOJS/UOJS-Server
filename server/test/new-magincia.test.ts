@@ -211,7 +211,7 @@ interface Bazaar {
 }
 
 /** A world of an era whose map 0 is as large as Felucca, with Magincia's region from High Seas, every character on an account of their own. */
-async function magincia(era: EraKey = 'hs') {
+async function magincia(era: EraKey = 'hs', accounts: Record<string, number[]> = {}) {
   const s = scene();
   const map = s.world.map(0);
   map.width = 6144;
@@ -230,10 +230,16 @@ async function magincia(era: EraKey = 'hs') {
       save: async () => undefined,
       saveStats: { lastMs: 0, maxMs: 0, rows: 0 },
       cities: [],
-      accountOf: (serial: number) => `account${serial}`,
+      accountOf: (serial: number) =>
+        Object.entries(accounts).find(([, serials]) => serials.includes(serial))?.[0] ??
+        `account${serial}`,
+      accounts: (name: string) =>
+        (accounts[name] ?? [Number(name.replace('account', ''))]).filter((serial) =>
+          s.world.characters.has(serial),
+        ),
       accountCreated: () => Date.now() - 400 * DAY,
     },
-  });
+  } as never);
   await s.scripts.load(null);
   assert.deepEqual(s.scripts.errors, []);
   const being = (m: Mobile): Being => s.scripts.being(m);
@@ -419,6 +425,47 @@ describe('the New Magincia Bazaar (High Seas)', () => {
     assert.equal(bazaar!.claimStorage(being(pat)), undefined);
     const deed = everything(being(pat).pack).find((one) => one.kind === 'commodity deed');
     assert.equal((deed?.data['commodity'] as { amount: number } | undefined)?.amount, 100);
+  });
+
+  test("a deleted renter's lease passes to another character of the account; with none it ends, and a deleted bidder's bid is gone", async () => {
+    const { s, being, bank, bazaar } = await magincia('hs', { shared: [1, 3] });
+    const pat = s.person(1, 'Pat', 3700, 2200);
+    const kit = s.person(3, 'Kit', 3700, 2202);
+    const sam = s.person(2, 'Sam', 3700, 2201);
+    const lee = s.person(4, 'Lee', 3700, 2203);
+    const ray = s.person(5, 'Ray', 3700, 2204);
+    for (const one of [pat, sam, lee, ray]) bank(one, 20_000);
+    const stall = (id: string) =>
+      bazaar!.status().stalls.find((one) => one.stall === id && one.map === 0)!;
+    const lease = (who: Mobile, id: string): void => {
+      bazaar!.bid(being(who), 0, id, 1000);
+      bazaar!.endAuction(0, id);
+      bazaar!.manage(being(who), 0, id, { hire: 'commodity', style: 1 });
+      bazaar!.stock(being(who), 0, id, { add: being(who).give(0x1bf2, 100)! });
+    };
+    const deleteCharacter = (who: Mobile): void => {
+      s.world.remove(who);
+      s.world.deleteCharacter(who.serial);
+    };
+    lease(pat, 'D-1');
+    lease(sam, 'D-2');
+    bazaar!.bid(being(lee), 0, 'D-3', 2000);
+    bazaar!.bid(being(ray), 0, undefined, 3000);
+    assert.equal(stall('D-3').bids, 1);
+    assert.equal(bazaar!.status().nextAvailable, 1);
+
+    deleteCharacter(pat);
+    assert.equal(stall('D-1').owner, 'Kit', 'the account keeps the lease');
+    assert.equal(stall('D-1').stock, 100, 'and its broker and stock');
+    deleteCharacter(sam);
+    assert.equal(stall('D-2').owner, undefined, 'nobody of the account left: the lease ends');
+    assert.equal(stall('D-2').broker, undefined);
+    assert.equal(bazaar!.status().stored, 0, 'nothing kept for nobody to claim');
+    deleteCharacter(lee);
+    deleteCharacter(ray);
+    assert.equal(stall('D-3').bids, 0);
+    assert.equal(bazaar!.status().nextAvailable, 0);
+    assert.ok(being(kit));
   });
 
   test("a commodity broker sells into a deed from the buyer's bank and buys from their pack, five in a hundred its own", async () => {

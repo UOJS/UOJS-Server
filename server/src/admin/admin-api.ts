@@ -46,11 +46,13 @@ import { armourRating } from '../world/armour.ts';
 import { lingerers } from '../world/departure.ts';
 import { hide, unhide } from '../world/hiding.ts';
 import { systemMessage } from '../network/outgoing/world.ts';
-import type { SqliteStore } from '../storage/sqlite-store.ts';
+import { SCHEMA_VERSION, type SqliteStore } from '../storage/sqlite-store.ts';
+import { baseFor, reach } from '../storage/journal.ts';
+import { lookBack, type LookedItem } from '../storage/look-back.ts';
 import { loadContent, type WeaponDefinition } from '../world/content.ts';
 import { wornItem } from '../network/outgoing/items.ts';
 import { announceItem, moveGroundItem, removeItem } from '../world/inventory.ts';
-import { Layer, type ItemRecord } from '../world/item.ts';
+import { Layer, type ItemData, type ItemRecord } from '../world/item.ts';
 import { isSpellbook, spellList } from '../world/spellbook.ts';
 import { sendStatus } from '../world/status.ts';
 import { carriedWeight, maxWeight } from '../world/weight.ts';
@@ -678,6 +680,75 @@ export function buildApi(deps: AdminDeps): {
     return item;
   };
   /** Tells the owner's client, if they are online, that what they carry has changed. */
+  /** The journal's moment at or before a time asked for (an ISO time, or milliseconds), its batch closed then. */
+  const momentAsked = (value: unknown): { seq: number; at: number } => {
+    const journal = ctx.journal;
+    if (!journal)
+      throw new HttpError(
+        409,
+        'The change journal is off: set Keep changes for (hours) on the Settings page.',
+      );
+    const at =
+      typeof value === 'number' ? value : typeof value === 'string' ? Date.parse(value) : NaN;
+    if (!Number.isFinite(at))
+      throw new HttpError(400, 'Say when: "at", as a time such as 2026-12-04T15:42:00Z.');
+    // This minute's changes too, so the newest moment is now.
+    ctx.closeBatch?.();
+    const moment = journal.momentAt(at);
+    if (!moment) throw new HttpError(404, 'The journal has nothing from that far back.');
+    return { seq: moment.seq, at: moment.at };
+  };
+  /** Where a thing is now, in words; null if it is no longer in the world. */
+  const nowOf = (serial: number): string | null => {
+    const item = world.items.get(serial);
+    if (!item) return null;
+    const root = world.items.rootOf(item);
+    if (root?.kind === 'mobile')
+      return `with ${world.characters.get(root.serial)?.name ?? world.mobiles.get(root.serial)?.name ?? `0x${root.serial.toString(16)}`}`;
+    if (root?.kind === 'world') return `on the ground at ${root.x}, ${root.y}`;
+    return 'in the world';
+  };
+  /** A character as at a moment, read off the game's thread; with each thing's name and where it is now. */
+  const lookedBack = async (serial: number, seq: number) => {
+    const looked = await lookBack(
+      config.dataDir,
+      backupsDir(config.dataDir),
+      serial,
+      seq,
+      SCHEMA_VERSION,
+    );
+    if (typeof looked === 'string') throw new HttpError(409, looked);
+    const view = (item: LookedItem): LookedItem & { name: string; now: string | null } => {
+      let named: string | undefined;
+      try {
+        named = item.data
+          ? ((JSON.parse(item.data) as { name?: unknown }).name as string | undefined)
+          : undefined;
+      } catch {
+        named = undefined;
+      }
+      return {
+        ...item,
+        // The client's names carry their plural ("clean bandage%s%"): as many as there are.
+        name:
+          typeof named === 'string' && named
+            ? named
+            : nameOf(item.itemId).replace(
+                /%([^%/]*)(?:\/([^%]*))?%/g,
+                (_all, many: string, one?: string) => (item.amount > 1 ? many : (one ?? '')),
+              ),
+        now: nowOf(item.serial),
+        contents: item.contents.map(view),
+      };
+    };
+    return {
+      ...looked,
+      items: looked.items.map(view),
+      bank: looked.bank ? view(looked.bank) : null,
+      houses: looked.houses.map((house) => ({ ...house, items: house.items.map(view) })),
+    };
+  };
+
   const refreshOwner = (item: ItemRecord): void => {
     const root = world.items.rootOf(item);
     const owner = root?.kind === 'mobile' ? world.mobiles.get(root.serial) : undefined;
@@ -1524,6 +1595,7 @@ export function buildApi(deps: AdminDeps): {
         loginService: loginService(),
         era: { key: world.era, name: eraOf(world.era).name },
         restoreAtStart: pendingRestore(config.dataDir)?.backup ?? null,
+        restoreMomentAt: pendingRestore(config.dataDir)?.moment?.at ?? null,
         uptimeSeconds: Math.round((Date.now() - deps.startedAt) / 1000),
         players: ctx.sessions.size,
         creatures: npcs.npcs.size,
@@ -1541,6 +1613,12 @@ export function buildApi(deps: AdminDeps): {
           lastMs: ctx.saveStats.lastMs,
           worstMs: ctx.saveStats.maxMs,
           rows: ctx.saveStats.rows,
+          // What could not be saved, tried again at every save: the panel warns of it on every page.
+          unsaved: [...(ctx.saveStats.unsaved ?? [])].map(([what, { message, since }]) => ({
+            what,
+            message,
+            since,
+          })),
         },
         memoryMb: Math.round(process.memoryUsage().rss / 2 ** 20),
         map: {
@@ -3069,7 +3147,32 @@ export function buildApi(deps: AdminDeps): {
       backups: listBackups(config.dataDir),
       restoreAtStart: pendingRestore(config.dataDir) ?? null,
       restoredFrom: ctx.restoredFrom ?? null,
+      // The change journal: how far back the world can be started from any minute.
+      journal: ctx.journal
+        ? (() => {
+            const reaches = reach(ctx.journal, backupsDir(config.dataDir), SCHEMA_VERSION);
+            return {
+              hours: config.journalHours,
+              bytes: ctx.journal.bytes(),
+              reach: reaches
+                ? {
+                    from: new Date(reaches.from).toISOString(),
+                    to: new Date(reaches.to).toISOString(),
+                    moments: reaches.moments,
+                  }
+                : null,
+            };
+          })()
+        : null,
     }),
+
+    // What a character wore and carried at a moment the journal has, and where each thing is now.
+    '/api/characters/look-back': async (_admin, query) => {
+      const { record } = character({ serial: Number(query.get('serial')) });
+      const moment = momentAsked(query.get('at') ?? '');
+      const looked = await lookedBack(record.serial, moment.seq);
+      return { ...looked, moment: { at: new Date(moment.at).toISOString() } };
+    },
 
     // The world's era, every era there is with whether the world may move to it, and the moves it has made.
     '/api/era': () => {
@@ -3293,16 +3396,36 @@ export function buildApi(deps: AdminDeps): {
     '/api/backup': {
       run: async () => {
         await ctx.save();
-        const file = await store.backup(join(config.dataDir, 'backups'), config.backupsToKeep);
+        const file = await store.backup(
+          join(config.dataDir, 'backups'),
+          config.backupsToKeep,
+          config.journalHours * 3_600_000,
+        );
         return `Backup written to ${file}.`;
       },
     },
 
     // A restore is done as the server next starts; with no backup named, the asking is taken back.
+    // With `at`, the world is started from that minute: the backup made before it, carried forward by the journal.
     '/api/backups/restore': {
       adminOnly: true,
       sensitive: true,
       run: (body, admin) => {
+        if (body['at'] !== undefined) {
+          const moment = momentAsked(body['at']);
+          const base = baseFor(
+            ctx.journal!,
+            backupsDir(config.dataDir),
+            moment.seq,
+            SCHEMA_VERSION,
+          );
+          if (typeof base === 'string')
+            throw new HttpError(409, `The world cannot be started from that minute: ${base}.`);
+          const when = new Date(moment.at).toISOString();
+          askRestore(config.dataDir, base.name, admin, { seq: moment.seq, at: when });
+          world.events.emit('server.restore', { backup: base.name, moment: when, by: admin });
+          return `The world will be started as it was at ${when} the next time the server starts: ${base.name}, carried forward by the journal. The world as it is then is kept as a backup first.`;
+        }
         const name = body['backup'];
         if (name !== null && typeof name !== 'string')
           throw new HttpError(400, 'Say which backup, or null to take the asking back.');
@@ -6464,12 +6587,14 @@ export function buildApi(deps: AdminDeps): {
         const { record } = character(body);
         connectionOf(record.serial)?.close();
         const owner = ownerOf(record.serial);
+        // Deleted while still on its account, as the game's character list deletes one: its houses pass to another
+        // character of the account (the housing script asks which).
+        world.deleteCharacter(record.serial);
         if (owner) {
           owner.characters[owner.characters.indexOf(record.serial)] = null;
           accounts.touch(owner);
         }
-        world.deleteCharacter(record.serial);
-        return `${record.name} and everything they owned were deleted.`;
+        return `${record.name} was deleted with everything they carried and wore. Their houses pass to another character of their account, or else are condemned where they have co-owners, or else pulled down; their ships are abandoned and sink in five minutes; their pets are let go, and those in the stables are gone.`;
       },
     },
 
@@ -7967,14 +8092,41 @@ export function buildApi(deps: AdminDeps): {
         const x = whole(body, 'x', 0, map.width - 1, 'X');
         const y = whole(body, 'y', 0, map.height - 1, 'Y');
         const range = whole(body, 'range', 0, 30, 'The range');
-        const creatures = world.mobilesInRange(id, x, y, range).filter((m) => m.npc);
+        // What is a player's stays: a creature serving a player (a pet, a hireling), one standing in a house or on a
+        // ship (a player vendor with its stock, a barkeeper, a mannequin), and whatever is of a house or ship: its
+        // doors and sign, what lies in it locked down, secure or loose, its add-ons, strongboxes and trash barrel,
+        // and its moving crate kept out of sight below its sign (the housing script knows these).
+        const housing = world.services.get('houses') as
+          { ofHouse?(thing: unknown): number | undefined } | undefined;
+        const players = (mobile: Mobile): boolean =>
+          (mobile.npc?.master !== undefined && world.characters.has(mobile.npc.master)) ||
+          houses.houseAt(mobile.map, mobile.x, mobile.y) !== undefined;
+        const near = world.mobilesInRange(id, x, y, range).filter((m) => m.npc);
+        const creatures = near.filter((m) => !players(m));
         for (const creature of creatures) npcs.remove(creature);
-        // Doors and house signs are part of a building and stay.
-        const items = world.items
-          .inRange(id, x, y, range)
-          .filter((item) => !world.isFixture?.(item));
+        const ofHouse = (item: ItemRecord): boolean =>
+          world.isFixture?.(item) === true ||
+          (housing?.ofHouse
+            ? housing.ofHouse(ctx.scripts.thing(item)) !== undefined
+            : item.place.kind === 'world' &&
+              houses.houseAt(item.place.map, item.place.x, item.place.y) !== undefined);
+        const lying = world.items.inRange(id, x, y, range);
+        const items = lying.filter((item) => !ofHouse(item));
         for (const item of items) removeItem(world, item);
-        return `Removed ${creatures.length} creatures and ${items.length} items within ${range} tiles of ${x}, ${y}.`;
+        const keptCreatures = near.length - creatures.length;
+        const keptItems = lying.length - items.length;
+        const left =
+          keptCreatures + keptItems === 0
+            ? ''
+            : ` Left ${[
+                keptCreatures > 0 &&
+                  `${keptCreatures} ${keptCreatures === 1 ? 'creature' : 'creatures'} of players (pets, hirelings, and vendors and others in houses)`,
+                keptItems > 0 &&
+                  `${keptItems} ${keptItems === 1 ? 'thing' : 'things'} of houses and ships (doors, signs, what lies in them, add-ons, moving crates)`,
+              ]
+                .filter(Boolean)
+                .join(' and ')} as they were.`;
+        return `Removed ${creatures.length} creatures and ${items.length} items within ${range} tiles of ${x}, ${y}.${left}`;
       },
     },
 
@@ -8082,6 +8234,120 @@ export function buildApi(deps: AdminDeps): {
         return {
           message: `Made ${what} at ${whereText}${body['fixed'] === true ? ', as scenery' : ''}.`,
           data: { serials: made.map((item) => item.serial) },
+        };
+      },
+    },
+
+    // Things a character had at a moment the journal has, made anew (new serials) in their pack or bank.
+    // What is still in the world is refused: moving it back is the way, or there would be two.
+    '/api/characters/recreate': {
+      sensitive: true,
+      run: async (body, admin) => {
+        const { record, mobile } = character({ serial: body['serial'] });
+        const moment = momentAsked(body['at']);
+        const wanted = body['items'];
+        if (
+          !Array.isArray(wanted) ||
+          wanted.length === 0 ||
+          wanted.length > 100 ||
+          !wanted.every((one) => Number.isInteger(one))
+        )
+          throw new HttpError(
+            400,
+            'Say which things: "items", 1 to 100 serials as the look back shows them.',
+          );
+        const looked = await lookedBack(record.serial, moment.seq);
+        const found = new Map<number, { item: LookedItem; within: number | undefined }>();
+        const walk = (items: readonly LookedItem[], within: number | undefined): void => {
+          for (const item of items) {
+            found.set(item.serial, { item, within });
+            walk(item.contents, item.serial);
+          }
+        };
+        walk(looked.items, undefined);
+        if (looked.bank) walk([looked.bank], undefined);
+        for (const house of looked.houses) walk(house.items, undefined);
+        const chosen = new Set(wanted as number[]);
+        const problems: string[] = [];
+        for (const serial of chosen) {
+          const hit = found.get(serial);
+          if (!hit)
+            problems.push(
+              `0x${serial.toString(16)} was not with ${record.name}, in their bank or in their houses then`,
+            );
+          else if (world.items.get(serial))
+            problems.push(
+              `0x${serial.toString(16)} (${nameOf(hit.item.itemId)}) is still in the world, ${nowOf(serial) ?? ''}: move it back instead`,
+            );
+        }
+        if (problems.length) throw new HttpError(409, `${problems.join('; ')}.`);
+        // One chosen inside another chosen comes with it.
+        const insideChosen = (serial: number): boolean => {
+          for (let up = found.get(serial)?.within; up !== undefined; up = found.get(up)?.within)
+            if (chosen.has(up)) return true;
+          return false;
+        };
+        const into =
+          body['bank'] === true
+            ? ctx.trade.bankBox(record)
+            : world.items.equippedOn(record.serial, Layer.backpack);
+        if (!into) throw new HttpError(400, `${record.name} has no pack to put them in.`);
+        if (body['bank'] === true) mobile?.client?.send(wornItem(into));
+        const made: { from: number; serial: number; itemId: number; amount: number }[] = [];
+        const skipped: number[] = [];
+        const make = (item: LookedItem, parent: number, x: number, y: number): ItemRecord => {
+          const copy = world.items.create(
+            item.itemId,
+            { kind: 'container', parent, x, y },
+            item.amount,
+            item.hue,
+          );
+          if (item.data) {
+            // Made anew in a pack, not where it was: no longer locked down or secure in a house.
+            const {
+              lockedDown: _locked,
+              secure: _secure,
+              ...data
+            } = JSON.parse(item.data) as ItemData & { lockedDown?: unknown; secure?: unknown };
+            if (Object.keys(data).length) world.items.setData(copy, data);
+          }
+          made.push({
+            from: item.serial,
+            serial: copy.serial,
+            itemId: copy.itemId,
+            amount: copy.amount,
+          });
+          for (const inner of item.contents) {
+            // What is still in the world stays where it is.
+            if (world.items.get(inner.serial)) skipped.push(inner.serial);
+            else make(inner, copy.serial, inner.x, inner.y);
+          }
+          announceItem(world, copy);
+          return copy;
+        };
+        for (const serial of chosen) {
+          if (insideChosen(serial)) continue;
+          const { item } = found.get(serial)!;
+          make(
+            item,
+            into.serial,
+            44 + Math.floor(Math.random() * 100),
+            65 + Math.floor(Math.random() * 60),
+          );
+        }
+        refreshOwner(into);
+        const when = new Date(moment.at).toISOString();
+        world.events.emit('items.recreated', {
+          character: record.serial,
+          name: record.name,
+          moment: when,
+          bank: body['bank'] === true,
+          items: made,
+          by: admin,
+        });
+        return {
+          message: `Made ${made.length} ${made.length === 1 ? 'thing' : 'things'} anew in ${record.name}'s ${body['bank'] === true ? 'bank' : 'pack'}, as they were at ${when}${skipped.length ? `; ${skipped.length} inside them still in the world were left where they are` : ''}.`,
+          data: { items: made },
         };
       },
     },
@@ -8312,6 +8578,26 @@ export function buildApi(deps: AdminDeps): {
       run: (body) => {
         const house = world.houses.get(typeof body['serial'] === 'number' ? body['serial'] : -1);
         if (!house) throw new HttpError(404, 'There is no such house.');
+        // A ship goes down as its own script sinks one, with its tillerman, hold and cannons.
+        const boats = world.services.get('boats') as
+          | {
+              status?(): { ships: { serial: number }[] };
+              staff?(serial: number, action: { sink: true }): string | { error: string };
+            }
+          | undefined;
+        if (boats?.staff && boats.status?.().ships.some((ship) => ship.serial === house.serial)) {
+          const sunk = boats.staff(house.serial, { sink: true });
+          if (typeof sunk !== 'string') throw new HttpError(409, sunk.error);
+          return sunk;
+        }
+        // A house comes down as its owner's demolish brings it down, checks and clean-up alike (the housing script).
+        const housing = world.services.get('houses') as
+          { demolishForStaff?(house: number): { ok: boolean; text: string } } | undefined;
+        if (housing?.demolishForStaff) {
+          const done = housing.demolishForStaff(house.serial);
+          if (!done.ok) throw new HttpError(409, done.text);
+          return done.text;
+        }
         houses.demolish(house);
         return `"${house.name}" was demolished.`;
       },

@@ -32,6 +32,11 @@ export interface JoinRequest {
   shard: string;
   serviceId: string | null;
   accountIdentities?: boolean;
+  /**
+   * The latest account revision the shard has been told of, deletions too: with its accounts', how
+   * the service knows its database is behind the shard's copy (directory.ts catchUp).
+   */
+  seen?: number;
   accounts: SharedAccount[];
   firewall: FirewallEntry[];
   /** Its staff roles, which the service's panel shows each account only the shards of. */
@@ -111,7 +116,14 @@ export type JoinResponse =
 /** What the service tells every shard as it happens, on the stream of events. */
 export type ServiceEvent =
   | { type: 'account'; account: SharedAccount; revision?: number }
-  | { type: 'account-deleted'; username: string; accountId?: string; revision?: number }
+  | {
+      type: 'account-deleted';
+      username: string;
+      accountId?: string;
+      revision?: number;
+      /** The deletion's revision, in the numbering of the accounts' (login-db.ts). */
+      accountRevision?: number;
+    }
   | { type: 'firewall'; entries: FirewallEntry[]; change: FirewallChange }
   | { type: 'shards'; shards: ShardListing[] }
   | { type: 'call'; call: ShardCall };

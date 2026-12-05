@@ -271,7 +271,10 @@ describe('the wall safe', () => {
     assert.ok(s.world.items.get(safe.serial), 'the safe hangs yet');
     assert.equal(s.world.items.get(rock.serial), undefined, 'the rock outside is gone');
     assert.ok([...s.world.houses.values()].length === 1);
-    assert.match(s.told(pat).slice(before).at(-1) ?? '', /^Left \d+ of a house as they were/);
+    assert.match(
+      s.told(pat).slice(before).at(-1) ?? '',
+      /^Left \d+ of a house or a player's as they were/,
+    );
   });
 
   test('chopped empty, its deed goes back', async () => {

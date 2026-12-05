@@ -2377,6 +2377,10 @@ tr.muted-row td {
   font-size: 0.8125rem;
 }
 
+.howto h2:not(:first-child) {
+  margin-top: 1.25rem;
+}
+
 /* ---- in the game ---- */
 
 .actions {
@@ -3177,6 +3181,58 @@ td.row-action {
 
 .era-moves li + li {
   margin-top: 0.25rem;
+}
+
+.look-back-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem 1rem;
+}
+
+.howto .look-back-bar {
+  padding: 0.5rem 0 0;
+}
+
+.look-back-bar .muted {
+  flex: 1 1 18rem;
+  font-size: 0.8125rem;
+}
+
+.look-back-note {
+  margin: 0 1rem 0.5rem;
+}
+
+.look-back-part {
+  margin: 1rem 1rem 0.375rem;
+  font-size: 0.9375rem;
+}
+
+.look-back-table table {
+  table-layout: fixed;
+  min-width: 40rem;
+}
+
+.look-back-table th:nth-child(1) {
+  width: 2.75rem;
+}
+
+.look-back-table th:nth-child(3) {
+  width: 6rem;
+}
+
+.look-back-table th:nth-child(4) {
+  width: 7.5rem;
+}
+
+.look-back-table th:nth-child(5) {
+  width: 30%;
+}
+
+.look-back-part .muted {
+  font-weight: normal;
+  font-size: 0.8125rem;
 }
 
 .backup-note {

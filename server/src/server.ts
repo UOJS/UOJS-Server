@@ -24,6 +24,7 @@ import { buildHandlers } from './network/handlers/index.ts';
 import { importJsonSave } from './storage/json-import.ts';
 import { SCHEMA_VERSION, SqliteStore } from './storage/sqlite-store.ts';
 import { backupsDir, restoreIfAsked } from './storage/backups.ts';
+import { BATCH_MS, Journal } from './storage/journal.ts';
 import { reportStorageError, scheduleMaintenance } from './storage/maintenance.ts';
 import { EraChangeError, eraChangeProblem, eraOf, type EraKey } from './world/eras.ts';
 import { loadClientData } from './world/map-loader.ts';
@@ -43,6 +44,7 @@ import { teleport } from './network/handlers/movement.ts';
 import { trackGroundTime } from './world/decay.ts';
 import { SkillUseSystem } from './world/skill-use.ts';
 import { World } from './world/world.ts';
+import { lockWorld } from './storage/world-lock.ts';
 
 /** Takes the staff roles out of a config file, once they are kept with the world. */
 function forgetStaffInFile(path: string): void {
@@ -58,6 +60,8 @@ const LOGIN_SERVICE_STORE = '~login-service';
 
 /** A flush slower than this is worth knowing about: it is a pause every player feels. */
 const SLOW_FLUSH_MS = 50;
+/** How often a character in the world is written for its time played alone. */
+const PLAYED_WRITE_MS = 60_000;
 
 export interface ServerOptions {
   /** The file settings changed in the admin panel are saved to. Without one they last until the server stops. */
@@ -94,6 +98,8 @@ export class UoServer {
   readonly ctx: ServerContext;
   readonly store: SqliteStore;
   private readonly options: ServerOptions;
+  /** Gives back the world's folder, which this server took as it started (storage/world-lock.ts). */
+  private unlockWorld: () => void = () => undefined;
 
   private constructor(ctx: ServerContext, store: SqliteStore, options: ServerOptions) {
     this.ctx = ctx;
@@ -175,8 +181,11 @@ export class UoServer {
     });
     const world = new World(config.maps);
 
+    // One server to a world: a second one on it is refused here, before it changes anything.
+    // A server that fails to start leaves the lock behind, and it is taken over as its process is gone.
+    const unlockWorld = lockWorld(config.dataDir);
     // A restore asked for while the server last ran is done before the world is opened.
-    const restoredFrom = await restoreIfAsked(config.dataDir, log);
+    const restoredFrom = await restoreIfAsked(config.dataDir, log, SCHEMA_VERSION);
     const store = SqliteStore.open(join(config.dataDir, 'world.db'));
     if (store.isNew) log.info(`new world database made at version ${SCHEMA_VERSION}`);
     if (store.upgrade) {
@@ -187,9 +196,11 @@ export class UoServer {
       for (const step of steps) log.info(`  migration ${step}`);
     }
     let accountRecords = store.load(world);
+    // A row damaged outside the server is left out, kept as it was, and listed for staff; the rest loads.
+    for (const [what, { message }] of store.unsaved) log.error(`loading: ${what} ${message}`);
     if (store.swept.items + store.swept.corpses > 0)
       log.warn(
-        `cleared from the world database: ${store.swept.items} ${store.swept.items === 1 ? 'thing' : 'things'} in containers that no longer exist, ${store.swept.corpses} ${store.swept.corpses === 1 ? "corpse's record" : "corpses' records"} with no corpse`,
+        `cleared from the world database: ${store.swept.items} ${store.swept.items === 1 ? 'thing' : 'things'} in containers that no longer exist or worn by characters who no longer exist, ${store.swept.corpses} ${store.swept.corpses === 1 ? "corpse's record" : "corpses' records"} with no corpse`,
       );
     try {
       accountRecords = importJsonSave(config.dataDir, world, store, log) ?? accountRecords;
@@ -197,6 +208,9 @@ export class UoServer {
       store.close();
       throw error;
     }
+    // The change journal: what changed, a minute at a time, so the world can be started from any minute it keeps.
+    const journal = config.journalHours > 0 ? Journal.open(config.dataDir) : undefined;
+    if (journal) store.startJournal(journal);
     const accounts = new AccountStore(
       accountRecords,
       (account) => world.changes.account(account),
@@ -231,11 +245,33 @@ export class UoServer {
     const profiler = new Profiler();
     profiler.settings = profilerSettings(world.scriptData.get(PROFILER_STORE)?.get('settings'));
     world.events.measure = (label, run) => profiler.measure(label, run);
+    // Time played is counted into each character in the world at every save, so a crash loses none of
+    // it; a character is written for it at least once a minute (more often whenever anything else changes).
+    const playedWritten = new Map<number, number>();
+    const countPlayed = (now: number): void => {
+      for (const mobile of world.mobiles.values()) {
+        if (mobile.npc || world.characters.get(mobile.serial) !== mobile.record) continue;
+        if (now <= mobile.enteredAt) continue;
+        mobile.record.playedMs = (mobile.record.playedMs ?? 0) + (now - mobile.enteredAt);
+        mobile.enteredAt = now;
+        if (now - (playedWritten.get(mobile.serial) ?? 0) < PLAYED_WRITE_MS) continue;
+        playedWritten.set(mobile.serial, now);
+        world.changes.character(mobile.serial);
+      }
+    };
     const save = (): Promise<void> => {
       try {
+        // The loop is made below; nothing saves before it is.
+        countPlayed(loop.now());
         profiler.measure('save', () => store.flush(world));
-        // What could not be written for what it is: everything else was, and each is said once.
-        for (const problem of store.problems) log.error(`saving: ${problem}`);
+        // What could not be written for what it is: everything else was, it is tried again at every
+        // save, and each is said once.
+        for (const { what, message } of store.newlyUnsaved) {
+          log.error(
+            `saving: ${what} could not be saved, and is tried again at every save: ${message}`,
+          );
+          world.events.emit('server.unsaved', { what, message });
+        }
         if (store.stats.lastMs > SLOW_FLUSH_MS)
           log.warn(`saving took ${store.stats.lastMs.toFixed(0)} ms`);
         return Promise.resolve();
@@ -480,6 +516,14 @@ export class UoServer {
       save,
       changeEra,
       restoredFrom,
+      ...(journal
+        ? {
+            journal,
+            closeBatch: () => {
+              store.closeBatch();
+            },
+          }
+        : {}),
       listenPort: config.port,
     };
     if (restoredFrom) world.events.emit('server.restored', { ...restoredFrom });
@@ -496,13 +540,16 @@ export class UoServer {
       } catch (error) {
         if (error instanceof AccountClashError) {
           log.error(error.message);
+          journal?.close();
           store.close();
         }
         throw error;
       }
     }
     await save();
-    return new UoServer(ctx, store, options);
+    const made = new UoServer(ctx, store, options);
+    made.unlockWorld = unlockWorld;
+    return made;
   }
 
   /**
@@ -613,13 +660,23 @@ export class UoServer {
     };
     every(config.saveIntervalMs, () => this.ctx.save(), 'saving');
     every(60_000, () => this.access.flush(), 'saving api keys');
+    const journal = this.ctx.journal;
+    if (journal)
+      every(
+        BATCH_MS,
+        () => {
+          this.store.closeBatch();
+          journal.prune(Date.now() - config.journalHours * 3_600_000);
+        },
+        'the change journal',
+      );
     if (config.backupIntervalMinutes > 0) {
       const backups = backupsDir(config.dataDir);
       every(
         config.backupIntervalMinutes * 60_000,
         () =>
           this.store
-            .backup(backups, config.backupsToKeep)
+            .backup(backups, config.backupsToKeep, config.journalHours * 3_600_000)
             .then((file) => this.ctx.world.events.emit('server.backup', { file })),
         'backup',
       );
@@ -737,7 +794,15 @@ export class UoServer {
     // Every creature as it stands now, not only those looked over lately.
     this.ctx.world.creatureKeeper?.check(true);
     await this.ctx.save();
+    try {
+      this.store.closeBatch();
+    } catch (error) {
+      // What it would have kept is still noted in the world, and goes in its first batch next time.
+      reportStorageError(this.ctx.log, `closing the journal's batch failed: ${String(error)}`);
+    }
+    this.ctx.journal?.close();
     this.store.close();
+    this.unlockWorld();
     this.ctx.world.closeMaps();
   }
 }

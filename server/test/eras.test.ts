@@ -303,6 +303,8 @@ describe('moving a world to another era, and going back', () => {
       adminPort: 0,
       staffAccounts: { boss: 'admin' },
       backupsToKeep: 1,
+      // Without the change journal, which keeps a backup in each six hours besides: pruning to the newest is what is looked at.
+      journalHours: 0,
     };
     await start();
     (await play()).disconnect();

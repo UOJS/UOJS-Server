@@ -1543,6 +1543,7 @@ export class ScriptSystem {
         world.changes.corpse(record);
         for (const viewer of watching) showGroundItem(world, viewer, corpse);
       },
+      characterLeftOut: (serial) => world.charactersLeftOut.has(serial),
       character: (serial) => {
         const record = world.characters.get(serial);
         if (!record) return undefined;
@@ -2792,10 +2793,8 @@ export class ScriptSystem {
         const entry = this.skills.get(id);
         if (!entry) return undefined;
         const { key, script } = entry.kind;
+        // Using it may take its time (it may ask the player something): run() catches its failure then too.
         const answer = this.run(`skill ${key}`, () => script.use?.(this.being(mobile)));
-        // Using it may take its time (it may ask the player something); its failure then is still its own.
-        if (answer instanceof Promise)
-          answer.catch((error: unknown) => this.fail(`skill ${key}`, error));
         return (
           Math.max(
             0,
@@ -3989,7 +3988,11 @@ export class ScriptSystem {
   run<T>(where: string, call: () => T): T | undefined {
     try {
       const measure = this.measure;
-      return measure ? measure(where, call) : call();
+      const answer = measure ? measure(where, call) : call();
+      // A script may take its time (an async ability, a timer that waits): a failure after its first
+      // wait is still its own, caught here rather than left to end the shard.
+      if (answer instanceof Promise) answer.catch((error: unknown) => this.fail(where, error));
+      return answer;
     } catch (error) {
       this.fail(where, error);
       return undefined;
@@ -5130,8 +5133,13 @@ export class ScriptSystem {
       },
       pathTo(target) {
         const mobile = mobileBehind(this);
-        const them = system.mobileOf(target);
-        return them && here(mobile) ? findPath(world, mobile, them) : undefined;
+        if (!here(mobile)) return undefined;
+        // Someone, wherever they are now; or a tile of the map they are on.
+        if ('serial' in target) {
+          const them = system.mobileOf(target);
+          return them ? findPath(world, mobile, them) : undefined;
+        }
+        return findPath(world, mobile, { x: target.x, y: target.y });
       },
       animate(action, frames) {
         const mobile = mobileBehind(this);
@@ -6387,8 +6395,6 @@ export class ScriptSystem {
     const forbidden = this.deps.world.forbidden?.('skill', mobile, entry.kind.key);
     if (forbidden !== undefined) return this.being(mobile).tell(forbidden);
     const answer = this.run(`skill ${entry.kind.key}`, () => use(this.being(mobile)));
-    if (answer instanceof Promise)
-      answer.catch((error: unknown) => this.fail(`skill ${entry.kind.key}`, error));
     mobile.nextSkillAt =
       this.deps.loop.now() +
       Math.max(

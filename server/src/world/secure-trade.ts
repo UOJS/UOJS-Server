@@ -16,7 +16,7 @@ import { clilocMessage, tellRefusal } from '../network/outgoing/items.ts';
 import { removeObject, systemMessage } from '../network/outgoing/world.ts';
 import { announceItem } from './inventory.ts';
 import { sendStatus } from './status.ts';
-import { burdenOf, holdProblem } from './weight.ts';
+import { burdenOf, contentsOf, holdProblem } from './weight.ts';
 
 /**
  * Secure trading between two players, as the client has it and ServUO does
@@ -24,9 +24,13 @@ import { burdenOf, holdProblem } from './weight.ts';
  * window between them, each with a box of their own that both can see.
  * Either may put things in their own box and take them out again; each
  * ticks to accept, and a change to either box takes both ticks away. When
- * both have ticked, each box goes into the other's pack. Closing the window,
- * dying, leaving, going to another facet or standing more than two steps
- * apart cancels it, and each takes back what they put in.
+ * both have ticked, each box goes into the other's pack, unless a pack could
+ * not hold what it would get (Publish 3): then the trade fails, as a cancel.
+ * Closing the window, dying, leaving, going to another facet or standing more
+ * than two steps apart cancels it, and each takes back what they put in; what
+ * their pack will not hold by then is put at their feet. One who dies has
+ * what they offered go to their corpse with the rest of their pack
+ * (game/combat/corpses.ts).
  *
  * A trade's boxes are not saved; what is in one is saved as in its owner's
  * pack, so a crash gives it back to them. One trade at a time each, as
@@ -382,6 +386,8 @@ export class SecureTrades {
       if (now - since < wait) return this.sendTicks(found.trade);
       mine.tickedAt = now;
     }
+    // A trader who has died, left or gone out of reach since is in no trade: it is over, not done.
+    if (!this.standing(found.trade)) return this.cancel(found.trade);
     mine.accepted = accepted;
     if (found.trade.one.accepted && found.trade.other.accepted) this.complete(found.trade);
     else this.sendTicks(found.trade);
@@ -395,6 +401,21 @@ export class SecureTrades {
   }
 
   private complete(trade: Trade): void {
+    // Publish 3: "If the items are too heavy for the player or if the items would exceed the number
+    // of items the player can carry, the trade will fail. All items in the trade window will go back
+    // into each character's pack." Each pack is weighed against what the other box would put in it.
+    let fails = false;
+    for (const [giver, receiver] of [
+      [trade.one, trade.other],
+      [trade.other, trade.one],
+    ] as const) {
+      const problem = this.overfills(giver, receiver.mobile);
+      if (problem === false) continue;
+      fails = true;
+      giver.mobile.client?.send(clilocMessage(1004039)); // The recipient of this trade would not be able to carry this.
+      receiver.mobile.client?.send(systemMessage(problem));
+    }
+    if (fails) return this.cancel(trade);
     // Gold offered from an account is there when it is done, or nothing is.
     const short = [trade.one, trade.other].filter(
       (side) => side.gold > 0 && (this.currency?.balance(side.mobile) ?? 0) < side.gold,
@@ -451,19 +472,39 @@ export class SecureTrades {
     });
   }
 
-  /** Everything in a box goes into someone's pack, or at their feet if they have none. */
+  /**
+   * Why someone's pack could not take all that is in a side's box, or false if it could. Staff are
+   * not held to the limits; one with no pack has it all at their feet.
+   */
+  private overfills(side: Side, into: Mobile): string | false {
+    if (into.accessLevel > 0) return false;
+    const pack = this.world.items.equippedOn(into.serial, Layer.backpack);
+    if (!pack) return false;
+    return holdProblem(this.world, pack, contentsOf(this.world, side.box)) ?? false;
+  }
+
+  /**
+   * Everything in a box goes into someone's pack, as much as it will hold, and the rest at their
+   * feet, as anything given to someone whose pack is full is: a pack is never left over its limits.
+   */
   private empty(side: Side, into: Mobile): () => void {
     const pack = this.world.items.equippedOn(into.serial, Layer.backpack);
     const items = this.world.items.childrenOf(side.box.serial);
+    const fallen: ItemRecord[] = [];
     for (const item of items) {
-      if (pack)
+      const fits =
+        pack !== undefined &&
+        (into.accessLevel > 0 ||
+          holdProblem(this.world, pack, burdenOf(this.world, item)) === undefined);
+      if (pack && fits)
         this.world.items.move(item, {
           kind: 'container',
           parent: pack.serial,
           x: item.place.kind === 'container' ? item.place.x : 50,
           y: item.place.kind === 'container' ? item.place.y : 50,
         });
-      else
+      else {
+        fallen.push(item);
         this.world.items.move(item, {
           kind: 'world',
           map: into.map,
@@ -471,16 +512,21 @@ export class SecureTrades {
           y: into.y,
           z: into.z,
         });
+      }
     }
     return () => {
       for (const item of items) {
         for (const viewer of [side.mobile, into]) viewer.client?.send(removeObject(item.serial));
-        if (pack && into.client) into.client.send(containerItem(item, into.client.version));
-        if (!pack) announceItem(this.world, item);
+        if (fallen.includes(item)) announceItem(this.world, item);
+        else if (into.client) into.client.send(containerItem(item, into.client.version));
       }
       if (pack && into.client)
         into.client.send(
           containerContents(this.world.items.childrenOf(pack.serial), into.client.version),
+        );
+      if (pack && fallen.length > 0)
+        into.client?.send(
+          systemMessage('Your backpack cannot hold it all. The rest is at your feet.'),
         );
     };
   }
@@ -507,19 +553,21 @@ export class SecureTrades {
     for (const side of [trade.one, trade.other]) sendStatus(this.world, side.mobile);
   }
 
-  /** Cancels every trade whose traders are no longer both alive, here, on one facet and within two steps. */
+  /** Whether a trade's traders are both alive, here, on one facet and within two steps. */
+  private standing(trade: Trade): boolean {
+    const [a, b] = [trade.one.mobile, trade.other.mobile];
+    const here = (m: Mobile): boolean =>
+      this.world.mobiles.get(m.serial) === m && m.client !== undefined && !m.dead;
+    return (
+      here(a) &&
+      here(b) &&
+      a.map === b.map &&
+      Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= RANGE
+    );
+  }
+
+  /** Cancels every trade that no longer stands. */
   validate(): void {
-    for (const trade of this.trades) {
-      const [a, b] = [trade.one.mobile, trade.other.mobile];
-      const here = (m: Mobile): boolean =>
-        this.world.mobiles.get(m.serial) === m && m.client !== undefined && !m.dead;
-      if (
-        !here(a) ||
-        !here(b) ||
-        a.map !== b.map ||
-        Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) > RANGE
-      )
-        this.cancel(trade);
-    }
+    for (const trade of this.trades) if (!this.standing(trade)) this.cancel(trade);
   }
 }

@@ -563,7 +563,9 @@ describe('world database', () => {
 
   test('a database from a newer server is refused, not misread', async () => {
     const config = await freshConfig();
-    (await UoServer.create(config)).store.close();
+    const made = await UoServer.create(config);
+    made.store.close();
+    made.ctx.journal?.close();
     const { DatabaseSync } = await import('node:sqlite');
     const db = new DatabaseSync(join(config.dataDir, 'world.db'));
     db.exec('PRAGMA user_version = 99');

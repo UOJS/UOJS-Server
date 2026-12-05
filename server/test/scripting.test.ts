@@ -46,7 +46,7 @@ import { TradeSystem } from './support/engines.ts';
 import { GAME, GAME_DIR, inBestiary, withGame } from './support/game.ts';
 import { loadEngine } from '../src/engines.ts';
 import { World } from '../src/world/world.ts';
-import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
+import { TEST_CITIES, TEST_MAPS, testTerrain, writeClientData } from './support/terrain.ts';
 
 const PACK = 0x0e75,
   GOLD = 0x0eed,
@@ -433,6 +433,53 @@ describe('creature scripts in simulated time', () => {
     );
   });
 
+  test('a script that fails after a wait is caught too, and the boss fights on', async () => {
+    // Left uncaught, such a failure would end the shard's process, and drop every player.
+    const uncaught: unknown[] = [];
+    const listen = (reason: unknown): void => void uncaught.push(reason);
+    process.on('unhandledRejection', listen);
+    try {
+      const s = scene();
+      s.scripts.builtin(
+        creature('boss', {
+          ...DUMMY,
+          aggroRange: 5,
+          abilities: [
+            {
+              name: 'slow curse',
+              think: async () => {
+                await Promise.resolve();
+                throw new Error('the curse went wrong');
+              },
+            },
+          ],
+          onSpawn(self) {
+            self.after(1, async () => {
+              await Promise.resolve();
+              throw new Error('the timer went wrong');
+            });
+          },
+        }),
+      );
+      await s.scripts.load(null);
+      const victim = s.player(1, 31, 30);
+      const boss = s.npcs.spawn('boss', { map: 0, x: 30, y: 30, z: 0 }, 0);
+      assert.ok(boss);
+      s.clock.advance(10_000);
+      await new Promise((settled) => setImmediate(settled));
+
+      assert.deepEqual(uncaught, [], 'a failure left for the process');
+      // It went on fighting with the rest of what it is.
+      assert.equal(boss.combatant, victim);
+      assert.ok(victim.hits < victim.hitsMax);
+      const said = new Set(s.scripts.errors.map((e) => `${e.where}: ${e.message}`));
+      assert.ok(said.has('creature boss, slow curse: the curse went wrong'), [...said].join('\n'));
+      assert.ok(said.has('creature boss, a timer: the timer went wrong'), [...said].join('\n'));
+    } finally {
+      process.off('unhandledRejection', listen);
+    }
+  });
+
   test('the handles do what they say: harm, help, moving, making and timing', async () => {
     const s = withAfflictions(scene());
     let self: Creature | undefined;
@@ -523,6 +570,36 @@ describe('creature scripts in simulated time', () => {
     s.clock.advance(3000);
     assert.equal(rang, 1);
     assert.equal(s.npcs.npcs.has(mobile), false);
+  });
+
+  test('a way round a wall: to someone, or to a tile, to stand beside it; none when too far', () => {
+    const s = scene();
+    const terrain = testTerrain();
+    s.world.tileData = terrain.data;
+    s.world.map(0).tiles = terrain.tiles;
+    // The test map's wall runs from (20,30) to (20,38); the two stand either side of its middle.
+    const walker = s.scripts.being(s.player(1, 18, 34));
+    const other = s.scripts.being(s.player(2, 23, 34));
+    const ends = (path: number[] | undefined): { x: number; y: number } => {
+      assert.ok(path, 'a way is found');
+      let at = { map: 0, x: 18, y: 34, z: 0 };
+      for (const direction of path) {
+        const step = s.world.tryStep(at, direction);
+        assert.ok(step, `step ${direction} from ${at.x},${at.y} is blocked`);
+        at = { map: 0, ...step };
+      }
+      return at;
+    };
+    const near = (a: { x: number; y: number }, b: { x: number; y: number }): boolean =>
+      Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)) <= 1;
+    assert.ok(near(ends(walker.pathTo(other)), other));
+    // A tile, with nobody on it: the wall's own far side.
+    const tile = { x: 21, y: 34 };
+    const path = walker.pathTo(tile);
+    assert.ok(path && path.length >= 5, 'round the wall, not through it');
+    assert.ok(near(ends(path), tile));
+    assert.deepEqual(walker.pathTo({ x: 19, y: 35 }), [], 'beside it already');
+    assert.equal(walker.pathTo({ x: 60, y: 60 }), undefined, 'too far');
   });
 });
 

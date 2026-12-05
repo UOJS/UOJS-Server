@@ -33,11 +33,14 @@ interface Thing {
   remove(): void;
   face(dir: number): void;
   step(dir: number, running?: boolean): boolean;
-  pathTo(target: Being): number[] | undefined;
+  pathTo(target: Being | { x: number; y: number }): number[] | undefined;
   moveTo(spot: Spot): boolean;
 }
 
-/** A field of plain fakes: walls where nothing may step, the clock and ticks moved by hand. */
+/**
+ * A field of plain fakes: walls where nothing may step, the clock and ticks moved by hand. A way to
+ * someone is the one the test sets (`path`), or none; a way to a tile is looked for round the walls.
+ */
 function setup(options: { party?: { x: number; y: number }[] } = {}) {
   let now = 0;
   let nextSerial = 1000;
@@ -88,9 +91,39 @@ function setup(options: { party?: { x: number; y: number }[] } = {}) {
         this.steps.push({ dir, running });
         return true;
       },
-      pathTo() {
+      pathTo(target) {
         this.paths++;
-        return this.path ? [...this.path] : undefined;
+        if (this.path) return [...this.path];
+        if ('serial' in target) return undefined;
+        // A tile: the shortest way round the walls to stand beside it.
+        const from = `${this.x},${this.y}`;
+        const came = new Map<string, { from: string; dir: number }>([[from, { from, dir: -1 }]]);
+        const queue = [{ x: this.x, y: this.y }];
+        while (queue.length > 0) {
+          const at = queue.shift()!;
+          const here = `${at.x},${at.y}`;
+          if (Math.max(Math.abs(at.x - target.x), Math.abs(at.y - target.y)) <= 1) {
+            const dirs: number[] = [];
+            for (let k = here; k !== from; k = came.get(k)!.from) dirs.unshift(came.get(k)!.dir);
+            return dirs;
+          }
+          for (const [dir, [dx, dy]] of WAYS.entries()) {
+            const next = { x: at.x + dx, y: at.y + dy };
+            const k = `${next.x},${next.y}`;
+            if (
+              came.has(k) ||
+              walls.has(k) ||
+              next.x < 0 ||
+              next.y < 0 ||
+              next.x > 99 ||
+              next.y > 99
+            )
+              continue;
+            came.set(k, { from: here, dir });
+            queue.push(next);
+          }
+        }
+        return undefined;
       },
       moveTo(spot) {
         this.x = spot.x;
@@ -394,6 +427,86 @@ describe('the games library: steering', () => {
     }
     assert.equal(struck.length, 3);
     assert.deepEqual(t.woken, [other.serial]);
+  });
+
+  test('shut in by walls with nothing before it to break: it walks round to the way in the game gives, and batters it there until it falls', () => {
+    const t = setup({ party: [{ x: 50, y: 50 }] });
+    const struck: string[] = [];
+    let door = 6;
+    const doorAt = { x: 50, y: 52 };
+    const { s, spawn, thing } = horde(t, {
+      breaks: {
+        at: (_run, _m, spot) => door > 0 && spot.x === doorAt.x && spot.y === doorAt.y,
+        strike: (_run, _m, spot) => {
+          struck.push(`${spot.x},${spot.y}`);
+          if (--door === 0) t.walls.delete(`${doorAt.x},${doorAt.y}`);
+        },
+        every: () => 1,
+        recheck: 2,
+        // The quarry in the hut, its door standing: that is the way in.
+        wayIn: (_run, _m, quarry) =>
+          door > 0 && Math.abs(quarry.x - 50) <= 1 && Math.abs(quarry.y - 50) <= 1
+            ? doorAt
+            : undefined,
+      },
+    });
+    // A hut round the quarry, its door in its south wall; the hunter comes from the north.
+    for (let i = 48; i <= 52; i++)
+      for (const k of [`${i},48`, `${i},52`, `48,${i}`, `52,${i}`]) t.walls.add(k);
+    const foe = spawn(50, 44);
+    let now = 0;
+    for (; now <= 30 && struck.length === 0; now += 0.5) {
+      t.set(now);
+      s.steer(foe.creature);
+    }
+    assert.equal(struck.length, 1, 'it found the door');
+    const c = thing(foe);
+    assert.ok(Math.max(Math.abs(c.x - 50), Math.abs(c.y - 52)) <= 1, `beside it, at ${c.x},${c.y}`);
+    assert.ok(c.y > 52, 'outside the hut');
+    assert.equal(c.facing, directionTowards(50 - c.x, 52 - c.y), 'facing it');
+    assert.deepEqual(t.woken, [], 'never put back');
+    // It batters on past its looks for a way (none), until the door falls; then in, to its quarry.
+    for (; now <= 60 && door > 0; now += 1) {
+      t.set(now);
+      s.steer(foe.creature);
+    }
+    assert.equal(struck.length, 6);
+    for (let i = 0; i < 20 && Math.max(Math.abs(c.x - 50), Math.abs(c.y - 50)) > 1; i++) {
+      now += 0.5;
+      t.set(now);
+      s.steer(foe.creature);
+    }
+    assert.ok(Math.max(Math.abs(c.x - 50), Math.abs(c.y - 50)) <= 1, 'beside its quarry');
+  });
+
+  test('a way in no longer given (its quarry out again): it lets go of it and chases', () => {
+    const t = setup({ party: [{ x: 50, y: 50 }] });
+    let inside = true;
+    const { s, spawn, thing } = horde(t, {
+      breaks: {
+        at: (_run, _m, spot) => spot.x === 50 && spot.y === 52,
+        strike: () => {},
+        wayIn: () => (inside ? { x: 50, y: 52 } : undefined),
+      },
+    });
+    for (let i = 48; i <= 52; i++)
+      for (const k of [`${i},48`, `${i},52`, `48,${i}`, `52,${i}`]) t.walls.add(k);
+    const foe = spawn(50, 44);
+    for (let now = 0; now <= 4; now += 0.5) {
+      t.set(now);
+      s.steer(foe.creature);
+    }
+    // On its way round: the quarry steps out to the north, beside where it began.
+    inside = false;
+    const quarry = t.holder();
+    quarry.x = 50;
+    quarry.y = 46;
+    for (let now = 4.5; now <= 10; now += 0.5) {
+      t.set(now);
+      s.steer(foe.creature);
+    }
+    const c = thing(foe);
+    assert.ok(Math.max(Math.abs(c.x - 50), Math.abs(c.y - 46)) <= 1, `after it, at ${c.x},${c.y}`);
   });
 
   test('far from everyone as it steps: brought nearer, waiting its own step (not slowed)', () => {

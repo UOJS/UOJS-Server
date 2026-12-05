@@ -328,7 +328,7 @@ const oneOf = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list
 
 const bazaar = system(
   'magincia-bazaar',
-  ({ engine, shard, store, use, provide, every, after, forbid, onUseBeing, onLogin }) => {
+  ({ engine, shard, store, use, provide, on, every, after, forbid, onUseBeing, onLogin }) => {
     const town = (): NewMagincia | undefined => use<NewMagincia>('new-magincia');
     const pets = (): Pets | undefined => use<Pets>('pets');
     const facets = (): number[] =>
@@ -1224,6 +1224,88 @@ const bazaar = system(
       }
     }
     every(60, tick);
+
+    // ---- a renter or bidder deleted ----------------------------------------------------------
+
+    /**
+     * A character deleted. Their bids are gone, the gold with them, as their bank is. A lease of theirs is the
+     * account's: another character of the account takes it on, broker, stock and what the warehouse keeps; with none,
+     * the lease ends, and what the broker and the warehouse kept is gone, nobody being left to claim it.
+     */
+    function characterGone(serial: number): void {
+      store.set(
+        'next',
+        nextAvailable().filter((one) => one.serial !== serial),
+      );
+      const heirOf = (account: string | undefined): number | undefined =>
+        account === undefined
+          ? undefined
+          : engine.charactersOf(account).find((one) => one !== serial);
+      const stored = storageOf(serial);
+      let storedTo: number | undefined;
+      for (const [map, stall] of all()) {
+        const record = read(map, stall);
+        const bids = record.bids.filter((one) => one.serial !== serial);
+        if (record.owner !== serial) {
+          if (bids.length !== record.bids.length) write(map, stall, { ...record, bids });
+          continue;
+        }
+        record.bids = bids;
+        const heir = heirOf(record.ownerAccount);
+        if (heir !== undefined) {
+          record.owner = heir;
+          record.ownerName = shard.nameOf(heir) ?? record.ownerName;
+          for (const one of record.broker?.animals ?? []) pets()?.passCooped(one.id, heir);
+          storedTo ??= heir;
+          write(map, stall, record);
+          continue;
+        }
+        for (const one of record.broker?.animals ?? []) {
+          store.delete(`viewing:${one.id}`);
+          pets()?.letGoCooped(one.id);
+        }
+        delete record.broker;
+        lose(map, stall, record);
+        write(map, stall, record);
+      }
+      if (!stored) return;
+      store.delete(`storage:${serial}`);
+      const heir = storedTo ?? heirOf(engine.accountOfCharacter(serial));
+      if (heir === undefined) {
+        for (const one of stored.animals) pets()?.letGoCooped(one.id);
+        return;
+      }
+      for (const one of stored.animals) pets()?.passCooped(one.id, heir);
+      const had = storageOf(heir);
+      store.set(`storage:${heir}`, {
+        owner: heir,
+        funds: (had?.funds ?? 0) + stored.funds,
+        commodities: [...(had?.commodities ?? []), ...stored.commodities],
+        animals: [...(had?.animals ?? []), ...stored.animals],
+        expires: Math.max(had?.expires ?? 0, stored.expires),
+      } satisfies Storage);
+    }
+    on('character.deleted', (event) => {
+      const serial = Number(event['serial']);
+      if (Number.isInteger(serial) && serial > 0) characterGone(serial);
+    });
+    // As the server starts (the pets kept going first): renters and bidders deleted while this was not there to hear it.
+    after(1, () => {
+      const deleted = (serial: number): boolean =>
+        engine.character(serial) === undefined &&
+        shard.being(serial) === undefined &&
+        !engine.characterLeftOut(serial);
+      const seen = new Set<number>();
+      for (const [map, stall] of all()) {
+        const record = read(map, stall);
+        if (record.owner !== undefined) seen.add(record.owner);
+        for (const one of record.bids) seen.add(one.serial);
+      }
+      for (const one of nextAvailable()) seen.add(one.serial);
+      for (const key of store.keys())
+        if (key.startsWith('storage:')) seen.add(Number(key.slice('storage:'.length)));
+      for (const serial of seen) if (deleted(serial)) characterGone(serial);
+    });
 
     // ---- the windows (_bazaar-windows.ts draws them) ------------------------------------------
 

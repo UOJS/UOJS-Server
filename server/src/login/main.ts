@@ -17,6 +17,18 @@ if (hostedAt >= 0 && !hostedFile) {
   console.error('--hosted needs the file of what the host allows.');
   process.exit(1);
 }
+/**
+ * A backup of the accounts to start from, with `--restore <file>`: one in the data folder's
+ * backups (login-db.ts LoginDatabase.restore). Done at the first start only, not at a restart.
+ */
+const restoreAt = process.argv.indexOf('--restore');
+let restoreFrom = restoreAt >= 0 ? process.argv[restoreAt + 1] : undefined;
+if (restoreAt >= 0 && !restoreFrom) {
+  console.error(
+    '--restore needs the backup to start from, such as accounts-2026-12-04T10-00-00-000Z-....db.',
+  );
+  process.exit(1);
+}
 
 let stopping = false;
 const shutdown = (): void => {
@@ -82,7 +94,9 @@ async function start(): Promise<LoginService> {
     // Staff stay signed in to the panel across the restart.
     panelMemory,
     hosted,
+    ...(restoreFrom ? { restore: restoreFrom } : {}),
   });
+  restoreFrom = undefined;
   if (madeSecret)
     made.log.info(
       `no secret was set, so one was made and written to ${resolve(file)}: give it to each shard as its loginServiceSecret`,
@@ -103,6 +117,13 @@ async function start(): Promise<LoginService> {
 let shards: ShardManager | undefined;
 let forwarder: Forwarder | undefined;
 let panelMemory: PanelMemory | undefined;
-let service = await start();
+let service: LoginService;
+try {
+  service = await start();
+} catch (error) {
+  // Refused (another service has the folder, a backup that is not there): said plainly, not as a crash.
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

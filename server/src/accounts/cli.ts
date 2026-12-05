@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../config.ts';
 import { KEEP_SERVICE } from '../login/protocol.ts';
+import { lockWorld } from '../storage/world-lock.ts';
 import { USERNAME_PATTERN } from './account-store.ts';
+import { renameAccountRecords } from './rename-account.ts';
 
 /**
  * Settles a shard's account names that clash with its login service's, while
@@ -14,8 +16,9 @@ import { USERNAME_PATTERN } from './account-store.ts';
  *   npm run accounts -w @uojs/server -- [--config file] keep-service <name>
  *
  * `rename` gives the shard's account a new name, which its characters keep,
- * and so do its staff role and the game's records that name it (a young
- * player's, the veteran rewards chosen, faction votes). `keep-service` makes it
+ * and so do its staff role, the game's records that name it (a young
+ * player's, the veteran rewards chosen, faction votes and bans, cooldowns,
+ * currencies) and the items bound to it (accounts/rename-account.ts). `keep-service` makes it
  * take the login service's password when the shard next joins: one person's
  * account, made on two shards.
  */
@@ -47,6 +50,14 @@ if (command !== 'rename' && command !== 'keep-service')
 if (config.port !== 0 && (await portInUse(config.host, config.port)))
   fail(`Something is listening on ${config.host}:${config.port}: stop the shard first.`);
 
+// A shard on another port, or one started meanwhile, has the world: it is not changed under it.
+let unlockWorld: () => void;
+try {
+  unlockWorld = lockWorld(config.dataDir);
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
+process.on('exit', () => unlockWorld());
 const db = new DatabaseSync(file);
 const row = (name: string) =>
   db.prepare('SELECT username FROM accounts WHERE key = ?').get(name.toLowerCase()) as
@@ -84,38 +95,14 @@ if (command === 'keep-service') {
     db.prepare(
       "UPDATE accounts SET security = json_remove(security, '$.accountId', '$.accountRevision') WHERE key = ?",
     ).run(to.toLowerCase());
-  // The game's records that name the account: by a key ending in its name, or with its name as a value.
-  const rename = (value: unknown): unknown => {
-    if (value === old) return to;
-    if (Array.isArray(value)) return value.map(rename);
-    if (value && typeof value === 'object')
-      return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, rename(one)]));
-    return value;
-  };
-  const records = db.prepare('SELECT system, key, value FROM script_data').all() as {
-    system: string;
-    key: string;
-    value: string;
-  }[];
-  let changed = 0;
-  for (const record of records) {
-    const key = record.key.endsWith(`:${old}`)
-      ? `${record.key.slice(0, -old.length)}${to}`
-      : record.key;
-    const value = JSON.stringify(rename(JSON.parse(record.value)));
-    if (key === record.key && value === record.value) continue;
-    db.prepare('DELETE FROM script_data WHERE system = ? AND key = ?').run(
-      record.system,
-      record.key,
+  // The game's records that name the account, where they keep an account's name, and the items bound to it.
+  const renamed = renameAccountRecords(db, old, to);
+  for (const record of renamed.records) console.log(`  ${record}`);
+  const changed = renamed.records.length;
+  if (renamed.items > 0)
+    console.log(
+      `  ${renamed.items} ${renamed.items === 1 ? 'item' : 'items'} bound to the account`,
     );
-    db.prepare('INSERT INTO script_data (system, key, value) VALUES (?, ?, ?)').run(
-      record.system,
-      key,
-      value,
-    );
-    console.log(`  ${record.system}: ${record.key}${key !== record.key ? ` is now ${key}` : ''}`);
-    changed++;
-  }
   // The staff role goes with the name, however its capitals were written when it was given.
   const kept = db
     .prepare("SELECT value FROM script_data WHERE system = '~staff' AND key = 'roles'")

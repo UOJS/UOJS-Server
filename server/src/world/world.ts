@@ -107,6 +107,12 @@ export class World {
   gameClockMs: (() => number) | undefined;
   private readonly spawnerRecords = new Map<number, SpawnerRecord>();
   nextSpawnerId = 1;
+  /**
+   * Characters whose saved record could not be read as the world was loaded: left out of the world,
+   * their rows kept, but not deleted (storage/sqlite-store.ts). What tidies up after deleted
+   * characters leaves theirs alone.
+   */
+  readonly charactersLeftOut = new Set<number>();
   /** Creatures, weapons and armour. Built-in unless a content folder was loaded. */
   content: Content = builtInContent();
   /** The client's mini-map colours for land and item graphics, when loaded. */

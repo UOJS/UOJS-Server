@@ -165,7 +165,20 @@ const CLAIM_ALL = 3006127; // Claim All
 
 export default system(
   'battle-chickens',
-  ({ engine, shard, store, provide, use, every, after, onDeath, onSpeech, onHandle, forbid }) => {
+  ({
+    engine,
+    shard,
+    store,
+    provide,
+    use,
+    on,
+    every,
+    after,
+    onDeath,
+    onSpeech,
+    onHandle,
+    forbid,
+  }) => {
     const sa = (): boolean => engine.era.atLeast('sa');
     const pets = (): Pets | undefined => use<Pets>('pets');
     const houses = (): Houses | undefined => use<Houses>('houses');
@@ -637,6 +650,35 @@ export default system(
         delete all[serial];
         store.set('coops', all);
       }
+    });
+    /** A master's character deleted: their chickens are gone from every coop, nobody being left to claim them. */
+    const masterGone = (serial: number): void => {
+      const all = { ...kept() };
+      let changed = false;
+      for (const [coop, chickens] of Object.entries(all)) {
+        const left = chickens.filter((one) => one.owner !== serial);
+        if (left.length === chickens.length) continue;
+        for (const one of chickens) if (one.owner === serial) pets()?.letGoCooped(one.id);
+        changed = true;
+        if (left.length > 0) all[coop] = left;
+        else delete all[coop];
+      }
+      if (changed) store.set('coops', all);
+    };
+    on('character.deleted', (event) => {
+      const serial = Number(event['serial']);
+      if (Number.isInteger(serial) && serial > 0) masterGone(serial);
+    });
+    // As the server starts (the pets kept going first): masters deleted while this was not there to hear it.
+    after(1, () => {
+      for (const chickens of Object.values(kept()))
+        for (const { owner } of chickens)
+          if (
+            engine.character(owner) === undefined &&
+            shard.being(owner) === undefined &&
+            !engine.characterLeftOut(owner)
+          )
+            masterGone(owner);
     });
 
     function thingMenu(

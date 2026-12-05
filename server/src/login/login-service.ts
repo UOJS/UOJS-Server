@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { AdminServer, PanelMemory } from '../admin/admin-server.ts';
 import { AuditLog } from '../admin/history.ts';
@@ -7,6 +8,7 @@ import { ApiServer } from '../api/api-server.ts';
 import { WebhookSender } from '../api/webhooks.ts';
 import { createLogger, type Logger } from '../log.ts';
 import { reportStorageError, scheduleMaintenance } from '../storage/maintenance.ts';
+import { LOCK_FILE, WorldInUseError, lockWorld } from '../storage/world-lock.ts';
 import { validateLoginConfig, type LoginConfig } from './config.ts';
 import { LoginDirectory } from './directory.ts';
 import { LoginDatabase } from './login-db.ts';
@@ -19,6 +21,38 @@ import { Forwarder } from './forwarding.ts';
 import type { Hosted, HostedStatus } from './hosted.ts';
 import { LoginServiceError } from './protocol.ts';
 
+/** A second login service on a data folder one is using: it would write its accounts over the other's. */
+export class LoginDataInUseError extends Error {}
+
+/**
+ * Takes the service's data folder for this process, as a shard takes its world's
+ * (storage/world-lock.ts): two services on one accounts.db would each write the accounts they
+ * read as they started over the other's changes. The same lock file as a shard's, so a shard
+ * given the same folder is refused too (they would share its api.json and logs). This process
+ * taking it again, as login/main.ts restarts the service in place, is allowed.
+ */
+export function lockLoginData(dataDir: string): () => void {
+  try {
+    return lockWorld(dataDir);
+  } catch (error) {
+    if (!(error instanceof WorldInUseError)) throw error;
+    const file = join(dataDir, LOCK_FILE);
+    let held: { pid?: number; host?: string; since?: string } = {};
+    try {
+      held = JSON.parse(readFileSync(file, 'utf8')) as typeof held;
+    } catch {
+      // Said without who has it.
+    }
+    const who =
+      held.pid !== undefined
+        ? ` (process ${held.pid}${held.host ? ` on ${held.host}` : ''}, since ${held.since ?? 'some time'})`
+        : '';
+    throw new LoginDataInUseError(
+      `The data folder ${dataDir} is in use by another login service or shard${who}. Two on one folder would write their accounts over each other's. Stop the other first, or give this one its own dataDir in login.config.json. If nothing is using the folder, delete ${file}.`,
+    );
+  }
+}
+
 /**
  * The login service: players log in to it and pick a shard from those
  * running; the shards share its accounts and firewall; and its admin panel
@@ -29,6 +63,9 @@ export class LoginService {
   readonly log: Logger;
   readonly directory: LoginDirectory;
   private readonly db: LoginDatabase;
+  /** Gives back the data folder, taken as the service was made. */
+  private readonly unlock: () => void;
+  private stopped = false;
   private readonly http: ServiceHttp;
   private readonly listener: LoginListener;
   private readonly audit: AuditLog;
@@ -64,11 +101,27 @@ export class LoginService {
       panelMemory?: PanelMemory;
       /** What a host allows the service, where one runs it for a customer. */
       hosted?: Hosted | null;
+      /**
+       * A backup in the data folder's backups to start from (login-db.ts LoginDatabase.restore):
+       * the database as it is is kept first, and what it has that is newer stays.
+       */
+      restore?: string;
+      /** The clock account revisions are counted by: for tests. */
+      now?: () => number;
     } = {},
   ) {
     this.config = validateLoginConfig({ ...config });
-    this.log = createLogger(config.logLevel, { dir: join(config.dataDir, 'logs') });
-    this.db = LoginDatabase.open(join(config.dataDir, 'accounts.db'));
+    // Before anything in the folder is opened: a second service is refused here, having touched nothing.
+    this.unlock = lockLoginData(config.dataDir);
+    try {
+      this.log = createLogger(config.logLevel, { dir: join(config.dataDir, 'logs') });
+      if (options.restore)
+        LoginDatabase.restore(config.dataDir, options.restore, this.log, options.now);
+      this.db = LoginDatabase.open(join(config.dataDir, 'accounts.db'), options.now);
+    } catch (error) {
+      this.unlock();
+      throw error;
+    }
     this.shards = options.shards;
     this.ownForwarder = options.forwarder === undefined;
     this.shards?.useLog(this.log);
@@ -219,6 +272,16 @@ export class LoginService {
   }
 
   async stop(): Promise<void> {
+    if (this.stopped) return;
+    this.stopped = true;
+    try {
+      await this.close();
+    } finally {
+      this.unlock();
+    }
+  }
+
+  private async close(): Promise<void> {
     for (const cancel of this.timers) cancel();
     this.timers = [];
     this.webhooks.stop();

@@ -405,4 +405,36 @@ describe('battle chicken breeding, from Stygian Abyss on', () => {
     s.clock.advance(61_000);
     assert.equal(chickens.status().coops.length, 0);
   });
+
+  test("a coop's chickens of a master whose character is deleted are let go with them", async () => {
+    const s = scene();
+    const { index, data } = buildMultiFiles();
+    s.world.multis = MultiData.parse(index, data);
+    s.scripts.attach({ houses: new HouseSystem(s.world, s.loop) });
+    await ready(s, 'sa');
+    const chickens = s.world.services.get('battle-chickens') as unknown as BattleChickens;
+    const pets = s.world.services.get('pets') as unknown as Pets;
+    const owner = s.person(1, 'Owner', 40, 46);
+    const being = s.scripts.being(owner);
+    const deed = being.give('stone-and-plaster house deed', 1)!;
+    s.scripts.use(owner, s.world.items.get(deed.serial)!);
+    s.pick(owner, { x: 40, y: 44 });
+    s.world.relocate(owner, { x: 40, y: 40, z: 0 });
+    const coop = being.give('chicken coop')!;
+    coop.place({ map: 0, x: 41, y: 40, z: 0 });
+    s.scripts.heard(owner, 'I wish to lock this down');
+    s.pick(owner, s.world.items.get(coop.serial)!);
+    const hen = s.npcs.spawn('chickenlizard', { map: 0, x: 39, y: 40, z: 0 }, 0)!;
+    pets.adopt(s.scripts.being(hen), being);
+    chickens.thingMenu(being, coop)[0]!.run();
+    s.pick(owner, hen);
+    assert.equal(chickens.cooped(coop).length, 1);
+
+    s.world.remove(owner);
+    s.world.deleteCharacter(owner.serial);
+    assert.equal(chickens.cooped(coop).length, 0, "out of the coop's list");
+    const told = s.world.events.since(0).filter((event) => event.type === 'pet.released');
+    assert.equal(told.length, 1);
+    assert.equal(told[0]!.data['why'], 'master deleted');
+  });
 });

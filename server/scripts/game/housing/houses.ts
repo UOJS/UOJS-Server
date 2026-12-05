@@ -99,6 +99,15 @@ import {
  * is condemned, nothing refreshes it, and it falls five days after that was
  * found unless one of the account comes back, which makes it whole again.
  *
+ * An owner's character deleted, each house of theirs passes to another
+ * character of the same account where one is left (before Age of Shadows
+ * with new locks, both keys in their bank); where none is and it has
+ * co-owners it is condemned, decaying from then in any era with nothing to
+ * refresh it, so that they may take their things out; else it is pulled down
+ * at once, nothing given back. Whoever is deleted leaves every house's lists.
+ * Staff pulling a house down from the panel go through the same checks and
+ * clean-up as its owner's demolish, the hour's wait and the refund aside.
+ *
  * From Mondain's Legacy on a house holds a fifth more (storage and
  * lockdowns), and from High Seas (Publish 68, 12 October 2010) two fifths
  * more; a friend of it may be ejected, and it cannot be demolished in
@@ -402,6 +411,12 @@ interface HouseData {
   /** From Age of Shadows on: when its owner's account was found to have gone unplayed, in milliseconds since 1970; it decays from then, until one of the account comes back. */
   lapsedAt?: number;
   /**
+   * When its owner's character was deleted with no other character of their account to take it, in milliseconds
+   * since 1970: it stands condemned for its co-owners to take their things away, decays from then whatever the era,
+   * and nothing refreshes it.
+   */
+  ownerGone?: number;
+  /**
    * From Mondain's Legacy, while it decays: how worn it is, by the stage it has come to (0 like new, to 5 in danger
    * of collapsing and 6 fallen, as `CONDITIONS` lists them), and when it comes to the next, by the game's clock
    * (`engine.now()`, in seconds), which runs on over a restart.
@@ -549,6 +564,17 @@ export interface Houses {
    * have checked; nobody is put out.
    */
   banish(house: number, serial: number): number | undefined;
+  /**
+   * Staff pulling a house down from outside the game (the panel's and the API's demolish): refused, with why, as
+   * its owner's demolish would be for vendors rented out or their goods unclaimed, an auction or a guildstone;
+   * otherwise pulled down with the same clean-up as in the game, nothing given back.
+   */
+  demolishForStaff(house: number): { ok: boolean; text: string };
+  /**
+   * The house (or ship) a thing is part of, by serial: what lies within one (locked down, secure, an add-on, a
+   * strongbox, the trash barrel, or loose), its doors and sign, and its moving crate with its packing boxes.
+   */
+  ofHouse(thing: Thing): number | undefined;
 }
 
 // ---- the windows ------------------------------------------------------------------
@@ -1631,6 +1657,7 @@ export default system(
     onHandle,
     onStore,
     onLogin,
+    on,
   }) => {
     const aos = (): boolean => engine.era.atLeast('aos');
     const mine = settings({
@@ -2222,6 +2249,8 @@ export default system(
     function wornByTime(houseSerial: number): number | undefined {
       const found = houseOf(houseSerial);
       if (!found) return undefined;
+      // Its owner deleted, none of their account to take it: condemned, in any era, from then.
+      if (found.data.ownerGone !== undefined) return (Date.now() - found.data.ownerGone) / DECAY_MS;
       const owner = shard.being(found.house.owner);
       if (owner?.isStaff) return undefined;
       if (aos()) {
@@ -2257,6 +2286,8 @@ export default system(
       // A house condemned for its owner's account going unplayed is refreshed by nobody but that account coming back.
       const record = houseRecord(houseSerial);
       if (record && lapsed(record.owner)) return;
+      // Nor is one whose owner was deleted.
+      if (data.ownerGone !== undefined) return;
       // From Mondain's Legacy, worn past like new by its stage.
       const worn = ml() ? (wear(houseSerial) ?? 0) : (Date.now() - data.lastRefreshed) / DECAY_MS;
       const {
@@ -2294,7 +2325,7 @@ export default system(
           worn !== undefined &&
           worn < 1 &&
           engine.era.atLeast('ej') &&
-          (worn >= DANGER || (away && aos()))
+          (worn >= DANGER || (away && aos()) || kept?.ownerGone !== undefined)
         )
           condemn(house.serial);
         if (worn !== undefined && worn >= 1) {
@@ -2413,6 +2444,16 @@ export default system(
 
     /** Lets everything locked down go, and takes the house away. */
     function pullDown(houseSerial: number): void {
+      letEverythingGo(houseSerial);
+      engine.razeHouse(houseSerial);
+    }
+
+    /**
+     * What a house kept is let go, as it comes down: add-ons and mannequins left as their deeds, what was locked
+     * down or secure loose, strongboxes and the trash barrel gone, the moving crate and its packing boxes left where
+     * they stand for anyone; and what this system knew of the house forgotten.
+     */
+    function letEverythingGo(houseSerial: number): void {
       // Its add-ons are left as their deeds, where they stood (addons.ts).
       use<{ houseFalling(house: number): void }>('addons')?.houseFalling(houseSerial);
       use<{ houseFalling(house: number): void }>('house-design')?.houseFalling(houseSerial);
@@ -2425,6 +2466,13 @@ export default system(
         crate.setHidden(false);
         crate.setFixed(false);
         crate.set('movingCrate', undefined);
+        // Its packing boxes too: marked as the house's, nobody could take from them once it was gone.
+        for (const box of crate.contents()) {
+          if (box.data['movingCrate'] === undefined) continue;
+          box.setFixed(false);
+          box.set('movingCrate', undefined);
+          box.set('packingBox', undefined);
+        }
       }
       if (data) {
         for (const serial of [...Object.keys(data.lockdowns), ...Object.keys(data.secures)]) {
@@ -2442,8 +2490,14 @@ export default system(
         shard.thing(data.trash ?? 0)?.remove();
       }
       store.delete(`house:${houseSerial}`);
-      engine.razeHouse(houseSerial);
     }
+
+    // A house taken away by other means than this system's (it has forgotten those it pulled down itself): what it
+    // kept is let go all the same, so that nothing stays fixed, hidden or remembered for a house that is no more.
+    on('house.demolished', (event) => {
+      const serial = Number(event['serial']);
+      if (Number.isInteger(serial) && dataOf(serial) !== undefined) letEverythingGo(serial);
+    });
 
     // ---- the sign -------------------------------------------------------------
 
@@ -2583,7 +2637,7 @@ export default system(
         maxSecures: type?.secures ?? 0,
         custom: foundationOf(house.multi) !== undefined,
         decay:
-          data.condemned || lapsed(house.owner)
+          data.condemned || data.ownerGone !== undefined || lapsed(house.owner)
             ? 'condemned'
             : wear(houseSerial) === undefined
               ? 'automatic'
@@ -3116,22 +3170,157 @@ export default system(
       );
     }
 
-    async function demolish(by: Being, houseSerial: number): Promise<void> {
-      const found = houseOf(houseSerial);
-      if (!found || !isOwner(by, found.house)) return;
-      if (aos() && crateOf(houseSerial)) return;
+    /** Why a house may not be pulled down, by its owner or by staff: what is rented out or waits in it, an auction, a guildstone. */
+    function demolishProblem(houseSerial: number): { cliloc: number; text: string } | undefined {
       const vendors = use<{
         rentedIn(house: number): boolean;
         inventoriesIn(house: number): number;
       }>('player-vendors');
       const rented = vendors?.rentedIn(houseSerial) ?? false;
       const unclaimed = (vendors?.inventoriesIn(houseSerial) ?? 0) > 0;
-      if (rented && unclaimed) return by.tellCliloc(1062679); // You cannot do that that while you still have contract vendors or unclaimed contract vendor inventory in your house.
-      if (rented) return by.tellCliloc(1062680); // You cannot do that that while you still have contract vendors in your house.
-      if (unclaimed) return by.tellCliloc(1062681); // You cannot do that that while you still have unclaimed contract vendor inventory in your house.
-      if (auctionRunning(houseSerial)) return by.tellCliloc(1156453); // You cannot currently take this action because you have auction safes locked down in your home. You must remove them first.
+      if (rented && unclaimed)
+        return {
+          cliloc: 1062679, // You cannot do that that while you still have contract vendors or unclaimed contract vendor inventory in your house.
+          text: 'It has contract vendors rented out in it, and a contract vendor inventory unclaimed.',
+        };
+      if (rented)
+        return {
+          cliloc: 1062680, // You cannot do that that while you still have contract vendors in your house.
+          text: 'It has contract vendors rented out in it.',
+        };
+      if (unclaimed)
+        return {
+          cliloc: 1062681, // You cannot do that that while you still have unclaimed contract vendor inventory in your house.
+          text: 'It has a contract vendor inventory unclaimed.',
+        };
+      if (auctionRunning(houseSerial))
+        return {
+          cliloc: 1156453, // You cannot currently take this action because you have auction safes locked down in your home. You must remove them first.
+          text: 'It has an auction safe with an auction running, or a win unclaimed.',
+        };
       if (use<{ stoneIn?(house: number): boolean }>('guilds')?.stoneIn?.(houseSerial))
-        return by.tellCliloc(501389); // You cannot redeed a house with a guildstone inside.
+        return {
+          cliloc: 501389, // You cannot redeed a house with a guildstone inside.
+          text: 'It has a guildstone inside.',
+        };
+      return undefined;
+    }
+
+    /**
+     * Staff pulling a house down from outside the game (the panel, the API): the same checks as its owner's
+     * demolish but the hour's wait, and the same clean-up. Nothing is given back: no deed, no price. Its moving
+     * crate, if it has one, is left below its sign for anyone, as a fallen house's is.
+     */
+    function demolishForStaff(houseSerial: number): { ok: boolean; text: string } {
+      const found = houseOf(houseSerial);
+      if (!found) return { ok: false, text: 'There is no such house.' };
+      const problem = demolishProblem(houseSerial);
+      if (problem)
+        return { ok: false, text: `"${found.house.name}" cannot be demolished. ${problem.text}` };
+      const crate = crateOf(houseSerial) !== undefined;
+      takeKeys(shard.being(found.house.owner), found.data.keyValue);
+      pullDown(houseSerial);
+      return {
+        ok: true,
+        text: `"${found.house.name}" was demolished. What was locked down or secure in it is loose, its add-ons are deeds${crate ? ', and its moving crate is left below where its sign stood' : ''}.`,
+      };
+    }
+
+    // ---- a character deleted ------------------------------------------------------------
+
+    /**
+     * A character deleted (the game's character list, or staff) leaves its houses as the game does: each passes to
+     * another character of the same account, where one is left (before Age of Shadows with new locks, its keys in
+     * the new owner's bank); else, where it has co-owners, it stands condemned, decaying from then with nothing to
+     * refresh it, so that they may take their things away; else it is pulled down at once, as a demolished house
+     * is, but with nothing given back. Whatever lists of other houses the character was on, it is on no longer.
+     */
+    function characterGone(serial: number): void {
+      const account = engine.accountOfCharacter(serial);
+      const heir =
+        account === undefined
+          ? undefined
+          : engine
+              .charactersOf(account)
+              .filter((one) => one !== serial && engine.character(one) !== undefined)
+              .at(-1);
+      for (const house of engine.allHouses()) {
+        if (isBoatMulti(house.multi)) continue;
+        const found = houseOf(house.serial);
+        if (!found) continue;
+        const { data } = found;
+        const off = (list: number[]): number[] => list.filter((one) => one !== serial);
+        if (house.owner !== serial) {
+          if (
+            ![data.coOwners, data.friends, data.bans, data.access].some((l) => l.includes(serial))
+          )
+            continue;
+          save(house.serial, {
+            ...data,
+            coOwners: off(data.coOwners),
+            friends: off(data.friends),
+            bans: off(data.bans),
+            access: off(data.access),
+          });
+          dropStrongboxes(house.serial);
+          continue;
+        }
+        if (heir !== undefined) {
+          let kept: HouseData = {
+            ...data,
+            coOwners: off(data.coOwners),
+            friends: off(data.friends),
+          };
+          if (!aos() && !kept.public) {
+            const keyValue = 1 + Math.floor(Math.random() * 0xfffffffe);
+            kept = { ...kept, keyValue };
+            const online = shard.being(heir);
+            if (online?.isPlayer && !online.gone) giveKeys(online, house.serial, keyValue);
+            else {
+              const bank = engine.bankBoxOf(heir);
+              for (let i = 0; i < 2; i++) {
+                const before = new Set(bank?.contents().map((thing) => thing.serial) ?? []);
+                bank?.add('house key', 1);
+                const key = bank?.contents().find((thing) => !before.has(thing.serial));
+                key?.set('keyValue', keyValue);
+                key?.set('house', house.serial);
+              }
+            }
+          }
+          save(house.serial, kept);
+          engine.setHouse(house.serial, { owner: heir });
+          dropStrongboxes(house.serial);
+          markSign(house.serial);
+          shard.log(
+            `the house "${house.name}" passed to ${engine.character(heir)?.name ?? 'another character'} of its owner's account, its owner deleted`,
+          );
+          continue;
+        }
+        if (data.coOwners.some((one) => one !== serial)) {
+          save(house.serial, {
+            ...data,
+            friends: off(data.friends),
+            ownerGone: Date.now(),
+          });
+          markSign(house.serial);
+          shard.log(`the house "${house.name}" is condemned: its owner was deleted`);
+          continue;
+        }
+        shard.log(`the house "${house.name}" was pulled down: its owner was deleted`);
+        pullDown(house.serial);
+      }
+    }
+    on('character.deleted', (event) => {
+      const serial = Number(event['serial']);
+      if (Number.isInteger(serial)) characterGone(serial);
+    });
+
+    async function demolish(by: Being, houseSerial: number): Promise<void> {
+      const found = houseOf(houseSerial);
+      if (!found || !isOwner(by, found.house)) return;
+      if (aos() && crateOf(houseSerial)) return;
+      const problem = demolishProblem(houseSerial);
+      if (problem) return by.tellCliloc(problem.cliloc);
       // From Mondain's Legacy on a house cannot be pulled down in the first hour after it is built.
       if (ml() && !by.isStaff && Date.now() <= found.data.builtOn + HOUR_MS)
         return by.tellCliloc(1080178); // You must wait one hour between each house demolition.
@@ -4663,6 +4852,23 @@ export default system(
         if (who ? isBanned(who, found.house, data) : data.bans.includes(serial)) return 501356; // This person is already banned!
         save(house, { ...data, bans: [...data.bans, serial] });
         return undefined;
+      },
+      demolishForStaff,
+      ofHouse(thing: Thing): number | undefined {
+        const within = thingHouse(thing) ?? crateHouse(thing) ?? engine.houseOf(thing)?.serial;
+        if (within !== undefined) return within;
+        // Kept by a house's records though it stands outside it.
+        const key = String(thing.serial);
+        return engine.allHouses().find((house) => {
+          const data = dataOf(house.serial);
+          return (
+            data !== undefined &&
+            (key in data.lockdowns ||
+              key in data.secures ||
+              data.trash === thing.serial ||
+              Object.values(data.strongboxes).includes(thing.serial))
+          );
+        })?.serial;
       },
     } satisfies Houses);
   },

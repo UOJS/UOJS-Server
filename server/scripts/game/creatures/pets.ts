@@ -31,7 +31,9 @@ import { sayCliloc } from '../people/_people.ts';
  * vegetables, grain and hay), or any ordinary food where its kind does not
  * say. Those its master has made its friends may tell it to follow, stop and
  * stay, by the menu or by the same words. Let go, or gone wild, it leaves
- * what it carried on the ground. It is not given away to or by the young
+ * what it carried on the ground. A master's character deleted, whatever
+ * served them is let go so, what was stabled for them is gone with its pack
+ * (nobody is left to claim it), and the mount they rode goes with them. It is not given away to or by the young
  * unless both are, nor within two minutes of a fight.
  *
  * Decisions that are ours and not the pre-AOS rules', and why:
@@ -374,7 +376,7 @@ export interface Pets {
   /** The number a pet is kept under, which stays its own while it is ridden or stabled and brought back, as its serial does not. */
   idOf(pet: Being): number | undefined;
   /** A pet is its own again; what was summoned is gone. */
-  release(pet: Creature, why: 'released' | 'wild'): void;
+  release(pet: Creature, why: 'released' | 'wild' | 'master deleted'): void;
   order(
     pet: Creature,
     what: 'follow' | 'guard' | 'attack' | 'stay' | 'come' | 'stop',
@@ -438,6 +440,10 @@ export interface Pets {
   uncoop(id: number, at: Spot): Creature | undefined;
   /** A pet kept in a coop that is gone: it is gone with it. */
   forgetCooped(id: number): void;
+  /** Lets go a kept pet whose master's character was deleted: gone, and told as a `pet.released` (`master deleted`). */
+  letGoCooped(id: number): void;
+  /** Passes a kept pet to another master. */
+  passCooped(id: number, owner: number): void;
   /** Lets another system hear of a pet fed by its master: whether it bonded with that mouthful. */
   onFed(hook: (pet: Creature, master: Being, bondedNow: boolean) => void): void;
   /**
@@ -549,6 +555,7 @@ export default system(
     onLogout,
     onHurt,
     adjust,
+    on,
   }) => {
     const mine = settings({
       hands: {
@@ -949,6 +956,23 @@ export default system(
       delete rest[id];
       store.set('coops', rest);
     }
+    /** A kept pet whose master's character was deleted: gone, as one stabled for them is, and told as a release. */
+    function letGoCooped(id: number): void {
+      const kept = away('coops')[id];
+      if (!kept) return;
+      forgetCooped(id);
+      if (kept.pack !== undefined) shard.thing(kept.pack)?.remove();
+      engine.announce('pet.released', {
+        pet: { id, name: kept.name, kind: kept.kind, stabled: true },
+        master: null,
+        why: 'master deleted',
+      });
+    }
+    /** A kept pet passed to another master (a broker's stock, with the lease, to another character of the account). */
+    function passCooped(id: number, owner: number): void {
+      const kept = away('coops')[id];
+      if (kept) store.set('coops', { ...away('coops'), [id]: { ...kept, owner } });
+    }
 
     // ---- stabled of themselves, from Samurai Empire on --------------------------
 
@@ -1038,7 +1062,7 @@ export default system(
     }
 
     /** A pet is its own again: let go, or gone wild. It stays where it is and behaves as its kind does. What was summoned is gone. */
-    function release(pet: Creature, why: 'released' | 'wild'): void {
+    function release(pet: Creature, why: 'released' | 'wild' | 'master deleted'): void {
       const service = serviceOf(pet);
       if (!service) return;
       if (pet.summoned) return dismiss(pet);
@@ -2112,6 +2136,80 @@ export default system(
       for (const master of new Set(serving().map((pet) => pet.masterSerial)))
         if (master !== undefined && !shard.being(master)?.isPlayer) autoStable(master);
 
+    // ---- a master deleted -------------------------------------------------------
+
+    /** Whether a serial is of a player's character that is no more: none kept, and nobody in the world by it. */
+    const deletedCharacter = (serial: number): boolean =>
+      engine.character(serial) === undefined &&
+      shard.being(serial) === undefined &&
+      // One whose record could not be read as the shard started is left out, not deleted.
+      !engine.characterLeftOut(serial);
+
+    /**
+     * A master's character deleted: whatever served them in the world is let go, as releasing it would (a ghost is
+     * gone, what was summoned goes back, what a pet carried is left where it stands); what was stabled for them is
+     * gone with its pack, nobody being left to claim it; the mount they were riding is gone with them, as their
+     * other things are; and they are nobody's friend of a pet any more.
+     */
+    function masterGone(serial: number): void {
+      for (const pet of serving()) {
+        if (pet.masterSerial === serial) release(pet, 'master deleted');
+        else if (serviceOf(pet)?.summoner === serial) dismiss(pet);
+        else {
+          const service = serviceOf(pet);
+          if (service?.friends?.includes(serial))
+            service.friends = service.friends.filter((one) => one !== serial);
+        }
+      }
+      // What was stabled for them. (What a chicken coop or a broker keeps, the system that keeps it lets go: see letGoCooped.)
+      const stalls = away('stalls');
+      const left = { ...stalls };
+      for (const [id, kept] of Object.entries(stalls)) {
+        if (kept.owner !== serial) continue;
+        delete left[id];
+        if (kept.pack !== undefined) shard.thing(kept.pack)?.remove();
+        engine.announce('pet.released', {
+          pet: { id: Number(id), name: kept.name, kind: kept.kind, stabled: true },
+          master: null,
+          why: 'master deleted',
+        });
+      }
+      if (Object.keys(left).length !== Object.keys(stalls).length) store.set('stalls', left);
+      const mounts = ridden();
+      const still: Record<string, Ridden> = {};
+      let changed = false;
+      for (const [id, kept] of Object.entries(mounts)) {
+        if (kept.rider === serial) {
+          // The mount goes with its rider, as what they wore does.
+          if (kept.pack !== undefined) shard.thing(kept.pack)?.remove();
+          changed = true;
+          continue;
+        }
+        // Theirs, ridden by another (staff): it is nobody's when it is got down from.
+        if (kept.owner === serial) {
+          still[id] = { ...kept, owner: 0 };
+          changed = true;
+        } else still[id] = kept;
+      }
+      if (changed) store.set('ridden', still);
+    }
+    on('character.deleted', (event) => {
+      const serial = Number(event['serial']);
+      if (Number.isInteger(serial) && serial > 0) masterGone(serial);
+    });
+    // As the server starts: those whose master's character was deleted while this was not there to hear it.
+    {
+      const masters = new Set<number>();
+      for (const pet of serving())
+        if (!pet.summoned && pet.masterSerial !== undefined) masters.add(pet.masterSerial);
+      for (const kept of Object.values(away('stalls'))) if (kept.owner) masters.add(kept.owner);
+      for (const kept of Object.values(ridden())) {
+        if (kept.owner) masters.add(kept.owner);
+        if (kept.rider) masters.add(kept.rider);
+      }
+      for (const master of masters) if (deletedCharacter(master)) masterGone(master);
+    }
+
     provide('pets', {
       think,
       adopt,
@@ -2181,6 +2279,8 @@ export default system(
       coop,
       uncoop,
       forgetCooped,
+      letGoCooped,
+      passCooped,
       onFed: (hook) => void fedHooks.push(hook),
       onRestored: (hook) => void restoredHooks.push(hook),
     } satisfies Pets);

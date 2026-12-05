@@ -409,7 +409,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/backups': {
     area: 'backups',
     summary:
-      'The backups on disk, newest first, and their schedule. A backup kept for a reason (before a move to another era, before a restore) says why under `kept` and is never pruned. `restoreAtStart` is the restore asked for, and `restoredFrom` the backup this run started from.',
+      'The backups on disk, newest first, and their schedule. A backup kept for a reason (before a move to another era, before a restore) says why under `kept` and is never pruned. `restoreAtStart` is the restore asked for (with its `moment`, for a minute of the change journal), and `restoredFrom` the backup this run started from. `journal` is the change journal, or null where it is off: the `hours` it keeps, its size on disk in `bytes`, and its `reach`, the first and last minutes the world can be started from (`from`, `to`, how many `moments`), or null with no backup to carry forward.',
   },
   '/api/log': { area: 'logs', summary: 'The most recent entries of the server log.' },
   '/api/audit': {
@@ -537,8 +537,11 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/backups/restore': {
     area: 'backups',
     summary:
-      'Start the world from a backup the next time the server starts: the world as it is then is kept as a backup first. With null, the asking is taken back. Needs the "protected" scope; in the panel, for admins only.',
-    params: { backup: "the backup's file name, as /backups lists it, or null" },
+      'Start the world from a backup the next time the server starts: the world as it is then is kept as a backup first. With null, the asking is taken back. With `at` instead, the world starts as it was at that minute (the newest the change journal has at or before it): the backup made before it, carried forward by the journal; 409 where none can be. Needs the "protected" scope; in the panel, for admins only.',
+    params: {
+      backup: "the backup's file name, as /backups lists it, or null",
+      at: 'or: a time, such as 2026-12-04T15:42:00Z',
+    },
   },
   '/api/scripts/reload': {
     area: 'content',
@@ -1551,6 +1554,23 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       tithing: 'optional, from Age of Shadows on: 0 to 1000000',
     },
   },
+  '/api/characters/look-back': {
+    area: 'characters',
+    summary:
+      "What a character wore and carried, had in their bank and kept in their houses at a minute the change journal keeps (the newest at or before `at`): `moment`, the `character` as then (`name`, where they stood), `items` (worn and carried), `bank` (their bank box, or null) and `houses` (each they owned: `serial`, `name`, `map`, `x`, `y`, and `items`, what was locked down or secure in it and its trash barrel). Each thing has its `serial`, `itemId`, `name`, `hue`, `amount`, `worn` (and `layer`) or its `x` and `y` in its container, `data`, its `contents`, and `now`: where it is now in words, or null if it is no longer in the world. Read off the game's thread. 409 where no backup can be carried forward to that minute.",
+    params: { serial: 'the character serial', at: 'a time, such as 2026-12-04T15:42:00Z' },
+  },
+  '/api/characters/recreate': {
+    area: 'characters',
+    summary:
+      'Make anew, with new serials, things a character had at a minute the change journal keeps, with what was in them, in their pack or bank (event items.recreated); what was in a house comes no longer locked down or secure. Anything still in the world is refused (409): move it back instead, or there would be two; inside one recreated, it is left where it is. Needs the "protected" scope.',
+    params: {
+      serial: 'the character serial',
+      at: 'the time looked back at',
+      items: 'the serials to make anew, 1 to 100, as look-back lists them',
+      bank: 'optional: true for their bank box, rather than their pack',
+    },
+  },
   '/api/characters/skill': {
     area: 'characters',
     summary: 'Set one skill.',
@@ -1558,7 +1578,8 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/characters/delete': {
     area: 'characters',
-    summary: 'Delete a character and what they own. Needs the "protected" scope.',
+    summary:
+      'Delete a character with what they carry and wear. Their houses pass to another character of the account, or are condemned where they have co-owners, or are pulled down; their ships sink five minutes later; their pets are let go, and those stabled for them are gone; their vendors leave; a bazaar lease passes to another character of the account or ends. Needs the "protected" scope.',
     params: { serial: 'the character serial' },
   },
   '/api/spawners/create': {
@@ -1919,7 +1940,8 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/world/clear': {
     area: 'world',
-    summary: 'Remove creatures and loose items around a spot.',
+    summary:
+      "Remove creatures and loose items around a spot, leaving players, what serves a player, what stands in a house, and anything of a house or a player's.",
     params: { ...spot, range: '0 to 30 tiles' },
   },
   '/api/items/create': {
@@ -2069,7 +2091,8 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/houses/demolish': {
     area: 'world',
-    summary: 'Remove a house.',
+    summary:
+      "Pull a house down as its owner's demolish would (lockdowns left loose, add-ons as deeds, the moving crate below the sign), or sink a ship. 409, with why, while it has contract vendors, an auction or a guildstone.",
     params: { serial: 'the house serial' },
   },
   '/api/houses/owner': {

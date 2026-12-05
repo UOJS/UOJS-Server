@@ -283,7 +283,8 @@ export default system(
       hue: number,
     ): void {
       if (rider.dead) return;
-      if (!statuette.holder?.is(rider)) return rider.tellCliloc(1010095); // This must be on your person to use.
+      if (!statuette.holder?.is(rider) || rider.held?.serial === statuette.serial)
+        return rider.tellCliloc(1010095); // This must be on your person to use.
       const block = blocked.get(rider.serial);
       if (block && block.until > engine.now())
         return rider.tellCliloc(block.why === 'dazed' ? Says.dazed : Says.recovering);
@@ -304,6 +305,8 @@ export default system(
           rider.dead ||
           !statuette.exists ||
           !statuette.holder?.is(rider) ||
+          // Lifted onto the cursor meanwhile, it is in their hand and not on their person.
+          rider.held?.serial === statuette.serial ||
           mountOf(rider)
         )
           return;

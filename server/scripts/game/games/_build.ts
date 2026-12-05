@@ -22,12 +22,17 @@ import { inArea, type Area } from './_area.ts';
  *
  * Its windows are the game's own look: the build menu, which keeps a cursor out to build with again
  * and again while the purse holds out, and each structure's own window (double-clicked), to raise,
- * sell, undo or aim it. The block runs them; the game draws them.
+ * mend, sell, undo or aim it. The block runs them; the game draws them.
+ *
+ * Whose a structure is: without `shared`, anyone of the run may do anything with any of them (a
+ * party's purse). With it, each is its builder's: others of the run may open the window of a kind
+ * shared, raise it and mend it, but selling and undoing stay with its builder.
  *
  * Structures may take striking (`hits`): a wall battered by what hunts the party, at so many hits
  * a rank (raised, it gains the rank's more). Struck to nothing, it breaks: taken away, its tile let
  * go, and the game told (`broken`). `facing` finds the one before someone, for a game whose players
- * batter what they face.
+ * batter what they face. Mended from its window (`repair`): so many hits for so much, with a rest
+ * between one mending of it and the next.
  *
  * What it costs: nothing between doings. Building looks at one tile; `of`, `at` and `owns` are one
  * look-up each.
@@ -69,7 +74,7 @@ export interface Built<K extends BuildKind, A extends string = string, D = undef
 }
 
 /** Why money is spent or given back. */
-export type BuildSpent = 'build' | 'raise';
+export type BuildSpent = 'build' | 'raise' | 'mend';
 export type BuildBack = 'sell' | 'undo';
 
 /** The purse building is paid from: the party's, or each holder's own. */
@@ -98,8 +103,13 @@ export interface StructureView<K extends BuildKind, A extends string, D> {
   next: number | undefined;
   /** Seconds it may still be undone in: 0 for none. */
   undo: number;
+  /** Whether it is theirs: its builder (or anyone's, without `shared`). Only then may they sell or undo it. */
+  yours: boolean;
+  /** Hurt, and a kind that may be mended now (`repair`): what a mending gives and costs, and whether it is ready (not resting). */
+  mend?: { hits: number; cost: number; ready: boolean };
 }
-export type StructurePress<A extends string> = 'raise' | 'sell' | 'undo' | 'close' | { aim: A };
+export type StructurePress<A extends string> =
+  'raise' | 'mend' | 'sell' | 'undo' | 'close' | { aim: A };
 
 export interface BuildWords<K extends BuildKind> {
   /** Not a spot of the field: "That is not on the field." */
@@ -126,6 +136,12 @@ export interface BuildWords<K extends BuildKind> {
   late?: string;
   /** A structure of another run, or someone not on one: "That is not yours to change." */
   notYours?: string;
+  /** Not its builder, where that is theirs alone (`shared`): "Only the one who built it may do that." */
+  notBuilder?: string;
+  /** Nothing to mend, or a kind not mended: "It needs no mending." */
+  whole?: string;
+  /** Mended a moment ago: "It was mended a moment ago: 2 more seconds." */
+  resting?(seconds: number): string;
 }
 
 export interface BuildSpec<R, H, K extends BuildKind, A extends string = string, D = undefined> {
@@ -173,6 +189,20 @@ export interface BuildSpec<R, H, K extends BuildKind, A extends string = string,
   struck?(run: R, built: Built<K, A, D>, harm: number, by: Being | undefined): void;
   /** Struck to nothing: taken away already, its tile let go. */
   broken?(run: R, built: Built<K, A, D>, by: Being | undefined): void;
+  /**
+   * What one mending gives and costs, from its window: so many hits (no more than it lacks are
+   * mended), so much from the purse, and seconds before the same one may be mended again (none if
+   * not said). Nothing: it cannot be mended now. None of it without this.
+   */
+  repair?(run: R, built: Built<K, A, D>): { hits: number; cost: number; rest?: number } | undefined;
+  /** Mended and paid for, by someone: so many hits. */
+  mended?(run: R, built: Built<K, A, D>, holder: H, hits: number): void;
+  /**
+   * Whether others of the run, not only its builder, may open a kind's window, raise it and mend it
+   * (a door the whole village keeps). Given at all, each structure is its builder's otherwise, and
+   * selling and undoing are its builder's alone. Without it, anyone of the run may do anything.
+   */
+  shared?(run: R, kind: K): boolean;
   /** Sold or undone and the money given back: windows drawn again. */
   sold?(run: R, built: Built<K, A, D>, holder: H, back: number, why: BuildBack): void;
   /** The build menu: the game draws it, the block answers it. */
@@ -221,6 +251,10 @@ export interface Building<R, H, K extends BuildKind, A extends string = string, 
   strike(run: R, built: Built<K, A, D>, amount: number, by?: Being): number;
   /** Mends one that takes striking, up to its most: how much it was mended. */
   mend(run: R, built: Built<K, A, D>, amount: number): number;
+  /** Mends one as its window's Mend does (`repair`), paid by someone on the run: why not. */
+  mendFor(run: R, built: Built<K, A, D>, holder: H): string | undefined;
+  /** Whether one is someone's own: its builder's (or anyone's, without `shared`). */
+  yours(built: Built<K, A, D>, holder: H): boolean;
   /** The one standing on the tile before someone, the way they face (or the way said): nothing if none. */
   facing(
     run: R,
@@ -282,6 +316,8 @@ interface Mine<K extends BuildKind, A extends string, D> {
   thing?: Thing;
   creature?: Creature;
   data: D;
+  /** When it may be mended again, by the game's clock. */
+  mendAt?: number;
 }
 
 /** The way one faces as a step: north round by the east to north-west. */
@@ -331,6 +367,11 @@ export function building<
     undone: (back: number) => words.undone?.(back) ?? `Undone: ${back} back.`,
     late: words.late ?? 'It has stood too long to be undone.',
     notYours: words.notYours ?? 'That is not yours to change.',
+    notBuilder: words.notBuilder ?? 'Only the one who built it may do that.',
+    whole: words.whole ?? 'It needs no mending.',
+    resting: (seconds: number) =>
+      words.resting?.(seconds) ??
+      `It was mended a moment ago: ${seconds} more second${seconds === 1 ? '' : 's'}.`,
   };
 
   const ofRun = new Map<R, Held<K, A, D>>();
@@ -553,6 +594,27 @@ export function building<
   const nextCost = (run: R, built: Built<K, A, D>): number | undefined =>
     built.rank < ranksOf(built.kind) ? costOf(run, built.kind, built.rank + 1) : undefined;
 
+  /** Whether one is someone's own: its builder's, or anyone's without `shared`. */
+  const yours = (built: Built<K, A, D>, holder: H): boolean =>
+    !spec.shared || built.by === undefined || built.by === holder.serial;
+
+  /** What mending one now gives and costs, and its rest after: nothing if whole, or not mended. */
+  function mending(
+    run: R,
+    built: Mine<K, A, D>,
+  ): { hits: number; cost: number; ready: boolean; rest: number } | undefined {
+    if (!spec.repair || built.hits === undefined || built.hitsMax === undefined) return undefined;
+    if (built.hits >= built.hitsMax) return undefined;
+    const one = spec.repair(run, built);
+    if (!one || one.hits <= 0) return undefined;
+    return {
+      hits: Math.min(Math.round(one.hits), built.hitsMax - built.hits),
+      cost: Math.max(0, Math.round(one.cost)),
+      ready: engine.now() >= (built.mendAt ?? -Infinity),
+      rest: Math.max(0, one.rest ?? 0),
+    };
+  }
+
   function use(target: Thing | Being | number, by: Being): void {
     const serial = typeof target === 'number' ? target : target.serial;
     const found = bySerial.get(serial);
@@ -561,22 +623,27 @@ export function building<
     const { run, built } = found;
     const draw = spec.window?.draw;
     if (!draw) return;
-    live<null, StructurePress<A>>(by, {
+    if (!yours(built, on.holder) && !(spec.shared?.(run, built.kind) ?? false))
+      return by.tell(say.notBuilder);
+    const window = live<null, StructurePress<A>>(by, {
       state: null,
-      draw: () =>
-        !standing(run, built) || on.holder.left
-          ? undefined
-          : draw(
-              {
-                built,
-                have: have(run, on.holder),
-                sellsFor: sellsFor(run, built),
-                next: nextCost(run, built),
-                undo: undoable(built),
-              },
-              run,
-              on.holder,
-            ),
+      draw: () => {
+        if (!standing(run, built) || on.holder.left) return undefined;
+        const can = mending(run, built);
+        return draw(
+          {
+            built,
+            have: have(run, on.holder),
+            sellsFor: sellsFor(run, built),
+            next: nextCost(run, built),
+            undo: undoable(built),
+            yours: yours(built, on.holder),
+            ...(can ? { mend: { hits: can.hits, cost: can.cost, ready: can.ready } } : {}),
+          },
+          run,
+          on.holder,
+        );
+      },
       answer: ({ pressed }) => {
         if (!standing(run, built)) return undefined;
         if (typeof pressed === 'object') {
@@ -586,6 +653,21 @@ export function building<
         if (pressed === 'raise') {
           const why = raise(run, built, on.holder);
           if (why) by.tell(why);
+          return null;
+        }
+        if (pressed === 'mend') {
+          const why = mendFor(run, built, on.holder);
+          if (why) by.tell(why);
+          // Drawn again as its rest is over, Mend ready again.
+          const rest = (built.mendAt ?? 0) - engine.now();
+          if (!why && rest > 0)
+            engine.later(rest, () => {
+              if (window.open && standing(run, built)) window.show();
+            });
+          return null;
+        }
+        if ((pressed === 'sell' || pressed === 'undo') && !yours(built, on.holder)) {
+          by.tell(say.notBuilder);
           return null;
         }
         if (pressed === 'sell') {
@@ -682,6 +764,22 @@ export function building<
     takeAway(run, built);
     if (spec.broken) call(run, 'broken', () => spec.broken!(run, built, by));
     return harm;
+  }
+
+  function mendFor(run: R, one: Built<K, A, D>, holder: H): string | undefined {
+    const built = one as Mine<K, A, D>;
+    if (!standing(run, built)) return say.off;
+    const now = engine.now();
+    if (now < (built.mendAt ?? -Infinity)) return say.resting(Math.ceil(built.mendAt! - now));
+    const can = mending(run, built);
+    if (!can) return say.whole;
+    const purse = have(run, holder);
+    if (purse < can.cost) return say.short(can.cost, purse);
+    spend(run, holder, can.cost, 'mend');
+    const hits = mend(run, built, can.hits);
+    if (can.rest > 0) built.mendAt = now + can.rest;
+    if (spec.mended) call(run, 'mended', () => spec.mended!(run, built, holder, hits));
+    return undefined;
   }
 
   function mend(run: R, one: Built<K, A, D>, amount: number): number {
@@ -824,6 +922,8 @@ export function building<
     aim,
     strike,
     mend,
+    mendFor,
+    yours,
     facing,
     credit(one, count = 1) {
       (one as Mine<K, A, D>).kills += Math.max(0, count);

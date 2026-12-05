@@ -243,12 +243,22 @@ export const SETTINGS: readonly SettingSpec[] = [
   {
     key: 'backupsToKeep',
     label: 'Backups to keep',
-    help: 'Older ones are deleted when a new one is made.',
+    help: 'Older ones are deleted when a new one is made; within the time changes are kept for, one in each six hours is kept too.',
     section: 'Saving',
     type: 'number',
     min: 1,
     max: 1000,
     applies: 'now',
+  },
+  {
+    key: 'journalHours',
+    label: 'Keep changes for (hours)',
+    help: 'How far back the world can be started from any minute, and staff can look back at what a character had. 0 turns this off.',
+    section: 'Saving',
+    type: 'number',
+    min: 0,
+    max: 720,
+    applies: 'restart',
   },
 
   {

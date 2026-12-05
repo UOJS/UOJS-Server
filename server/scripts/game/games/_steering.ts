@@ -12,7 +12,8 @@ import { apart, wayTowards } from './_area.ts';
  *   a while, it looks for a way round and walks some of it; with no way near enough, it is put
  *   back near the party (`relocate`), or the game does its own (a boss stepping through). Left far
  *   behind, it is brought nearer. Where the game says what may be broken (`breaks`: a wall the party
- *   built), one shut out from its quarry batters what stands before it instead, until it falls.
+ *   built), one shut out from its quarry batters what stands before it instead, until it falls; or,
+ *   with nothing before it, walks to where the game says it may break in (a door) and batters that.
  * - `flee`: away from the nearest, until its time to get away comes (`_foes` escapes).
  * - `route`: along a way the game lays (a flow of directions to a goal, or tiles in order), with
  *   an end the game says (a keep's gate breached). Held by someone in its way, it pushes past in a
@@ -143,14 +144,18 @@ export interface SteeringSpec<R, F, M> {
    * What a chaser may break: where the tile straight before it, on its way to its quarry, holds
    * something the game says it may strike (`at`), and there is no way round, it faces that and
    * strikes it (`strike`) every so many seconds (`every`: 1 if not said) until it is gone, looking
-   * again for a way round after so many strikes (`recheck`: 4 if not said). Shut in with nothing
-   * to strike, it is put back near the party (or the game's `unstick`) as any other.
+   * again for a way round after so many strikes (`recheck`: 4 if not said). Shut out with nothing
+   * to strike before it, it asks `wayIn`: where it may break in to its quarry (a door of the hut
+   * they shut themselves in). It walks to beside that spot and batters it there the same way, for
+   * as long as `wayIn` still names it and there is no way to its quarry. With no `wayIn`, or none
+   * given, it is put back near the party (or the game's `unstick`) as any other.
    */
   breaks?: {
     at(run: R, mover: Mover<R, F, M>, spot: { x: number; y: number }): boolean;
     strike(run: R, mover: Mover<R, F, M>, spot: { x: number; y: number }): void;
     every?(run: R, mover: Mover<R, F, M>): number;
     recheck?: number;
+    wayIn?(run: R, mover: Mover<R, F, M>, quarry: Being): { x: number; y: number } | undefined;
   };
   /** A spot so far from someone where one may stand: on the field within its edge if not said. */
   spot?(run: R, near: { x: number; y: number }, least: number, most: number): Spot;
@@ -206,8 +211,13 @@ interface Moving<R, F, M> extends Mover<R, F, M> {
   path: number[] | undefined;
   /** Since when someone has held it where it stands, on a route. */
   heldSince: number | undefined;
-  /** What it is battering, shut out from its quarry, and how many strikes since it last looked for a way. */
-  breaking?: { x: number; y: number; strikes: number } | undefined;
+  /**
+   * What it is battering, shut out from its quarry, and how many strikes since it last looked for a
+   * way; `in` for the way in the game gave (`wayIn`).
+   */
+  breaking?: { x: number; y: number; strikes: number; in?: boolean } | undefined;
+  /** Where it walks to break in (`wayIn`), shut out from its quarry. */
+  goingIn?: { x: number; y: number } | undefined;
   /** For tiles in order: the next to reach. */
   leg: number | undefined;
 }
@@ -403,6 +413,8 @@ export function steering<
     const moving = m as Moving<R, F, M>;
     moving.progress = undefined;
     moving.path = undefined;
+    moving.breaking = undefined;
+    moving.goingIn = undefined;
     g.tools.use<{ wake(self: Creature): void }>('creatures')?.wake(m.creature);
   }
 
@@ -460,26 +472,107 @@ export function steering<
     return spec.breaks!.every?.(run, m) ?? 1;
   }
 
+  /** The way in the game gives to a quarry, if it is still this spot. */
+  const stillWayIn = (
+    run: R,
+    m: Moving<R, F, M>,
+    target: Being,
+    spot: { x: number; y: number },
+  ) => {
+    const into = spec.breaks?.wayIn?.(run, m, target);
+    return into !== undefined && into.x === spot.x && into.y === spot.y;
+  };
+
+  /**
+   * On its way to break in where the game said: beside it, it batters it; on its way, a step of
+   * the way there. Nothing if it is let go of: the way in gone, or no way to it.
+   */
+  function goIn(
+    run: R,
+    m: Moving<R, F, M>,
+    target: Being,
+    step: number,
+    running: boolean,
+  ): number | undefined {
+    const self = m.creature;
+    const spot = m.goingIn!;
+    if (!spec.breaks?.at(run, m, spot) || !stillWayIn(run, m, target, spot)) {
+      m.goingIn = undefined;
+      m.path = undefined;
+      return undefined;
+    }
+    if (apart(self, spot) <= 1) {
+      m.goingIn = undefined;
+      m.breaking = { ...spot, strikes: 1, in: true };
+      return batter(run, m, m.breaking);
+    }
+    if (m.path && m.path.length > 0 && self.step(m.path.shift()!, running)) return step;
+    if (!mayLook(run, m)) {
+      stepTowards(self, spot, step);
+      return step;
+    }
+    const way = self.pathTo(spot);
+    if (way === undefined) {
+      // No way to it either: shut in, as any other.
+      m.goingIn = undefined;
+      m.path = undefined;
+      if (!(spec.unstick?.(run, m, target) ?? false)) relocate(run, m);
+      return step;
+    }
+    m.path = way.slice(0, wayLength);
+    if (m.path.length > 0 && self.step(m.path.shift()!, running)) return step;
+    stepTowards(self, spot, step);
+    return step;
+  }
+
+  /** Shut out with nothing before it to break: the way in the game gives, walked to. */
+  function wayIn(
+    run: R,
+    m: Moving<R, F, M>,
+    target: Being,
+    step: number,
+    running: boolean,
+  ): number | undefined {
+    const into = spec.breaks?.wayIn?.(run, m, target);
+    if (!into || !spec.breaks!.at(run, m, into)) return undefined;
+    m.goingIn = { x: into.x, y: into.y };
+    m.path = undefined;
+    m.progress = undefined;
+    return goIn(run, m, target, step, running);
+  }
+
   function chase(run: R, m: Moving<R, F, M>, target: Being, step: number, now: number): number {
     const self = m.creature;
+    const running = step < runBelow;
     // Battering what shuts it out: again while it stands, until it is time to look for a way again.
     if (m.breaking) {
       const at = m.breaking;
       if (
         spec.breaks?.at(run, m, at) &&
         apart(self, at) <= 1 &&
-        at.strikes < (spec.breaks.recheck ?? 4)
+        (!at.in || stillWayIn(run, m, target, at))
       ) {
-        at.strikes++;
-        return batter(run, m, at);
+        if (at.strikes < (spec.breaks.recheck ?? 4)) {
+          at.strikes++;
+          return batter(run, m, at);
+        }
+        // Breaking in: it looks again for a way to its quarry, and with none batters on.
+        if (at.in && (!mayLook(run, m) || self.pathTo(target) === undefined)) {
+          at.strikes = 1;
+          return batter(run, m, at);
+        }
       }
       m.breaking = undefined;
+    }
+    // On its way to break in.
+    if (m.goingIn) {
+      const wait = goIn(run, m, target, step, running);
+      if (wait !== undefined) return wait;
     }
     const near = apart(self, target);
     const was = m.progress;
     if (!was || near <= was.apart - 2 || apart(self, was) > 3)
       m.progress = { x: self.x, y: self.y, apart: near, since: now };
-    const running = step < runBelow;
     // On its way round something: the next step of it, or, blocked, back to coming straight on.
     if (m.path && m.path.length > 0) {
       if (self.step(m.path.shift()!, running)) return step;
@@ -500,6 +593,8 @@ export function steering<
           m.breaking = { ...before, strikes: 1 };
           return batter(run, m, m.breaking);
         }
+        const going = wayIn(run, m, target, step, running);
+        if (going !== undefined) return going;
         if (!(spec.unstick?.(run, m, target) ?? false)) relocate(run, m);
         m.progress = undefined;
         m.path = undefined;
@@ -640,6 +735,8 @@ export function steering<
     if (near <= reach) {
       m.progress = undefined;
       m.path = undefined;
+      m.breaking = undefined;
+      m.goingIn = undefined;
       const towards = directionTowards(target.x - self.x, target.y - self.y);
       if (self.facing !== towards) self.face(towards);
       return spec.reached?.(run, m, target, now) ?? 0.25;

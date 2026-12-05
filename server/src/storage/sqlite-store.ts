@@ -1,14 +1,21 @@
-import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { copyBackup, keptName, pendingRestore } from './backups.ts';
+import { TABLE_KEYS, type Journal, type JournalRow } from './journal.ts';
 import { securityOf, type AccountRecord } from '../accounts/account-store.ts';
 import type { CorpseRecord } from '../../scripts/game/engines/corpses.ts';
 import type { HouseRecord } from '../world/houses.ts';
 import { heldReturnPlace } from '../world/inventory.ts';
-import { Layer, type ItemData, type ItemPlace, type ItemRecord } from '../world/item.ts';
+import {
+  Layer,
+  TRANSIENT_MOBILE_BASE,
+  type ItemData,
+  type ItemPlace,
+  type ItemRecord,
+} from '../world/item.ts';
 import type { CharacterRecord } from '../world/mobile.ts';
 import type { SavedCreature } from '../world/creature-save.ts';
 import type { SpawnerRecord } from '../../scripts/game/engines/npcs.ts';
@@ -162,6 +169,15 @@ const MIGRATIONS: readonly Migration[] = [
   ALTER TABLE items ADD COLUMN ground_since INTEGER;   -- on the game's clock, in milliseconds: when it was put where it lies; null off the ground
 `,
   },
+  {
+    about: 'the change journal',
+    sql: `
+  CREATE TABLE journal_pending (
+    tbl TEXT NOT NULL, key TEXT NOT NULL,   -- a row written since the journal's last batch: its table, and its key as JSON
+    PRIMARY KEY (tbl, key)
+  ) STRICT, WITHOUT ROWID;
+`,
+  },
 ];
 
 /** The version a world database is brought to when opened. */
@@ -169,6 +185,8 @@ export const SCHEMA_VERSION = MIGRATIONS.length;
 /** The version from which creatures are saved. */
 const CREATURES_STEP = MIGRATIONS.findIndex((step) => step.about === 'creatures') + 1;
 const FLAG_FIXED = 1;
+/** Within the journal's reach, older backups are thinned to one in each so long. */
+const THINNED_MS = 6 * 60 * 60_000;
 /** How long the game's clock may run before it is written by itself, with nothing else to save. */
 const CLOCK_WRITE_MS = 10_000;
 
@@ -213,12 +231,30 @@ export interface FlushStats {
   rows: number;
   lastMs: number;
   maxMs: number;
+  /** What could not be saved and is tried again at every save (SqliteStore.unsaved). */
+  unsaved?: ReadonlyMap<string, { message: string; since: string }>;
 }
 
 export class SqliteStore {
-  readonly stats: FlushStats = { flushes: 0, rows: 0, lastMs: 0, maxMs: 0 };
-  /** What the last flush could not write, a line for each record passed over; empty when all of it was written. */
-  problems: string[] = [];
+  /**
+   * What could not be written, by what it is, with why and since when. Each is kept marked as
+   * changed, so every flush tries it again, and leaves this list once it is written (or is gone).
+   */
+  readonly unsaved = new Map<string, { message: string; since: string }>();
+  readonly stats: FlushStats = { flushes: 0, rows: 0, lastMs: 0, maxMs: 0, unsaved: this.unsaved };
+  /** What the last flush could not write that the one before it could, or could for another reason: to say once. */
+  newlyUnsaved: { what: string; message: string }[] = [];
+  /** The same, a line for each. */
+  get problems(): string[] {
+    return this.newlyUnsaved.map(({ what, message }) => `${what} could not be saved: ${message}`);
+  }
+  /**
+   * What could not be read when the world was loaded (a row damaged outside the server): left out of
+   * the world, its row kept as it was, and listed with what is unsaved until it is written anew.
+   */
+  private readonly unreadable = new Map<string, { message: string; since: string }>();
+  /** Of the flush under way: what failed, and how to mark each as changed again once the rest is cleared. */
+  private failed = new Map<string, { message: string; again: () => void }>();
   /**
    * What the last `load` found with nothing to belong to and cleared away: things in a container
    * that is not there (with all inside them), and corpses' records whose corpse is gone.
@@ -243,6 +279,9 @@ export class SqliteStore {
   private readonly putMeta: StatementSync;
   private readonly putScriptData: StatementSync;
   private readonly dropScriptData: StatementSync;
+  private readonly notePending: StatementSync;
+  /** The change journal, once the server has started it: each flush notes what it wrote for it. */
+  private journal: Journal | undefined;
 
   private readonly db: DatabaseSync;
   readonly path: string;
@@ -336,6 +375,12 @@ export class SqliteStore {
       'INSERT INTO script_data (system, key, value) VALUES (?, ?, ?) ON CONFLICT(system, key) DO UPDATE SET value = excluded.value',
     );
     this.dropScriptData = db.prepare('DELETE FROM script_data WHERE system = ? AND key = ?');
+    this.notePending = db.prepare('INSERT OR IGNORE INTO journal_pending (tbl, key) VALUES (?, ?)');
+  }
+
+  /** Notes a row written, for the journal's next batch (in the flush's own transaction). */
+  private noted(table: string, ...key: (string | number)[]): void {
+    if (this.journal) this.notePending.run(table, JSON.stringify(key));
   }
 
   static open(path: string): SqliteStore {
@@ -383,6 +428,15 @@ export class SqliteStore {
       ).map((r) => [r.key, r.value]),
     );
 
+    const since = new Date().toISOString();
+    const unreadable = (what: string, error: unknown): void => {
+      this.unreadable.set(what, {
+        message: `could not be read when the shard started, so it is left out of the world and its row kept as it was: ${error instanceof Error ? error.message : String(error)}`,
+        since,
+      });
+    };
+    // Whose belongings, and which containers' contents, are set aside with them rather than swept.
+    const keepFor = new Set<number>();
     for (const row of this.db.prepare('SELECT * FROM characters').all() as Record<
       string,
       unknown
@@ -397,8 +451,17 @@ export class SqliteStore {
         direction: number;
         data: string;
       };
+      let read: object;
+      try {
+        read = JSON.parse(data) as object;
+      } catch (error) {
+        unreadable(`character ${serial} (${name})`, error);
+        keepFor.add(serial);
+        world.charactersLeftOut.add(serial);
+        continue;
+      }
       world.addCharacter({
-        ...(JSON.parse(data) as object),
+        ...read,
         serial,
         name,
         map,
@@ -433,6 +496,14 @@ export class SqliteStore {
           y: row.y,
         };
       else place = { kind: 'equipped', parent: row.parent ?? 0, layer: row.extra };
+      let data: ItemData | undefined;
+      try {
+        data = row.data ? (JSON.parse(row.data, once) as ItemData) : undefined;
+      } catch (error) {
+        unreadable(`item ${row.serial}`, error);
+        keepFor.add(row.serial);
+        continue;
+      }
       world.items.add({
         serial: row.serial,
         itemId: row.item_id,
@@ -440,7 +511,7 @@ export class SqliteStore {
         amount: row.amount,
         place,
         ...(row.flags & FLAG_FIXED ? { fixed: true } : {}),
-        ...(row.data ? { data: JSON.parse(row.data, once) as ItemData } : {}),
+        ...(data ? { data } : {}),
       });
       // When it was put where it lies, by the game's clock: decay counts on from it (world/decay.ts).
       if (row.kind === KIND_WORLD && row.ground_since !== null)
@@ -451,6 +522,16 @@ export class SqliteStore {
       string,
       number | string
     >[]) {
+      let spec: SpawnerSpec | undefined;
+      try {
+        spec =
+          typeof row['spec'] === 'string' ? (JSON.parse(row['spec']) as SpawnerSpec) : undefined;
+      } catch (error) {
+        unreadable(`spawner ${Number(row['id'])}`, error);
+        // Its number is not given to another, as one kept by a system may name it.
+        world.nextSpawnerId = Math.max(world.nextSpawnerId, Number(row['id']) + 1);
+        continue;
+      }
       world.restoreSpawner({
         id: Number(row['id']),
         kind: String(row['kind']),
@@ -461,9 +542,7 @@ export class SqliteStore {
         z: Number(row['z']),
         range: Number(row['range']),
         respawnSeconds: Number(row['respawn_seconds']),
-        ...(typeof row['spec'] === 'string'
-          ? { spec: JSON.parse(row['spec']) as SpawnerSpec }
-          : {}),
+        ...(spec ? { spec } : {}),
       } satisfies SpawnerRecord);
     }
 
@@ -471,6 +550,13 @@ export class SqliteStore {
       string,
       number | string
     >[]) {
+      let fittings: number[];
+      try {
+        fittings = JSON.parse(String(row['fittings'])) as number[];
+      } catch (error) {
+        unreadable(`house ${Number(row['serial'])}`, error);
+        continue;
+      }
       world.restoreHouse({
         serial: Number(row['serial']),
         multiId: Number(row['multi_id']),
@@ -480,7 +566,7 @@ export class SqliteStore {
         x: Number(row['x']),
         y: Number(row['y']),
         z: Number(row['z']),
-        fittings: JSON.parse(String(row['fittings'])) as number[],
+        fittings,
       } satisfies HouseRecord);
     }
 
@@ -488,7 +574,13 @@ export class SqliteStore {
     for (const row of this.db.prepare('SELECT data FROM corpses').all() as {
       data: string;
     }[]) {
-      const corpse = JSON.parse(row.data) as CorpseRecord;
+      let corpse: CorpseRecord;
+      try {
+        corpse = JSON.parse(row.data) as CorpseRecord;
+      } catch (error) {
+        unreadable(`a corpse's record (${row.data.slice(0, 40)})`, error);
+        continue;
+      }
       // A corpse whose item is gone (a save cut short between the two) is not brought back, and its record is dropped.
       if (world.items.get(corpse.serial)) world.restoreCorpse(corpse);
       else lostCorpses.push(corpse.serial);
@@ -499,15 +591,31 @@ export class SqliteStore {
       key: string;
       value: string;
     }[]) {
+      let value: unknown;
+      try {
+        value = JSON.parse(row.value);
+      } catch (error) {
+        unreadable(`what the ${row.system} system keeps as ${row.key}`, error);
+        continue;
+      }
       let kept = world.scriptData.get(row.system);
       if (!kept) world.scriptData.set(row.system, (kept = new Map()));
-      kept.set(row.key, JSON.parse(row.value));
+      kept.set(row.key, value);
     }
 
     // Creatures wait for their kinds, which the scripts give: they are put back in the world as those load.
-    world.savedCreatures = (
-      this.db.prepare('SELECT data FROM creatures').all() as { data: string }[]
-    ).map((row) => JSON.parse(row.data) as SavedCreature);
+    world.savedCreatures = [];
+    for (const row of this.db.prepare('SELECT serial, data FROM creatures').all() as {
+      serial: number;
+      data: string;
+    }[]) {
+      try {
+        world.savedCreatures.push(JSON.parse(row.data) as SavedCreature);
+      } catch (error) {
+        unreadable(`creature ${row.serial}`, error);
+        keepFor.add(row.serial);
+      }
+    }
     world.savedClockMs = meta.get('game_clock_ms') ?? 0;
     world.savedNextCreatureSerial = meta.get('next_creature_serial') ?? 0;
     // A world that kept no creatures until now: serials kept from before now were handed out again at every start.
@@ -518,12 +626,22 @@ export class SqliteStore {
 
     world.nextMobileSerial = Math.max(world.nextMobileSerial, meta.get('next_mobile_serial') ?? 1);
     world.items.nextSerial = Math.max(world.items.nextSerial, meta.get('next_item_serial') ?? 0);
+    world.nextSpawnerId = Math.max(world.nextSpawnerId, meta.get('next_spawner_id') ?? 1);
     world.changes.clear();
 
+    // What an unreadable character or creature wore, and what was in an unreadable container, is set
+    // aside with it: out of the world, its rows as they were.
+    for (const serial of keepFor)
+      for (const item of world.items.childrenOf(serial)) world.items.setAside(item);
     // A thing in a container that is not in the world lies nowhere: nobody can reach it, and it would be read
-    // again at every start. It goes, with what is inside it.
+    // again at every start. It goes, with what is inside it. So does what is worn by a character that is
+    // no longer there (a creature's gear is the scripts' to sort, as its kind loads).
     const lost = [...world.items.all()].filter(
-      (item) => item.place.kind === 'container' && world.items.get(item.place.parent) === undefined,
+      (item) =>
+        (item.place.kind === 'container' && world.items.get(item.place.parent) === undefined) ||
+        (item.place.kind === 'equipped' &&
+          item.place.parent < TRANSIENT_MOBILE_BASE &&
+          !world.characters.has(item.place.parent)),
     );
     this.swept = { items: 0, corpses: lostCorpses.length };
     for (const item of lost) {
@@ -532,8 +650,19 @@ export class SqliteStore {
       world.items.delete(item);
       this.swept.items += before - world.items.size;
     }
+    for (const [what, entry] of this.unreadable) this.unsaved.set(what, entry);
     for (const serial of lostCorpses) this.dropCorpse.run(serial);
 
+    // An account is not left out as other rows are: one made again in its place would lose its characters.
+    const parsed = <T>(row: Record<string, string | number>, column: string): T => {
+      try {
+        return JSON.parse(String(row[column])) as T;
+      } catch (error) {
+        throw new Error(
+          `the account ${String(row['username'])} in the world database could not be read (its ${column}: ${error instanceof Error ? error.message : String(error)}). The shard does not start without it: restore a backup, or put the row right.`,
+        );
+      }
+    };
     return (
       this.db.prepare('SELECT * FROM accounts').all() as Record<string, string | number>[]
     ).map((row) => ({
@@ -542,12 +671,11 @@ export class SqliteStore {
       hash: String(row['hash']),
       banned: row['banned'] === 1,
       created: String(row['created']),
-      characters: JSON.parse(String(row['characters'])) as (number | null)[],
+      characters: parsed<(number | null)[]>(row, 'characters'),
       ...(typeof row['security'] === 'string'
-        ? (JSON.parse(row['security']) as Pick<
-            AccountRecord,
-            'comments' | 'tags' | 'loginAddresses' | 'addressRestrictions'
-          >)
+        ? parsed<
+            Pick<AccountRecord, 'comments' | 'tags' | 'loginAddresses' | 'addressRestrictions'>
+          >(row, 'security')
         : {}),
       ...(Number(row['gold'] ?? 0) > 0 ? { gold: Number(row['gold']) } : {}),
       ...(row['kind'] === 'endless' ? { kind: 'endless' as const } : {}),
@@ -592,7 +720,8 @@ export class SqliteStore {
     if (changes.size > 0)
       for (const item of world.items.held()) if (!item.transient) changes.item(item);
     const rows = changes.size;
-    this.problems = [];
+    this.newlyUnsaved = [];
+    this.failed = new Map();
     // The game's clock is written with what changed, and at least every little while by itself.
     const clock = world.gameClockMs?.();
     const clockDue = clock !== undefined && clock - this.clockWritten >= CLOCK_WRITE_MS;
@@ -608,15 +737,19 @@ export class SqliteStore {
         // Only an item still in the world is written: one changed and then deleted is not put back.
         if (world.items.get(item.serial) !== item) continue;
         try {
+          this.noted('items', item.serial);
           this.writeItem(world, item);
         } catch (error) {
-          this.passedOver(`item ${item.serial}`, error);
+          this.passedOver(`item ${item.serial}`, error, () => changes.item(item));
         }
       }
       for (const serial of changes.deletedItems) {
         // One that is in the world and saved (it left a place that is not saved, or was made again) keeps its row.
         const live = world.items.get(serial);
-        if (!live || live.transient) this.dropItem.run(serial);
+        if (!live || live.transient) {
+          this.noted('items', serial);
+          this.dropItem.run(serial);
+        }
       }
       for (const serial of changes.characters) {
         // A player who is online has their live position on the mobile, not yet on the record.
@@ -624,21 +757,26 @@ export class SqliteStore {
         const character = world.characters.get(serial);
         if (!character) continue;
         try {
+          this.noted('characters', serial);
           this.writeCharacter(character);
         } catch (error) {
-          this.passedOver(`character ${serial}`, error);
+          this.passedOver(`character ${serial}`, error, () => changes.character(serial));
         }
       }
-      for (const serial of changes.deletedCharacters) this.dropCharacter.run(serial);
+      for (const serial of changes.deletedCharacters) {
+        this.noted('characters', serial);
+        this.dropCharacter.run(serial);
+      }
       for (const serial of changes.creatures) {
         let text: string | undefined;
         try {
           const creature = world.creatureKeeper?.record(serial);
           if (creature) text = JSON.stringify(creature);
         } catch (error) {
-          this.passedOver(`creature ${serial}`, error);
+          this.passedOver(`creature ${serial}`, error, () => changes.creature(serial));
           continue;
         }
+        this.noted('creatures', serial);
         // One no longer in the world, or no longer one to keep, goes from the save.
         if (text === undefined) {
           this.dropCreature.run(serial);
@@ -648,28 +786,40 @@ export class SqliteStore {
           this.putCreature.run(serial, text);
           world.creatureKeeper?.written(serial, text);
         } catch (error) {
-          this.passedOver(`creature ${serial}`, error);
+          this.passedOver(`creature ${serial}`, error, () => changes.creature(serial));
         }
       }
-      for (const serial of changes.deletedCreatures) this.dropCreature.run(serial);
-      for (const account of changes.accounts) {
-        this.putAccount.run(
-          account.username.toLowerCase(),
-          account.username,
-          account.salt,
-          account.hash,
-          account.banned ? 1 : 0,
-          account.created,
-          JSON.stringify(account.characters),
-          securityOf(account),
-          account.gold ?? 0,
-          account.kind ?? null,
-          account.lastSeen ?? null,
-        );
+      for (const serial of changes.deletedCreatures) {
+        this.noted('creatures', serial);
+        this.dropCreature.run(serial);
       }
-      for (const key of changes.deletedAccounts) this.dropAccount.run(key);
+      for (const account of changes.accounts) {
+        try {
+          this.noted('accounts', account.username.toLowerCase());
+          this.putAccount.run(
+            account.username.toLowerCase(),
+            account.username,
+            account.salt,
+            account.hash,
+            account.banned ? 1 : 0,
+            account.created,
+            JSON.stringify(account.characters),
+            securityOf(account),
+            account.gold ?? 0,
+            account.kind ?? null,
+            account.lastSeen ?? null,
+          );
+        } catch (error) {
+          this.passedOver(`account ${account.username}`, error, () => changes.account(account));
+        }
+      }
+      for (const key of changes.deletedAccounts) {
+        this.noted('accounts', key);
+        this.dropAccount.run(key);
+      }
       for (const s of changes.spawners) {
         try {
+          this.noted('spawners', s.id);
           this.putSpawner.run(
             s.id,
             s.kind,
@@ -683,12 +833,16 @@ export class SqliteStore {
             s.spec && Object.keys(s.spec).length > 0 ? JSON.stringify(s.spec) : null,
           );
         } catch (error) {
-          this.passedOver(`spawner ${s.id}`, error);
+          this.passedOver(`spawner ${s.id}`, error, () => changes.spawner(s));
         }
       }
-      for (const id of changes.deletedSpawners) this.dropSpawner.run(id);
+      for (const id of changes.deletedSpawners) {
+        this.noted('spawners', id);
+        this.dropSpawner.run(id);
+      }
       for (const h of changes.houses) {
         try {
+          this.noted('houses', h.serial);
           this.putHouse.run(
             h.serial,
             h.multiId,
@@ -701,20 +855,30 @@ export class SqliteStore {
             JSON.stringify(h.fittings),
           );
         } catch (error) {
-          this.passedOver(`house ${h.serial}`, error);
+          this.passedOver(`house ${h.serial}`, error, () => changes.house(h));
         }
       }
-      for (const serial of changes.deletedHouses) this.dropHouse.run(serial);
+      for (const serial of changes.deletedHouses) {
+        this.noted('houses', serial);
+        this.dropHouse.run(serial);
+      }
       for (const corpse of changes.corpses) {
         try {
+          this.noted('corpses', corpse.serial);
           this.putCorpse.run(corpse.serial, JSON.stringify(corpse));
         } catch (error) {
-          this.passedOver(`corpse ${corpse.serial}`, error);
+          this.passedOver(`corpse ${corpse.serial}`, error, () => changes.corpse(corpse));
         }
       }
-      for (const serial of changes.deletedCorpses) this.dropCorpse.run(serial);
+      for (const serial of changes.deletedCorpses) {
+        this.noted('corpses', serial);
+        this.dropCorpse.run(serial);
+      }
       for (const { system, key } of changes.scriptData.values()) {
         const value = world.scriptData.get(system)?.get(key);
+        this.noted('script_data', system, key);
+        // Written anew, what could not be read is no longer kept as it was.
+        this.unreadable.delete(`what the ${system} system keeps as ${key}`);
         if (value === undefined) {
           this.dropScriptData.run(system, key);
           continue;
@@ -722,17 +886,35 @@ export class SqliteStore {
         try {
           this.putScriptData.run(system, key, JSON.stringify(value));
         } catch (error) {
-          this.passedOver(`what the ${system} system keeps as ${key}`, error);
+          this.passedOver(`what the ${system} system keeps as ${key}`, error, () =>
+            changes.script(system, key),
+          );
         }
       }
+      for (const key of [
+        'next_mobile_serial',
+        'next_item_serial',
+        'next_spawner_id',
+        'game_clock_ms',
+        'creatures_saved_since',
+        'next_creature_serial',
+      ])
+        this.noted('meta', key);
       this.putMeta.run('next_mobile_serial', world.nextMobileSerial);
       this.putMeta.run('next_item_serial', world.items.nextSerial);
+      // Spawner numbers are never given out twice: systems keep the numbers of spawners they placed.
+      this.putMeta.run('next_spawner_id', world.nextSpawnerId);
       if (clock !== undefined) this.putMeta.run('game_clock_ms', Math.round(clock));
       this.putMeta.run('creatures_saved_since', world.creaturesSavedSince);
       const nextCreature = world.creatureKeeper?.nextSerial();
       if (nextCreature !== undefined) this.putMeta.run('next_creature_serial', nextCreature);
       if (jsonArchiveMask !== undefined) {
-        if (this.problems.length) throw new Error(this.problems.join('\n'));
+        if (this.failed.size)
+          throw new Error(
+            [...this.failed]
+              .map(([what, f]) => `${what} could not be saved: ${f.message}`)
+              .join('\n'),
+          );
         this.putMeta.run('legacy_json_archive', jsonArchiveMask);
       }
       this.db.exec('COMMIT');
@@ -749,6 +931,17 @@ export class SqliteStore {
       if (jsonArchiveMask !== undefined) this.db.exec('PRAGMA synchronous = NORMAL');
     }
     changes.clear();
+    // What failed is tried again at the next flush; what was written, or is gone, is no longer unsaved.
+    const before = new Map(this.unsaved);
+    this.unsaved.clear();
+    const now = new Date().toISOString();
+    for (const [what, { message, again }] of this.failed) {
+      again();
+      const known = before.get(what);
+      this.unsaved.set(what, { message, since: known?.since ?? now });
+      if (known?.message !== message) this.newlyUnsaved.push({ what, message });
+    }
+    for (const [what, entry] of this.unreadable) this.unsaved.set(what, entry);
 
     const elapsed = performance.now() - started;
     this.stats.flushes++;
@@ -761,19 +954,20 @@ export class SqliteStore {
   /**
    * A record that could not be written. One that cannot be for what it is (a
    * number that is not whole where the table wants one, something that cannot
-   * be put as JSON) is passed over and noted in `problems`, so that it does
-   * not hold back the saving of everything else, flush after flush; it stays
-   * on disk as it last was until it changes again. Trouble that is not the
-   * record's (a full disk, a locked file) is thrown, and the whole flush is
-   * tried again.
+   * be put as JSON) is passed over, so that it does not hold back the saving of
+   * everything else; it stays on disk as it last was, is kept in `unsaved`, and
+   * `again` marks it changed so that every flush tries it anew. Trouble that is
+   * not the record's (a full disk, a locked file) is thrown, and the whole flush
+   * is tried again.
    */
-  private passedOver(what: string, error: unknown): void {
+  private passedOver(what: string, error: unknown, again: () => void): void {
     const code = (error as { errcode?: unknown } | null | undefined)?.errcode;
     // SQLite's constraint errors (19, and its extended kinds) are about the row; an error with no code is JavaScript's own.
     if (typeof code === 'number' && (code & 0xff) !== 19) throw error;
-    this.problems.push(
-      `${what} could not be saved: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    this.failed.set(what, {
+      message: error instanceof Error ? error.message : String(error),
+      again,
+    });
   }
 
   private writeItem(world: World, item: ItemRecord): void {
@@ -863,11 +1057,82 @@ export class SqliteStore {
   }
 
   /**
+   * Starts noting what each flush writes for the change journal. A world that has never had one
+   * opens its first batch above any number the journal has given.
+   */
+  startJournal(journal: Journal): void {
+    this.journal = journal;
+    const open = this.metaValue('journal_seq');
+    if (open === undefined || open <= journal.highest()) {
+      // A world the journal has gone past (one started from a backup) carries on above it.
+      if (open !== undefined && journal.has(open)) return;
+      this.putMeta.run('journal_seq', journal.highest() + 1);
+    }
+  }
+
+  /** The batch the world has open: the journal's next. */
+  get openBatch(): number | undefined {
+    return this.metaValue('journal_seq');
+  }
+
+  private metaValue(key: string): number | undefined {
+    const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as
+      { value: number } | undefined;
+    return row?.value;
+  }
+
+  /**
+   * Closes the open batch: every row written since the last, read back as it now is (or as deleted),
+   * goes to the journal as one batch, and the next is opened. Nothing written, nothing is done.
+   * Says how many rows the batch kept.
+   */
+  closeBatch(at = Date.now()): number {
+    const journal = this.journal;
+    if (!journal) return 0;
+    const pending = this.db.prepare('SELECT tbl, key FROM journal_pending').all() as {
+      tbl: string;
+      key: string;
+    }[];
+    if (pending.length === 0) return 0;
+    const open = this.metaValue('journal_seq') ?? journal.highest() + 1;
+    const rows: JournalRow[] = [];
+    for (const { tbl, key } of pending) {
+      const keys = TABLE_KEYS[tbl];
+      if (!keys) continue;
+      const k = JSON.parse(key) as (string | number)[];
+      const row = this.db
+        .prepare(`SELECT * FROM ${tbl} WHERE ${keys.map((one) => `${one} = ?`).join(' AND ')}`)
+        .get(...k) as Record<string, string | number | null> | undefined;
+      rows.push({ t: tbl, k, r: row ?? null });
+    }
+    journal.write(open, at, SCHEMA_VERSION, rows);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.db.exec('DELETE FROM journal_pending');
+      this.putMeta.run('journal_seq', Math.max(open, journal.highest()) + 1);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {
+        // Rolled back by itself.
+      }
+      // The batch is written again, whole, next time: the journal keeps the newer.
+      throw error;
+    }
+    return rows.length;
+  }
+
+  /**
    * Copies the database to a dated file in `directory` while the server keeps
    * running, then removes all but the newest `keep` copies. The copy is made a
    * few pages at a time between other work, so it does not pause the game.
+   *
+   * With the journal reaching back `reachMs`, older copies within that time are
+   * thinned rather than removed: the newest of each six hours is kept, so that
+   * any moment the journal has can be carried forward from one.
    */
-  async backup(directory: string, keep: number): Promise<string> {
+  async backup(directory: string, keep: number, reachMs = 0): Promise<string> {
     mkdirSync(directory, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const made = `world-${stamp}-${randomUUID()}.db`;
@@ -880,7 +1145,21 @@ export class SqliteStore {
       .sort()
       .reverse()
       .slice(Math.max(0, (Math.floor(keep) || 1) - 1));
-    for (const name of old) if (name !== pinned) rmSync(join(directory, name), { force: true });
+    const buckets = new Set<number>();
+    const now = Date.now();
+    for (const name of old) {
+      if (name === pinned) continue;
+      const age = now - statSync(join(directory, name)).mtimeMs;
+      // Newest first, so the first of each six hours seen is the one kept.
+      if (age < reachMs) {
+        const bucket = Math.floor(age / THINNED_MS);
+        if (!buckets.has(bucket)) {
+          buckets.add(bucket);
+          continue;
+        }
+      }
+      rmSync(join(directory, name), { force: true });
+    }
     return target;
   }
 

@@ -661,16 +661,23 @@ export default system(
     command('clear', {
       access: 'gm',
       usage: 'clear [range]',
-      help: 'removes creatures and ground items around you, but nothing of a house',
+      help: "removes creatures and ground items around you, but nothing of a house or a player's",
       run(by, args) {
         const range = within(args[0], 5, 30);
-        // A house is left as it is: its doors and sign, what is locked down or lies in it, and its vendors and barkeepers.
+        // A house is left as it is: its doors and sign, what is locked down or lies in it, its add-ons,
+        // strongboxes and moving crate, and its vendors and barkeepers. So is a creature serving a
+        // player, as the panel's Clear area leaves it: a pet, a hireling, whether or not they are on.
+        const housing = use<Houses>('houses');
         const housed = (one: Being): boolean =>
           engine.houseAt({ map: one.map, x: one.x, y: one.y, z: one.z }) !== undefined;
+        const players = (one: Being): boolean =>
+          one.masterSerial !== undefined && (one.master === undefined || one.master.isPlayer);
         const ofHouse = (thing: Thing): boolean =>
-          engine.inHouse(thing) || engine.houseOf(thing) !== undefined;
+          engine.inHouse(thing) ||
+          engine.houseOf(thing) !== undefined ||
+          housing?.ofHouse(thing) !== undefined;
         const all = by.nearby(range).filter((one) => !one.isPlayer);
-        const creatures = all.filter((one) => !housed(one));
+        const creatures = all.filter((one) => !housed(one) && !players(one));
         for (const creature of creatures) engine.remove(creature);
         const lying = engine.thingsNear(by, range);
         const things = lying.filter((thing) => !ofHouse(thing));
@@ -680,7 +687,9 @@ export default system(
         );
         const kept = all.length - creatures.length + (lying.length - things.length);
         if (kept > 0)
-          by.tell(`Left ${kept} of a house as they were: [delete removes one you click.`);
+          by.tell(
+            `Left ${kept} of a house or a player's as they were: [delete removes one you click.`,
+          );
       },
     });
 

@@ -225,9 +225,24 @@ function passwordProblem(password: string): string | undefined {
   return undefined;
 }
 
+/** An account's own fields, as they were: to put back what a change that could not be saved changed. */
+function snapshot(account: AccountRecord): AccountRecord {
+  return structuredClone(account);
+}
+
+function putBack(account: AccountRecord, was: AccountRecord): void {
+  for (const key of Object.keys(account))
+    delete (account as unknown as Record<string, unknown>)[key];
+  Object.assign(account, was);
+}
+
 /**
  * Accounts, held in memory. Saving is the storage layer's job: every change
  * made here is reported through `changed`, and it writes them out.
+ *
+ * Where `changed` or `removed` writes at once (the login service's database), a write that
+ * throws undoes the change here too, and the error goes to whoever asked: what is in memory is
+ * only ever what was written.
  */
 export class AccountStore {
   private readonly accounts = new Map<string, AccountRecord>();
@@ -289,6 +304,21 @@ export class AccountStore {
   }
 
   /**
+   * Changes an account and saves it, as one: if saving throws, the account is put back as it was
+   * and the error thrown. `change` returning false changed nothing, and nothing is saved.
+   */
+  change(account: AccountRecord, change: (account: AccountRecord) => boolean | void): void {
+    const was = snapshot(account);
+    if (change(account) === false) return;
+    try {
+      this.changed(account);
+    } catch (error) {
+      putBack(account, was);
+      throw error;
+    }
+  }
+
+  /**
    * Checks a name and password. With `autoCreate` an unknown name is made an
    * account, if `mayCreate` (the limit of accounts to an address) allows it;
    * if not, the login is refused as ServUO refuses it, as a problem of
@@ -332,8 +362,11 @@ export class AccountStore {
     if (!this.upstream && weakerHash(existing.hash)) {
       const upgraded = await newHash(password);
       if (!stillCurrent()) return { ok: false, reason: LoginRejectReason.invalid };
-      Object.assign(existing, upgraded);
-      this.changed(existing);
+      try {
+        this.change(existing, (account) => void Object.assign(account, upgraded));
+      } catch {
+        // Kept at the older cost, as it was written: the login is good, and the next one tries again.
+      }
     }
     return { ok: true, account: existing };
   }
@@ -372,8 +405,7 @@ export class AccountStore {
     }
     const replacement = await newHash(password);
     if (this.get(account.username) !== account) return 'The account has changed.';
-    Object.assign(account, replacement);
-    this.changed(account);
+    this.change(account, (one) => void Object.assign(one, replacement));
     return undefined;
   }
 
@@ -385,8 +417,7 @@ export class AccountStore {
       this.share(changed);
       return;
     }
-    applyChanges(account, changes);
-    this.changed(account);
+    this.change(account, (one) => applyChanges(one, changes));
   }
 
   /** Forgets an account, on the login service too where there is one. Its characters are the caller's to delete first. */
@@ -400,7 +431,13 @@ export class AccountStore {
     const account = this.get(username);
     if (!account) return undefined;
     this.accounts.delete(AccountStore.key(username));
-    this.removed(account);
+    try {
+      this.removed(account);
+    } catch (error) {
+      // Not deleted where it is kept: it is not deleted here either.
+      this.accounts.set(AccountStore.key(username), account);
+      throw error;
+    }
     this.announce('account.deleted', account);
     return account;
   }
@@ -472,16 +509,16 @@ export class AccountStore {
         throw new Error('The shared account identity changed before reconciliation.');
       if (existing.username !== account.username) this.removed(existing);
       // Live connections hold this record too. Keep it current as shared fields change.
-      delete existing.comments;
-      delete existing.tags;
-      delete existing.loginAddresses;
-      delete existing.addressRestrictions;
-      Object.assign(existing, account);
-      this.changed(existing);
+      this.change(existing, (one) => {
+        delete one.comments;
+        delete one.tags;
+        delete one.loginAddresses;
+        delete one.addressRestrictions;
+        Object.assign(one, account);
+      });
       return existing;
     }
-    this.accounts.set(AccountStore.key(account.username), account);
-    this.changed(account);
+    this.add(account);
     this.announce('account.created', account);
     return account;
   }
@@ -503,9 +540,22 @@ export class AccountStore {
       created: new Date().toISOString(),
       characters: new Array<number | null>(CHARACTER_SLOTS).fill(null),
     };
-    this.accounts.set(AccountStore.key(username), account);
-    this.changed(account);
+    this.add(account);
     this.announce('account.created', account);
     return { account, made: true };
+  }
+
+  /** A new account, held and saved; not held if it could not be saved. */
+  private add(account: AccountRecord): void {
+    const key = AccountStore.key(account.username);
+    this.accounts.set(key, account);
+    const was = snapshot(account);
+    try {
+      this.changed(account);
+    } catch (error) {
+      if (this.accounts.get(key) === account) this.accounts.delete(key);
+      putBack(account, was);
+      throw error;
+    }
   }
 }

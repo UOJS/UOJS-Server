@@ -16,7 +16,7 @@ import { EventBus } from '../events.ts';
 import type { Logger } from '../log.ts';
 import type { ClientVersion } from '@uojs/protocol';
 import type { LoginConfig } from './config.ts';
-import type { LoginDatabase } from './login-db.ts';
+import { REVISIONS_BEGIN, type LoginDatabase } from './login-db.ts';
 import {
   KEEP_SERVICE,
   CHECK_PLAYER_ROLE,
@@ -42,6 +42,10 @@ const KEY_CLEANUP_LIMIT = 64;
 const CALL_MS = 30_000;
 /** Reloading all of a shard's scripts can outlast the normal request deadline. */
 const SCRIPT_RELOAD_MS = 5 * 60_000;
+
+/** What staff are told when the service could not write a change: it was not made. */
+export const NOT_SAVED =
+  'The login service could not save the change, so nothing was changed. Try again; if it keeps failing, look at the service log (is its disk full?).';
 
 /** A shard connected to the service: listed while it is, and told of every change. */
 interface ConnectedShard {
@@ -97,22 +101,31 @@ export class LoginDirectory {
       account.accountId = randomUUID();
       db.saveAccount(sharedOf(account));
     }
+    // Each change is written before it is told to anyone: one that cannot be written throws, and
+    // the store puts the account back as it was (accounts/account-store.ts). The shards hear only
+    // of what was written.
     this.accounts = new AccountStore(
       records,
       (account) => {
         account.accountId ??= randomUUID();
-        account.accountRevision = (account.accountRevision ?? 0) + 1;
+        account.accountRevision = db.nextRevision();
         db.saveAccount(sharedOf(account));
-        if (account.banned) this.revokeSessions(account.username);
-        this.broadcast({ type: 'account', account: sharedOf(account) });
+        this.afterWrite(() => {
+          if (account.banned) this.revokeSessions(account.username);
+          this.broadcast({ type: 'account', account: sharedOf(account) });
+        });
       },
       (account) => {
-        db.deleteAccount(account.username);
-        this.revokeSessions(account.username);
-        this.broadcast({
-          type: 'account-deleted',
-          username: account.username,
-          accountId: account.accountId,
+        const revision = db.nextRevision();
+        db.deleteAccount(account.username, account.accountId, revision);
+        this.afterWrite(() => {
+          this.revokeSessions(account.username);
+          this.broadcast({
+            type: 'account-deleted',
+            username: account.username,
+            accountId: account.accountId,
+            accountRevision: revision,
+          });
         });
       },
     );
@@ -165,6 +178,30 @@ export class LoginDirectory {
 
   get id(): string {
     return this.db.id;
+  }
+
+  /** What follows a change once it is written: a fault in it is logged, and does not undo the change. */
+  private afterWrite(then: () => void): void {
+    try {
+      then();
+    } catch (error) {
+      this.log.error(
+        `an account change was saved, but telling of it failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      );
+    }
+  }
+
+  /** Staff's change, which says plainly that nothing changed when it could not be written. */
+  private async saving<T>(change: () => Promise<T>): Promise<T> {
+    try {
+      return await change();
+    } catch (error) {
+      if (error instanceof LoginServiceError) throw error;
+      this.log.error(
+        `an account change could not be saved, and was not made: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      throw new LoginServiceError(503, NOT_SAVED);
+    }
   }
 
   private broadcast(event: ServiceEvent): void {
@@ -242,6 +279,7 @@ export class LoginDirectory {
   join(request: JoinRequest): JoinResponse {
     const again = request.serviceId === this.db.id;
     if (request.endpoints) this.shardEndpoints.set(request.shard.toLowerCase(), request.endpoints);
+    if (again && request.accountIdentities) this.catchUp(request);
     const deleted = this.db.deleted();
     const clashes = request.accounts
       .filter((theirs) => {
@@ -330,6 +368,71 @@ export class LoginDirectory {
     };
   }
 
+  /**
+   * A shard that joined before, joining again with changes newer than the service has: the
+   * service's database was put back from a backup (by hand, or restored), or lost what it wrote.
+   * Every change has a revision later than all before it (login-db.ts), and a shard holds the
+   * newest it was told, so the service takes what the shard has that is newer instead of telling
+   * the shard to go back:
+   *
+   * - an account the shard has at a later revision (a ban, a password, a note made since) is taken;
+   * - an account the shard has that the service has not, and has no later deletion of, was made
+   *   since, and is taken;
+   * - an account the service has, and the shard has not, though the shard has been told of a
+   *   later change than the account's own, was deleted since, and is deleted again.
+   *
+   * The last is judged only from a copy the shard has kept as the service gave it: one with an
+   * account renamed or kept to the service's password by the accounts tool is not a record of what
+   * was deleted. Each is told to every shard as any change is.
+   */
+  private catchUp(request: JoinRequest): void {
+    const stones = this.db.tombstones();
+    const seenIds = new Set<string>();
+    let seen = typeof request.seen === 'number' ? request.seen : 0;
+    let pristine = true;
+    const taken: string[] = [];
+    for (const theirs of request.accounts) {
+      if (!theirs.accountId || theirs.salt === KEEP_SERVICE) {
+        pristine = false;
+        continue;
+      }
+      seenIds.add(theirs.accountId);
+      const revision = theirs.accountRevision;
+      if (typeof revision !== 'number' || !Number.isSafeInteger(revision)) continue;
+      seen = Math.max(seen, revision);
+      // Counted one account at a time, before: not comparable, and the service's is kept.
+      if (revision < REVISIONS_BEGIN) continue;
+      const ours = this.accounts.get(theirs.username);
+      if (ours) {
+        if (revision <= (ours.accountRevision ?? 0)) continue;
+        // The service's was deleted and the name made again, in what it lost.
+        if (ours.accountId !== theirs.accountId) this.accounts.forget(ours.username);
+      } else {
+        const stone = stones.get(theirs.username.toLowerCase());
+        if (stone && (stone.revision === undefined || stone.revision >= revision)) continue;
+      }
+      this.db.noteRevision(revision);
+      this.accounts.share({ ...sharedOf(theirs as AccountRecord), accountRevision: revision });
+      taken.push(theirs.username);
+    }
+    const gone: string[] = [];
+    if (pristine && seen >= REVISIONS_BEGIN) {
+      const has = new Set(request.accounts.map((one) => one.username.toLowerCase()));
+      for (const ours of [...this.accounts.all()]) {
+        const revision = ours.accountRevision ?? 0;
+        if (!ours.accountId || has.has(ours.username.toLowerCase()) || seenIds.has(ours.accountId))
+          continue;
+        if (revision < REVISIONS_BEGIN || revision >= seen) continue;
+        this.accounts.forget(ours.username);
+        gone.push(ours.username);
+      }
+    }
+    if (taken.length + gone.length > 0)
+      this.log.warn(
+        `shard ${request.shard} had account changes newer than the service's database (was it put back from a backup?):${taken.length > 0 ? ` taken from it: ${taken.join(', ')};` : ''}${gone.length > 0 ? ` deleted again, as it was told: ${gone.join(', ')};` : ''} every shard is told`,
+      );
+  }
+
   /** One account brought by two shards: its notes, tags and addresses together, banned if either was. */
   private merge(ours: AccountRecord, theirs: SharedAccount): void {
     const sameComment = (a: AccountComment, b: AccountComment) =>
@@ -343,13 +446,14 @@ export class LoginDirectory {
     const addresses = [...(ours.loginAddresses ?? [])];
     for (const one of theirs.loginAddresses ?? [])
       if (!addresses.includes(one)) addresses.push(one);
-    ours.banned ||= theirs.banned;
-    ours.comments = comments.length > 0 ? comments : undefined;
-    ours.tags = tags.length > 0 ? tags : undefined;
-    ours.loginAddresses = addresses.length > 0 ? addresses.slice(-50) : undefined;
-    ours.addressRestrictions ??= theirs.addressRestrictions;
-    ours.created = ours.created < theirs.created ? ours.created : theirs.created;
-    this.accounts.touch(ours);
+    this.accounts.change(ours, (account) => {
+      account.banned ||= theirs.banned;
+      account.comments = comments.length > 0 ? comments : undefined;
+      account.tags = tags.length > 0 ? tags : undefined;
+      account.loginAddresses = addresses.length > 0 ? addresses.slice(-50) : undefined;
+      account.addressRestrictions ??= theirs.addressRestrictions;
+      account.created = account.created < theirs.created ? account.created : theirs.created;
+    });
   }
 
   // ---- the panel and API, for every shard ------------------------------------------
@@ -551,7 +655,14 @@ export class LoginDirectory {
       this.security.failed(address);
       return result;
     }
-    if (this.security.logAccess(result.account, address)) this.accounts.touch(result.account);
+    try {
+      this.accounts.change(result.account, (account) => this.security.logAccess(account, address));
+    } catch (error) {
+      // The login is good; the address is not noted, as it could not be written, and is at the next.
+      this.log.error(
+        `the address ${result.account.username} logged in from could not be saved: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     return result;
   }
 
@@ -653,7 +764,7 @@ export class LoginDirectory {
   }
 
   async create(username: string, password: string): Promise<{ problem: string } | SharedAccount> {
-    const problem = await this.accounts.createAccount(username, password);
+    const problem = await this.saving(() => this.accounts.createAccount(username, password));
     return problem ? { problem } : sharedOf(this.named(username));
   }
 
@@ -662,19 +773,20 @@ export class LoginDirectory {
     password: string,
   ): Promise<{ problem: string } | SharedAccount> {
     const account = this.named(username);
-    const problem = await this.accounts.setPassword(account, password);
+    const problem = await this.saving(() => this.accounts.setPassword(account, password));
     if (!problem) this.revokeSessions(username);
     return problem ? { problem } : sharedOf(account);
   }
 
   async update(username: string, changes: AccountChanges): Promise<SharedAccount> {
     const account = this.named(username);
-    await this.accounts.update(account, changes);
+    await this.saving(() => this.accounts.update(account, changes));
     return sharedOf(account);
   }
 
   async remove(username: string): Promise<void> {
-    await this.accounts.remove(this.named(username));
+    const account = this.named(username);
+    await this.saving(() => this.accounts.remove(account));
   }
 
   block(line: FirewallEntry): Promise<string | undefined> {

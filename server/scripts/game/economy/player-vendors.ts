@@ -1308,6 +1308,7 @@ const vendors = system(
     onLogin,
     onHandle,
     forbid,
+    on,
   }) => {
     const aos = (): boolean => engine.era.atLeast('aos');
     const records = (): Record<string, Record_> =>
@@ -1903,6 +1904,18 @@ const vendors = system(
       });
       engine.remove(vendor);
     }
+
+    // ---- an owner deleted -------------------------------------------------------------
+
+    // A vendor or barkeeper whose owner's character is deleted is let go as one that cannot be paid:
+    // in a house, from Age of Shadows, its goods go into a vendor inventory and in time the house's
+    // moving crate, and from Time of Legends what it held to the account it was of; otherwise all of
+    // it is left in a pack where it stood. A renter deleted ends their rental the same way.
+    on('character.deleted', (event) => {
+      const serial = Number(event['serial']);
+      if (!Number.isInteger(serial)) return;
+      for (const vendor of live()) if (recordOf(vendor)?.owner === serial) leave(vendor, 'unpaid');
+    });
 
     // ---- wages ---------------------------------------------------------------------
 
