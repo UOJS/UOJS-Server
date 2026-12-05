@@ -67,23 +67,52 @@
             <p id="shard-line" class="brand-line"></p>
           </div>
         </div>
+        <!-- The sections, by what they are for: a group with more than one page on offer opens as a menu. -->
         <nav id="nav" class="nav" aria-label="Sections">
           <button type="button" data-section="overview">Overview</button>
-          <button type="button" data-section="ingame">In game</button>
-          <button type="button" data-section="players">Players</button>
-          <button type="button" data-section="accounts">Accounts</button>
-          <button type="button" data-section="world">World</button>
-          <button type="button" data-section="spawners">Spawners</button>
-          <button type="button" data-section="games">Games</button>
-          <button type="button" data-section="props">Properties</button>
-          <button type="button" data-section="decorate" hidden>Decorate</button>
-          <button type="button" data-section="content">Scripts</button>
-          <button type="button" data-section="windows" hidden>Windows</button>
-          <button type="button" data-section="settings">Settings</button>
-          <button type="button" data-section="api">API</button>
-          <button type="button" data-section="logs">Logs</button>
-          <button type="button" data-section="performance">Performance</button>
-          <button type="button" data-section="backups">Backups</button>
+          <div class="nav-group">
+            <button type="button" class="nav-top" aria-expanded="false" aria-haspopup="true">
+              People
+            </button>
+            <div class="nav-menu">
+              <button type="button" data-section="ingame">In game</button>
+              <button type="button" data-section="players">Players</button>
+              <button type="button" data-section="accounts">Accounts</button>
+            </div>
+          </div>
+          <div class="nav-group">
+            <button type="button" class="nav-top" aria-expanded="false" aria-haspopup="true">
+              World
+            </button>
+            <div class="nav-menu">
+              <button type="button" data-section="world">World</button>
+              <button type="button" data-section="spawners">Spawners</button>
+              <button type="button" data-section="props">Properties</button>
+              <button type="button" data-section="decorate" hidden>Decorate</button>
+              <button type="button" data-section="games">Games</button>
+            </div>
+          </div>
+          <div class="nav-group">
+            <button type="button" class="nav-top" aria-expanded="false" aria-haspopup="true">
+              Scripting
+            </button>
+            <div class="nav-menu">
+              <button type="button" data-section="content">Scripts</button>
+              <button type="button" data-section="windows" hidden>Windows</button>
+            </div>
+          </div>
+          <div class="nav-group">
+            <button type="button" class="nav-top" aria-expanded="false" aria-haspopup="true">
+              Server
+            </button>
+            <div class="nav-menu">
+              <button type="button" data-section="settings">Settings</button>
+              <button type="button" data-section="logs">Logs</button>
+              <button type="button" data-section="performance">Performance</button>
+              <button type="button" data-section="backups">Backups</button>
+              <button type="button" data-section="api">API</button>
+            </div>
+          </div>
           <button type="button" data-section="service" hidden>Login service</button>
         </nav>
         <details id="account-menu" class="top-user">

@@ -2162,6 +2162,12 @@ function drawMap() {
     const rects = spawner.spec?.rects;
     if (rects?.length && tile >= 0.5) drawSpawnerRects(rects, spawnerColour(spawner.id), tile, u);
     if (!onScreen(x, y)) continue;
+    // Far out, thousands of them: each a small dot, so the land is still seen under them.
+    if (tile < 1) {
+      paint.fillStyle = spawnerColour(spawner.id);
+      paint.fillRect(x - 1.5 * u, y - 1.5 * u, 3 * u, 3 * u);
+      continue;
+    }
     paint.strokeStyle = spawnerColour(spawner.id);
     paint.beginPath();
     paint.moveTo(x, y - 6 * u);
@@ -2849,21 +2855,33 @@ function eventWords(e) {
     .join(', ');
 }
 
-const eventRows = (events) =>
-  events.map((e) =>
-    el(
-      'div',
-      { class: 'event', title: spell(e.data) },
-      el('time', null, new Date(e.time).toLocaleTimeString()),
-      el('strong', null, e.type),
+/** The feed's rows, newest first: a run of one kind of event from one shard is one row, its newest, so a system repeating itself does not push the rest out. */
+const eventRows = (events, most = Infinity) => {
+  const runs = [];
+  for (const e of events) {
+    const last = runs.at(-1);
+    if (last && last.first.type === e.type && last.first.data?.shard === e.data?.shard) last.more++;
+    else runs.push({ first: e, more: 0 });
+  }
+  return runs
+    .slice(0, most)
+    .map(({ first: e, more }) =>
       el(
-        'span',
-        null,
-        e.data?.shard && state.service ? el('span', { class: 'tag' }, e.data.shard) : null,
-        eventWords(e),
+        'div',
+        { class: 'event', title: spell(e.data) },
+        el('time', null, new Date(e.time).toLocaleTimeString()),
+        el('strong', null, e.type),
+        el(
+          'span',
+          null,
+          e.data?.shard && state.service ? el('span', { class: 'tag' }, e.data.shard) : null,
+          eventWords(e),
+          more > 0 &&
+            el('span', { class: 'muted' }, `, and ${plural(more, 'more', 'more')} like it`),
+        ),
       ),
-    ),
-  );
+    );
+};
 
 const ago = (iso) =>
   `${duration(Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000)))} ago`;
@@ -3108,6 +3126,10 @@ async function loadArt() {
     // Without the pictures the section still works, by number.
   }
 }
+
+/** Whether an account is an admin of the login service, and so an admin on every shard. */
+const serviceAdmin = (account) =>
+  (state.service?.admins ?? []).some((one) => one.toLowerCase() === account.toLowerCase());
 
 /** Draws a picture in the middle of a canvas: at its own size if it fits, made smaller if not, never larger. */
 function drawFit(canvas, picture) {
@@ -9796,7 +9818,7 @@ const sections = {
           ),
         );
       }
-      const newest = events.events.slice(-6).reverse();
+      const newest = events.events.slice(-60).reverse();
       if (
         changed(
           'events',
@@ -9805,7 +9827,7 @@ const sections = {
       ) {
         $('ov-events').replaceChildren(
           ...(newest.length > 0
-            ? eventRows(newest)
+            ? eventRows(newest, 6)
             : [el('p', { class: 'empty' }, 'Nothing has happened since the server started.')]),
         );
       }
@@ -11397,7 +11419,7 @@ const sections = {
       const filters = [
         ['all', 'All', () => true],
         ['online', 'Online', (a) => a.online],
-        ['staff', 'Staff', (a) => Boolean(a.staff)],
+        ['staff', 'Staff', (a) => Boolean(a.staff) || serviceAdmin(a.username)],
         ['banned', 'Banned', (a) => a.banned],
       ];
       const wanted = filters.find(([key]) => key === state.accountFilter)[2];
@@ -11433,9 +11455,10 @@ const sections = {
       const setPassword = async (a) => {
         const answer = await ask({
           title: `New password for ${a.username}`,
-          text: a.staff
-            ? 'This is a staff account, so you will be asked for your own password as well.'
-            : '',
+          text:
+            a.staff || serviceAdmin(a.username)
+              ? 'This is a staff account, so you will be asked for your own password as well.'
+              : '',
           fields: [
             {
               name: 'password',
@@ -11505,11 +11528,13 @@ const sections = {
               el(
                 'td',
                 null,
-                role,
-                // An admin of the login service is an admin here whatever this shard's role says.
-                mine &&
-                  state.service?.admin &&
-                  el('div', { class: 'role-note' }, tag('service admin', 'info')),
+                // An admin of the login service is an admin here whatever this shard's role says: made and unmade on its page.
+                serviceAdmin(a.username)
+                  ? [
+                      el('span', null, 'Admin'),
+                      el('div', { class: 'role-note muted' }, 'of the login service'),
+                    ]
+                  : role,
               ),
               el(
                 'td',
@@ -21108,7 +21133,7 @@ const sections = {
           ),
         );
       }
-      const newest = events.events.slice(-40).reverse();
+      const newest = events.events.slice(-200).reverse();
       if (
         changed(
           'events',
@@ -21117,7 +21142,7 @@ const sections = {
       ) {
         parts.events.replaceChildren(
           ...(newest.length > 0
-            ? eventRows(newest)
+            ? eventRows(newest, 40)
             : [el('p', { class: 'empty' }, 'Nothing has happened since the server started.')]),
         );
       }
@@ -24656,7 +24681,15 @@ function eraCard({ era, eras, played, history, clientData, maps = [], startCitie
   return card(
     { id: 'group-era', class: 'pad era-card' },
     el('h2', null, 'Era'),
-    el('p', null, `The world is in ${era.name} (${era.year}). ${era.about}`),
+    el('p', null, `The world is in ${era.name} (${era.year}).`),
+    // What the era has runs long for the later ones: folded, so the settings are not pushed out of sight.
+    era.about &&
+      el(
+        'details',
+        { class: 'howto' },
+        el('summary', null, `What ${era.name} has`),
+        el('p', { class: 'muted' }, era.about),
+      ),
     era.client
       ? el(
           'p',
@@ -24761,21 +24794,60 @@ function openCharacter(serial) {
   return go('character');
 }
 
-/** The row of sections scrolls sideways where it does not fit: the open one is brought into it. */
-function showOpenSection() {
-  const nav = $('nav');
-  const open = nav.querySelector('[aria-current="page"]');
-  // A page with no tab of its own, such as the shard's setup: the row from its start.
-  if (!open) return void (nav.scrollLeft = 0);
-  // Clear of the fade at the row's right edge (1.5rem), and of its left edge.
-  const fade = 32;
-  const shown = nav.getBoundingClientRect();
-  const tab = open.getBoundingClientRect();
-  if (tab.left < shown.left) nav.scrollLeft -= shown.left - tab.left;
-  else if (tab.right > shown.right - fade) nav.scrollLeft += tab.right - (shown.right - fade);
+/** The groups of sections: any open menu is closed, and each group is marked where its page is open. */
+function closeNavMenus() {
+  for (const top of document.querySelectorAll('#nav .nav-top'))
+    top.setAttribute('aria-expanded', 'false');
 }
-// Again as the row's width changes: the window resized, or the page's scrollbar come or gone.
-new ResizeObserver(() => showOpenSection()).observe($('nav'));
+
+function markNavGroups() {
+  for (const group of document.querySelectorAll('#nav .nav-group'))
+    group
+      .querySelector('.nav-top')
+      .classList.toggle('current', !!group.querySelector('[aria-current="page"]'));
+}
+
+/** A group with nothing on offer is left out; one with a single page shows that page in place of its menu. */
+function fitNavGroups() {
+  for (const group of document.querySelectorAll('#nav .nav-group')) {
+    const shown = [...group.querySelectorAll('[data-section]')].filter((item) => !item.hidden);
+    group.hidden = shown.length === 0;
+    group.classList.toggle('single', shown.length === 1);
+  }
+}
+
+for (const group of document.querySelectorAll('#nav .nav-group')) {
+  const top = group.querySelector('.nav-top');
+  top.addEventListener('click', () => {
+    const opening = top.getAttribute('aria-expanded') !== 'true';
+    closeNavMenus();
+    top.setAttribute('aria-expanded', String(opening));
+    if (opening) group.querySelector('[data-section]:not([hidden])')?.focus();
+  });
+  // Up and down move through the menu; Escape closes it and goes back to its group.
+  group.addEventListener('keydown', (event) => {
+    if (top.getAttribute('aria-expanded') !== 'true') return;
+    const items = [...group.querySelectorAll('[data-section]:not([hidden])')];
+    const at = items.indexOf(document.activeElement);
+    if (event.key === 'Escape') {
+      closeNavMenus();
+      top.focus();
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      items[(at + step + items.length) % items.length]?.focus();
+    }
+  });
+  // Leaving the group by Tab closes its menu.
+  group.addEventListener('focusout', (event) => {
+    if (!group.contains(event.relatedTarget)) top.setAttribute('aria-expanded', 'false');
+  });
+}
+// A click anywhere but in a group closes its menu.
+document.addEventListener('click', (event) => {
+  if (!(event.target instanceof Element) || !event.target.closest('#nav .nav-group'))
+    closeNavMenus();
+});
 
 /** Shows a section. */
 async function go(name) {
@@ -24786,11 +24858,12 @@ async function go(name) {
   $('lede').textContent = section.lede ?? '';
   // A character is shown under the page it was reached from; the service's setup under its page.
   const marked = name === 'character' ? state.cameFrom : name === 'serviceSetup' ? 'service' : name;
-  for (const item of document.querySelectorAll('#nav button')) {
+  for (const item of document.querySelectorAll('#nav [data-section]')) {
     if (item.dataset.section === marked) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
   }
-  showOpenSection();
+  markNavGroups();
+  closeNavMenus();
   // The map is taken out of the page before the page is rebuilt, and put back by the sections that show it.
   $('map-card').hidden = true;
   document.body.append($('map-card'));
@@ -24972,7 +25045,7 @@ window.addEventListener('popstate', () => {
   void go(wanted.name).finally(() => (fromHistory = false));
 });
 
-for (const item of document.querySelectorAll('#nav button'))
+for (const item of document.querySelectorAll('#nav [data-section]'))
   item.addEventListener('click', () => go(item.dataset.section));
 
 $('ov-search').addEventListener('input', () => {
@@ -25224,8 +25297,9 @@ async function start() {
   $('me-mark').textContent = String(state.me ?? '').slice(0, 1);
   $('signin').hidden = true;
   // Only what this role can use is on offer; the server refuses the rest whatever the page shows.
-  for (const item of document.querySelectorAll('#nav button'))
+  for (const item of document.querySelectorAll('#nav [data-section]'))
     item.hidden = !offered(item.dataset.section);
+  fitNavGroups();
   buildTrends();
   // The page being looked at stays, on another shard, where it is offered there.
   const first = Object.keys(SECTION_AREAS).filter(
