@@ -1,6 +1,5 @@
-import { clientFilesRemedy } from './haven.ts';
+import { clientFilesRemedy, type MapTiles } from './haven.ts';
 import { atLeast, eraOf, type EraKey } from './eras.ts';
-import type { TileMatrix } from './tile-matrix.ts';
 
 /**
  * Which Magincia the map files have, on Felucca and Trammel alike.
@@ -39,7 +38,7 @@ const NEW_TOWN: readonly (readonly [number, number])[] = [
 ];
 
 /** Which Magincia a map has (Felucca's or Trammel's), or undefined where it cannot be told: no map files, a map too small, the ruins, or neither clearly. */
-export function maginciaOf(tiles: TileMatrix | undefined): Magincia | undefined {
+export function maginciaOf(tiles: MapTiles | undefined): Magincia | undefined {
   const all = [...OLD_TOWN, ...NEW_TOWN];
   if (!tiles || !all.every(([x, y]) => tiles.contains(x, y))) return undefined;
   const built = (spots: typeof OLD_TOWN): number =>

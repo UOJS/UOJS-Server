@@ -109,6 +109,15 @@ export interface Config {
    * writes it as it makes the shard, and puts it back each time it starts it.
    */
   hosted: boolean;
+  /**
+   * The shard is run by its owner's login service, which says where players
+   * reach it: where it listens (`host`) and the address they are sent to
+   * (`publicAddress`) follow the service's own "who logs in". Its panel's setup
+   * does not ask who can connect, and its settings neither offer nor take those
+   * two. The service writes it as it makes the shard, and puts the two back
+   * each time it starts it (login/shard-manager.ts).
+   */
+  reachFromService: boolean;
 }
 
 export const defaultConfig: Config = {
@@ -144,6 +153,7 @@ export const defaultConfig: Config = {
   loginService: null,
   loginServiceSecret: null,
   hosted: false,
+  reachFromService: false,
 };
 
 /**

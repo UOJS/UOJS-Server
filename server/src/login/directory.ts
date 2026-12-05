@@ -316,7 +316,8 @@ export class LoginDirectory {
       entries = [...entries, line];
       this.security.applyFirewall(entries, { added: line });
     }
-    this.log.info(
+    // A shard joins as it starts and again as it listens for changes: a join again that changed nothing is not news.
+    this.log[again && brought === 0 && gone.length === 0 ? 'debug' : 'info'](
       `shard ${request.shard} joined${again ? ' again' : ' for the first time'}: ${brought} accounts brought in${gone.length > 0 ? `, ${gone.length} deleted while it was away` : ''}`,
     );
     return {
@@ -491,6 +492,7 @@ export class LoginDirectory {
           ...(targetAccountId ? { targetAccountId } : {}),
           ...(request.sensitiveAccount ? { sensitiveAccount: true } : {}),
           ...(request.serviceAdmin ? { serviceAdmin: true } : {}),
+          ...(request.confirmed ? { confirmed: true } : {}),
           address: request.address,
           method: request.method,
           path: request.path,

@@ -9,6 +9,7 @@ import { createLogger } from '../src/log.ts';
 import { defaultLoginConfig } from '../src/login/config.ts';
 import { LoginService } from '../src/login/login-service.ts';
 import { ShardManager, folderOf } from '../src/login/shard-manager.ts';
+import { lapseConfirmation } from './support/panel-session.ts';
 
 /** The server folder, which a shard's folders are given from. */
 const SERVER_FOLDER = fileURLToPath(new URL('../', import.meta.url));
@@ -89,6 +90,8 @@ describe('the login service makes and runs shards', () => {
     const code = service.directory.admins.newCode()!;
     const made = await call('/api/setup', { code, account: 'owner', password: 'a good password' });
     cookie = (made.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    // Making the account counts as the password for a while: these tests want it asked.
+    lapseConfirmation(service.admin, cookie);
   });
 
   after(async () => {

@@ -10,6 +10,13 @@ export interface LoginConfig {
   host: string;
   /** Port players' clients log in on: the one they already use, 2593 as a rule. 0 picks a free port. */
   port: number;
+  /**
+   * The address players are sent to for the shards this service makes and
+   * runs: 127.0.0.1 for this computer, its address on the network, or the one
+   * the internet sees. Those shards listen where the service does, and take
+   * both when they start (login/shard-manager.ts).
+   */
+  publicAddress: string;
   /** Interface the shards reach the service on. It speaks plain HTTP: keep it on this machine or a private network. */
   serviceHost: string;
   /** Port the shards reach the service on. 0 picks a free port. */
@@ -70,6 +77,13 @@ export const LOGIN_SETTINGS: readonly {
     restart: true,
   },
   {
+    key: 'publicAddress',
+    label: 'Address players are sent to',
+    help: "Where the shards this service runs are reached: 127.0.0.1 for this computer, this machine's address on the network, or the address the internet sees it at. Takes effect when the service is restarted, which restarts those shards.",
+    type: 'text',
+    restart: true,
+  },
+  {
     key: 'autoCreateAccounts',
     label: 'Create accounts on first login',
     help: 'When on, logging in with an unknown name makes a new account, for every shard. Turn off before opening the shards to strangers.',
@@ -116,6 +130,7 @@ export const LOGIN_SETTINGS: readonly {
 export const defaultLoginConfig: LoginConfig = {
   host: '127.0.0.1',
   port: 2593,
+  publicAddress: '127.0.0.1',
   serviceHost: '127.0.0.1',
   servicePort: 2600,
   secret: '',
@@ -151,7 +166,7 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
     if (!Number.isInteger(port) || port === null || port < 0 || port > 65535)
       throw new Error(`${key} must be 0-65535, got ${port}`);
   }
-  for (const key of ['host', 'serviceHost', 'panelHost', 'apiHost'] as const) {
+  for (const key of ['host', 'publicAddress', 'serviceHost', 'panelHost', 'apiHost'] as const) {
     if (!isIPv4(config[key]))
       throw new Error(`${key} must be an IPv4 address, got "${config[key]}"`);
   }

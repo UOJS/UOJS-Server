@@ -2,6 +2,8 @@ import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from
 import { join } from 'node:path';
 import type { MapDefinition } from './definitions.ts';
 import { atLeast, type EraKey } from './eras.ts';
+import { havenOf, havenProblem, type Haven, type MapTiles } from './haven.ts';
+import { maginciaOf, maginciaProblem, type Magincia } from './magincia.ts';
 import { loadMultis } from './map-loader.ts';
 import type { MultiData } from './multis.ts';
 
@@ -63,6 +65,10 @@ export interface ClientFolderCheck {
   contestHouses?: boolean;
   /** Whether Trammel has patch files to be read: the client data of before client 6.0.0.0. */
   patched: boolean;
+  /** Which Haven its Trammel has, where it can be told: said before the shard is restarted on it, as the shard says after. */
+  haven?: Haven;
+  /** Which Magincia its maps have, where it can be told. */
+  magincia?: Magincia;
   /** What is missing for the era, in words; none when it will do. */
   problems: string[];
 }
@@ -109,6 +115,63 @@ export function staticGraphicsInBlock(
   const data = read(staticsFile, start, length);
   const out: number[] = [];
   for (let at = 0; at + 7 <= data.length; at += 7) out.push(data.readUInt16LE(at));
+  return out;
+}
+
+/**
+ * A map of a client folder read a tile at a time from its statics files,
+ * enough to tell a town by a few tiles without loading the map. Undefined
+ * where its files are not there.
+ */
+function folderTiles(
+  folder: string,
+  files: readonly string[],
+  map: MapDefinition | undefined,
+): MapTiles | undefined {
+  if (!map) return undefined;
+  const index = named(files, `staidx${map.fileIndex}.mul`);
+  const statics = named(files, `statics${map.fileIndex}.mul`);
+  if (index === undefined || statics === undefined) return undefined;
+  return {
+    contains: (x, y) => x >= 0 && y >= 0 && x < map.width && y < map.height,
+    staticsAt: (x, y) => {
+      try {
+        return staticGraphicsAt(join(folder, index), join(folder, statics), map.height, x, y);
+      } catch {
+        return [];
+      }
+    },
+  };
+}
+
+/** The statics' graphics on one tile, from a client's statics files: those of its block that stand on it. */
+export function staticGraphicsAt(
+  staticIndexFile: string,
+  staticsFile: string,
+  height: number,
+  x: number,
+  y: number,
+): number[] {
+  const block = (x >> 3) * (height >> 3) + (y >> 3);
+  const read = (file: string, at: number, length: number): Buffer => {
+    const fd = openSync(file, 'r');
+    try {
+      const out = Buffer.alloc(length);
+      const got = readSync(fd, out, 0, length, at);
+      return out.subarray(0, got);
+    } finally {
+      closeSync(fd);
+    }
+  };
+  const entry = read(staticIndexFile, block * 12, 12);
+  if (entry.length < 12) return [];
+  const [start, length] = [entry.readInt32LE(0), entry.readInt32LE(4)];
+  if (start < 0 || length <= 0) return [];
+  const data = read(staticsFile, start, length);
+  const out: number[] = [];
+  // Each is 7 bytes: its graphic, its place in the block (x, y), its height and its hue.
+  for (let at = 0; at + 7 <= data.length; at += 7)
+    if (data[at + 2] === (x & 7) && data[at + 3] === (y & 7)) out.push(data.readUInt16LE(at));
   return out;
 }
 
@@ -163,6 +226,34 @@ export function checkClientFolder(
     );
   if (!check.radar && check.tiledata)
     check.problems.push('It has no radarcol.mul, so the panel cannot draw the map.');
+  // Haven and Magincia are of their times: the folder's are said now, as the shard would say once it ran on them.
+  // Trammel read from Felucca's files with patches, as before client 6.0.0.0, has the Haven of before.
+  check.haven = check.patched
+    ? 'old haven'
+    : havenOf(
+        folderTiles(
+          folder,
+          files,
+          maps.find((map) => map.id === 1),
+        ),
+      );
+  check.magincia =
+    maginciaOf(
+      folderTiles(
+        folder,
+        files,
+        maps.find((map) => map.id === 0),
+      ),
+    ) ??
+    maginciaOf(
+      folderTiles(
+        folder,
+        files,
+        maps.find((map) => map.id === 1),
+      ),
+    );
+  for (const problem of [havenProblem(check.haven, era), maginciaProblem(check.magincia, era)])
+    if (problem) check.problems.push(problem);
   // Time of Legends' Valley of Eodon is in its clients' Ter Mur map: an older one has none of it.
   const terMur = check.maps.find((map) => map.id === 5);
   const terMurDefinition = maps.find((map) => map.id === 5);

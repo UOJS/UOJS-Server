@@ -64,6 +64,8 @@ export interface ShardCall {
   actor: string;
   key?: { protected: boolean };
   serviceAdmin?: boolean;
+  /** The admin gave their password lately on the service's panel: the shard does not ask for it again. */
+  confirmed?: boolean;
   sensitiveAccount?: boolean;
   targetAccountId?: string;
   address: string;

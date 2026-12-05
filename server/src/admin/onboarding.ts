@@ -22,7 +22,9 @@ import type { ConfigStore } from './settings.ts';
  *
  * A shard a host runs for a customer (`hosted` in its config) has no page for
  * who can connect, which its host decides, and is not asked for its folders:
- * the client files and the content are what its host provides.
+ * the client files and the content are what its host provides. Nor has a
+ * shard its owner's login service runs (`reachFromService`): who can connect
+ * is asked once, on the service's own setup, for every shard it runs.
  */
 
 /** Where the world keeps how far its setup has come. */
@@ -31,9 +33,11 @@ const STORE = '~onboarding';
 export const ONBOARDING_STEPS = ['shard', 'connect', 'world', 'staff'] as const;
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
-/** The pages a shard's setup has: without who can connect, where its host decides that. */
-export function onboardingSteps(hosted: boolean): readonly OnboardingStep[] {
-  return hosted ? ONBOARDING_STEPS.filter((step) => step !== 'connect') : ONBOARDING_STEPS;
+/** The pages a shard's setup has: without who can connect, where its host or its login service decides that. */
+export function onboardingSteps(reachedElsewhere: boolean): readonly OnboardingStep[] {
+  return reachedElsewhere
+    ? ONBOARDING_STEPS.filter((step) => step !== 'connect')
+    : ONBOARDING_STEPS;
 }
 
 export interface OnboardingState {
@@ -438,7 +442,8 @@ export function buildOnboardingApi(deps: {
   const state = (): OnboardingState =>
     onboardingState(ctx) ?? { done: false, steps: {}, raised: [] };
   const folderOf = (text: string): string => (isAbsolute(text) ? text : resolve(text));
-  const steps = (): readonly OnboardingStep[] => onboardingSteps(settings.hosted);
+  const steps = (): readonly OnboardingStep[] =>
+    onboardingSteps(settings.hosted || settings.reachFromService);
 
   const reads: Record<string, Read> = {
     '/api/onboarding': () => {
@@ -566,12 +571,21 @@ export function buildOnboardingApi(deps: {
             ? (body['era'] as EraKey)
             : world.era;
         const check = checkClientFolder(folderOf(folder), config.maps, era);
+        // The eras whose maps and multis these files are, so the panel can offer one that fits them.
+        const fits =
+          check.problems.length === 0
+            ? []
+            : ERAS.filter(
+                (other) =>
+                  other.state !== 'planned' &&
+                  checkClientFolder(folderOf(folder), config.maps, other.key).problems.length === 0,
+              ).map((other) => other.key);
         return {
           message:
             check.problems.length === 0
               ? `${folder} has what ${eraOf(era).name} needs.`
               : check.problems.join(' '),
-          data: { check },
+          data: { check, fits },
         };
       },
     },

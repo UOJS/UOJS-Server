@@ -24,6 +24,7 @@ import { refusal } from '../src/network/outgoing/items.ts';
 import { UoServer } from '../src/server.ts';
 import { SqliteStore } from '../src/storage/sqlite-store.ts';
 import { World } from '../src/world/world.ts';
+import { lapseConfirmation } from './support/panel-session.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
 
 const quiet = {
@@ -281,7 +282,10 @@ describe('the game port, the character list and the panel', () => {
       body: JSON.stringify({ account, password }),
     });
     assert.equal(answer.status, 200);
-    return (answer.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    const cookie = (answer.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    // Signing in counts as the password for a while: these tests want it asked.
+    lapseConfirmation(server.admin, cookie);
+    return cookie;
   };
   const post = (cookie: string, path: string, body: Record<string, unknown>) =>
     fetch(`${base}${path}`, {

@@ -41,6 +41,12 @@ const STOP_MS = 30_000;
 const KILL_WAIT_MS = 5_000;
 const ARCHIVE_FOLDER = 'deleted';
 
+/** Where the service's own shards are reached: where they listen, and the address players are sent to. */
+export interface ServiceReach {
+  host: string;
+  publicAddress: string;
+}
+
 export type ShardState = 'running' | 'starting' | 'stopping' | 'stopped' | 'crashed';
 
 export interface ManagedShard {
@@ -91,6 +97,8 @@ export class ShardManager {
   private stopping = false;
   /** What a host allows the service, where one runs it for a customer (hosted.ts). */
   private hosted: Hosted | null;
+  /** Where the service's own shards are reached, from its "who logs in": null until it says. */
+  private reach: ServiceReach | null = null;
 
   constructor(root: string, log: Logger, hosted: Hosted | null = null) {
     this.root = resolve(SERVER_DIR, root);
@@ -102,6 +110,32 @@ export class ShardManager {
   /** The host's limits read again, as the service restarts in its process. Shards running run on. */
   setHosted(hosted: Hosted | null): void {
     this.hosted = hosted;
+  }
+
+  /**
+   * Where the shards it makes are reached, read again as the service restarts
+   * in its process. Says which running shards are reached elsewhere now, for
+   * the service to restart: they take the new address as they start.
+   */
+  setReach(reach: ServiceReach): string[] {
+    const before = this.reach;
+    this.reach = reach;
+    if (this.hosted || !before) return [];
+    if (before.host === reach.host && before.publicAddress === reach.publicAddress) return [];
+    return [...this.running.keys()].filter((folder) => {
+      try {
+        const config = JSON.parse(readFileSync(this.configPath(folder), 'utf8')) as Record<
+          string,
+          unknown
+        >;
+        return (
+          config['reachFromService'] === true &&
+          (config['host'] !== reach.host || config['publicAddress'] !== reach.publicAddress)
+        );
+      } catch {
+        return false;
+      }
+    });
   }
 
   /** The host's limits, or null for a service that is its owner's. */
@@ -130,7 +164,7 @@ export class ShardManager {
    */
   private holdToHost(folder: string, shard: ManagedShard): void {
     const hosted = this.hosted;
-    if (!hosted) return;
+    if (!hosted) return this.holdToService(folder);
     if (!this.running.has(folder) && this.running.size >= hosted.maxShards)
       throw new Error(
         hosted.maxShards === 0
@@ -153,6 +187,26 @@ export class ShardManager {
     };
     if (Object.entries(held).every(([key, value]) => config[key] === value)) return;
     Object.assign(config, held);
+    writeSettingsFile(this.configPath(folder), config);
+  }
+
+  /**
+   * A shard of its owner's service that is reached from the service's choice
+   * (`reachFromService`) is given, before it starts, where the service says:
+   * where it listens and the address players are sent to. A shard made before
+   * that, or set by hand, keeps its own.
+   */
+  private holdToService(folder: string): void {
+    const reach = this.reach;
+    if (!reach) return;
+    const config = JSON.parse(readFileSync(this.configPath(folder), 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    if (config['reachFromService'] !== true) return;
+    if (config['host'] === reach.host && config['publicAddress'] === reach.publicAddress) return;
+    config['host'] = reach.host;
+    config['publicAddress'] = reach.publicAddress;
     writeSettingsFile(this.configPath(folder), config);
   }
 
@@ -246,8 +300,9 @@ export class ShardManager {
 
   /**
    * Makes a shard: its folder, and its config naming the login service, with
-   * its world to be made when it first starts. What else it is (its era,
-   * client folder, who can connect) is its own first setup's, on the panel.
+   * its world to be made when it first starts. Where it is reached follows the
+   * service's "who logs in"; what else it is (its era, client folder, world)
+   * is its own first setup's, on the panel.
    */
   create(options: {
     name: string;
@@ -297,7 +352,12 @@ export class ShardManager {
             scriptsDir: this.fromServer(scripts ?? ''),
             ...(hosted.clientDir ? { uoDataDir: hosted.clientDir } : {}),
           }
-        : {}),
+        : // The owner's own: reached where the service says, as long as it is run by it.
+          {
+            reachFromService: true,
+            host: this.reach?.host ?? '127.0.0.1',
+            publicAddress: this.reach?.publicAddress ?? '127.0.0.1',
+          }),
       // The content extracted into the server folder, where there is some: without it a world has nothing to place.
       ...(contentDir === null ? {} : { contentDir }),
     };

@@ -156,6 +156,8 @@ describe("a shard's first setup", () => {
     assert.equal(check.maps.find((map) => map.name === 'Felucca')?.present, true);
     // The test's folder has Felucca alone: Lord Blackthorn's Revenge has Trammel and Ilshenar too.
     assert.match(check.problems.join(' '), /Trammel/);
+    // The eras it does fit are said, so the panel can offer one: Felucca alone is The Second Age's.
+    assert.deepEqual(forLbr.data['fits'], ['t2a']);
     const nowhere = await act(server, '/api/onboarding/client', {
       folder: join(folder, 'not-there'),
     });

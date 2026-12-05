@@ -786,19 +786,23 @@ input.search {
   margin: 0;
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr));
-  gap: 1px;
-  background: var(--line);
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   overflow: hidden;
 }
 
+/* The lines between tiles are each tile's own left and top edges, so a row left part-empty shows no block of line colour. Each tile reaches a pixel over the one before and above it, and the box clips those on its outside. */
 .stat {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
+  margin: -1px 0 0 -1px;
   padding: 0.75rem 1rem;
   background: var(--surface);
+  box-shadow:
+    inset 1px 0 0 var(--line),
+    inset 0 1px 0 var(--line);
 }
 
 .stat dt {

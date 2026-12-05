@@ -361,6 +361,7 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
       ...(call.key ? { key: call.key } : {}),
       ...(call.sensitiveAccount ? { sensitiveAccount: true } : {}),
       ...(call.serviceAdmin ? { serviceAdmin: true } : {}),
+      ...(call.confirmed ? { confirmed: true } : {}),
       address: call.address,
       method: call.method,
       path: call.path,

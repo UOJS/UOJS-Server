@@ -12,6 +12,7 @@ import { UoServer } from '../src/server.ts';
 import { ERAS, eraChangeProblem, eraOf, inEra } from '../src/world/eras.ts';
 import { scene } from './support/scene.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
+import { lapseConfirmation } from './support/panel-session.ts';
 
 describe('the eras', () => {
   test('standalone config discovers bundled content and honors an explicit opt-out', async () => {
@@ -262,6 +263,8 @@ describe('moving a world to another era, and going back', () => {
       body: JSON.stringify({ account: 'boss', password: 'secret' }),
     });
     cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    // Signing in counts as the password for a while: these tests want it asked.
+    lapseConfirmation(server.admin, cookie);
   };
   const call = async (
     path: string,

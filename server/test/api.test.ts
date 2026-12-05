@@ -12,6 +12,7 @@ import { defaultConfig } from '../src/config.ts';
 import { EVENT_TYPES, type GameEvent } from '../src/events.ts';
 import { UoServer } from '../src/server.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
+import { lapseConfirmation } from './support/panel-session.ts';
 
 /** The API for outside applications: keys and scopes, the event stream, webhooks. */
 describe('api', () => {
@@ -684,6 +685,8 @@ describe('api', () => {
       (await post('/api/login', { account: 'boss', password: 'secret' }, '')).headers
         .get('set-cookie')
         ?.split(';')[0] ?? '';
+    // Signing in counts as the password for a while: this wants it asked.
+    lapseConfirmation(server.admin, cookie);
 
     assert.equal(
       (await post('/api/keys/create', { name: 'site', scopes: ['server:read'] }, cookie)).status,

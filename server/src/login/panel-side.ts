@@ -118,9 +118,11 @@ export class ServicePanel {
     return this.config.port !== 0 ? this.config.port : (this.boundPorts()[0] ?? 0);
   }
 
-  /** The settings its admins may change: without where players log in, where its host decides that. */
+  /** The settings its admins may change: without where players log in and are sent, where its host decides that. */
   private settings() {
-    return this.hosted ? LOGIN_SETTINGS.filter((spec) => spec.key !== 'host') : LOGIN_SETTINGS;
+    return this.hosted
+      ? LOGIN_SETTINGS.filter((spec) => spec.key !== 'host' && spec.key !== 'publicAddress')
+      : LOGIN_SETTINGS;
   }
 
   /** The shards the service runs, with whether each is connected, and what a new one would be given. */
@@ -313,6 +315,8 @@ export class ServicePanel {
     const service = {
       admin,
       shards: this.shardsFor(actor),
+      // Admins on every shard: each shard's staff are shown with them.
+      admins: this.directory.admins.all().map((one) => one.account),
       // A host runs the service for a customer: the panel leaves out what only a machine's owner can do.
       hosted: this.hosted !== null,
     };
@@ -420,7 +424,7 @@ export class ServicePanel {
         (typeof keyAction.sensitive === 'function'
           ? keyAction.sensitive(body)
           : keyAction.sensitive === true));
-    if (sensitive) {
+    if (sensitive && !request.confirmed) {
       const password = typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
       const check = password
         ? await this.directory.accounts.authenticate(actor, password, false)
@@ -496,6 +500,7 @@ export class ServicePanel {
         : {
             host: config.host,
             port: config.port,
+            publicAddress: config.publicAddress,
             addresses: Object.values(networkInterfaces())
               .flat()
               .filter((one) => one !== undefined && one.family === 'IPv4' && !one.internal)
@@ -510,6 +515,8 @@ export class ServicePanel {
       taken: avoidedPorts(this.config, this.takenPorts()),
       managed: this.managed(),
       admins: this.directory.admins.all().map((one) => one.account),
+      // How many accounts there are: an admin is made of one, and at first there is only the first admin's.
+      accounts: this.directory.accounts.size,
       pendingRestart: [...this.waiting],
       canRestart: this.restart !== undefined,
     };
@@ -538,7 +545,7 @@ export class ServicePanel {
       );
     // After the reply has gone out.
     setTimeout(this.restart, 300);
-    return 'The login service is restarting. The panel will ask you to sign in again in a moment.';
+    return 'The login service is restarting. The panel comes back in a moment.';
   }
 
   /** The service at a glance: its shards, admins and settings. */
@@ -594,7 +601,7 @@ export class ServicePanel {
     for (const [key, value] of Object.entries(changes as Record<string, unknown>)) {
       const spec = LOGIN_SETTINGS.find((one) => one.key === key);
       if (!spec) throw new HttpError(400, `"${key}" is not a setting the panel changes.`);
-      if (spec.key === 'host' && this.hosted)
+      if ((spec.key === 'host' || spec.key === 'publicAddress') && this.hosted)
         throw new HttpError(400, `${spec.label} is not changed here: your host decides it.`);
       if (spec.type === 'boolean') {
         if (typeof value !== 'boolean')
@@ -610,12 +617,14 @@ export class ServicePanel {
             `${spec.label} must be 1 or more. To make no backups, set backupIntervalMinutes to 0 in the config file.`,
           );
         parsed[spec.key] = number;
-      } else if (spec.key === 'host') {
+      } else if (spec.key === 'host' || spec.key === 'publicAddress') {
         const text = typeof value === 'string' ? value.trim() : '';
         if (!isIPv4(text))
           throw new HttpError(
             400,
-            `${spec.label} must be an address such as 127.0.0.1 or 0.0.0.0.`,
+            spec.key === 'host'
+              ? `${spec.label} must be an address such as 127.0.0.1 or 0.0.0.0.`
+              : `${spec.label} must be an address such as 127.0.0.1 or 192.168.1.20.`,
           );
         parsed[spec.key] = text;
       } else {

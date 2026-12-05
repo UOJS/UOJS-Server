@@ -5,6 +5,7 @@ import { ShardManager } from './shard-manager.ts';
 import { Forwarder } from './forwarding.ts';
 import { loadHosted } from './hosted.ts';
 import { createLogger } from '../log.ts';
+import { PanelMemory } from '../admin/admin-server.ts';
 
 /** Starts the login service, from `login.config.json` or the file given by `--config`. */
 const at = process.argv.indexOf('--config');
@@ -38,7 +39,8 @@ const shutdown = (): void => {
 /**
  * Restarts the service in this process, as its panel asks after a setting
  * that is read when it starts: it is stopped, the config file read again, and
- * it starts anew. The shards connect again by themselves.
+ * it starts anew. The shards connect again by themselves, and staff stay
+ * signed in to its panel.
  */
 const restart = (): void => {
   if (stopping) return;
@@ -67,13 +69,18 @@ async function start(): Promise<LoginService> {
   // The shards it runs are kept across a restart of the service: they run on meanwhile.
   shards ??= new ShardManager(config.shardsDir, createLogger(config.logLevel), hosted);
   shards.setHosted(hosted);
+  // Where its own shards are reached follows its "who logs in": those running elsewhere now are restarted below.
+  const moved = shards.setReach({ host: config.host, publicAddress: config.publicAddress });
   // So are the game logins it passes to their shards: the players on them play on.
   forwarder ??= new Forwarder(createLogger(config.logLevel));
+  panelMemory ??= new PanelMemory();
   const made = new LoginService(config, {
     configPath: resolve(file),
     onRestart: restart,
     shards,
     forwarder,
+    // Staff stay signed in to the panel across the restart.
+    panelMemory,
     hosted,
   });
   if (madeSecret)
@@ -81,11 +88,21 @@ async function start(): Promise<LoginService> {
       `no secret was set, so one was made and written to ${resolve(file)}: give it to each shard as its loginServiceSecret`,
     );
   await made.listen();
+  for (const folder of moved)
+    // Each saves its world, stops, and starts again on the new address.
+    shards.restart(folder).then(
+      (shard) => made.log.info(`${shard.name} restarted, to be reached where the service says`),
+      (error: unknown) =>
+        made.log.warn(
+          `${folder} was not restarted on the new address: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+    );
   return made;
 }
 
 let shards: ShardManager | undefined;
 let forwarder: Forwarder | undefined;
+let panelMemory: PanelMemory | undefined;
 let service = await start();
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

@@ -417,6 +417,12 @@ async function showSignIn() {
   $('setup-form').hidden = !setup.needed;
   // On the login service, the first admin is the service's, and so an admin on every shard.
   $('setup-shared').hidden = !setup.sharesAccounts || setup.kind === 'service';
+  // The login service's panel is signed in to by its admins and every shard's staff.
+  if (setup.kind === 'service') {
+    $('signin-title').textContent = document.title = 'Login service admin';
+    $('signin-lede').textContent =
+      'Sign in with a game account that is an admin of the login service, or staff on one of its shards.';
+  }
   if (setup.kind === 'service')
     $('setup-lede').textContent = setup.hosted
       ? 'The login service has no admin yet. Your host has a code for making the first: enter it, with the account that is to be its admin, and so an admin on every shard. The account is the one players use on every shard: a name that has none yet is made one, and an existing one needs its password.'
@@ -618,7 +624,7 @@ async function act(path, body, confirm) {
       }
       const answer = await ask({
         title: 'Confirm it is you',
-        text: 'This changes who can reach or control the server, so it asks for your password again.',
+        text: 'This changes who can reach or control the server, so it asks for your password again. It is not asked again for a quarter of an hour.',
         fields: [
           {
             name: 'confirmPassword',
@@ -4745,20 +4751,26 @@ async function onboardingSave(changes, current) {
 }
 
 /** Restarts the server from the panel, and comes back when it has. */
-async function onboardingRestart() {
+async function onboardingRestart(saying = 'Restarting… the panel comes back when the server has.') {
   if ((await act('/api/server/restart', {})) === false) return;
-  notice('Restarting… the panel comes back when the server has.', false, true);
-  // The server comes back in a few seconds: its sign-in page answering says it is up.
-  for (let tries = 0; tries < 60; tries++) {
+  state.restarting = true;
+  notice(saying, false, true);
+  for (let tries = 0; tries < 90; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (
-      await fetch('/api/setup').then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      return location.reload();
+    // A shard of a login service: the service's panel stays up, so the shard is back once it answers again
+    // with nothing left waiting for a restart. A shard of its own: its sign-in page answering says it is up.
+    const back = state.service
+      ? await api('/api/onboarding').then(
+          (answer) => answer.pendingRestart.length === 0,
+          () => false,
+        )
+      : await fetch('/api/setup').then(
+          (r) => r.ok,
+          () => false,
+        );
+    if (back) return location.reload();
   }
+  state.restarting = false;
   notice('The server has not come back. Look at its log.', true, true);
 }
 
@@ -4818,19 +4830,59 @@ function onboardingShard(data) {
     placeholder: 'The folder of the UO client, with tiledata.mul in it',
   });
   const checked = el('p', { class: 'muted', role: 'status' });
+  // What does not fit the era, under the row at the page's whole width: each is a paragraph of its own.
+  const misfits = el('div', { class: 'pad stack tight', hidden: true });
   const check = async () => {
+    misfits.hidden = true;
     if (!folder.value.trim()) return (checked.textContent = 'Give the folder first.');
     try {
       const answer = await api('/api/onboarding/client', {
         folder: folder.value.trim(),
         era: era.value,
       });
-      const maps = answer.check.maps
+      const { check: found, fits } = answer;
+      const maps = found.maps
         .filter((map) => map.present)
         .map((map) => map.name)
         .join(', ');
-      checked.textContent = `${answer.message}${maps ? ` Maps found: ${maps}.` : ''}${answer.check.patched ? ' Its Trammel is patched, as before client 6.0.0.0: the Haven of before.' : ''}${answer.check.eodon ? ' Its Ter Mur has the Valley of Eodon.' : ''}${answer.check.britainCommons ? ' Its Trammel has Britain Commons.' : ''}${answer.check.contestHouses ? ' Its multis have the contest castles and keeps.' : ''}`;
-      checked.className = answer.check.problems.length ? 'error' : 'muted';
+      const has = `${maps ? `Maps found: ${maps}.` : ''}${found.patched ? ' Its Trammel is patched, as before client 6.0.0.0: the Haven of before.' : ''}${found.eodon ? ' Its Ter Mur has the Valley of Eodon.' : ''}${found.britainCommons ? ' Its Trammel has Britain Commons.' : ''}${found.contestHouses ? ' Its multis have the contest castles and keeps.' : ''}`;
+      if (found.problems.length === 0) {
+        checked.textContent = `${answer.message} ${has}`;
+        checked.className = 'muted';
+        return;
+      }
+      const chosen = shard.eras.find((one) => one.key === era.value)?.name ?? 'this era';
+      checked.textContent = `These files do not all fit ${chosen}: see below. ${has}`;
+      checked.className = 'error';
+      // The eras the files do fit, of those the world may be put in.
+      const open = shard.eras.filter(
+        (one) => fits.includes(one.key) && (one.canMove || one.key === shard.era),
+      );
+      const last = open.at(-1);
+      misfits.replaceChildren(
+        ...[
+          ...found.problems.map((problem) => el('p', { class: 'callout warn' }, problem)),
+          open.length > 0 &&
+            el(
+              'div',
+              { class: 'row' },
+              el(
+                'p',
+                null,
+                open.length === 1
+                  ? `These files fit ${open[0].name}.`
+                  : `These files fit ${open[0].name} to ${last.name}. For ${chosen}, use a client of its own years, or go on with these and the differences above.`,
+              ),
+              button(`Use ${last.name}`, () => {
+                era.value = last.key;
+                era.dispatchEvent(new Event('change'));
+              }),
+            ),
+        ].filter(Boolean),
+      );
+      misfits.hidden = false;
+      // The same said of the maps the shard has read now: once is enough.
+      if (problems) problems.hidden = true;
     } catch (problem) {
       checked.textContent = problem.message;
       checked.className = 'error';
@@ -4843,7 +4895,7 @@ function onboardingShard(data) {
         el('p', { class: 'muted' }, 'Client folders found on this machine:'),
         ...shard.candidates.map((one) =>
           button(
-            `${one.folder}${one.problems.length ? ' (incomplete)' : ''}`,
+            `${one.folder}${one.problems.length ? ' (does not fit this era)' : ''}`,
             () => {
               folder.value = one.folder;
               void check();
@@ -4895,6 +4947,17 @@ function onboardingShard(data) {
     if (!(await onboardingSave(changes, values))) return;
     if (era.value !== shard.era && (await act('/api/era/change', { era: era.value })) === false)
       return;
+    // A new client folder is read as the shard starts: it is restarted now, so the next pages have its maps.
+    const after = await api('/api/onboarding').catch(() => null);
+    const folders = (after?.pendingRestart ?? []).filter(
+      (key) => key === 'uoDataDir' || key === 'eraDataDirs',
+    );
+    if (folders.length > 0 && after.canRestart) {
+      await api('/api/onboarding/step', { step: 'shard' }).catch(() => undefined);
+      return onboardingRestart(
+        'Restarting the shard to read the client files, so the world is filled on their maps. The setup goes on when it is back, in a minute or so.',
+      );
+    }
     await onboardingDone('shard', at + 1);
   };
   const mapProblems = [
@@ -4951,6 +5014,7 @@ function onboardingShard(data) {
           'ob-client',
         ),
     problems,
+    misfits,
     hosted
       ? onboardingRow(
           'The content',
@@ -4978,7 +5042,9 @@ function onboardingShard(data) {
       el(
         'p',
         { class: 'card-foot' },
-        'The client folders are read when the server starts: a change to them takes effect once it is restarted, which the last page offers. The content folder is read as soon as it is saved.',
+        data.canRestart
+          ? 'The client folders are read when the shard starts: saving a new one restarts it, so the world is filled on their maps. The content folder is read as soon as it is saved.'
+          : 'The client folders are read when the server starts: a change to them takes effect once it is restarted, which the last page offers. The content folder is read as soon as it is saved.',
       ),
     onboardingFoot(at, save, 'Save and go on'),
   );
@@ -5094,6 +5160,7 @@ function onboardingWorld(data) {
   const at = data.steps.indexOf('world');
   const boxes = new Map();
   const results = new Map();
+  const titles = new Map();
   const rows = data.world.pieces.map((piece) => {
     const box = el('input', {
       type: 'checkbox',
@@ -5104,19 +5171,19 @@ function onboardingWorld(data) {
     boxes.set(piece.key, box);
     const result = el('p', { class: 'muted', role: 'status' });
     results.set(piece.key, result);
-    return el(
+    const title = el('strong', null, piece.label, ' ', piece.raised && tag('raised', 'good'));
+    titles.set(piece.key, title);
+    const row = el(
       'label',
       { class: `piece${piece.offered ? '' : ' off'}` },
       box,
-      el(
-        'span',
-        null,
-        el('strong', null, piece.label, ' ', piece.raised && tag('raised', 'good')),
-        el('small', null, piece.offered ? piece.about : piece.why),
-        result,
-      ),
+      el('span', null, title, el('small', null, piece.offered ? piece.about : piece.why), result),
     );
+    return { piece, row };
   });
+  // What the world cannot have yet is folded away, so what it can is not lost among it.
+  const offered = rows.filter(({ piece }) => piece.offered).map(({ row }) => row);
+  const later = rows.filter(({ piece }) => !piece.offered).map(({ row }) => row);
   // Raising is shown as it goes; once done, the page stays to show what each did, and offers to go on.
   let raising = false;
   const raise = async () => {
@@ -5138,6 +5205,8 @@ function onboardingWorld(data) {
         if (made === undefined || made > 0 || answer.already) {
           boxes.get(piece.key).checked = false;
           await api('/api/onboarding/step', { raised: piece.key });
+          const title = titles.get(piece.key);
+          if (!piece.raised && !title.querySelector('.tag')) title.append(tag('raised', 'good'));
         } else result.className = 'error';
       } catch (problem) {
         result.textContent = problem.message;
@@ -5164,7 +5233,12 @@ function onboardingWorld(data) {
         null,
         'The client folders chosen are read when the server starts: restart it first, so the world is filled from the maps it will have.',
       ),
-      data.canRestart && el('div', { class: 'row' }, button('Restart now', onboardingRestart)),
+      data.canRestart &&
+        el(
+          'div',
+          { class: 'row' },
+          button('Restart now', () => onboardingRestart()),
+        ),
     );
   return card(
     null,
@@ -5175,7 +5249,18 @@ function onboardingWorld(data) {
       { class: 'pad muted' },
       `What ${data.shard.eraName} has, ticked where it has not been raised yet. Each is raised in turn, and can be taken away again from the World page or with its staff command.`,
     ),
-    el('div', { class: 'pieces' }, ...rows),
+    el('div', { class: 'pieces' }, ...offered),
+    later.length > 0 &&
+      el(
+        'details',
+        { class: 'pad howto' },
+        el(
+          'summary',
+          null,
+          `${plural(later.length, 'more', 'more')} not for this world: of later eras, or of other maps`,
+        ),
+        el('div', { class: 'pieces' }, ...later),
+      ),
     foot,
   );
 }
@@ -5233,9 +5318,30 @@ function onboardingStaff(data) {
         { class: 'stack tight' },
         table(
           ['Account', 'Role'],
-          staff.roles.map((one) =>
-            el('tr', null, el('td', null, one.account), el('td', null, one.role)),
-          ),
+          [
+            // The login service's admins are admins on every shard, the first admin among them.
+            ...(state.service?.admins ?? [])
+              .filter(
+                (account) =>
+                  !staff.roles.some((one) => one.account.toLowerCase() === account.toLowerCase()),
+              )
+              .map((account) =>
+                el(
+                  'tr',
+                  null,
+                  el('td', null, account),
+                  el(
+                    'td',
+                    null,
+                    'admin',
+                    el('small', { class: 'muted' }, ', of the login service: every shard'),
+                  ),
+                ),
+              ),
+            ...staff.roles.map((one) =>
+              el('tr', null, el('td', null, one.account), el('td', null, one.role)),
+            ),
+          ],
           'No staff yet but you.',
         ),
         el('div', { class: 'row' }, who, role, button('Give the role', give)),
@@ -5273,9 +5379,21 @@ function onboardingFinish(data) {
     await go('overview');
   };
   const waiting = data.pendingRestart;
+  // Where players go next: on a login service's shard, where the service says they log in.
+  const reach = el('p', { class: 'pad', hidden: true });
+  if (state.service?.admin)
+    void api('/api/service/onboarding')
+      .then(({ connect, hosted }) => {
+        const address =
+          hosted || connect.host !== '127.0.0.1' ? connect.publicAddress : '127.0.0.1';
+        reach.textContent = `Players log in at ${address}, port ${connect.port}, and pick ${data.shard.serverName} from the shard list.${!hosted && connect.host === '127.0.0.1' ? ' Only a client on this computer can, as Who logs in on the login service says.' : ''}`;
+        reach.hidden = false;
+      })
+      .catch(() => undefined);
   return card(
     null,
     el('div', { class: 'card-head' }, el('h2', null, 'Finish')),
+    reach,
     el(
       'ul',
       { class: 'pad done-list' },
@@ -5302,7 +5420,7 @@ function onboardingFinish(data) {
       el(
         'div',
         { class: 'row' },
-        waiting.length > 0 && data.canRestart && button('Restart now', onboardingRestart),
+        waiting.length > 0 && data.canRestart && button('Restart now', () => onboardingRestart()),
         el('button', { type: 'button', onclick: finish }, 'Finish the setup'),
       ),
     ),
@@ -5341,12 +5459,22 @@ function serviceSetupPage(step, data) {
   return serviceSetupFinish(data);
 }
 
-/** Who logs in: where the login service listens for players, and who may make an account. */
+/**
+ * Who logs in: where the login service listens for players, the address they are sent to for the
+ * shards it runs, and who may make an account. Asked once here for every shard the service runs.
+ */
 function serviceSetupConnect(data) {
   const { connect } = data;
   // Where a hosted service listens is its host's to say: the page says where players log in, and asks the rest.
   const hosted = data.hosted === true;
-  const reach = connect.host === '127.0.0.1' ? 'here' : 'everywhere';
+  const addresses = connect.addresses ?? [];
+  const reach = hosted
+    ? null
+    : connect.host === '127.0.0.1'
+      ? 'here'
+      : addresses.includes(connect.publicAddress)
+        ? 'network'
+        : 'internet';
   const choice = (value, title, text) =>
     el(
       'label',
@@ -5354,6 +5482,18 @@ function serviceSetupConnect(data) {
       el('input', { type: 'radio', name: 'sv-reach', value, checked: reach === value }),
       el('span', null, el('strong', null, title), el('small', null, text)),
     );
+  const lan = el(
+    'select',
+    { 'aria-label': "This machine's address on the network" },
+    ...addresses.map((address) =>
+      el('option', { value: address, selected: address === connect.publicAddress }, address),
+    ),
+  );
+  const outside = el('input', {
+    placeholder: 'Your public address, such as 203.0.113.7',
+    'aria-label': 'Public address',
+    value: reach === 'internet' ? connect.publicAddress : '',
+  });
   const autoCreate = el('input', {
     id: 'sv-auto',
     type: 'checkbox',
@@ -5366,10 +5506,22 @@ function serviceSetupConnect(data) {
     value: connect.accountsPerAddress,
   });
   const save = async () => {
-    const picked = document.querySelector('input[name="sv-reach"]:checked')?.value ?? reach;
-    const host = picked === 'here' ? '127.0.0.1' : '0.0.0.0';
     const changes = {};
-    if (!hosted && host !== connect.host) changes.host = host;
+    if (!hosted) {
+      const picked = document.querySelector('input[name="sv-reach"]:checked')?.value ?? reach;
+      const publicAddress =
+        picked === 'here' ? '127.0.0.1' : picked === 'network' ? lan.value : outside.value.trim();
+      if (picked === 'network' && !publicAddress)
+        return notice('This machine has no address on a network: choose another.', true);
+      if (picked === 'internet' && !/^\d{1,3}(\.\d{1,3}){3}$/.test(publicAddress))
+        return notice(
+          'Give the public address players reach this machine at, such as 203.0.113.7.',
+          true,
+        );
+      const host = picked === 'here' ? '127.0.0.1' : '0.0.0.0';
+      if (host !== connect.host) changes.host = host;
+      if (publicAddress !== connect.publicAddress) changes.publicAddress = publicAddress;
+    }
     if (autoCreate.checked !== connect.autoCreateAccounts)
       changes.autoCreateAccounts = autoCreate.checked;
     if (Number(perAddress.value) !== connect.accountsPerAddress)
@@ -5389,7 +5541,7 @@ function serviceSetupConnect(data) {
       { class: 'pad muted' },
       hosted
         ? `Players log in at ${connect.publicAddress}, port ${connect.port}: that is the address and port to give them for their client. They are sent on to the shard they pick. Your host decides both.`
-        : `Players log in to the login service on port ${connect.port}, and are sent on to the shard they pick, at that shard's own address.`,
+        : `Players log in to the login service on port ${connect.port}, and are sent on to the shard they pick. What is chosen here holds for every shard the service makes and runs: they are not asked again.`,
     ),
     !hosted &&
       el(
@@ -5401,10 +5553,19 @@ function serviceSetupConnect(data) {
           'For trying it out: only a client on this machine can log in.',
         ),
         choice(
-          'everywhere',
-          'The network, or the internet',
-          `Players on this machine's networks${connect.addresses.length ? ` (${connect.addresses.join(', ')})` : ''} log in; for the internet, forward port ${connect.port} on your router to this machine, and each shard's port too.`,
+          'network',
+          'The local network',
+          addresses.length > 0
+            ? 'Players on the same network log in, sent to this machine at the address chosen.'
+            : 'This machine has no address on a network just now.',
         ),
+        addresses.length > 0 && el('div', { class: 'choice-more' }, lan),
+        choice(
+          'internet',
+          'The internet',
+          `Players anywhere log in. Forward port ${connect.port} on your router to this machine, and each shard's port too, and give the address the internet sees it at.`,
+        ),
+        el('div', { class: 'choice-more' }, outside),
       ),
     onboardingRow(
       'Make an account on first login',
@@ -5422,7 +5583,7 @@ function serviceSetupConnect(data) {
       el(
         'p',
         { class: 'card-foot' },
-        'Where the service listens is read when it starts: a change takes effect once it is restarted, which the last page offers.',
+        'Where the service listens is read when it starts: a change takes effect once it is restarted, which the last page offers. The shards it runs are restarted with it, to be reached at the new address.',
       ),
     onboardingFoot(0, save, 'Save and go on'),
   );
@@ -5436,7 +5597,7 @@ function serviceSetupShards(data) {
       null,
       el('div', { class: 'card-head' }, el('h2', null, 'Add shards')),
       shardMaker(data.managed),
-      el('div', { class: 'pad' }, el('h3', null, 'Shards joined'), (parts.setupShards = el('div'))),
+      el('div', { class: 'pad' }, el('h3', null, 'Shards'), (parts.setupShards = el('div'))),
       onboardingFoot(1, () => serviceSetupDone('shards', 2), 'Go on'),
     );
   const snippet = el('pre', { class: 'snippet' });
@@ -5462,10 +5623,11 @@ function serviceSetupShards(data) {
     el('div', { class: 'card-head' }, el('h2', null, 'Add shards')),
     el('h3', { class: 'pad' }, 'Make one here'),
     shardMaker(data.managed),
-    el('h3', { class: 'pad' }, 'Or run one yourself'),
+    // Running one by hand is for those who want to: folded away, so a first setup reads as one step.
     el(
-      'div',
+      'details',
       { class: 'pad howto' },
+      el('summary', null, 'Or run one yourself, from a config file'),
       el(
         'ol',
         null,
@@ -5484,7 +5646,7 @@ function serviceSetupShards(data) {
       snippet,
       el('div', { class: 'row' }, button("Show the shards' secret", reveal)),
     ),
-    el('div', { class: 'pad' }, el('h3', null, 'Shards joined'), (parts.setupShards = el('div'))),
+    el('div', { class: 'pad' }, el('h3', null, 'Shards'), (parts.setupShards = el('div'))),
     onboardingFoot(1, () => serviceSetupDone('shards', 2), 'Go on'),
   );
 }
@@ -5501,6 +5663,9 @@ function serviceSetupAdmins(data) {
       await refresh(true);
     }
   };
+  // At first the only account is the first admin's own: there is nobody else to make an admin yet.
+  const onlyAdmins = (data.accounts ?? 0) <= data.admins.length;
+  const me = (account) => account.toLowerCase() === (state.me ?? '').toLowerCase();
   return card(
     null,
     el('div', { class: 'card-head' }, el('h2', null, 'Admins')),
@@ -5512,10 +5677,22 @@ function serviceSetupAdmins(data) {
         { class: 'stack tight' },
         table(
           ['Account'],
-          data.admins.map((account) => el('tr', null, el('td', null, account))),
+          data.admins.map((account) =>
+            el(
+              'tr',
+              null,
+              el('td', null, account, me(account) && el('small', { class: 'muted' }, ' (you)')),
+            ),
+          ),
           'No admins.',
         ),
-        el('div', { class: 'row' }, who, button('Make an admin', add)),
+        onlyAdmins
+          ? el(
+              'p',
+              { class: 'callout' },
+              'You are the only account so far, so there is nobody else to make an admin yet. Someone has an account once they log in with a game client (while Make an account on first login is on), or once you make them one on the Accounts page. Make them an admin then, on the Login service page. Go on for now.',
+            )
+          : el('div', { class: 'row' }, who, button('Make an admin', add)),
       ),
       undefined,
       true,
@@ -5533,6 +5710,7 @@ function serviceSetupFinish(data) {
     await start();
   };
   const waiting = data.pendingRestart;
+  const made = data.managed.available ? data.managed.shards.length : 0;
   return card(
     null,
     el('div', { class: 'card-head' }, el('h2', null, 'Finish')),
@@ -5548,6 +5726,13 @@ function serviceSetupFinish(data) {
           data.state.steps[key] ? tag('done', 'good') : tag('skipped'),
         ),
       ),
+    ),
+    el(
+      'p',
+      { class: 'pad muted' },
+      made > 0 || data.shards.length > 0
+        ? 'Next, each shard has a short setup of its own: its era, its client folder and its world. It opens when this one is finished.'
+        : 'No shard is made yet: make one on Add shards, or later on the Login service page. Each has a short setup of its own.',
     ),
     waiting.length > 0 &&
       el(
@@ -5639,7 +5824,7 @@ function shardMaker(managed) {
       { class: 'muted' },
       hosted
         ? "A new shard has its own world, made when it first starts. The service runs it: it starts with the service, and is started again if it stops unasked. Its era and what its world is filled with are its own first setup's, which opens when it is chosen in the switcher."
-        : `A new shard has its own world, made when it first starts, in its own folder under ${managed.folder}. The service runs it: it starts with the service, and is started again if it stops unasked. Its era, client folder and who can connect are its own first setup's, which opens when it is chosen in the switcher.`,
+        : `A new shard has its own world, made when it first starts, in its own folder under ${managed.folder}. The service runs it: it starts with the service, and is started again if it stops unasked. It is reached where Who logs in says; its era, client folder and world are its own first setup's, which opens when it is chosen in the switcher.`,
     ),
     hosted &&
       el(
@@ -19694,19 +19879,58 @@ const sections = {
         state.onboardDrawn = step;
         parts.page.replaceChildren(serviceSetupPage(step, data));
       }
-      // The shards joined so far, kept current while the page waits for them.
+      // The shards, kept current while the page waits for them: those the service runs from the moment they are
+      // made, starting and then joined; and any run by hand, once they join.
+      const joined = new Map(data.shards.map((shard) => [shard.name.toLowerCase(), shard]));
+      const run = data.managed.available ? data.managed.shards : [];
+      const reached = (shard) => (shard ? `${shard.address}:${shard.port}` : '');
       parts.setupShards?.replaceChildren(
         table(
-          ['Shard', 'Era', 'Players reach it at'],
-          data.shards.map((shard) =>
-            el(
-              'tr',
-              null,
-              el('td', null, shard.name),
-              el('td', null, shard.eraName),
-              el('td', null, `${shard.address}:${shard.port}`),
-            ),
-          ),
+          ['Shard', 'State', 'Era', 'Players reach it at'],
+          [
+            ...run.map((shard) => {
+              const listed = joined.get(shard.name.toLowerCase());
+              const [said, kind] = SHARD_STATES[shard.state] ?? [shard.state, ''];
+              return el(
+                'tr',
+                null,
+                el('td', null, shard.name),
+                el(
+                  'td',
+                  null,
+                  listed ? tag('joined', 'good') : tag(said, kind),
+                  shard.state === 'starting' &&
+                    !listed &&
+                    el(
+                      'small',
+                      { class: 'muted' },
+                      ' its world is being made or read: a minute or so',
+                    ),
+                ),
+                el('td', null, listed?.eraName ?? ''),
+                el('td', null, reached(listed)),
+              );
+            }),
+            ...data.shards
+              .filter(
+                (shard) => !run.some((one) => one.name.toLowerCase() === shard.name.toLowerCase()),
+              )
+              .map((shard) =>
+                el(
+                  'tr',
+                  null,
+                  el('td', null, shard.name),
+                  el(
+                    'td',
+                    null,
+                    tag('joined', 'good'),
+                    el('small', { class: 'muted' }, ' run by hand'),
+                  ),
+                  el('td', null, shard.eraName),
+                  el('td', null, reached(shard)),
+                ),
+              ),
+          ],
           'None yet.',
         ),
       );
@@ -24541,7 +24765,8 @@ function openCharacter(serial) {
 function showOpenSection() {
   const nav = $('nav');
   const open = nav.querySelector('[aria-current="page"]');
-  if (!open) return;
+  // A page with no tab of its own, such as the shard's setup: the row from its start.
+  if (!open) return void (nav.scrollLeft = 0);
   // Clear of the fade at the row's right edge (1.5rem), and of its left edge.
   const fade = 32;
   const shown = nav.getBoundingClientRect();
@@ -24559,7 +24784,8 @@ async function go(name) {
   const section = sections[name];
   $('title').textContent = section.title;
   $('lede').textContent = section.lede ?? '';
-  const marked = name === 'character' ? state.cameFrom : name;
+  // A character is shown under the page it was reached from; the service's setup under its page.
+  const marked = name === 'character' ? state.cameFrom : name === 'serviceSetup' ? 'service' : name;
   for (const item of document.querySelectorAll('#nav button')) {
     if (item.dataset.section === marked) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -24758,13 +24984,18 @@ $('ov-search').addEventListener('input', () => {
 
 function drawChrome() {
   const s = state.status;
-  document.title = `${s.serverName} admin`;
-  $('shard-name').textContent = s.serverName;
-  $('shard-name').hidden = state.service !== null && state.service.shards.length > 0;
-  $('shard-mark').textContent = s.serverName.trim().charAt(0) || 'S';
-  $('shard-line').textContent = s.noShard
-    ? `${plural(state.service.shards.length, 'shard', 'shards')} running`
-    : `${s.players} online, up ${duration(s.uptimeSeconds)}`;
+  // The login service's own pages are its, not the shard the switcher has chosen.
+  const ofService =
+    state.service !== null && (state.section === 'service' || state.section === 'serviceSetup');
+  const name = ofService ? 'Login service' : s.serverName;
+  document.title = `${name} admin`;
+  $('shard-name').textContent = name;
+  $('shard-name').hidden = !ofService && state.service !== null && state.service.shards.length > 0;
+  $('shard-mark').textContent = name.trim().charAt(0) || 'S';
+  $('shard-line').textContent =
+    s.noShard || ofService
+      ? `${plural(state.service.shards.length, 'shard', 'shards')} running`
+      : `${s.players} online, up ${duration(s.uptimeSeconds)}`;
   // What waits for the next restart: settings that only take hold then, and a backup to start from.
   const waiting = [
     s.pendingRestart > 0 &&
@@ -24860,6 +25091,8 @@ async function refresh(redraw = false) {
   } catch (problem) {
     if (!current()) return;
     if (problem instanceof SignedOut) return showSignIn();
+    // A shard restarting from the panel does not answer for a while: the page says so already.
+    if (state.restarting) return;
     drawRefreshNote(
       lastRefresh
         ? `Could not refresh. Showing data last updated at ${lastRefresh.toLocaleTimeString()}.`
@@ -24999,7 +25232,10 @@ async function start() {
     (name) => name !== 'service' && name !== 'serviceSetup' && name !== 'onboarding',
   );
   // An admin of a login service not set up yet is walked through its setup first, before any shard's.
-  if (offered('serviceSetup') && state.section !== 'serviceSetup') {
+  if (
+    offered('serviceSetup') &&
+    (state.section !== 'serviceSetup' || state.onboardStep === undefined)
+  ) {
     const setup = await api('/api/service/onboarding').catch(() => null);
     if (!current()) return;
     if (setup && !setup.state.done) {
@@ -25010,7 +25246,11 @@ async function start() {
     }
   }
   // An admin of a shard not set up yet is walked through its setup first.
-  if (offered('onboarding') && state.section !== 'onboarding' && state.section !== 'serviceSetup') {
+  if (
+    offered('onboarding') &&
+    (state.section !== 'onboarding' || state.onboardStep === undefined) &&
+    state.section !== 'serviceSetup'
+  ) {
     const setup = await api('/api/onboarding').catch(() => null);
     if (!current()) return;
     if (setup && !setup.state.done) {
@@ -25047,10 +25287,12 @@ async function start() {
         if (!session.service) return;
         const had = JSON.stringify(state.service.shards.map((s) => [s.name, s.role]));
         const now = JSON.stringify(session.service.shards.map((s) => [s.name, s.role]));
-        if (had !== now) {
+        // While a shard restarts it leaves the list for a while: the page waits for it instead.
+        if (had !== now && !state.restarting) {
           const was = state.shard;
           chooseShard(session.service);
-          if (state.shard !== was) void start();
+          // The service's own setup stays as it is: the shard's pages are offered once it is finished.
+          if (state.shard !== was && state.section !== 'serviceSetup') void start();
         }
       } catch (problem) {
         if (!current()) return;

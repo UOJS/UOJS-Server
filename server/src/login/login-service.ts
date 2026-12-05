@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { AdminServer } from '../admin/admin-server.ts';
+import { AdminServer, PanelMemory } from '../admin/admin-server.ts';
 import { AuditLog } from '../admin/history.ts';
 import { ApiAccess } from '../api/access.ts';
 import { buildAccessApi } from '../api/access-api.ts';
@@ -48,6 +48,8 @@ export class LoginService {
   /** Game logins passed to their shard: kept across a restart of the service, where login/main.ts keeps it. */
   readonly forwarder: Forwarder;
   private readonly ownForwarder: boolean;
+  /** The panel's sessions: its own, or kept across a restart where login/main.ts keeps them. */
+  private readonly panelMemory: PanelMemory;
   /** What a host allows the service, or null for one that is its owner's. */
   readonly hosted: Hosted | null;
 
@@ -58,6 +60,8 @@ export class LoginService {
       onRestart?: () => void;
       shards?: ShardManager;
       forwarder?: Forwarder;
+      /** The panel's sessions, kept across a restart of the service in its own process (login/main.ts). */
+      panelMemory?: PanelMemory;
       /** What a host allows the service, where one runs it for a customer. */
       hosted?: Hosted | null;
     } = {},
@@ -93,6 +97,7 @@ export class LoginService {
         : undefined,
     );
     this.forwarder = options.forwarder ?? new Forwarder(this.log);
+    this.panelMemory = options.panelMemory ?? new PanelMemory();
     this.forwarder.useLog(this.log);
     this.listener = new LoginListener(this.directory, this.log, this.forwarder);
     this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'), this.log);
@@ -178,6 +183,7 @@ export class LoginService {
         this.panel.panelSide(),
         this.audit,
         config.panelSecureCookies || this.hosted !== null,
+        this.panelMemory,
       );
       this.ports.panel = await this.admin.listen(config.panelHost, config.panelPort);
     }
@@ -189,7 +195,7 @@ export class LoginService {
     // The shards it runs start once it can take them; those running already (a restart of the service) run on.
     this.shards?.startAll();
     log.info(
-      `login service: players log in on ${config.host}:${this.ports.login}, shards connect on ${config.serviceHost}:${this.ports.service}; ${this.directory.accounts.size} accounts`,
+      `login service: players log in on ${config.host}:${this.ports.login}, shards connect on ${config.serviceHost}:${this.ports.service}; ${this.directory.accounts.size} ${this.directory.accounts.size === 1 ? 'account' : 'accounts'}`,
     );
     // With no admin yet, the panel offers to make the first, with a code only this log shows.
     const code = this.directory.admins.newCode();

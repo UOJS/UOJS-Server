@@ -1,5 +1,9 @@
 import { atLeast, eraOf, type EraKey } from './eras.ts';
-import type { TileMatrix } from './tile-matrix.ts';
+/** What stands on a tile of a map: a loaded map, or a client folder's files read a tile at a time (client-folder.ts). */
+export interface MapTiles {
+  contains(x: number, y: number): boolean;
+  staticsAt(x: number, y: number): readonly unknown[];
+}
 
 /**
  * Which Haven the map files have on Trammel's Ocllo island.
@@ -26,7 +30,7 @@ const MANSION: readonly (readonly [number, number])[] = [
 ];
 
 /** Which Haven a Trammel map has, or undefined where it cannot be told: no map files, a map too small, or neither one clearly. */
-export function havenOf(tiles: TileMatrix | undefined): Haven | undefined {
+export function havenOf(tiles: MapTiles | undefined): Haven | undefined {
   if (!tiles || !MANSION.every(([x, y]) => tiles.contains(x, y))) return undefined;
   const floored = MANSION.filter(([x, y]) => tiles.staticsAt(x, y).length > 0).length;
   if (floored === MANSION.length) return 'old haven';

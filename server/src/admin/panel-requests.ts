@@ -116,6 +116,8 @@ export interface PanelRequest {
   address: string;
   /** The panel session asking, where one is: an action that ends an account's sessions may spare it. */
   session?: string;
+  /** The session's admin gave their password lately (admin-server.ts): an action that asks for it again does not. */
+  confirmed?: boolean;
   method: string;
   /** The panel's name for it, "/api/...". */
   path: string;
@@ -319,15 +321,20 @@ export class PanelRequests {
           throw new HttpError(403, 'This needs a key with the "protected" scope.');
       } else if (sensitive) {
         const password = typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
-        // A session is not a way to try passwords without end: after a handful of wrong ones it waits.
+        // A session is not a way to try passwords without end: after a handful of wrong ones it waits,
+        // and so does a password given lately, which may have been one of the tries.
         const who = actor.toLowerCase();
         const wrong = this.wrongConfirmations.get(who);
         if (wrong && wrong.resetAt < Date.now()) this.wrongConfirmations.delete(who);
-        else if (password && wrong && wrong.count >= WRONG_CONFIRMATIONS)
+        else if ((password || request.confirmed) && wrong && wrong.count >= WRONG_CONFIRMATIONS)
           throw new HttpError(
             429,
             'Too many wrong passwords. Wait ten minutes, sign in again and try once more.',
           );
+      }
+      if (sensitive && !request.key && !request.confirmed) {
+        const password = typeof body['confirmPassword'] === 'string' ? body['confirmPassword'] : '';
+        const who = actor.toLowerCase();
         const check = password
           ? await this.ctx.accounts.authenticate(actor, password, false)
           : undefined;

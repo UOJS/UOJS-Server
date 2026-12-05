@@ -18,7 +18,9 @@ import { loginServiceProblem, parseEraDataDirs, validateConfig, type Config } fr
  * A shard of a login service a host runs for a customer (`hosted` in its
  * config) has some of them decided by its host: where it listens, the address
  * players are sent to, its login service, and its folders. Those are neither
- * offered nor taken, by the panel, the API or the staff tool alike.
+ * offered nor taken, by the panel, the API or the staff tool alike. A shard
+ * its owner's login service runs (`reachFromService`) has where it listens and
+ * the address players are sent to from the service's "who logs in", likewise.
  */
 
 export interface SettingSpec {
@@ -336,6 +338,12 @@ export const HOST_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Config>([
   'contentDir',
 ]);
 
+/** What the login service that runs a shard says of it, where it is reached from the service's own choice (`reachFromService`). */
+export const SERVICE_REACH_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Config>([
+  'host',
+  'publicAddress',
+]);
+
 export class SettingsError extends Error {}
 
 /** Checks one submitted value against its description and returns it in the form the config holds. */
@@ -400,9 +408,17 @@ export class ConfigStore {
     return this.live.hosted === true;
   }
 
-  /** The settings offered: all of them, but for those a hosted shard's host decides. */
+  /** Whether its login service says where players reach it. */
+  get reachFromService(): boolean {
+    return this.live.reachFromService === true && !this.hosted;
+  }
+
+  /** The settings offered: all of them, but for those a hosted shard's host, or the service that runs it, decides. */
   offered(): readonly SettingSpec[] {
-    return this.hosted ? SETTINGS.filter((spec) => !HOST_SETTINGS.has(spec.key)) : SETTINGS;
+    if (this.hosted) return SETTINGS.filter((spec) => !HOST_SETTINGS.has(spec.key));
+    if (this.reachFromService)
+      return SETTINGS.filter((spec) => !SERVICE_REACH_SETTINGS.has(spec.key));
+    return SETTINGS;
   }
 
   /** Every setting offered, with its value as it may be shown: a secret only as whether it is set. */
@@ -446,6 +462,10 @@ export class ConfigStore {
       if (!spec) throw new SettingsError(`"${key}" is not a setting.`);
       if (this.hosted && HOST_SETTINGS.has(spec.key))
         throw new SettingsError(`${spec.label} is not changed here: your host decides it.`);
+      if (this.reachFromService && SERVICE_REACH_SETTINGS.has(spec.key))
+        throw new SettingsError(
+          `${spec.label} is not changed here: it follows "Who logs in" on the login service's page.`,
+        );
       // A secret is never shown, so one left empty is one left as it is.
       if (spec.secret && (value === null || value === undefined || value === '')) continue;
       const next = parse(spec, value);

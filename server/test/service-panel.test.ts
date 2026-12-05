@@ -7,6 +7,7 @@ import { defaultConfig, type Config } from '../src/config.ts';
 import { defaultLoginConfig } from '../src/login/config.ts';
 import { LoginService } from '../src/login/login-service.ts';
 import { UoServer } from '../src/server.ts';
+import { lapseConfirmation } from './support/panel-session.ts';
 
 const SECRET = 'the-shards-secret-phrase';
 
@@ -65,6 +66,12 @@ describe("the login service's panel and API cover every shard", () => {
     const response = await call('/api/login', { body: { account, password }, as: '' });
     assert.equal(response.status, 200, await response.clone().text());
     return (response.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+  };
+
+  /** The owner in a session of their own: a password given lately in another holds only there. */
+  const freshSession = async (): Promise<void> => {
+    cookie = await signIn('owner', 'a good password');
+    lapseConfirmation(service.admin, cookie);
   };
 
   before(async () => {
@@ -239,6 +246,7 @@ describe("the login service's panel and API cover every shard", () => {
     assert.ok(taken.includes(service.ports.login));
     assert.ok(taken.includes(alpha.ctx.listenPort));
     // The secret is shown only with the password.
+    await freshSession();
     assert.equal((await call('/api/service/secret', { body: {} })).status, 403);
     const shown = await call('/api/service/secret', {
       body: { confirmPassword: 'a good password' },
@@ -271,6 +279,7 @@ describe("the login service's panel and API cover every shard", () => {
       ['Alpha', 'Beta'],
     );
     assert.deepEqual(overview['admins'], ['owner']);
+    await freshSession();
     const asked = await call('/api/service/settings', {
       body: { changes: { accountsPerAddress: 3 } },
     });
@@ -285,6 +294,37 @@ describe("the login service's panel and API cover every shard", () => {
     });
     assert.equal(admin.status, 200);
     assert.equal(service.directory.admins.roleOf('helper'), 'admin');
+
+    // Given once, the password holds for this session a while: on the service, and on its shards alike.
+    const again = await call('/api/service/settings', {
+      body: { changes: { accountsPerAddress: 4 } },
+    });
+    assert.equal(again.status, 200, 'not asked again on the service');
+    await until('player reached Beta', () => !!beta.ctx.accounts.get('player'));
+    const onShard = await call('/api/accounts/role', {
+      body: { account: 'player', role: 'gm' },
+      shard: 'Beta',
+    });
+    assert.equal(onShard.status, 200, await onShard.clone().text());
+    assert.equal(beta.ctx.roles.roleOf('player'), 'gm');
+    const back = await call('/api/accounts/role', {
+      body: { account: 'player', role: '' },
+      shard: 'Beta',
+    });
+    assert.equal(back.status, 200, await back.clone().text());
+    // Another session is asked.
+    const other = await signIn('owner', 'a good password');
+    lapseConfirmation(service.admin, other);
+    const refused = await call('/api/service/settings', {
+      body: { changes: { accountsPerAddress: 3 } },
+      as: other,
+    });
+    assert.equal(refused.status, 403);
+    assert.equal(
+      (await call('/api/service/settings', { body: { changes: { accountsPerAddress: 3 } } }))
+        .status,
+      200,
+    );
   });
 
   test('service sessions end on shared password changes and bans', async () => {

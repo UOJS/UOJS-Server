@@ -36,8 +36,10 @@ import type { PanelAnswer, PanelRequest } from './panel-requests.ts';
  *   cannot produce.
  * - The actions that decide who controls the server (staff roles, deleting
  *   accounts, network settings, shutting down) ask for the admin's password
- *   again, so a session left open on a screen is not enough for them. A
- *   handful of wrong passwords there ends the account's sessions.
+ *   again, so a session left open on a screen is not enough for them. Once
+ *   given (signing in gives it too), it is good for that session for a
+ *   quarter of an hour, so a setup of several such pages does not ask. A handful of wrong passwords there ends
+ *   the account's sessions.
  * - A game master may not act on an admin's character or what is theirs.
  * - Sign-in attempts are limited per address.
  * - Everything done is recorded with who did it and from where, with
@@ -49,6 +51,10 @@ import type { PanelAnswer, PanelRequest } from './panel-requests.ts';
  */
 
 const SESSION_HOURS = 8;
+/** How long a password given again is good for, in that session, before the next such action asks once more. */
+const CONFIRMED_MINUTES = 15;
+/** Wrong passwords given again that end a session, past the account's own limit where an action counts them: signing in again is limited per address. */
+const WRONG_CONFIRMATIONS = 10;
 const SESSION_COOKIE = 'uojs_admin';
 const MAX_BODY_BYTES = 16 * 1024;
 const LOGIN_ATTEMPTS_PER_MINUTE = 5;
@@ -81,6 +87,10 @@ interface Session {
   account: string;
   address: string;
   expires: number;
+  /** Until when the password given again lately holds: an action that asks for it does not, till then. */
+  confirmedUntil?: number;
+  /** Wrong passwords given again in this session: a handful ends it. */
+  wrongConfirmations?: number;
 }
 
 /** What a panel is in front of: a shard, or the login service and its shards. */
@@ -102,16 +112,28 @@ export interface PanelSide {
   run(request: PanelRequest, req: IncomingMessage): Promise<PanelAnswer>;
 }
 
+/**
+ * The panel's sessions and its count of wrong sign-ins. Where a login service
+ * restarts in its own process (login/main.ts), it hands them to the new panel:
+ * staff stay signed in, and a restart does not wipe the count.
+ */
+export class PanelMemory {
+  readonly sessions = new Map<string, Session>();
+  readonly loginAttempts = new Map<string, { count: number; resetAt: number }>();
+}
+
 export class AdminServer {
   private readonly server: Server;
-  private readonly sessions = new Map<string, Session>();
-  private readonly loginAttempts = new Map<string, { count: number; resetAt: number }>();
+  private readonly sessions: Map<string, Session>;
+  private readonly loginAttempts: Map<string, { count: number; resetAt: number }>;
   private readonly side: PanelSide;
   private readonly audit: AuditLog;
   private readonly secureCookies: boolean;
   port = 0;
 
-  constructor(side: PanelSide, audit: AuditLog, secureCookies = false) {
+  constructor(side: PanelSide, audit: AuditLog, secureCookies = false, memory = new PanelMemory()) {
+    this.sessions = memory.sessions;
+    this.loginAttempts = memory.loginAttempts;
     this.secureCookies = secureCookies;
     this.side = side;
     this.audit = audit;
@@ -258,15 +280,19 @@ export class AdminServer {
       return this.json(res, 200, { ok: true });
     }
 
+    const body = req.method === 'POST' ? await this.readBody(req) : undefined;
+    if (body && !(await this.noteConfirmation(current, body)))
+      throw new HttpError(401, 'Too many wrong passwords: sign in again.');
     const answer = await this.side.run(
       {
         actor: current.session.account,
         address: current.session.address,
         session: current.token,
+        ...((current.session.confirmedUntil ?? 0) > Date.now() ? { confirmed: true } : {}),
         method: req.method ?? 'GET',
         path,
         query: url.searchParams,
-        ...(req.method === 'POST' ? { body: await this.readBody(req) } : {}),
+        ...(body ? { body } : {}),
       },
       req,
     );
@@ -276,6 +302,34 @@ export class AdminServer {
       return;
     }
     this.json(res, answer.status, answer.json);
+  }
+
+  /**
+   * A password given again with an action: the right one holds for the session
+   * a while. A wrong one is left to the side the action is for, which says so
+   * and counts it against the account; it is counted here too, against the
+   * session, whatever the action, so the session is no way to try passwords
+   * without end. False when that ends the session.
+   */
+  private async noteConfirmation(
+    current: { token: string; session: Session },
+    body: Body,
+  ): Promise<boolean> {
+    const { session } = current;
+    const password = body['confirmPassword'];
+    if (typeof password !== 'string' || password === '') return true;
+    const check = await this.side.accounts.authenticate(session.account, password, false);
+    if (check.ok) {
+      session.confirmedUntil = Date.now() + CONFIRMED_MINUTES * 60_000;
+      session.wrongConfirmations = 0;
+      return true;
+    }
+    session.confirmedUntil = undefined;
+    if ((session.wrongConfirmations = (session.wrongConfirmations ?? 0) + 1) < WRONG_CONFIRMATIONS)
+      return true;
+    this.sessions.delete(current.token);
+    this.side.log.warn(`admin panel: ${session.account} signed out after too many wrong passwords`);
+    return false;
   }
 
   /** Counts a sign-in (or a first admin's) attempt from an address, refusing past the limit. */
@@ -302,6 +356,8 @@ export class AdminServer {
       account,
       address,
       expires: Date.now() + SESSION_HOURS * 3_600_000,
+      // The password was given just now: an action that asks for it again does not, for a while.
+      confirmedUntil: Date.now() + CONFIRMED_MINUTES * 60_000,
     });
     this.loginAttempts.delete(address);
     this.side.log.info(`admin panel: ${account} signed in from ${address}`);

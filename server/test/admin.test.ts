@@ -9,6 +9,7 @@ import { defaultConfig } from '../src/config.ts';
 import { UoServer } from '../src/server.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
 import { hide } from '../src/world/hiding.ts';
+import { lapseConfirmation } from './support/panel-session.ts';
 
 /** The web admin panel: who may use it, what it refuses, and what each action does. */
 describe('admin panel', () => {
@@ -46,6 +47,12 @@ describe('admin panel', () => {
   };
   const signIn = (account: string, password: string, options: Call = {}): Promise<Response> =>
     call('/api/login', { ...options, body: { account, password }, cookie: 'none=1' });
+  /** Boss in a session of their own: a password given lately in another holds only there. */
+  const freshSession = async (): Promise<void> => {
+    const made = await signIn('boss', 'secret');
+    cookie = (made.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    lapseConfirmation(server.admin, cookie);
+  };
   const json = async (response: Response): Promise<Record<string, unknown>> =>
     (await response.json()) as Record<string, unknown>;
 
@@ -459,6 +466,7 @@ describe('admin panel', () => {
     assert.equal(server.ctx.config.serverName, 'Moonglow');
 
     // Where the server listens decides who can reach it, so that asks for the password again.
+    await freshSession();
     const asked = await call('/api/settings/update', { body: { changes: { port: 2600 } } });
     assert.deepEqual([asked.status, (await json(asked))['needsPassword']], [403, true]);
     assert.equal(
@@ -517,6 +525,7 @@ describe('admin panel', () => {
     await newbie.createCharacter({ name: 'Newbie', cityIndex: 1 });
     const serial = newbie.player?.serial ?? 0;
     // Another admin's password is not changed on the strength of an open session alone.
+    await freshSession();
     assert.equal(
       (
         await call('/api/accounts/password', {
@@ -583,6 +592,7 @@ describe('admin panel', () => {
       'a removed admin kept their session',
     );
 
+    await freshSession();
     assert.equal((await call('/api/accounts/delete', { body: { account: 'newbie' } })).status, 403);
     assert.equal(
       (await call('/api/accounts/delete', { body: { account: 'boss', confirmPassword: 'secret' } }))
@@ -1247,6 +1257,7 @@ describe('admin panel', () => {
     );
     await pat.until(() => pat.systemMessages.includes('A word, please'), 'the private message');
 
+    await freshSession();
     assert.equal((await call('/api/characters/delete', { body: { serial } })).status, 403);
     assert.equal(
       (await call('/api/characters/delete', { body: { serial, confirmPassword: 'secret' } }))
@@ -1398,6 +1409,7 @@ describe('admin panel', () => {
   });
 
   test('shutting down asks for the password and then calls whoever started the server', async () => {
+    await freshSession();
     assert.equal((await call('/api/server/shutdown', { body: {} })).status, 403);
     assert.equal(shutdowns, 0);
     assert.equal(
@@ -1406,6 +1418,31 @@ describe('admin panel', () => {
     );
     await new Promise((resolve) => setTimeout(resolve, 500));
     assert.equal(shutdowns, 1);
+  });
+
+  test('a password given again holds for its session a quarter of an hour, not in another, nor past a wrong one', async () => {
+    const signedIn = await signIn('boss', 'secret');
+    cookie = (signedIn.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
+    assert.equal(
+      (await call('/api/accounts/role', { body: { account: 'pat', role: '' } })).status,
+      200,
+      'signing in gave the password: not asked straight after',
+    );
+    await freshSession();
+    const role = (to: string, extra: object = {}): Promise<Response> =>
+      call('/api/accounts/role', { body: { account: 'pat', role: to, ...extra } });
+    assert.equal((await role('gm')).status, 403);
+    assert.equal((await role('gm', { confirmPassword: 'secret' })).status, 200);
+    assert.equal(server.ctx.roles.roleOf('pat'), 'gm');
+    assert.equal((await role('')).status, 200, 'not asked again in the same session');
+    assert.equal(server.ctx.roles.roleOf('pat'), '');
+    const first = cookie;
+    await freshSession();
+    assert.equal((await role('gm')).status, 403, 'another session is asked');
+    cookie = first;
+    assert.equal((await role('gm', { confirmPassword: 'wrong' })).status, 403);
+    assert.equal((await role('gm')).status, 403, 'a wrong password undoes what the right one gave');
+    assert.equal(server.ctx.roles.roleOf('pat'), '');
   });
 
   test('signing out ends the session, and repeated wrong passwords are slowed down', async () => {
