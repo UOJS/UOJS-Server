@@ -192,9 +192,13 @@ export interface BuildSpec<R, H, K extends BuildKind, A extends string = string,
   /**
    * What one mending gives and costs, from its window: so many hits (no more than it lacks are
    * mended), so much from the purse, and seconds before the same one may be mended again (none if
-   * not said). Nothing: it cannot be mended now. None of it without this.
+   * not said). Nothing: it cannot be mended now. None of it without this. With `each`, the rest is
+   * each mender's own: several may mend the same one, each as often as the rest lets them.
    */
-  repair?(run: R, built: Built<K, A, D>): { hits: number; cost: number; rest?: number } | undefined;
+  repair?(
+    run: R,
+    built: Built<K, A, D>,
+  ): { hits: number; cost: number; rest?: number; each?: boolean } | undefined;
   /** Mended and paid for, by someone: so many hits. */
   mended?(run: R, built: Built<K, A, D>, holder: H, hits: number): void;
   /**
@@ -316,8 +320,9 @@ interface Mine<K extends BuildKind, A extends string, D> {
   thing?: Thing;
   creature?: Creature;
   data: D;
-  /** When it may be mended again, by the game's clock. */
+  /** When it may be mended again, by the game's clock: by anyone, or by each mender (`each`). */
   mendAt?: number;
+  mendersAt?: Map<number, number>;
 }
 
 /** The way one faces as a step: north round by the east to north-west. */
@@ -602,18 +607,24 @@ export function building<
   function mending(
     run: R,
     built: Mine<K, A, D>,
-  ): { hits: number; cost: number; ready: boolean; rest: number } | undefined {
+    holder: H,
+  ): { hits: number; cost: number; ready: boolean; rest: number; each: boolean } | undefined {
     if (!spec.repair || built.hits === undefined || built.hitsMax === undefined) return undefined;
     if (built.hits >= built.hitsMax) return undefined;
     const one = spec.repair(run, built);
     if (!one || one.hits <= 0) return undefined;
+    const each = one.each ?? false;
     return {
       hits: Math.min(Math.round(one.hits), built.hitsMax - built.hits),
       cost: Math.max(0, Math.round(one.cost)),
-      ready: engine.now() >= (built.mendAt ?? -Infinity),
+      ready: engine.now() >= mendsAt(built, holder, each),
       rest: Math.max(0, one.rest ?? 0),
+      each,
     };
   }
+  /** When one may be mended again by someone: its own rest, or theirs for it (`each`). */
+  const mendsAt = (built: Mine<K, A, D>, holder: H, each: boolean): number =>
+    (each ? built.mendersAt?.get(holder.serial) : built.mendAt) ?? -Infinity;
 
   function use(target: Thing | Being | number, by: Being): void {
     const serial = typeof target === 'number' ? target : target.serial;
@@ -629,7 +640,7 @@ export function building<
       state: null,
       draw: () => {
         if (!standing(run, built) || on.holder.left) return undefined;
-        const can = mending(run, built);
+        const can = mending(run, built, on.holder);
         return draw(
           {
             built,
@@ -659,7 +670,8 @@ export function building<
           const why = mendFor(run, built, on.holder);
           if (why) by.tell(why);
           // Drawn again as its rest is over, Mend ready again.
-          const rest = (built.mendAt ?? 0) - engine.now();
+          const each = spec.repair?.(run, built)?.each ?? false;
+          const rest = mendsAt(built, on.holder, each) - engine.now();
           if (!why && rest > 0)
             engine.later(rest, () => {
               if (window.open && standing(run, built)) window.show();
@@ -770,14 +782,17 @@ export function building<
     const built = one as Mine<K, A, D>;
     if (!standing(run, built)) return say.off;
     const now = engine.now();
-    if (now < (built.mendAt ?? -Infinity)) return say.resting(Math.ceil(built.mendAt! - now));
-    const can = mending(run, built);
+    const can = mending(run, built, holder);
     if (!can) return say.whole;
+    const at = mendsAt(built, holder, can.each);
+    if (now < at) return say.resting(Math.ceil(at - now));
     const purse = have(run, holder);
     if (purse < can.cost) return say.short(can.cost, purse);
     spend(run, holder, can.cost, 'mend');
     const hits = mend(run, built, can.hits);
-    if (can.rest > 0) built.mendAt = now + can.rest;
+    if (can.rest > 0 && can.each)
+      (built.mendersAt ??= new Map()).set(holder.serial, now + can.rest);
+    else if (can.rest > 0) built.mendAt = now + can.rest;
     if (spec.mended) call(run, 'mended', () => spec.mended!(run, built, holder, hits));
     return undefined;
   }

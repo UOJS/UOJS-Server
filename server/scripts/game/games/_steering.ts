@@ -769,7 +769,8 @@ export function steering<
         goes(m);
         continue;
       }
-      if (now < m.nextAt) continue;
+      // A hair's leeway: a step due on this round's clock, by sums that come out a hair over, is taken now.
+      if (now < m.nextAt - 1e-6) continue;
       let wait = 1;
       call(run, 'walk', () => {
         wait = move(m, now);

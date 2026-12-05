@@ -858,6 +858,28 @@ describe('building', () => {
     assert.equal(b.mendFor(r, b.at(r, 66)!, holder), 'It needs no mending.');
   });
 
+  test('a rest each mender’s own (`each`): two of the run mend the same one in turn, each resting after', () => {
+    const w = world();
+    const { b } = siegeLike(w, {
+      shared: (_run, k) => k.key === 'tower',
+      hits: (_run, k) => (k.key === 'tower' ? 100 : 0),
+      repair: () => ({ hits: 20, cost: 4, rest: 2, each: true }),
+    });
+    const r = w.run(100);
+    const one = w.join(r, 1);
+    const two = w.join(r, 2);
+    b.build(r, one.holder, kind('tower'), at(3, 3));
+    const tower = b.at(r, 33)!;
+    b.strike(r, tower, 80);
+    assert.equal(b.mendFor(r, tower, one.holder), undefined);
+    assert.equal(b.mendFor(r, tower, two.holder), undefined, 'not resting for the other');
+    assert.equal(tower.hits, 60);
+    assert.equal(b.mendFor(r, tower, one.holder), 'It was mended a moment ago: 2 more seconds.');
+    w.pass(2);
+    assert.equal(b.mendFor(r, tower, one.holder), undefined);
+    assert.equal(tower.hits, 80);
+  });
+
   test('shared: others of the run open a shared kind’s window, raise and mend it; selling and undoing stay with its builder', () => {
     const w = world();
     const own = windows<StructureView<Kind, Aim, { readyAt: number }>, StructurePress<Aim>>();
