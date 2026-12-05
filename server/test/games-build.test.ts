@@ -563,6 +563,56 @@ describe('building', () => {
     assert.equal(archer.kills, 4);
   });
 
+  test('struck: hits by rank, raised adds what the rank adds, mended to its most, broken at nothing; what is faced', () => {
+    const w = world();
+    const struck: string[] = [];
+    const { b } = siegeLike(w, {
+      hits: (_run, k, rank) => (k.key === 'tower' ? [20, 50, 90][rank - 1]! : 0),
+      struck: (_run, one, harm, by) =>
+        void struck.push(`${one.kind.key} ${harm} ${by?.name ?? '-'}`),
+      broken: (_run, one, by) => void struck.push(`broken ${one.kind.key} ${by?.name ?? '-'}`),
+    });
+    const r = w.run(300);
+    const { holder, who: being } = w.join(r, 1);
+    assert.equal(b.build(r, holder, kind('tower'), at(3, 4)), undefined);
+    assert.equal(b.build(r, holder, kind('wall'), at(3, 5)), undefined);
+    const tower = b.at(r, 43)!;
+    const wall = b.at(r, 53)!;
+    assert.equal(tower.hits, 20);
+    assert.equal(tower.hitsMax, 20);
+    // One that takes no striking has no hits, and is not struck.
+    assert.equal(wall.hits, undefined);
+    assert.equal(b.strike(r, wall, 10), 0);
+    assert.equal(b.strike(r, tower, 0), 0);
+    assert.equal(b.strike(r, tower, 7.4, being), 7);
+    assert.equal(tower.hits, 13);
+    // Raised: what the new rank adds, on top of what it has left.
+    assert.equal(b.raise(r, tower, holder), undefined);
+    assert.equal(tower.hitsMax, 50);
+    assert.equal(tower.hits, 43);
+    assert.equal(b.mend(r, tower, 100), 7);
+    assert.equal(tower.hits, 50);
+    assert.equal(b.mend(r, wall, 5), 0);
+    // What stands before someone, the way they face (south) or a way said (east: nothing).
+    assert.equal(b.facing(r, { x: 103, y: 203, facing: 4 }), tower);
+    assert.equal(b.facing(r, { x: 103, y: 203 }, 2), undefined);
+    assert.equal(b.facing(r, { x: 103, y: 205, facing: 0 }), tower);
+    // Struck to nothing: broken, taken away, its tile free; striking it again does nothing.
+    assert.equal(b.strike(r, tower, 80, being), 50);
+    assert.deepEqual(struck, ['tower 7 P1', 'broken tower P1']);
+    assert.equal(b.at(r, 43), undefined);
+    assert.ok(w.made[0]!.removed);
+    assert.equal(b.strike(r, tower, 5), 0);
+    assert.equal(b.mend(r, tower, 5), 0);
+    // The part's view adds up the hits of what stands.
+    assert.equal(b.build(r, holder, kind('tower'), at(6, 6)), undefined);
+    assert.equal(b.build(r, holder, kind('tower'), at(7, 7)), undefined);
+    b.strike(r, b.at(r, 66)!, 5);
+    const view = w.parts.at(-1)!.view!(r) as { hits?: number; hitsMax?: number };
+    assert.equal(view.hits, 35);
+    assert.equal(view.hitsMax, 40);
+  });
+
   test('taken away with nothing back; a game hook that fails undoes nothing', () => {
     const w = world();
     const { b } = siegeLike(w, {

@@ -11,7 +11,8 @@ import { apart, wayTowards } from './_area.ts';
  *   reaching it, the game's own doing (a touch, a bite). Stopped by a fence, a river or a wall for
  *   a while, it looks for a way round and walks some of it; with no way near enough, it is put
  *   back near the party (`relocate`), or the game does its own (a boss stepping through). Left far
- *   behind, it is brought nearer.
+ *   behind, it is brought nearer. Where the game says what may be broken (`breaks`: a wall the party
+ *   built), one shut out from its quarry batters what stands before it instead, until it falls.
  * - `flee`: away from the nearest, until its time to get away comes (`_foes` escapes).
  * - `route`: along a way the game lays (a flow of directions to a goal, or tiles in order), with
  *   an end the game says (a keep's gate breached). Held by someone in its way, it pushes past in a
@@ -138,6 +139,19 @@ export interface SteeringSpec<R, F, M> {
   unstick?(run: R, mover: Mover<R, F, M>, quarry: Being): boolean;
   /** Where one put back goes: so far (14 to 18 tiles) from one of the quarries, at random. */
   relocate?: { least?: number; most?: number };
+  /**
+   * What a chaser may break: where the tile straight before it, on its way to its quarry, holds
+   * something the game says it may strike (`at`), and there is no way round, it faces that and
+   * strikes it (`strike`) every so many seconds (`every`: 1 if not said) until it is gone, looking
+   * again for a way round after so many strikes (`recheck`: 4 if not said). Shut in with nothing
+   * to strike, it is put back near the party (or the game's `unstick`) as any other.
+   */
+  breaks?: {
+    at(run: R, mover: Mover<R, F, M>, spot: { x: number; y: number }): boolean;
+    strike(run: R, mover: Mover<R, F, M>, spot: { x: number; y: number }): void;
+    every?(run: R, mover: Mover<R, F, M>): number;
+    recheck?: number;
+  };
   /** A spot so far from someone where one may stand: on the field within its edge if not said. */
   spot?(run: R, near: { x: number; y: number }, least: number, most: number): Spot;
   /** Every so many seconds (2), those gone are let go, those whose time is up get away, and chasers further than `beyond` (22) from every quarry are put back. False: the game calls `sweep`. */
@@ -192,6 +206,8 @@ interface Moving<R, F, M> extends Mover<R, F, M> {
   path: number[] | undefined;
   /** Since when someone has held it where it stands, on a route. */
   heldSince: number | undefined;
+  /** What it is battering, shut out from its quarry, and how many strikes since it last looked for a way. */
+  breaking?: { x: number; y: number; strikes: number } | undefined;
   /** For tiles in order: the next to reach. */
   leg: number | undefined;
 }
@@ -419,8 +435,46 @@ export function steering<
     return target;
   }
 
+  /** The tile straight before one on its way to its quarry, if the game says it may be broken. */
+  function breakable(
+    run: R,
+    m: Moving<R, F, M>,
+    target: Being,
+  ): { x: number; y: number } | undefined {
+    const breaks = spec.breaks;
+    if (!breaks) return undefined;
+    const self = m.creature;
+    const towards = directionTowards(target.x - self.x, target.y - self.y);
+    const [dx, dy] = WAYS[towards]!;
+    const spot = { x: self.x + dx, y: self.y + dy };
+    return breaks.at(run, m, spot) ? spot : undefined;
+  }
+
+  /** One strike at what it batters: facing it. Seconds until it strikes again. */
+  function batter(run: R, m: Moving<R, F, M>, spot: { x: number; y: number }): number {
+    const self = m.creature;
+    self.face(directionTowards(spot.x - self.x, spot.y - self.y));
+    spec.breaks!.strike(run, m, spot);
+    m.progress = undefined;
+    m.path = undefined;
+    return spec.breaks!.every?.(run, m) ?? 1;
+  }
+
   function chase(run: R, m: Moving<R, F, M>, target: Being, step: number, now: number): number {
     const self = m.creature;
+    // Battering what shuts it out: again while it stands, until it is time to look for a way again.
+    if (m.breaking) {
+      const at = m.breaking;
+      if (
+        spec.breaks?.at(run, m, at) &&
+        apart(self, at) <= 1 &&
+        at.strikes < (spec.breaks.recheck ?? 4)
+      ) {
+        at.strikes++;
+        return batter(run, m, at);
+      }
+      m.breaking = undefined;
+    }
     const near = apart(self, target);
     const was = m.progress;
     if (!was || near <= was.apart - 2 || apart(self, was) > 3)
@@ -441,10 +495,26 @@ export function steering<
       m.progress = { x: self.x, y: self.y, apart: near, since: now };
       const way = self.pathTo(target);
       if (way === undefined) {
+        const before = breakable(run, m, target);
+        if (before) {
+          m.breaking = { ...before, strikes: 1 };
+          return batter(run, m, m.breaking);
+        }
         if (!(spec.unstick?.(run, m, target) ?? false)) relocate(run, m);
         m.progress = undefined;
         m.path = undefined;
         return step;
+      }
+      m.path = way.slice(0, wayLength);
+      if (m.path.length > 0 && self.step(m.path.shift()!, running)) return step;
+    }
+    // Something it may break straight before it: a way round, if there is one; else it batters it.
+    const before = breakable(run, m, target);
+    if (before && mayLook(run, m)) {
+      const way = self.pathTo(target);
+      if (way === undefined) {
+        m.breaking = { ...before, strikes: 1 };
+        return batter(run, m, m.breaking);
       }
       m.path = way.slice(0, wayLength);
       if (m.path.length > 0 && self.step(m.path.shift()!, running)) return step;

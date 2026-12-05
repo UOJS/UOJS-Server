@@ -67,6 +67,14 @@ interface Person {
   tell(words: string): void;
   setBody(body?: number): void;
   setFrozen(on: boolean): void;
+  hue: number;
+  lightLevel: number;
+  weather: number[];
+  redraws: number;
+  setHue(hue?: number): void;
+  setLight(level: number): void;
+  showWeather(type: number, density: number, temperature: number): void;
+  redraw(): void;
 }
 
 /** Layers by kind for the things the tests hand over: a robe on the outer torso, a sword in one hand. */
@@ -235,6 +243,22 @@ function world() {
       },
       setFrozen(on) {
         this.frozen = on;
+      },
+      hue: 0,
+      lightLevel: 0,
+      weather: [],
+      redraws: 0,
+      setHue(hue) {
+        this.hue = hue ?? 0;
+      },
+      setLight(level) {
+        this.lightLevel = level;
+      },
+      showWeather(type, density, temperature) {
+        this.weather = [type, density, temperature];
+      },
+      redraw() {
+        this.redraws++;
       },
       ...more,
     };
@@ -795,6 +819,62 @@ describe('a fresh kit', () => {
     });
     w.g.leave(w.run, a.holder, 'left');
     assert.equal(part.line!(w.run), '2 on the field, health 90%');
+  });
+
+  test('another body for the run, and the field’s light and weather: theirs again as they go, and the run’s again as they log back in', () => {
+    const w = world();
+    const { k } = survivors(w, {
+      light: () => 2,
+      weather: () => [0, 12, 12],
+    });
+    const a = joinOne(w, k, 1, { lightLevel: 5 });
+    assert.equal(a.p.lightLevel, 2);
+    assert.deepEqual(a.p.weather, [0, 12, 12]);
+    assert.equal(k.bodyOf(a.holder), undefined);
+    assert.equal(k.ownBody(a.holder), false);
+    assert.equal(k.become(w.run, a.holder, 23, 0x455), true);
+    assert.equal(a.p.body, 23);
+    assert.equal(a.p.hue, 0x455);
+    assert.equal(k.bodyOf(a.holder), 23);
+    assert.equal((a.p.saved['survivorsHome'] as { body?: number }).body, 0x190, 'their own kept');
+    // Another body again keeps the first of their own.
+    assert.equal(k.become(w.run, a.holder, 98), true);
+    assert.equal((a.p.saved['survivorsHome'] as { body?: number }).body, 0x190);
+    // Out and back mid-run: the run's body, light and weather again.
+    a.p.setBody();
+    a.p.lightLevel = 0;
+    a.p.weather = [];
+    w.login(a.p);
+    assert.equal(a.p.body, 98);
+    assert.equal(a.p.lightLevel, 2);
+    assert.deepEqual(a.p.weather, [0, 12, 12]);
+    // Their own body given back mid-run, and on going home their light, the weather cleared.
+    assert.equal(k.ownBody(a.holder), true);
+    assert.equal(a.p.body, 0x190);
+    assert.equal(k.become(w.run, a.holder, 23), true);
+    k.restore(a.p.serial);
+    assert.equal(a.p.body, 0x190);
+    assert.equal(a.p.hue, 0);
+    assert.equal(a.p.lightLevel, 5);
+    assert.equal(a.p.weather[0], 0xfe);
+    // One not on the run takes no body.
+    assert.equal(k.become(w.run, a.holder, 23), false);
+  });
+
+  test('after a restart mid-run with another body: their own body, light and weather as they log in', () => {
+    const w = world();
+    const { k } = survivors(w, { light: () => 2, weather: () => [0, 12, 12] });
+    const a = joinOne(w, k, 1, { lightLevel: 5 });
+    k.become(w.run, a.holder, 23);
+    const saved = structuredClone(a.p.saved);
+    const w2 = world();
+    survivors(w2, { light: () => 2, weather: () => [0, 12, 12] });
+    const q = w2.person(1, { saved, body: 23, lightLevel: 2 });
+    w2.login(q);
+    assert.equal(q.body, 0x190);
+    assert.equal(q.lightLevel, 5);
+    assert.equal(q.weather[0], 0xfe);
+    assert.equal(q.saved['survivorsHome'], undefined);
   });
 
   test('a run ended mid-way puts everyone back; one away keeps the save until they come back', () => {

@@ -740,6 +740,25 @@ input.search {
   gap: 0.5rem;
 }
 
+/* The page's help in the Guidebook: a link, drawn as a quiet button beside the others. */
+.help-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.help-link:hover {
+  background: var(--line-soft);
+  border-color: var(--line-strong);
+}
+
 .notice {
   padding: 0.65rem 0.9rem;
   border: 1px solid var(--notice-line);

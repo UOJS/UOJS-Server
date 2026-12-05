@@ -28,6 +28,11 @@ import type { Game, GameHolder, GameRun } from './_api.ts';
  * so much off each one, though at least one always lands. Health gone, the
  * game says what comes of it (`fell`): a second wind, or the revive part's
  * fall.
+ *
+ * A field may be seen by a light and a weather of its own (`light`, `weather`), set as they come on
+ * and put back as they go. And someone may take another body for the run (`become`: a beast's,
+ * say): their own given back as they go, as they come back after a restart, or when the game says
+ * (`ownBody`).
  */
 
 /** What someone came onto the field with, saved on their character until they are put back. */
@@ -47,6 +52,12 @@ export interface KitHome {
   graphics?: number[];
   /** What they wore where a thing handed to them was put on, by serial and layer: put back on as they go. */
   moved?: { serial: number; layer: number }[];
+  /** Their own light as they came, where the field sets one: put back as they go. */
+  light?: number;
+  /** Whether the field showed them weather of its own: cleared as they go. */
+  weather?: boolean;
+  /** The body they came in, where the run gave them another (`become`): theirs again as they go. */
+  body?: number;
 }
 
 /** One thing handed to everyone for the run. */
@@ -90,6 +101,13 @@ export interface KitSpec<R, H> {
   items?(run: R, holder: H): readonly KitItem[];
   /** Filled as they come on: their stamina, their mana. */
   fill?: { stamina?: boolean; mana?: boolean };
+  /** The light the field is seen by (`setLight`'s level), set as they come on and theirs put back as they go. */
+  light?(run: R, holder: H): number | undefined;
+  /** The field's weather (the client's type, how thick, how warm), shown as they come on and cleared as they go. */
+  weather?(
+    run: R,
+    holder: H,
+  ): readonly [type: number, density: number, temperature: number] | undefined;
   /** Put back as they leave, as they came: stamina, mana (their hits always are). */
   restore?: { stamina?: boolean; mana?: boolean };
   /** Key what they came with is saved under on the character, for a restart mid-run. */
@@ -129,6 +147,15 @@ export interface Kit<R, H> {
   home(who: Being | number): KitHome | undefined;
   /** Someone going: their hits (and stamina and mana, if asked) put back, their things taken away, the save cleared. */
   restore(who: Being | number): void;
+  /**
+   * Someone on a run takes another body (and hue, if said) for the rest of it: theirs kept to be
+   * given back as they go, or after a restart as they log in. False if they are not on a run here.
+   */
+  become(run: R, holder: H, body: number, hue?: number): boolean;
+  /** Someone given their own body back mid-run (`become` undone): false if they had none of the run's. */
+  ownBody(holder: H): boolean;
+  /** The body the run gave someone, if it gave one. */
+  bodyOf(holder: H): number | undefined;
 }
 
 const REFUSED = 'Dismount first: no mount may pass the gate.';
@@ -155,6 +182,8 @@ export function kit<R extends GameRun<H>, H extends GameHolder, O extends string
   /** Those on a run (not put back yet), by serial. */
   const onField = new Map<number, H>();
   const ofRun = new WeakMap<R, Set<H>>();
+  /** The bodies the run gave, by holder. */
+  const bodies = new WeakMap<H, { body: number; hue?: number }>();
 
   const being = (serial: number): Being | undefined => {
     const one = shard.being(serial);
@@ -249,6 +278,16 @@ export function kit<R extends GameRun<H>, H extends GameHolder, O extends string
     if (!mine) ofRun.set(run, (mine = new Set()));
     mine.add(holder);
     handOver(run, holder, who, home);
+    const light = spec.light?.(run, holder);
+    if (light !== undefined) {
+      home.light = who.lightLevel;
+      who.setLight(light);
+    }
+    const weather = spec.weather?.(run, holder);
+    if (weather) {
+      home.weather = true;
+      who.showWeather(weather[0], weather[1], weather[2]);
+    }
     who.save(spec.saveKey, home);
     if (spec.fill?.stamina) who.setStam(who.stamMax);
     if (spec.fill?.mana) who.setMana(who.manaMax);
@@ -369,9 +408,21 @@ export function kit<R extends GameRun<H>, H extends GameHolder, O extends string
     }
   }
 
+  /** Someone's own body, light and weather again, where the run changed them. */
+  function looksBack(who: Being, home: KitHome): void {
+    if (home.body !== undefined) {
+      who.setBody();
+      who.setHue();
+      who.redraw();
+    }
+    if (home.light !== undefined) who.setLight(home.light);
+    if (home.weather) who.showWeather(0xfe, 0, 20);
+  }
+
   /** Someone's hits, stamina and mana put back as they came, and the save cleared. */
   function putBack(who: Being, home: KitHome): void {
     takeBack(who, home);
+    looksBack(who, home);
     who.setHits(Math.min(who.hitsMax, Math.max(1, home.hits)));
     if (spec.restore?.stamina && home.stam !== undefined)
       who.setStam(Math.min(who.stamMax, Math.max(0, home.stam)));
@@ -395,6 +446,33 @@ export function kit<R extends GameRun<H>, H extends GameHolder, O extends string
     }
   }
 
+  function become(run: R, holder: H, body: number, hue?: number): boolean {
+    const state = states.get(holder);
+    const who = being(holder.serial);
+    if (!state || state.restored || state.run !== run || !who) return false;
+    if (state.home.body === undefined) {
+      state.home.body = who.body;
+      who.save(spec.saveKey, state.home);
+    }
+    bodies.set(holder, hue === undefined ? { body } : { body, hue });
+    who.setBody(body);
+    if (hue !== undefined) who.setHue(hue);
+    who.redraw();
+    return true;
+  }
+  function ownBody(holder: H): boolean {
+    const state = states.get(holder);
+    if (!state || state.home.body === undefined || !bodies.has(holder)) return false;
+    bodies.delete(holder);
+    const who = being(holder.serial);
+    if (who) {
+      who.setBody();
+      who.setHue();
+      who.redraw();
+    }
+    return true;
+  }
+
   const homeOf = (who: Being | number): KitHome | undefined => {
     const serial = typeof who === 'number' ? who : who.serial;
     const holder = onField.get(serial);
@@ -403,6 +481,22 @@ export function kit<R extends GameRun<H>, H extends GameHolder, O extends string
 
   // One who was on a field as the shard stopped (or the scripts were read again) comes back as they were.
   onLogin((player) => {
+    // Back in time to a run still under way: the run's body, light and weather again (none of them is saved).
+    const on = onField.get(player.serial);
+    const state = on && states.get(on);
+    if (on && state && !state.restored && g.inRun(player)) {
+      const looks = bodies.get(on);
+      if (looks) {
+        player.setBody(looks.body);
+        if (looks.hue !== undefined) player.setHue(looks.hue);
+        player.redraw();
+      }
+      const light = spec.light?.(state.run, on);
+      if (light !== undefined) player.setLight(light);
+      const weather = spec.weather?.(state.run, on);
+      if (weather) player.showWeather(weather[0], weather[1], weather[2]);
+      return;
+    }
     const home = player.saved[spec.saveKey] as KitHome | undefined;
     if (!home || g.inRun(player) || g.watchingOf(player) !== undefined) return;
     putBack(player, home);
@@ -480,5 +574,8 @@ export function kit<R extends GameRun<H>, H extends GameHolder, O extends string
     showAll,
     home: homeOf,
     restore,
+    become,
+    ownBody,
+    bodyOf: (holder) => bodies.get(holder)?.body,
   };
 }

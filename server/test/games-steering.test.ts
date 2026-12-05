@@ -351,6 +351,51 @@ describe('the games library: steering', () => {
     assert.deepEqual(t.woken, [foe.serial]);
   });
 
+  test('shut out with no way round: it batters what the game says it may break, facing it, until it falls; nothing to break, put back', () => {
+    const t = setup({ party: [{ x: 50, y: 50 }] });
+    const struck: string[] = [];
+    const hits = new Map<string, number>([['41,50', 3]]);
+    const { s, spawn, thing } = horde(t, {
+      breaks: {
+        at: (_run, _m, spot) => hits.has(`${spot.x},${spot.y}`),
+        strike: (_run, m, spot) => {
+          const key = `${spot.x},${spot.y}`;
+          struck.push(`${m.serial} ${key}`);
+          const left = hits.get(key)! - 1;
+          if (left > 0) hits.set(key, left);
+          else {
+            hits.delete(key);
+            t.walls.delete(key);
+          }
+        },
+        every: () => 2,
+      },
+    });
+    for (let y = 0; y < 100; y++) t.walls.add(`41,${y}`);
+    const foe = spawn(40, 50);
+    t.set(0);
+    assert.equal(s.steer(foe.creature), 2000, 'strikes again in the game’s seconds (ms)');
+    assert.equal(thing(foe).facing, 2, 'facing what it batters');
+    t.set(2);
+    s.steer(foe.creature);
+    t.set(4);
+    s.steer(foe.creature);
+    assert.deepEqual(struck, Array(3).fill(`${foe.serial} 41,50`));
+    assert.equal(hits.size, 0);
+    // Broken: through, on to its quarry.
+    t.set(6);
+    s.steer(foe.creature);
+    assert.equal(thing(foe).x, 41);
+    // Shut in again with nothing it may break: put back as any other.
+    const other = spawn(40, 60);
+    for (const i of [7, 10]) {
+      t.set(i);
+      s.steer(other.creature);
+    }
+    assert.equal(struck.length, 3);
+    assert.deepEqual(t.woken, [other.serial]);
+  });
+
   test('far from everyone as it steps: brought nearer, waiting its own step (not slowed)', () => {
     const t = setup({ party: [{ x: 50, y: 50 }] });
     const { f, s, spawn, thing } = horde(t);

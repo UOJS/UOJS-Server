@@ -24284,7 +24284,7 @@ sections.games = {
               el(
                 'p',
                 { class: 'empty' },
-                'No game mode is running on this shard. Game modes are script packages built on the games library: Britannian Survivors, Siege of the Keep and Gem Rush are among the sample scripts.',
+                'No game mode is running on this shard. Game modes are script packages built on the games library: Britannian Survivors, Siege of the Keep, Gem Rush and The Long Night are among the sample scripts.',
               ),
             ),
           ]
@@ -24875,6 +24875,9 @@ async function go(name) {
   $('save').hidden = !may('server') || !shardHere;
   $('backup').hidden = !may('backups') || !shardHere;
   $('view').hidden = name === 'overview';
+  const help = HELP_PAGES[name];
+  $('help').hidden = !help;
+  if (help) $('help').href = GUIDEBOOK + help;
   parts = {};
   state.lastData = null;
   lastRefresh = null;
@@ -24887,6 +24890,36 @@ async function go(name) {
   showAddress();
   await refresh(true);
 }
+
+// ---- each page's help ----------------------------------------------------------------
+//
+// The Help button beside a page's title opens where the Guidebook explains that page: the page of
+// its own where there is one, otherwise its part of "The admin panel". A test checks each heading
+// is there, so renaming one in the Guidebook means changing it here too.
+
+const GUIDEBOOK = 'https://uojs.dev/docs/';
+const HELP_PAGES = {
+  overview: 'running/admin-panel#overview',
+  ingame: 'running/admin-panel#in-game',
+  players: 'running/admin-panel#players',
+  character: 'running/admin-panel#players',
+  accounts: 'running/accounts#the-accounts-page',
+  world: 'running/world',
+  spawners: 'running/spawners#the-spawners-page',
+  games: 'running/admin-panel#games',
+  props: 'running/admin-panel#properties',
+  decorate: 'running/staff-tool#decorate',
+  content: 'running/scripts#the-scripts-page',
+  windows: 'running/admin-panel#windows',
+  settings: 'running/shard-settings#the-settings-page',
+  logs: 'running/admin-panel#logs',
+  performance: 'running/performance#the-performance-page',
+  backups: 'running/backups#the-backups-page',
+  api: 'api/getting-started',
+  onboarding: 'running/shard-settings#the-first-setup',
+  service: 'running/login-service#the-login-service-page',
+  serviceSetup: 'running/login-service',
+};
 
 // ---- the page's address ------------------------------------------------------------
 //

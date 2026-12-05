@@ -24,6 +24,11 @@ import { inArea, type Area } from './_area.ts';
  * and again while the purse holds out, and each structure's own window (double-clicked), to raise,
  * sell, undo or aim it. The block runs them; the game draws them.
  *
+ * Structures may take striking (`hits`): a wall battered by what hunts the party, at so many hits
+ * a rank (raised, it gains the rank's more). Struck to nothing, it breaks: taken away, its tile let
+ * go, and the game told (`broken`). `facing` finds the one before someone, for a game whose players
+ * batter what they face.
+ *
  * What it costs: nothing between doings. Building looks at one tile; `of`, `at` and `owns` are one
  * look-up each.
  */
@@ -54,6 +59,9 @@ export interface Built<K extends BuildKind, A extends string = string, D = undef
   readonly at: number;
   /** Who built it, by serial, if anyone did. */
   readonly by: number | undefined;
+  /** For a kind that takes striking (`hits`): what it has left, and its most at its rank. */
+  readonly hits?: number;
+  readonly hitsMax?: number;
   readonly thing?: Thing;
   readonly creature?: Creature;
   /** The game's own of it: when it next strikes, and the like. */
@@ -156,6 +164,15 @@ export interface BuildSpec<R, H, K extends BuildKind, A extends string = string,
   built?(run: R, built: Built<K, A, D>, holder: H): void;
   /** Raised a rank and paid for: its new look, sounds, windows drawn again. */
   raised?(run: R, built: Built<K, A, D>, holder: H): void;
+  /**
+   * How much striking a kind takes at a rank before it breaks: none (it cannot be struck) if not
+   * said, or for a kind given 0. Raised a rank, it gains what the rank adds.
+   */
+  hits?(run: R, kind: K, rank: number): number;
+  /** Struck and still standing: so much harm taken, by whom (if anyone). */
+  struck?(run: R, built: Built<K, A, D>, harm: number, by: Being | undefined): void;
+  /** Struck to nothing: taken away already, its tile let go. */
+  broken?(run: R, built: Built<K, A, D>, by: Being | undefined): void;
   /** Sold or undone and the money given back: windows drawn again. */
   sold?(run: R, built: Built<K, A, D>, holder: H, back: number, why: BuildBack): void;
   /** The build menu: the game draws it, the block answers it. */
@@ -197,6 +214,19 @@ export interface Building<R, H, K extends BuildKind, A extends string = string, 
   remove(run: R, built: Built<K, A, D>): boolean;
   /** Sets whom one strikes first: whether that aim is one of the game's. */
   aim(built: Built<K, A, D>, aim: A): boolean;
+  /**
+   * Strikes one that takes striking (`hits`), by so much: the harm it took (0 for one that cannot
+   * be struck, or is gone). At nothing left it breaks: taken away, and the game's `broken` told.
+   */
+  strike(run: R, built: Built<K, A, D>, amount: number, by?: Being): number;
+  /** Mends one that takes striking, up to its most: how much it was mended. */
+  mend(run: R, built: Built<K, A, D>, amount: number): number;
+  /** The one standing on the tile before someone, the way they face (or the way said): nothing if none. */
+  facing(
+    run: R,
+    who: { x: number; y: number; facing?: number },
+    way?: number,
+  ): Built<K, A, D> | undefined;
   /** Credits one with what it slew. */
   credit(built: Built<K, A, D>, count?: number): void;
   /**
@@ -247,10 +277,24 @@ interface Mine<K extends BuildKind, A extends string, D> {
   aim: A;
   at: number;
   by: number | undefined;
+  hits?: number;
+  hitsMax?: number;
   thing?: Thing;
   creature?: Creature;
   data: D;
 }
+
+/** The way one faces as a step: north round by the east to north-west. */
+const STEPS: readonly (readonly [number, number])[] = [
+  [0, -1],
+  [1, -1],
+  [1, 0],
+  [1, 1],
+  [0, 1],
+  [-1, 1],
+  [-1, 0],
+  [-1, -1],
+];
 
 /** What is held for one run. */
 interface Held<K extends BuildKind, A extends string, D> {
@@ -337,6 +381,16 @@ export function building<
   const refund = (run: R, holder: H, amount: number, why: BuildBack): void =>
     spec.purse?.refund(run, holder, amount, why);
   const isOpen = (run: R, kind: K): boolean => spec.open?.(run, kind) ?? true;
+  /** What striking a kind takes at a rank: 0 for one that cannot be struck. */
+  const hitsAt = (run: R, kind: K, rank: number): number =>
+    Math.max(0, Math.round(spec.hits?.(run, kind, rank) ?? 0));
+  /** Its hits set as it stands at a rank, if it takes striking. */
+  const withHits = (run: R, one: Mine<K, A, D>): void => {
+    const most = hitsAt(run, one.kind, one.rank);
+    if (most <= 0) return;
+    one.hitsMax = most;
+    one.hits = most;
+  };
   const firstAim = (kind: K): A => {
     const first = spec.aims?.first;
     if (first === undefined) return '' as A;
@@ -388,6 +442,7 @@ export function building<
       by: holder.serial,
       data: spec.data ? spec.data(run, kind, holder) : (undefined as D),
     };
+    withHits(run, made);
     const as = spec.made(kind);
     if ('creature' in as) {
       const creature = run.instance.spawn(as.creature, spot)[0];
@@ -563,6 +618,12 @@ export function building<
     spend(run, holder, cost, 'raise');
     built.spent += cost;
     built.rank++;
+    // What the new rank adds, on top of what it has left.
+    const most = hitsAt(run, built.kind, built.rank);
+    if (most > 0) {
+      built.hits = Math.min(most, (built.hits ?? 0) + most - (built.hitsMax ?? 0));
+      built.hitsMax = most;
+    }
     if (spec.raised) call(run, 'raised', () => spec.raised!(run, built, holder));
     return undefined;
   }
@@ -607,6 +668,38 @@ export function building<
     if (!standing(run, built)) return false;
     takeAway(run, built);
     return true;
+  }
+
+  function strike(run: R, one: Built<K, A, D>, amount: number, by?: Being): number {
+    const built = one as Mine<K, A, D>;
+    if (!standing(run, built) || built.hits === undefined || amount <= 0) return 0;
+    const harm = Math.min(built.hits, Math.max(1, Math.round(amount)));
+    built.hits -= harm;
+    if (built.hits > 0) {
+      if (spec.struck) call(run, 'struck', () => spec.struck!(run, built, harm, by));
+      return harm;
+    }
+    takeAway(run, built);
+    if (spec.broken) call(run, 'broken', () => spec.broken!(run, built, by));
+    return harm;
+  }
+
+  function mend(run: R, one: Built<K, A, D>, amount: number): number {
+    const built = one as Mine<K, A, D>;
+    if (!standing(run, built) || built.hits === undefined || built.hitsMax === undefined) return 0;
+    const before = built.hits;
+    built.hits = Math.min(built.hitsMax, built.hits + Math.max(0, Math.round(amount)));
+    return built.hits - before;
+  }
+
+  function facing(
+    run: R,
+    who: { x: number; y: number; facing?: number },
+    way?: number,
+  ): Built<K, A, D> | undefined {
+    const step = STEPS[(way ?? who.facing ?? 0) & 7]!;
+    const tile = tileOf(run, { x: who.x + step[0], y: who.y + step[1] });
+    return tile === undefined ? undefined : ofRun.get(run)?.byTile.get(tile);
   }
 
   function aim(one: Built<K, A, D>, to: A): boolean {
@@ -657,6 +750,7 @@ export function building<
             ? spec.data(run, kind, options.by)
             : (undefined as D),
     };
+    withHits(run, one);
     record(run, held, one, options.by);
     return one;
   }
@@ -693,10 +787,17 @@ export function building<
     view: (run) => {
       const held = ofRun.get(run);
       if (!held) return null;
+      let hits = 0;
+      let most = 0;
+      for (const one of held.byTile.values()) {
+        hits += one.hits ?? 0;
+        most += one.hitsMax ?? 0;
+      }
       return {
         standing: held.byTile.size,
         built: held.total,
         kinds: counts(run),
+        ...(most > 0 ? { hits, hitsMax: most } : {}),
       };
     },
     left: (run, holder) => closeMenu(run, holder),
@@ -721,6 +822,9 @@ export function building<
     undo,
     remove,
     aim,
+    strike,
+    mend,
+    facing,
     credit(one, count = 1) {
       (one as Mine<K, A, D>).kills += Math.max(0, count);
     },
