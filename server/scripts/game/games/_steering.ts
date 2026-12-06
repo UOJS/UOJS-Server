@@ -134,6 +134,12 @@ export interface SteeringSpec<R, F, M> {
   far?: number;
   /** Getting nowhere: after so many seconds (3), so many of a run a second may look for a way round (8; `first` always may), and so much of it is walked (12 steps). */
   stuck?: { seconds?: number; perSecond?: number; steps?: number };
+  /**
+   * Whether a chaser whose way straight on is blocked looks for a way round at its next step, rather
+   * than after getting nowhere for `stuck.seconds`: for a field of walls (huts), where it would
+   * otherwise press against one before going round. False if not said.
+   */
+  lookWhenBlocked?: boolean;
   /** Whether one may always look for a way round: a boss, if not said. */
   first?(run: R, mover: Mover<R, F, M>): boolean;
   /** One with no way round: the game's own doing, true if done (a boss stepping through). Else it is put back near the party. */
@@ -399,10 +405,12 @@ export function steering<
     (m.foe !== undefined && now < m.foe.heldUntil) || (spec.held?.(run, m) ?? false);
 
   /** A step towards a spot: straight, or to either side, or wider. */
-  function stepTowards(self: Creature, target: { x: number; y: number }, step: number): void {
+  /** A step towards a spot: straight on if it may, else the nearest way aside. Whether it went straight on. */
+  function stepTowards(self: Creature, target: { x: number; y: number }, step: number): boolean {
     const towards = directionTowards(target.x - self.x, target.y - self.y);
     const running = step < runBelow;
-    for (const turn of TURNS) if (self.step((towards + turn) & 7, running)) return;
+    for (const turn of TURNS) if (self.step((towards + turn) & 7, running)) return turn === 0;
+    return false;
   }
 
   function relocate(run: R, m: Mover<R, F, M>): void {
@@ -614,7 +622,9 @@ export function steering<
       m.path = way.slice(0, wayLength);
       if (m.path.length > 0 && self.step(m.path.shift()!, running)) return step;
     }
-    stepTowards(self, target, step);
+    // Blocked straight on, where the game asks: it looks for a way round at its next step.
+    if (!stepTowards(self, target, step) && spec.lookWhenBlocked && m.progress)
+      m.progress.since = Math.min(m.progress.since, now - stuckSeconds);
     return step;
   }
 

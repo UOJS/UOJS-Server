@@ -61,6 +61,33 @@ describe("a shard's own helpers", () => {
     );
   });
 
+  test('are read as they are now by a server started again within the process', async () => {
+    // The server's restart in its own process makes its scripts' runtime afresh: its readings must
+    // not be numbered as the first one's were, or Node hands back what it read then.
+    const dir = join(DIR, 'again');
+    await mkdir(dir, { recursive: true });
+    const put = (n: number) =>
+      writeFile(
+        join(dir, 'again.ts'),
+        [
+          "import { system } from '@uojs/server/scripting';",
+          `export default system('againcheck', ({ provide }) => provide('againcheck', { value: () => ${n} }));`,
+          '',
+        ].join('\n'),
+      );
+    const value = (s: ReturnType<typeof scene>) =>
+      (s.world.services.get('againcheck') as unknown as { value(): number }).value();
+    await put(1);
+    const before = scene();
+    await before.scripts.load(dir);
+    assert.equal(value(before), 1);
+    await put(2);
+    const after = scene();
+    await after.scripts.load(dir);
+    assert.deepEqual(after.scripts.errors, []);
+    assert.equal(value(after), 2, 'the script as it is now, not as the first server read it');
+  });
+
   test("find every one of the server's packages, kept outside its folder, as the one copy", async () => {
     const dir = join(DIR, 'packages');
     await mkdir(dir, { recursive: true });

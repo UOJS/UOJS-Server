@@ -237,6 +237,8 @@ describe('admin panel', () => {
       account: 'boss',
       serverName: 'UOJS',
       role: 'admin',
+      level: { key: 'admin', name: 'Admin', rank: 4 },
+      permissions: null,
       areas: null,
     });
   });
@@ -556,24 +558,30 @@ describe('admin panel', () => {
       ).status,
       400,
     );
+    // Only a level below your own: an Admin gives Seer and those under it, and Admin is the Owner's to give.
+    const admin = await call('/api/accounts/role', {
+      body: { account: 'newbie', role: 'admin', confirmPassword: 'secret' },
+    });
+    assert.equal(admin.status, 403);
+    assert.match(String((await json(admin))['error']), /Only those above Admin may give it/);
     assert.equal(
       (
         await call('/api/accounts/role', {
-          body: { account: 'newbie', role: 'admin', confirmPassword: 'secret' },
+          body: { account: 'newbie', role: 'seer', confirmPassword: 'secret' },
         })
       ).status,
       200,
     );
     // Kept with the world, not written to the config file.
-    assert.equal(server.ctx.roles.roleOf('newbie'), 'admin');
+    assert.equal(server.ctx.roles.roleOf('newbie'), 'seer');
     assert.equal(
       'staffAccounts' in (JSON.parse(await readFile(configPath, 'utf8')) as object),
       false,
     );
     assert.equal(
       server.ctx.world.mobiles.get(serial)?.accessLevel,
-      2,
-      'the role did not reach the character already in the game',
+      3,
+      'the level did not reach the character already in the game',
     );
     const theirs =
       (await signIn('newbie', 'second-pw')).headers.get('set-cookie')?.split(';')[0] ?? '';
@@ -589,7 +597,7 @@ describe('admin panel', () => {
     assert.equal(
       (await call('/api/status', { cookie: theirs })).status,
       401,
-      'a removed admin kept their session',
+      'a removed seer kept their session',
     );
 
     await freshSession();
@@ -834,7 +842,10 @@ describe('admin panel', () => {
       [80, 40, 30, 90, 40],
     );
     assert.equal(await post('/api/characters/stats', { str: 5, dex: 40, int: 30 }), 400);
-    assert.equal(await post('/api/characters/stats', { str: 80, dex: 40 }), 400);
+    assert.equal(await post('/api/characters/stats', {}), 400, 'nothing named to set');
+    assert.equal(await post('/api/characters/stats', { dex: 41 }), 200, 'only what is named');
+    assert.deepEqual([mobile.str, mobile.dex, mobile.int], [80, 41, 30]);
+    assert.equal(await post('/api/characters/stats', { dex: 40 }), 200);
     // Fame and karma in every era; tithing points only from Age of Shadows on.
     assert.equal(await post('/api/characters/standing', { fame: 12000, karma: -12000 }), 200);
     assert.deepEqual(

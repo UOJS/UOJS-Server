@@ -14,6 +14,7 @@ import {
   windowKind,
 } from '../_ui/index.ts';
 import type { Houses } from '../housing/houses.ts';
+import { heldQuiet } from '../law/_squelch.ts';
 
 /**
  * Player bulletin boards, from Age of Shadows on: a board a
@@ -508,6 +509,8 @@ const boards = system(
       const house = stillUsable(board, by);
       if (house === undefined) return;
       if (greeting && !canPostGreeting(house, by)) return;
+      // A squelched player posts nothing: their words reach nobody (law/_squelch.ts).
+      if (typed.trim() !== '' && heldQuiet(by)) return;
       const text = typed.trim().slice(0, MAX_LENGTH);
       if (text.length > 0) {
         const message: Message = { time: Date.now(), poster: by.serial, text };

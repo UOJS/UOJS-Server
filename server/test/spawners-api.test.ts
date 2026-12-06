@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { buildApi, HttpError, type Body } from '../src/admin/admin-api.ts';
 import { scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /** A scene with the scripts read, and the panel's reads and actions over it. */
 async function setUp() {
@@ -15,7 +16,7 @@ async function setUp() {
       combat: s.combat,
       accounts: { all: () => [], get: () => undefined },
       sessions: new Map(),
-      roles: { roleOf: () => 'gm', levelOf: () => 1 },
+      roles: testRoles({}, undefined, 'gm'),
     } as never,
     store: undefined as never,
     settings: undefined as never,

@@ -54,13 +54,28 @@ import type { Pets } from '../creatures/pets.ts';
  *   the game by then loses their page. Staff are told a page is waiting, and
  *   a pager with no staff in the game is told so.
  * - Staff work the queue in the game ("[pages") or on the admin panel's
- *   Players page (GET /api/pages and the /api/pages/* actions): go to the
+ *   Help pages page (GET /api/pages and the /api/pages/* actions): go to the
  *   sender, to the handler or to where the page was sent from; handle a page
  *   and then mark it handled or abandon it; delete an unhandled one; read a
  *   verbal harassment page's speech log; and answer the sender, in their own
  *   words or with one of the shard's predefined responses. An answer reaches
  *   the sender as a "Message" window, or waits for them to come back
  *   (seven days at most).
+ *
+ * UOJS's own, for staff, beyond the game's queue:
+ *
+ * - A page can be assigned to a staff account (handling it takes it), marked
+ *   urgent (urgent pages come first in the queue, and so in the place each
+ *   sender is told; harassment pages start urgent while the "Harassment pages
+ *   start urgent" setting is on), and given staff notes, which the player
+ *   never sees. "[pages" shows each.
+ * - Every page that leaves the queue is kept in the page history with its
+ *   whole record and how it ended (handled, answered and closed, deleted,
+ *   taken back by its sender, or gone with its sender at logout): the newest
+ *   5,000 of the last 180 days, by month, through `archive` alone.
+ * - "Keep a page when its sender logs out" (off by default, as the game was):
+ *   on, a page whose sender leaves stays in the queue marked away, and they
+ *   are told its place again as they come back; after a restart likewise.
  * - "[stuck" (staff) shows the stuck menu for someone clicked, which takes
  *   them at once; "[speechlog" (game masters) shows what someone has heard;
  *   "[pagingsquelch" stops someone paging, or lets them again.
@@ -72,8 +87,9 @@ import type { Pets } from '../creatures/pets.ts';
  * they are already there). The queue and the
  * answers waiting are kept with the world, so a reading of the scripts loses
  * nothing; a page whose sender is not in the game after a restart goes at
- * its first status. Each is announced as "help.paged", "help.handled", "help.answered",
- * "help.removed" and "help.stuck". Offered to the rest of the game as "help".
+ * its first status (or stays, away, as the setting says). Each is announced as "help.paged",
+ * "help.handled", "help.abandoned", "help.answered", "help.removed", "help.assigned",
+ * "help.noted", "help.urgent" and "help.stuck". Offered to the rest of the game as "help".
  */
 
 /** The kinds of page, with what the menu and the queue call each. */
@@ -90,7 +106,7 @@ export const PAGE_TYPES = {
 export type PageType = keyof typeof PAGE_TYPES;
 
 /** A line someone heard, for a speech log. */
-interface Heard {
+export interface Heard {
   from: number;
   name: string;
   text: string;
@@ -115,6 +131,47 @@ export interface Page {
   speechLog?: Heard[];
   /** What has been done about it: answers, and how it ended. */
   responses: { by: string; text: string; at: number }[];
+  /** The staff account it is assigned to, who assigned it and when (real time). */
+  assigned?: { account: string; by: string; at: number };
+  /** Staff's own notes on it, oldest first: never shown to the player. */
+  notes?: { by: string; text: string; at: number }[];
+  /** Marked urgent, by whom and when: urgent pages come first. */
+  urgent?: { by: string; at: number };
+  /** Since when (real time) its sender has been out of the game, where pages are kept through a logout. */
+  away?: number;
+  /** When (real time) it was first handled or answered, and by whom. */
+  firstHandled?: number;
+  firstBy?: string;
+}
+
+/** How a page left the queue. */
+export type PageOutcome = 'handled' | 'answered' | 'deleted' | 'cancelled' | 'logout';
+
+/** A page that has left the queue, as the page history keeps it. */
+export interface PastPage {
+  id: number;
+  sender: number;
+  senderName: string;
+  account: string | undefined;
+  type: PageType;
+  message: string;
+  sent: number;
+  at: Required<Spot>;
+  /** When it left the queue (real time). */
+  ended: number;
+  outcome: PageOutcome;
+  /** Who ended it: a staff member, or the sender (taken back, or gone). */
+  endedBy: string;
+  /** Who was handling it as it left, if anyone. */
+  handler?: string;
+  assigned?: string;
+  urgent: boolean;
+  firstHandled?: number;
+  firstBy?: string;
+  responses: { by: string; text: string; at: number }[];
+  notes: { by: string; text: string; at: number }[];
+  /** For verbal harassment, the last of what the pager heard (300 lines at most). */
+  speechLog?: Heard[];
 }
 
 /** An answer waiting for a sender who was not in the game. */
@@ -129,8 +186,18 @@ interface Waiting {
 export interface Help {
   /** The Help button (packet 0x9B). */
   request(by: Being): void;
-  /** The queue, oldest first. */
+  /** The queue in its order: urgent pages first, then oldest first. */
   pages(): Page[];
+  /** The pages that have left the queue, newest first (the last 180 days, 5,000 at most). */
+  history(): PastPage[];
+  /** Whether a page stays in the queue while its sender is out of the game (the setting). */
+  keepsAway(): boolean;
+  /** Assigns a page to a staff account, or with none takes the assignment off. Why not, if not. */
+  assign(id: number, account: string | undefined, by: Being | string): string | undefined;
+  /** Adds a staff note to a page, never shown to its sender. */
+  note(id: number, by: Being | string, text: string): string | undefined;
+  /** Marks a page urgent, or not. */
+  setUrgent(id: number, on: boolean, by: Being | string): string | undefined;
   /** The predefined responses staff answer with. */
   predefined(): { title: string; message: string }[];
   setPredefined(list: { title: string; message: string }[]): void;
@@ -142,13 +209,17 @@ export interface Help {
   handled(id: number, by: Being | string): string | undefined;
   /** Deletes a page nobody is handling. */
   remove(id: number, by: Being | string): string | undefined;
-  /** Answers a page's sender: now if they are in the game, when they come back if not. */
-  answer(id: number, by: Being | string, text: string): string | undefined;
+  /**
+   * Answers a page's sender: now if they are in the game, when they come back if not. With
+   * `close`, the page then leaves the queue as answered (one another is handling may not be).
+   */
+  answer(id: number, by: Being | string, text: string, close?: boolean): string | undefined;
   /** Shows someone the stuck menu, as "[stuck" does: by staff it takes them at once. */
   stuckMenu(who: Being, by: Being): void;
   /** Whether someone may page staff at all. */
   maySend(who: Being): boolean;
-  setPagingSquelched(who: Being, on: boolean): void;
+  /** Stops someone paging staff, or lets them again, by someone's say-so (help.paging). */
+  setPagingSquelched(who: Being, on: boolean, by?: string, reason?: string): void;
 }
 
 interface Young {
@@ -288,6 +359,16 @@ const HEARING = 15;
 const ANSWER_WAITS_MS = 7 * 86_400_000;
 const STATUS_SECONDS = 120;
 const DAY_MS = 86_400_000;
+/** The page history keeps the pages of the last 180 days, the newest 5,000 at most. */
+const HISTORY_DAYS = 180;
+const HISTORY_MOST = 5000;
+/** Trimmed to the most a hundred over it, so a full history is not written afresh at every page. */
+const HISTORY_SLACK = 100;
+/** The most of a speech log the history keeps with a page. */
+const HISTORY_LOG_LINES = 300;
+/** The most staff notes on a page, and the longest. */
+const NOTES_MOST = 50;
+const NOTE_LENGTH = 1000;
 /** The kinds of window, so the help menu and a page's window stay open beside others. */
 const KIND = {
   help: windowKind(0x4801, import.meta.url, 'the help menu'),
@@ -452,9 +533,29 @@ interface QueuedView {
   type: PageType;
   message: string;
   handled: boolean;
+  urgent: boolean;
+  /** The staff account it is assigned to, if any. */
+  assigned?: string;
+  notes: number;
+  /** Its sender is out of the game, where pages are kept through a logout. */
+  away: boolean;
 }
 
-/** The queue, five to a page the client turns: each page's kind, words and whether it is handled, and its button (standing for its id). */
+/** What else a page in the queue is marked with: assigned, notes, away; nothing for none. */
+function queueMarks(page: QueuedView): string {
+  const marks = [
+    page.assigned !== undefined && `Assigned to ${escapeMarkup(page.assigned)}`,
+    page.notes > 0 && (page.notes === 1 ? '1 staff note' : `${page.notes} staff notes`),
+    page.away && 'Sender away',
+  ].filter(Boolean);
+  return marks.length > 0 ? `<br><basefont color=#404040>${marks.join(', ')}.</basefont>` : '';
+}
+
+/**
+ * The queue, five to a page the client turns: each page's kind, words and whether it is handled,
+ * urgent ones marked so (and first), with whom it is assigned to, its notes and an away sender
+ * under; and its button (standing for its id).
+ */
 function queueSheet(queue: readonly QueuedView[]): Sheet<number> {
   const sheet = new Sheet<number>({
     width: 410,
@@ -473,11 +574,19 @@ function queueSheet(queue: readonly QueuedView[]): Sheet<number> {
     const state = page.handled
       ? '<basefont color=#0000FF>[<u>Handling</u>]</basefont>'
       : '<basefont color=#FF0000>[<u>Unhandled</u>]</basefont>';
+    const urgent = page.urgent ? '<basefont color=#FF0000>[<b>Urgent</b>]</basefont> ' : '';
     sheet
-      .html(12, y, 350, 70, `[${PAGE_TYPES[page.type]}] ${escapeMarkup(page.message)} ${state}`, {
-        back: true,
-        scroll: true,
-      })
+      .html(
+        12,
+        y,
+        350,
+        70,
+        `${urgent}[${PAGE_TYPES[page.type]}] ${escapeMarkup(page.message)} ${state}${queueMarks(page)}`,
+        {
+          back: true,
+          scroll: true,
+        },
+      )
       .button(370, y + 24, page.id, [0xfa5, 0xfa7]);
   });
   return sheet;
@@ -493,8 +602,13 @@ interface EntryView {
   sent: string;
   sender: string;
   handler: string;
+  /** The staff account it is assigned to, or "Nobody". */
+  assigned: string;
   location: string;
   type: PageType;
+  urgent: boolean;
+  /** How many staff notes it has (read on the admin panel). */
+  notes: number;
   message: string;
   actions: readonly EntryAction[];
   predefined: readonly string[];
@@ -550,12 +664,21 @@ function entrySheet(view: EntryView): Sheet<EntryPress> {
     .text(128, 38, view.sender, label)
     .text(18, 58, 'Handler:', label)
     .text(128, 58, view.handler, label)
-    .text(18, 78, 'Page Location:', label)
-    .text(128, 78, view.location, label)
-    .text(18, 98, 'Page Type:', label)
-    .text(128, 98, PAGE_TYPES[view.type], label)
-    .text(18, 118, 'Message:', label)
-    .html(128, 118, 250, 100, escapeMarkup(view.message), { back: true, scroll: true })
+    .text(18, 78, 'Assigned To:', label)
+    .text(128, 78, view.assigned, label)
+    .text(18, 98, 'Page Location:', label)
+    .text(128, 98, view.location, label)
+    .text(18, 118, 'Page Type:', label)
+    .text(
+      128,
+      118,
+      `${PAGE_TYPES[view.type]}${view.urgent ? ' (Urgent)' : ''}`,
+      view.urgent ? 38 : label,
+    )
+    .text(18, 138, 'Staff Notes:', label)
+    .text(128, 138, view.notes === 0 ? 'None' : `${view.notes}, read on the admin panel`, label)
+    .text(18, 158, 'Message:', label)
+    .html(128, 158, 250, 60, escapeMarkup(view.message), { back: true, scroll: true })
     .button(18, bottom, 'send', [0xfab, 0xfad])
     .panel(53, bottom + 2, 338, 78, 0xbbc)
     .entry(55, bottom + 2, 336, 'message')
@@ -647,13 +770,20 @@ const samplePage = (i: number): QueuedView => ({
   type: (['question', 'stuck', 'bug', 'verbal', 'account', 'other', 'physical'] as const)[i % 7]!,
   message: sample.words(1 + (i % 3)),
   handled: i % 4 === 1,
+  urgent: i === 0,
+  ...(i % 3 === 1 ? { assigned: 'tess' } : {}),
+  notes: i % 4 === 1 ? 2 : 0,
+  away: i === 2,
 });
 const sampleEntry = (changes: Partial<EntryView> = {}): EntryView => ({
   sent: SAMPLE_DATE,
   sender: `${sample.name(0)} (1495, 1628, 10) [Felucca]`,
   handler: 'Unhandled',
+  assigned: 'Nobody',
   location: '(1495, 1628, 10) [Felucca]',
   type: 'question',
+  urgent: false,
+  notes: 0,
   message: sample.words(2),
   actions: actionsOf({ own: false, handled: false, mine: false, log: false }),
   predefined: ['Ignore them', 'See the website'],
@@ -755,7 +885,10 @@ previews(
         entrySheet(
           sampleEntry({
             handler: 'GM Tess',
+            assigned: 'tess',
             type: 'verbal',
+            urgent: true,
+            notes: 2,
             actions: actionsOf({ own: false, handled: true, mine: true, log: true }),
           }),
         ),
@@ -798,10 +931,50 @@ previews(
 
 export default system(
   'help',
-  ({ engine, shard, store, provide, use, command, every, after, onSpeech, onLogin, onLogout }) => {
+  ({
+    engine,
+    shard,
+    store,
+    settings,
+    provide,
+    use,
+    command,
+    every,
+    after,
+    onSpeech,
+    onLogin,
+    onLogout,
+  }) => {
+    const rules = settings({
+      keepAway: {
+        label: 'Keep a page when its sender logs out',
+        help: 'Off, as the game was: a page goes when its sender leaves the game. On, it stays in the queue marked away, and they are told its place again as they come back. An answer waits for them either way.',
+        type: 'boolean',
+        default: false,
+      },
+      harassmentUrgent: {
+        label: 'Harassment pages start urgent',
+        help: 'A page about verbal or physical harassment is marked urgent as it is sent, so it comes first in the queue. Staff can take the mark off.',
+        type: 'boolean',
+        default: true,
+      },
+    });
+
     // ---- what is kept ----------------------------------------------------------
 
+    /** The queue as it is kept: in the order sent. */
     const pages = (): Page[] => store.get<Page[]>('pages') ?? [];
+    /** The queue in its order: urgent pages first, then oldest first (in the order sent, for those sent together). */
+    const queue = (): Page[] =>
+      pages()
+        .map((page, order) => ({ page, order }))
+        .sort(
+          (a, b) =>
+            Number(b.page.urgent !== undefined) - Number(a.page.urgent !== undefined) ||
+            a.page.sent - b.page.sent ||
+            a.order - b.order,
+        )
+        .map(({ page }) => page);
     const keep = (list: Page[]): void => store.set('pages', list);
     const pageOf = (id: number): Page | undefined => pages().find((p) => p.id === id);
     const pageFrom = (serial: number): Page | undefined => pages().find((p) => p.sender === serial);
@@ -811,6 +984,74 @@ export default system(
       (store.get<Waiting[]>('waiting') ?? []).filter((w) => w.expires > Date.now());
     const predefined = (): { title: string; message: string }[] =>
       store.get<{ title: string; message: string }[]>('predefined') ?? [];
+
+    // The page history, a key to each month (by when a page ended), so a page leaving the queue
+    // writes only its month afresh.
+    const HISTORY_KEY = 'history.';
+    const monthOf = (time: number): string => new Date(time).toISOString().slice(0, 7);
+    const historyMonths = (): string[] =>
+      store
+        .keys()
+        .filter((key) => key.startsWith(HISTORY_KEY))
+        .sort();
+    /** The pages that have left the queue, newest first: the last 180 days, 5,000 at most. */
+    function history(): PastPage[] {
+      const since = Date.now() - HISTORY_DAYS * DAY_MS;
+      return historyMonths()
+        .flatMap((key) => store.get<PastPage[]>(key) ?? [])
+        .filter((past) => past.ended >= since)
+        .sort((a, b) => b.ended - a.ended || b.id - a.id)
+        .slice(0, HISTORY_MOST);
+    }
+    /**
+     * The one way into the page history: a page as it leaves the queue, with how it ended and
+     * who ended it. Months older than 180 days are let go, and the oldest pages once there are
+     * more than 5,000.
+     */
+    function archive(page: Page, outcome: PageOutcome, by: string): void {
+      const now = Date.now();
+      const past: PastPage = {
+        id: page.id,
+        sender: page.sender,
+        senderName: page.senderName,
+        account: page.account,
+        type: page.type,
+        message: page.message,
+        sent: page.sent,
+        at: page.at,
+        ended: now,
+        outcome,
+        endedBy: by,
+        ...(page.handler ? { handler: page.handler.name } : {}),
+        ...(page.assigned ? { assigned: page.assigned.account } : {}),
+        urgent: page.urgent !== undefined,
+        ...(page.firstHandled !== undefined
+          ? { firstHandled: page.firstHandled, firstBy: page.firstBy ?? by }
+          : {}),
+        responses: page.responses,
+        notes: page.notes ?? [],
+        ...(page.speechLog ? { speechLog: page.speechLog.slice(-HISTORY_LOG_LINES) } : {}),
+      };
+      const key = HISTORY_KEY + monthOf(now);
+      store.set(key, [...(store.get<PastPage[]>(key) ?? []), past]);
+      // What is older than 180 days goes a month at a time; the oldest pages over the most, a hundred at a time.
+      const oldest = monthOf(now - HISTORY_DAYS * DAY_MS);
+      const months = historyMonths();
+      for (const month of months) if (month.slice(HISTORY_KEY.length) < oldest) store.delete(month);
+      let total = months.reduce(
+        (sum, month) => sum + (store.get<PastPage[]>(month)?.length ?? 0),
+        0,
+      );
+      if (total <= HISTORY_MOST + HISTORY_SLACK) return;
+      for (const month of historyMonths()) {
+        const kept = store.get<PastPage[]>(month) ?? [];
+        const drop = Math.min(kept.length, total - HISTORY_MOST);
+        if (drop === kept.length) store.delete(month);
+        else store.set(month, kept.slice(drop));
+        total -= drop;
+        if (total <= HISTORY_MOST) break;
+      }
+    }
 
     /** When each page next tells its sender where it stands, by the game's clock in seconds. Not kept: after a restart each is told a second in. */
     const nextStatus = new Map<number, number>();
@@ -853,7 +1094,7 @@ export default system(
       const page = pageFrom(by.serial);
       if (choice === 'remove' && page && !page.handler) {
         by.tellCliloc(1005307, undefined, { hue: 0x35 }); // Removed help request.
-        return removePage(page, `${by.name}`, '[Canceled]', 'cancelled');
+        return removePage(page, by.name, 'cancelled');
       }
       by.tellCliloc(1005306, undefined, { hue: 0x35 }); // Help request unchanged.
     }
@@ -927,6 +1168,8 @@ export default system(
 
     // ---- the queue -------------------------------------------------------------------
 
+    const isHarassment = (type: PageType): boolean => type === 'verbal' || type === 'physical';
+
     function enqueue(by: Being, type: PageType, message: string): void {
       const all = pages().filter((p) => p.sender !== by.serial);
       const id = store.get<number>('nextId') ?? 1;
@@ -935,6 +1178,7 @@ export default system(
         type === 'verbal'
           ? (heard.get(by.serial) ?? []).filter((line) => Date.now() - line.at <= LOG_MS)
           : undefined;
+      const urgent = rules.harassmentUrgent && isHarassment(type);
       const page: Page = {
         id,
         sender: by.serial,
@@ -946,6 +1190,7 @@ export default system(
         at: { map: by.map, x: by.x, y: by.y, z: by.z },
         ...(log ? { speechLog: log } : {}),
         responses: [],
+        ...(urgent ? { urgent: { by: 'the help menu', at: Date.now() } } : {}),
       };
       keep([...all, page]);
       nextStatus.set(id, engine.now() + 1);
@@ -966,6 +1211,7 @@ export default system(
         map: by.map,
         x: by.x,
         y: by.y,
+        urgent,
       });
     }
 
@@ -977,41 +1223,88 @@ export default system(
       );
     }
 
-    function removePage(
-      page: Page,
-      by: string,
-      response: string,
-      why: 'cancelled' | 'logout' | 'deleted' | 'handled',
-    ): void {
+    /** What the queue's old "response" line said of each way a page leaves it. */
+    const ENDED: Readonly<Record<PageOutcome, string>> = {
+      handled: '[Handled]',
+      answered: '[Answered]',
+      deleted: '[Deleted]',
+      cancelled: '[Canceled]',
+      logout: '[Logout]',
+    };
+
+    /** A page leaves the queue: into the page history, with how it ended and who ended it. */
+    function removePage(page: Page, by: string, why: PageOutcome): void {
       keep(pages().filter((p) => p.id !== page.id));
       nextStatus.delete(page.id);
+      archive(page, why, by);
       shard.emit('removed', {
         id: page.id,
         sender: page.sender,
         name: page.senderName,
         why,
         by,
-        response,
+        response: ENDED[why],
       });
     }
 
-    // Each page tells its sender where it stands; one whose sender has gone is dropped.
+    /**
+     * A page whose sender is not in the game: gone with them, as the game had it, or kept and
+     * marked away where the setting says. False when it is gone.
+     */
+    function senderAway(page: Page): boolean {
+      if (!rules.keepAway) {
+        removePage(page, page.senderName, 'logout');
+        return false;
+      }
+      if (page.away === undefined) change(page.id, (p) => (p.away = Date.now()));
+      return true;
+    }
+
+    // Each page tells its sender where it stands; one whose sender has gone is dropped, or kept away.
     every(1, () => {
       const now = engine.now();
-      const all = pages();
-      all.forEach((page, index) => {
+      queue().forEach((page, index) => {
         const due = nextStatus.get(page.id) ?? now;
         if (due > now) return;
         nextStatus.set(page.id, now + STATUS_SECONDS);
-        const sender = shard.being(page.sender);
-        if (!sender?.connected) return removePage(page, page.senderName, '[Logout]', 'logout');
-        sender.tellCliloc(1008077, undefined, { affix: { text: String(index + 1) } }); // Thank you for paging. Queue status :
-        sender.tellCliloc(1008084); // You can reference our website at www.uo.com or contact us at support@uo.com. To cancel your page, please select the help button again and select cancel.
         // A handler who has left the game hands the page back.
         if (page.handler?.serial !== undefined && !shard.being(page.handler.serial)?.connected)
           change(page.id, (p) => delete p.handler);
+        const sender = shard.being(page.sender);
+        if (!sender?.connected) return void senderAway(page);
+        sender.tellCliloc(1008077, undefined, { affix: { text: String(index + 1) } }); // Thank you for paging. Queue status :
+        sender.tellCliloc(1008084); // You can reference our website at www.uo.com or contact us at support@uo.com. To cancel your page, please select the help button again and select cancel.
       });
     });
+
+    /** The account a staff member is known by: their account, or a name from the panel. */
+    const accountOf = (by: Being | string): string =>
+      typeof by === 'string' ? by.replace(/^game:/, '') : (by.account ?? by.name);
+
+    /** Sets or takes off a page's assignment, announced as help.assigned when it changes. */
+    function setAssigned(page: Page, account: string | undefined, by: Being | string): void {
+      if (page.assigned?.account.toLowerCase() === account?.toLowerCase()) return;
+      change(page.id, (p) => {
+        if (account === undefined) delete p.assigned;
+        else p.assigned = { account, by: nameOf(by), at: Date.now() };
+      });
+      shard.emit('assigned', {
+        id: page.id,
+        sender: page.sender,
+        name: page.senderName,
+        account: account ?? null,
+        by: nameOf(by),
+      });
+    }
+
+    /** The first time a page is handled or answered: how long it waited, for the figures. */
+    const firstHandled = (page: Page, by: Being | string): void => {
+      if (page.firstHandled === undefined)
+        change(page.id, (p) => {
+          p.firstHandled = Date.now();
+          p.firstBy = nameOf(by);
+        });
+    };
 
     function handle(id: number, by: Being | string): string | undefined {
       const page = pageOf(id);
@@ -1026,7 +1319,10 @@ export default system(
           (p.handler =
             typeof by === 'string' ? { name: by } : { serial: by.serial, name: by.name }),
       );
+      firstHandled(page, by);
       shard.emit('handled', { id, by: nameOf(by), sender: page.sender, name: page.senderName });
+      // Handling a page takes it.
+      setAssigned(pageOf(id) ?? page, accountOf(by), by);
       return undefined;
     }
 
@@ -1036,6 +1332,9 @@ export default system(
       if (!isHandler(page, by)) return 'You are not handling that page.';
       change(id, (p) => delete p.handler);
       shard.emit('abandoned', { id, by: nameOf(by) });
+      // Given back to the queue: nobody's, if it was theirs.
+      if (page.assigned?.account.toLowerCase() === accountOf(by).toLowerCase())
+        setAssigned(page, undefined, by);
       return undefined;
     }
 
@@ -1043,7 +1342,7 @@ export default system(
       const page = pageOf(id);
       if (!page) return 'That page has been removed.';
       if (!isHandler(page, by)) return 'You are not handling that page.';
-      removePage(page, nameOf(by), '[Handled]', 'handled');
+      removePage(page, nameOf(by), 'handled');
       return undefined;
     }
 
@@ -1051,21 +1350,33 @@ export default system(
       const page = pageOf(id);
       if (!page) return 'That page has been removed.';
       if (page.handler) return 'Someone is handling that page, it can not be deleted.';
-      removePage(page, nameOf(by), '[Deleted]', 'deleted');
+      removePage(page, nameOf(by), 'deleted');
       return undefined;
     }
 
-    function answer(id: number, by: Being | string, text: string): string | undefined {
-      const page = pageOf(id);
-      const words = text
+    /** Words as staff typed them for a player or for each other: no control characters, trimmed. */
+    const cleaned = (text: string, most: number): string =>
+      text
         .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '')
         .trim()
-        .slice(0, 1000);
+        .slice(0, most);
+
+    function answer(
+      id: number,
+      by: Being | string,
+      text: string,
+      close = false,
+    ): string | undefined {
+      const page = pageOf(id);
+      const words = cleaned(text, 1000);
       if (!page) return 'That page has been removed.';
       if (!words) return 'Write something to send.';
+      if (close && page.handler && !isHandler(page, by))
+        return 'Someone else is handling that page: it is theirs to close.';
       change(id, (p) =>
         p.responses.push({ by: nameOf(by), text: `[Response] ${words}`, at: Date.now() }),
       );
+      firstHandled(page, by);
       deliver(page.sender, nameOf(by), words);
       shard.emit('answered', {
         id,
@@ -1073,6 +1384,58 @@ export default system(
         sender: page.sender,
         name: page.senderName,
         text: words,
+      });
+      if (close) removePage(pageOf(id) ?? page, nameOf(by), 'answered');
+      return undefined;
+    }
+
+    function assign(
+      id: number,
+      account: string | undefined,
+      by: Being | string,
+    ): string | undefined {
+      const page = pageOf(id);
+      if (!page) return 'That page has been removed.';
+      const to = account?.trim() || undefined;
+      if (to === undefined && !page.assigned) return 'That page is not assigned to anyone.';
+      setAssigned(page, to, by);
+      return undefined;
+    }
+
+    function note(id: number, by: Being | string, text: string): string | undefined {
+      const page = pageOf(id);
+      if (!page) return 'That page has been removed.';
+      const words = cleaned(text, NOTE_LENGTH);
+      if (!words) return 'Write something to note.';
+      if ((page.notes?.length ?? 0) >= NOTES_MOST) return `A page has ${NOTES_MOST} notes at most.`;
+      change(
+        id,
+        (p) => (p.notes = [...(p.notes ?? []), { by: nameOf(by), text: words, at: Date.now() }]),
+      );
+      shard.emit('noted', {
+        id,
+        sender: page.sender,
+        name: page.senderName,
+        by: nameOf(by),
+        text: words,
+      });
+      return undefined;
+    }
+
+    function setUrgent(id: number, on: boolean, by: Being | string): string | undefined {
+      const page = pageOf(id);
+      if (!page) return 'That page has been removed.';
+      if ((page.urgent !== undefined) === on) return undefined;
+      change(id, (p) => {
+        if (on) p.urgent = { by: nameOf(by), at: Date.now() };
+        else delete p.urgent;
+      });
+      shard.emit('urgent', {
+        id,
+        sender: page.sender,
+        name: page.senderName,
+        urgent: on,
+        by: nameOf(by),
       });
       return undefined;
     }
@@ -1099,16 +1462,22 @@ export default system(
       );
     }
 
-    // Answers that waited are handed over two seconds after their sender comes back.
     onLogin((player) => {
-      const mine = waiting().filter((w) => w.sender === player.serial);
-      if (mine.length === 0) return;
+      // A page kept while they were away: back in the queue as theirs, and its place told again a moment on.
+      const kept = pageFrom(player.serial);
+      if (kept?.away !== undefined) {
+        change(kept.id, (p) => delete p.away);
+        nextStatus.set(kept.id, engine.now() + 1);
+      }
+      // Answers that waited are handed over two seconds after their sender comes back.
+      const theirs = waiting().filter((w) => w.sender === player.serial);
+      if (theirs.length === 0) return;
       store.set(
         'waiting',
         waiting().filter((w) => w.sender !== player.serial),
       );
       after(2, () => {
-        for (const w of mine) messageSent(player, w.from, w.text);
+        for (const w of theirs) messageSent(player, w.from, w.text);
       });
     });
 
@@ -1117,18 +1486,20 @@ export default system(
     const where = (spot: Spot): string =>
       `(${spot.x}, ${spot.y}, ${spot.z ?? 0}) [${engine.mapName(spot.map ?? 0)}]`;
 
-    /** The queue, five to a page. A page whose sender is not in the game is dropped. */
+    /** The queue, five to a page, urgent ones first. A page whose sender is not in the game is dropped, or kept away. */
     function showQueue(staff: Being): void {
-      for (const page of pages())
-        if (!shard.being(page.sender)?.connected)
-          removePage(page, page.senderName, '[Logout]', 'logout');
-      const list = pages();
+      for (const page of pages()) if (!shard.being(page.sender)?.connected) senderAway(page);
+      const list = queue();
       if (list.length === 0) return staff.tell('The page queue is empty.');
-      const view = list.map((page) => ({
+      const view = list.map((page): QueuedView => ({
         id: page.id,
         type: page.type,
         message: page.message,
         handled: page.handler !== undefined,
+        urgent: page.urgent !== undefined,
+        ...(page.assigned ? { assigned: page.assigned.account } : {}),
+        notes: page.notes?.length ?? 0,
+        away: page.away !== undefined,
       }));
       queueSheet(view).showThen(staff, (answer) => {
         const id = answer?.pressed;
@@ -1150,8 +1521,11 @@ export default system(
         sent: new Date(page.sent).toUTCString(),
         sender: `${page.senderName} ${sender ? where(sender) : ''}`,
         handler: page.handler?.name ?? 'Unhandled',
+        assigned: page.assigned?.account ?? 'Nobody',
         location: where(page.at),
         type: page.type,
+        urgent: page.urgent !== undefined,
+        notes: page.notes?.length ?? 0,
         message: page.message,
         actions: actionsOf({
           own: page.sender === staff.serial,
@@ -1239,6 +1613,7 @@ export default system(
                   at: Date.now(),
                 }),
               );
+              firstHandled(now, staff);
               deliver(now.sender, staff.name, chosen.message);
               shard.emit('answered', {
                 id: now.id,
@@ -1301,13 +1676,15 @@ export default system(
 
     command('pagingsquelch', {
       access: 'gm',
+      usage: 'pagingsquelch [reason]',
       help: 'stops a player paging staff, or lets them again: then click them',
-      run(by) {
+      run(by, args) {
+        const reason = args.join(' ').trim();
         by.pickThen((picked) => {
           const who = picked?.being;
           if (!who?.isPlayer) return by.tell('That is not a player.');
           const on = who.saved['pagingSquelched'] !== true;
-          setPagingSquelched(who, on);
+          setPagingSquelched(who, on, by.name, reason || undefined);
           by.tell(
             on ? `${who.name} can no longer page staff.` : `${who.name} may page staff again.`,
           );
@@ -1315,8 +1692,17 @@ export default system(
       },
     });
 
-    function setPagingSquelched(who: Being, on: boolean): void {
+    function setPagingSquelched(who: Being, on: boolean, by?: string, reason?: string): void {
+      const was = who.saved['pagingSquelched'] === true;
       who.save('pagingSquelched', on || undefined);
+      if (was !== on)
+        shard.emit('paging', {
+          serial: who.serial,
+          name: who.name,
+          squelched: on,
+          by: by ?? 'a script',
+          ...(reason ? { reason } : {}),
+        });
     }
 
     // What each player hears is kept twenty minutes, for a page about harassment.
@@ -1446,7 +1832,12 @@ export default system(
 
     provide('help', {
       request,
-      pages,
+      pages: queue,
+      history,
+      keepsAway: () => rules.keepAway,
+      assign,
+      note,
+      setUrgent,
       predefined,
       setPredefined: (list: { title: string; message: string }[]) =>
         store.set(

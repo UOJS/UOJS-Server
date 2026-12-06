@@ -749,6 +749,43 @@ export default system(
       }));
     }
 
+    /** Every title someone may choose now, by place, as choose takes each: for staff to pick from. */
+    function offeredTo(who: Being): Record<Place | 'champion', { value: string; words: string }[]> {
+      const guild = guildOf(who);
+      const skills = (least: number) =>
+        skillsAt(who, least).map((skill) => ({
+          value: `skill:${skill}`,
+          words: fame()?.skillTitle(who, skill) ?? skill,
+        }));
+      const mastery = masteryTitle(who);
+      const guildTitle = guildTitleOf(who);
+      return {
+        prefix: (fame()?.fameKarmaTitles(who) ?? []).map((one) => ({
+          value: one,
+          words: fame()?.fill(who, one) ?? one,
+        })),
+        suffix: skills(30),
+        champion: championTitles(who).map((one) => ({
+          value: one.type,
+          words: one.title.replace(/^: /, ''),
+        })),
+        overhead: [
+          ...skillsAt(who, 90).map((skill) => ({
+            value: `skill:${skill}`,
+            words: `the ${SKILL_TITLES[skill]}`,
+          })),
+          ...(mastery ? [{ value: 'mastery', words: mastery }] : []),
+          ...(guild ? [{ value: 'guild', words: `[${guild.abbreviation}]` }] : []),
+        ],
+        subtitle: [
+          ...skills(30),
+          ...(guild && guildTitle
+            ? [{ value: 'guild', words: `${guildTitle}, ${guild.name}` }]
+            : []),
+        ],
+      };
+    }
+
     const hasTitle = (who: Being, place: Place): boolean => {
       const chosen = chosenOf(who);
       if (place === 'suffix') return chosen.skill !== 'none' || chosen.champion !== undefined;
@@ -963,6 +1000,9 @@ export default system(
           },
           paperdoll: who ? (use<{ title(who: Being): string }>('fame')?.title(who) ?? null) : null,
           spawns: Object.keys(CHAMPIONS),
+          // What may be chosen in each place now, as the menu offers it: each `value` as choose takes
+          // it, with its `words`. Null when they are not in the game or before Stygian Abyss.
+          offered: who && sa() ? offeredTo(who) : null,
         };
       },
     } satisfies Titles & Record<string, unknown>);

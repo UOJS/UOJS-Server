@@ -17,6 +17,7 @@ import { World } from '../src/world/world.ts';
 import { buildApi } from '../src/admin/admin-api.ts';
 import { scene } from './support/scene.ts';
 import { TEST_MAPS } from './support/terrain.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * Time of Legends' account gold (Publish 90): the currency account each
@@ -356,7 +357,7 @@ describe('account gold through the API', () => {
         combat: w.s.combat,
         accounts: w.store,
         sessions: new Map(),
-        roles: { roleOf: () => '', get: () => '', set: () => undefined },
+        roles: testRoles(),
       } as never,
       store: undefined as never,
       settings: undefined as never,

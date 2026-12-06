@@ -177,9 +177,9 @@ describe('the staff channel', () => {
     );
     assert.deepEqual(named(all, '/api/characters/stats')?.params, {
       serial: 'the character serial',
-      str: '10 to 125',
-      dex: '10 to 125',
-      int: '10 to 125',
+      str: 'optional, 10 to 125',
+      dex: 'optional, 10 to 125',
+      int: 'optional, 10 to 125',
     });
     assert.deepEqual(
       [
@@ -192,17 +192,23 @@ describe('the staff channel', () => {
     );
     assert.equal(named(all, '/api/session'), undefined, 'what belongs to the panel alone');
 
-    // A game master is offered the game, not the accounts or the server.
+    // A game master is offered the game, not the accounts or the server: of the server, only its status.
     const lesser = data(await helper.staff({ op: 'hello' }));
     assert.equal(lesser['role'], 'gm');
+    assert.equal(lesser['level'], 'Game master');
     const some = lesser['endpoints'] as Endpoint[];
     assert.deepEqual([...new Set(some.map((e) => e.area))].sort(), [
       'characters',
       'content',
       'items',
       'players',
+      'server',
       'world',
     ]);
+    assert.deepEqual(
+      some.filter((e) => e.area === 'server').map((e) => e.path),
+      ['/api/status'],
+    );
     assert.ok(
       named(some, '/api/characters/heal') &&
         named(some, '/api/creatures/spawn') &&

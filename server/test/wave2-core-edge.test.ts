@@ -427,7 +427,12 @@ describe('the game port, the character list and the panel', () => {
     for (const path of ['/api/scripts/reload', '/api/content/reload']) {
       const refused = await panel('helper', path, {});
       assert.equal(refused.status, 403, path);
-      assert.deepEqual(refused.json, { error: 'That needs an admin.' });
+      assert.deepEqual(refused.json, {
+        error:
+          path === '/api/content/reload'
+            ? 'Your access level may not do that: it needs “Manage content and definitions”.'
+            : 'Your access level may not do that: it needs “Manage scripts”.',
+      });
       assert.equal(status(await helper.staff({ op: 'act', path, body: {} })), 403, path);
     }
     assert.equal((await panel('boss', '/api/content/reload', {})).status, 200);

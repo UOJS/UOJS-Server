@@ -7,6 +7,7 @@ import { EVENT_TYPES } from '../src/events.ts';
 import type { EraKey } from '../src/world/eras.ts';
 import type { MapDefinition } from '../src/world/definitions.ts';
 import { scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * The panel's and the API's side of the 4 December left-out audit's work:
@@ -44,7 +45,7 @@ async function setUp(era: EraKey) {
       config: { uoDataDir: null, eraDataDirs: undefined },
       accounts: { all: () => [], get: () => undefined },
       sessions: new Map(),
-      roles: { roleOf: () => 'admin' },
+      roles: testRoles({}, undefined, 'admin'),
     } as never,
     store: undefined as never,
     settings: undefined as never,

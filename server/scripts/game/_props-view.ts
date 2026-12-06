@@ -1,5 +1,13 @@
 import type { Being, Engine, Thing } from '@uojs/server/scripting';
-import { BEING_PROPS, THING_PROPS, hex, propOf, type BeingProp, type ThingProp } from './_props.ts';
+import {
+  BEING_PROPS,
+  THING_PROPS,
+  hex,
+  liesInWorld,
+  propOf,
+  type BeingProp,
+  type ThingProp,
+} from './_props.ts';
 
 /**
  * Everything a player, a creature or an item is, as [props and the panel's
@@ -432,6 +440,11 @@ const SET_HINTS: Readonly<Record<string, string>> = {
   squelched: 'yes or no',
   hidden: 'yes or no',
   movable: 'yes or no',
+  location: 'x, y or x, y, z: where to move it to',
+  x: 'a number of tiles',
+  y: 'a number of tiles',
+  z: 'a height from -128 to 127',
+  map: 'a map, by number or name, as 1 or Trammel',
 };
 /** A property of [set's by the name [props shows it under. */
 const SETS_AS: Readonly<Record<string, string>> = { graphic: 'itemid' };
@@ -820,7 +833,13 @@ export function describe(engine: Engine, of: Being | Thing, inside?: string): Pr
     add('vitals', line('statLocks', being.statLocks, { label: 'Stat locks' }));
     const boost = (being as unknown as { boost?: unknown }).boost;
     if (boost) add('vitals', line('boost', boost, { label: 'Boost' }));
-    add('place', line('location', `${being.x}, ${being.y}, ${being.z}`, { label: 'Location' }));
+    add(
+      'place',
+      line('location', `${being.x}, ${being.y}, ${being.z}`, {
+        label: 'Location',
+        set: SET_HINTS['location'],
+      }),
+    );
     for (const [kind, value] of Object.entries(being.resists ?? {}))
       add('combat', line(`resists.${kind}`, value, { label: `${labelOf(kind)} resistance` }));
     add('combat', line('kills', being.murders.long, { label: 'Murders', set: SET_HINTS['kills'] }));
@@ -876,8 +895,17 @@ export function describe(engine: Engine, of: Being | Thing, inside?: string): Pr
   }
   if (thing) {
     const spot = thing.spot;
+    // Where it lies may be set; what is carried or in a container is moved with what holds it.
+    const lying = liesInWorld(thing);
     if (spot)
-      add('place', line('location', `${spot.x}, ${spot.y}, ${spot.z ?? 0}`, { label: 'Location' }));
+      add(
+        'place',
+        line('location', `${spot.x}, ${spot.y}, ${spot.z ?? 0}`, {
+          label: 'Location',
+          ...(lying ? { set: SET_HINTS['location'] } : {}),
+        }),
+      );
+    if (!lying) for (const one of groups.get('place') ?? []) if (one.name === 'map') delete one.set;
     if (thing.isContainer) {
       const inside = thing.contents();
       add('item', line('contents', inside.slice(0, 40), { label: `Contents (${inside.length})` }));

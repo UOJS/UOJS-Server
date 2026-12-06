@@ -235,7 +235,7 @@ export class ServicePanel {
   }
 
   private isAdmin(account: string): boolean {
-    return this.directory.admins.levelOf(account) >= 2;
+    return this.directory.admins.roleOf(account) !== '';
   }
 
   /** The panel's side: sign-in with the shared accounts, the service's admins, and every shard. */
@@ -290,6 +290,7 @@ export class ServicePanel {
         eraName: shard.eraName,
         players: shard.players,
         role: this.directory.roleOn(shard.name, account),
+        levelName: this.directory.levelNameOn(shard.name, account),
       }))
       .filter((shard) => shard.role !== '');
   }
@@ -608,7 +609,13 @@ export class ServicePanel {
           throw new HttpError(400, `${spec.label} must be on or off.`);
         parsed[spec.key] = value;
       } else if (spec.type === 'number') {
-        const number = typeof value === 'number' ? value : Number(value);
+        // Nothing given (null, an empty field) is not 0: that would take a limit away unasked.
+        const number =
+          typeof value === 'number'
+            ? value
+            : typeof value === 'string' && value.trim() !== ''
+              ? Number(value)
+              : NaN;
         if (!Number.isInteger(number) || number < 0 || number > 1_000_000)
           throw new HttpError(400, `${spec.label} must be a whole number, 0 or more.`);
         if (spec.key === 'backupsToKeep' && number < 1)

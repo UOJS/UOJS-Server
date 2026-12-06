@@ -545,7 +545,25 @@ export interface Engine {
    * account. On a shard that shares its accounts through a login service the ban is made there, for every shard: it
    * fails if the service cannot be reached.
    */
-  banAccount(account: string, banned: boolean): Promise<boolean>;
+  banAccount(
+    account: string,
+    banned: boolean,
+    how?: {
+      /** Who bans it or lifts the ban, as the account's history says. */
+      by?: string;
+      /** Why: told to the player, kept with the ban and in the account's history. */
+      reason?: string;
+      /** Until when the ban lasts, in milliseconds since 1970; none is for good. */
+      until?: number;
+    },
+  ): Promise<boolean>;
+  /**
+   * What staff have done to an account and its characters on this shard, oldest first: jailings,
+   * squelches, warnings, bans, notes and the rest. Undefined for no such account.
+   */
+  accountHistory(account: string): readonly ModerationStepDone[] | undefined;
+  /** Writes a note on an account, as staff's comments are, by someone. False for no such account or no words. */
+  noteAccount(account: string, by: string, text: string): Promise<boolean>;
   /**
    * Puts an address (or a block, or a pattern) in the firewall, by someone's say-so. Why not, or undefined when it was
    * put there. On a shard with a login service the firewall is the service's, as `banAccount`.
@@ -1088,6 +1106,11 @@ export interface Being {
   readonly isPlayer: boolean;
   /** Staff are not preyed upon and not harmed by what happens around them, unless a script means to. */
   readonly isStaff: boolean;
+  /**
+   * Whether their access level has a permission: "command:go", "change:world", "power:era.change"
+   * and the rest the panel's Access levels page lists. Always false for a player and a creature.
+   */
+  may(permission: string): boolean;
   /** For a player in the game: the address their connection is from. */
   readonly address: string | undefined;
   /** Gives them a new name for good: a creature its own, a player's character a new one, which is saved with them. */
@@ -1649,7 +1672,11 @@ export interface Being {
   readonly race: 'human' | 'elf' | 'gargoyle';
   /** True for one that cannot be attacked or hurt. */
   readonly invulnerable: boolean;
-  /** 0 for a player, 1 for a game master, 2 for an administrator. */
+  /**
+   * 0 for a player; staff higher for each access level up (the shard's levels, in order, Owner at
+   * the top), so compare one with another: `by.staffRank > who.staffRank`. What a level may do is
+   * `may`.
+   */
   readonly staffRank: number;
   /** Who they are fighting, if anyone. */
   readonly fighting: Being | undefined;
@@ -2982,6 +3009,17 @@ export interface RegionScript {
  * between them); or without a word (`{ quiet: true }`), where the rule has
  * told them itself.
  */
+/** A step of moderation on an account's history: what, by whom, when (an ISO time), why, and to which character. */
+export interface ModerationStepDone {
+  what: string;
+  by: string;
+  at: string;
+  reason?: string;
+  character?: { serial: number; name: string };
+  until?: string;
+  entry?: string;
+}
+
 export type Verdict = string | boolean | void | { cliloc: number; args?: string } | { quiet: true };
 
 /** What a system may forbid, and what each rule is told. */

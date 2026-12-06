@@ -33,10 +33,10 @@ export const JAIL = {
 export interface Jail {
   /** Whether a spot is in the jail. */
   inJail(at: Spot): boolean;
-  /** Sends someone to jail: an error if they cannot be. */
-  jail(who: Being, by: string): string | undefined;
+  /** Sends someone to jail, by someone's say-so and for a reason if one is given: an error if they cannot be. */
+  jail(who: Being, by: string, reason?: string): string | undefined;
   /** Lets someone go, back to where they were taken from: an error if they cannot be. */
-  release(serial: number, by: string): string | undefined;
+  release(serial: number, by: string, reason?: string): string | undefined;
   /** Who is jailed, by serial: by whom and when, and from where. */
   jailed(): Record<string, { name: string; by: string; at: number; from: Required<Spot> }>;
   /** Who was released while logged out and is let out as they next log in, by serial: by whom, when, and where they go. */
@@ -73,7 +73,7 @@ export default system(
     forbid('help', (by) => (held(by) ? 'You may not do that in this area.' : undefined));
     adjust('skillGain', (who) => (held(who) ? 0 : undefined));
 
-    function jail(who: Being, by: string): string | undefined {
+    function jail(who: Being, by: string, reason?: string): string | undefined {
       if (!who.isPlayer) return 'Only players are jailed.';
       if (who.isStaff) return 'Staff are not jailed.';
       if (jailed()[who.serial]) return `${who.name} is jailed already.`;
@@ -85,7 +85,12 @@ export default system(
         [who.serial]: { name: who.name, by, at: Date.now(), from },
       });
       who.tell('You have been jailed.');
-      shard.emit('jailed', { serial: who.serial, name: who.name, by });
+      shard.emit('jailed', {
+        serial: who.serial,
+        name: who.name,
+        by,
+        ...(reason ? { reason } : {}),
+      });
       return undefined;
     }
 
@@ -101,7 +106,7 @@ export default system(
       who.tell('You have been released from jail.');
     }
 
-    function release(serial: number, by: string): string | undefined {
+    function release(serial: number, by: string, reason?: string): string | undefined {
       const all = { ...jailed() };
       const found = all[serial];
       if (!found) return 'They are not jailed.';
@@ -112,7 +117,13 @@ export default system(
       const away = !who || who.gone;
       if (away) store.set('owed', { ...owed(), [serial]: { ...found, by, at: Date.now() } });
       else if (who) letOut(who, found.from);
-      shard.emit('released', { serial, name: found.name, by, ...(away ? { owed: true } : {}) });
+      shard.emit('released', {
+        serial,
+        name: found.name,
+        by,
+        ...(away ? { owed: true } : {}),
+        ...(reason ? { reason } : {}),
+      });
       return undefined;
     }
 

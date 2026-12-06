@@ -183,9 +183,9 @@ describe("the panel's windows", () => {
     assert.equal((await post('/api/windows/show', { window: 'confirmation' })).status, 400);
   });
 
-  test('nothing is told to anyone signed out, or to a game master: it is the panel admins’ own', async () => {
+  test('nothing is told to anyone signed out, or to a level without the windows power', async () => {
     for (const as of ['nobody', 'helper']) {
-      const status = as === 'nobody' ? 401 : 404;
+      const status = as === 'nobody' ? 401 : 403;
       assert.equal((await get('/api/windows', as)).status, status, as);
       assert.equal((await get(preview('confirmation', 'plain'), as)).status, status, as);
       assert.equal(

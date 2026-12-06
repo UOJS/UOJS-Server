@@ -674,7 +674,10 @@ export class SqliteStore {
       characters: parsed<(number | null)[]>(row, 'characters'),
       ...(typeof row['security'] === 'string'
         ? parsed<
-            Pick<AccountRecord, 'comments' | 'tags' | 'loginAddresses' | 'addressRestrictions'>
+            Pick<
+              AccountRecord,
+              'comments' | 'tags' | 'loginAddresses' | 'addressRestrictions' | 'ban' | 'history'
+            >
           >(row, 'security')
         : {}),
       ...(Number(row['gold'] ?? 0) > 0 ? { gold: Number(row['gold']) } : {}),

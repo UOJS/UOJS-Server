@@ -85,7 +85,8 @@ async function start(): Promise<LoginService> {
   const moved = shards.setReach({ host: config.host, publicAddress: config.publicAddress });
   // So are the game logins it passes to their shards: the players on them play on.
   forwarder ??= new Forwarder(createLogger(config.logLevel));
-  panelMemory ??= new PanelMemory();
+  // Kept on disk too, so a restart of the whole process does not sign staff out either.
+  panelMemory ??= new PanelMemory(resolve(config.dataDir, 'panel-sessions.json'));
   const made = new LoginService(config, {
     configPath: resolve(file),
     onRestart: restart,

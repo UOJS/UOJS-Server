@@ -19,6 +19,7 @@ import { join } from 'node:path';
 import { buildApi } from '../src/admin/admin-api.ts';
 import { DEFAULT_MAPS } from '../src/world/definitions.ts';
 import { scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * Instances (a room of its own for each party, kept in and timed, everyone
@@ -496,7 +497,7 @@ describe('the panel and the API: instances, encounters and definitions', () => {
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

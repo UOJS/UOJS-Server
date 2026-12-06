@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   AccountStore,
   LoginRejectReason,
+  bannedNow,
   sharedOf,
   type AccountChanges,
   type AccountComment,
@@ -111,7 +112,7 @@ export class LoginDirectory {
         account.accountRevision = db.nextRevision();
         db.saveAccount(sharedOf(account));
         this.afterWrite(() => {
-          if (account.banned) this.revokeSessions(account.username);
+          if (bannedNow(account)) this.revokeSessions(account.username);
           this.broadcast({ type: 'account', account: sharedOf(account) });
         });
       },
@@ -447,7 +448,10 @@ export class LoginDirectory {
     for (const one of theirs.loginAddresses ?? [])
       if (!addresses.includes(one)) addresses.push(one);
     this.accounts.change(ours, (account) => {
-      account.banned ||= theirs.banned;
+      if (!account.banned && theirs.banned) {
+        account.banned = true;
+        if (theirs.ban) account.ban = theirs.ban;
+      }
       account.comments = comments.length > 0 ? comments : undefined;
       account.tags = tags.length > 0 ? tags : undefined;
       account.loginAddresses = addresses.length > 0 ? addresses.slice(-50) : undefined;
@@ -478,8 +482,8 @@ export class LoginDirectory {
   }
 
   /** An account's role on a shard: an admin of the service is an admin on every shard. */
-  roleOn(shard: string, account: string): 'gm' | 'admin' | '' {
-    if (this.admins.levelOf(account) >= 2) return 'admin';
+  roleOn(shard: string, account: string): string {
+    if (this.admins.roleOf(account) !== '') return 'admin';
     const wanted = account.toLowerCase();
     return (
       this.shardRoles
@@ -492,10 +496,28 @@ export class LoginDirectory {
     );
   }
 
+  /** The name of the level an account holds on a shard, as the shard said; Admin for the service's admins. */
+  levelNameOn(shard: string, account: string): string {
+    if (this.admins.roleOf(account) !== '') return 'Admin';
+    const wanted = account.toLowerCase();
+    const grant = this.shardRoles
+      .get(shard.toLowerCase())
+      ?.find(
+        (one) =>
+          one.account.toLowerCase() === wanted &&
+          one.accountId === this.accounts.get(wanted)?.accountId,
+      );
+    if (!grant) return '';
+    return (
+      grant.levelName ||
+      (grant.role === 'gm' ? 'Game master' : grant.role === 'admin' ? 'Admin' : grant.role)
+    );
+  }
+
   /** Whether an account may use the service's panel: one of its admins, or staff on a shard running. */
   mayUsePanel(account: string): boolean {
     return (
-      this.admins.levelOf(account) >= 2 ||
+      this.admins.roleOf(account) !== '' ||
       [...this.shards.values()].some((shard) => this.roleOn(shard.listing.name, account) !== '')
     );
   }

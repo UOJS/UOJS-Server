@@ -7,6 +7,7 @@ import {
   type Thing,
 } from '@uojs/server/scripting';
 import type { Houses } from './housing/houses.ts';
+import { SQUELCHED, SQUELCHED_WORDS, isSquelched } from './law/_squelch.ts';
 import {
   BEING_PROPS,
   THING_PROPS,
@@ -47,7 +48,7 @@ import {
  * turn, to everyone between two corners, or to every player in the game),
  * [kill and [res (on one clicked, or
  * all around with a range), [hide and [unhide, [freeze and [unfreeze, [squelch
- * and [unsquelch, [kick, [ban, [firewall, [tell, [bc, [sm, [delete, [dupe,
+ * and [unsquelch, [kick, [firewall, [tell, [bc, [sm, [delete, [dupe,
  * [wipe (with [wipeitems and [wipenpcs) and [shutdown. Someone of the same rank
  * or higher is not theirs to do these to. Who is frozen is not saved; who is
  * squelched is. [clear leaves a house be: what stands or lies in one, its
@@ -608,43 +609,7 @@ export default system(
       },
     });
 
-    command('setspawner', {
-      access: 'gm',
-      usage:
-        'setspawner <id> [creature=<kind>] [count=<1-50>] [range=<0-300>] [respawn=<seconds>] [here]',
-      help: 'changes a spawner, keeping its number: what it keeps, how many, how far, how soon, or (here) moves it to you',
-      run(by, args) {
-        const id = int(args[0]);
-        const was = id === undefined ? undefined : engine.spawner(id);
-        if (id === undefined || !was) return by.tell('No spawner with that id. See [spawners.');
-        const change: Parameters<typeof engine.changeSpawner>[1] = {};
-        for (const word of args.slice(1)) {
-          const [key, value] = word.toLowerCase().split('=');
-          const n = int(value);
-          if (key === 'here') Object.assign(change, { map: by.map, x: by.x, y: by.y, z: by.z });
-          else if ((key === 'creature' || key === 'kind') && value) {
-            if (!engine.creatureKinds().includes(value))
-              return by.tell(`There is no creature called "${value}".`);
-            change.kind = value;
-          } else if (key === 'count' && n !== undefined && n >= 1 && n <= 50) change.count = n;
-          else if (key === 'range' && n !== undefined && n >= 0 && n <= 300) change.range = n;
-          else if (key === 'respawn' && n !== undefined && n >= 1 && n <= 86400)
-            change.respawnSeconds = n;
-          else
-            return by.tell(
-              'Usage: [setspawner <id> [creature=<kind>] [count=<1-50>] [range=<0-300>] [respawn=<seconds>] [here]',
-            );
-        }
-        if (Object.keys(change).length === 0)
-          return by.tell(
-            `Spawner ${id}: ${was.count} ${was.kind} at ${was.x}, ${was.y} (range ${was.range}, respawn ${was.respawnSeconds} s). Say what to change.`,
-          );
-        const now = engine.changeSpawner(id, change)!;
-        by.tell(
-          `Spawner ${id}: ${now.count} ${now.kind} within ${now.range} tiles, respawning after ${now.respawnSeconds} s.`,
-        );
-      },
-    });
+    // [setspawner is with the other spawner tools (spawner-tools.ts): it sets a spawner's spec too.
 
     command('delspawner', {
       access: 'gm',
@@ -773,10 +738,12 @@ export default system(
     ] as const) {
       forOne(name, {
         access: 'gm',
+        usage: `${name} [reason]`,
         help: on
           ? 'holds someone you click where they stand: they cannot step or cast until unfrozen (not saved)'
           : 'lets someone you click move again',
-        run(by) {
+        run(by, args) {
+          const reason = args.join(' ').trim();
           onSomeone(
             by,
             on ? 'Whom do you wish to freeze?' : 'Whom do you wish to unfreeze?',
@@ -787,6 +754,7 @@ export default system(
                 serial: who.serial,
                 name: who.name,
                 by: by.name,
+                ...(reason ? { reason } : {}),
               });
             },
           );
@@ -800,20 +768,23 @@ export default system(
     ] as const) {
       forOne(name, {
         access: 'gm',
+        usage: `${name} [reason]`,
         help: on
-          ? 'stops a player you click speaking aloud, until unsquelched (it is saved)'
-          : 'lets a player you click speak again',
-        run(by) {
+          ? 'stops a player you click talking to anyone (aloud, guild, party, chat, bulletin boards) until unsquelched; it is saved'
+          : 'lets a player you click talk again',
+        run(by, args) {
+          const reason = args.join(' ').trim();
           onSomeone(
             by,
             on ? 'Whom do you wish to squelch?' : 'Whom do you wish to unsquelch?',
             (who) => {
-              who.save('squelched', on || undefined);
+              who.save(SQUELCHED, on || undefined);
               say(by, on ? `${who.name} is squelched.` : `${who.name} may speak again.`);
               shard.emit(on ? 'squelched' : 'unsquelched', {
                 serial: who.serial,
                 name: who.name,
                 by: by.name,
+                ...(reason ? { reason } : {}),
               });
             },
             true,
@@ -821,17 +792,15 @@ export default system(
         },
       });
     }
-    // Squelched: their words go nowhere.
-    forbid('speak', (by) =>
-      by.isPlayer && by.saved['squelched'] === true
-        ? 'You can not say anything, you have been muted.'
-        : undefined,
-    );
+    // Squelched: their words go nowhere. Guild and alliance talk is speech too; the party, the chat and the boards ask law/_squelch.ts.
+    forbid('speak', (by) => (isSquelched(by) ? SQUELCHED_WORDS : undefined));
 
     forOne('kick', {
       access: 'gm',
+      usage: 'kick [reason]',
       help: 'disconnects a player you click',
-      run(by) {
+      run(by, args) {
+        const reason = args.join(' ').trim();
         onSomeone(
           by,
           'Whom do you wish to kick?',
@@ -841,41 +810,19 @@ export default system(
             who.say("I've been kicked!");
             who.logOut();
             say(by, 'They have been kicked.');
+            shard.emit('kicked', {
+              serial: who.serial,
+              name: who.name,
+              by: by.name,
+              ...(reason ? { reason } : {}),
+            });
           },
           true,
         );
       },
     });
 
-    command('ban', {
-      access: 'admin',
-      help: 'bans the account of a player you click, and disconnects them',
-      run(by) {
-        onSomeone(
-          by,
-          'Whom do you wish to ban?',
-          (who) => {
-            if (who.is(by)) return by.tell('You do not have the required access level to do this.');
-            if (!who.connected || !who.account) return by.tell('They are not online.');
-            // Where the shard shares its accounts with others, the ban is made on the login service, for all of them.
-            void engine.banAccount(who.account, true).then(
-              () => {
-                who.say("I've been banned!");
-                who.logOut();
-                by.tell(
-                  `They have been banned. The ban is lifted from the admin panel's Accounts page.`,
-                );
-              },
-              (error: unknown) =>
-                by.tell(
-                  `They could not be banned: ${error instanceof Error ? error.message : String(error)}`,
-                ),
-            );
-          },
-          true,
-        );
-      },
-    });
+    // [ban, [unban, [warn, [history and [note are the moderation script's (law/moderation.ts).
 
     command('firewall', {
       access: 'admin',

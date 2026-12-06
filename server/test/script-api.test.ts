@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import { buildApi } from '../src/admin/admin-api.ts';
 import { system, type SystemApi } from '../src/scripting/index.ts';
 import { scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * A system's own reads, actions and events (`api`), for one kept and shipped
@@ -30,7 +31,7 @@ async function withApi(offered: () => SystemApi, roleOf: () => string = () => 'a
       combat: s.combat,
       accounts: { all: () => [], get: () => undefined },
       sessions: new Map(),
-      roles: { roleOf },
+      roles: testRoles({ boss: roleOf() }, (permission) => s.scripts.permissionTier(permission)),
     } as never,
     store: undefined as never,
     settings: undefined as never,

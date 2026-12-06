@@ -47,11 +47,17 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'account.deleted': 'An account was deleted.',
   'account.login': 'An account passed the login server.',
   'account.login.refused':
-    'A login was refused: wrong password (or from an address the account is kept from), banned, unknown, or (reason 4) a new account its address may not make.',
+    "A login was refused: wrong password (or from an address the account is kept from), banned (reason 2, with the ban's `until`, null for good, and its `banReason`), unknown, or (reason 4) a new account its address may not make.",
   'account.login.throttled':
     'A login waited its turn (waitMs) because its address had lately got passwords wrong.',
   'account.changed':
-    "Staff changed an account's comments, tags or the addresses it is kept to, its staff role (what, and role: gm, admin, or empty for none), or its kind on this shard (what: kind, and kind: full or endless, Endless Journey's free account; by staff, or by the endless-accounts script: by new account or lapse).",
+    "Staff changed an account's comments (a new one's words as `added`, from the panel or [note), tags or the addresses it is kept to, its access level (what: role, role: the level's key, gm, admin, owner or one the shard made, or empty for none, and level: its name), or its kind on this shard (what: kind, and kind: full or endless, Endless Journey's free account; by staff, or by the endless-accounts script: by new account or lapse).",
+  'staff.levels':
+    'The access levels changed: one made, renamed, reordered, deleted or given other permissions (`levels`: their names, lowest first).',
+  'account.banned':
+    'An account was banned (`account`, `by`, `reason` where one was given), for good (`until` null) or until a time (`until`, an ISO time). Its player is put out of the game.',
+  'account.unbanned':
+    "An account's ban was lifted (`account`, `by`, `reason` where one was given): by staff, or by the server as a timed ban was found run out at a login (`expired`).",
   'connection.refused':
     'A connection was turned away as it was made: by the firewall (with the entry), or past the limit of connections from one address.',
   'firewall.added': 'An address, block or pattern was put in the firewall.',
@@ -67,10 +73,21 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'staff.command': 'A staff member ran a command in the game.',
   'items.recreated':
     "Staff made anew, with new serials, things a character had at a moment the change journal keeps (`character`, `name`, `moment`, `bank`, `by`, and `items`: each one's old serial `from`, new `serial`, `itemId` and `amount`).",
+  'design.saved':
+    'Staff saved a design: captured from the world, made from pieces sent, or renamed (`name`, how many `pieces`, `by`, and `renamedFrom` for a rename).',
+  'design.deleted': 'Staff deleted a design (`name`, `by`). What was stamped from it stays.',
+  'design.stamped':
+    'Staff stamped a design down in the world ([stamp, or the panel): the stamp `id`, the `design`, where (`map`, `x`, `y`, `z`), how many `pieces` were laid and `by` whom.',
+  'design.unstamped':
+    'Staff took a stamp back: its `id`, the `design`, where (`map`, `x`, `y`), how many pieces were `removed` and `by` whom.',
   'staff.frozen': 'Staff froze a player where they stand ([freeze, or the panel).',
   'staff.unfrozen': 'Staff let a frozen player move again.',
   'staff.squelched': 'Staff squelched a player: their words go nowhere until unsquelched.',
   'staff.unsquelched': 'Staff let a squelched player speak again.',
+  'staff.kicked':
+    'Staff put a player out of the game ([kick, or the panel): `serial`, `name`, `by`, and `reason` where one was given.',
+  'staff.warned':
+    "Staff warned a player ([warn, or the panel): `serial`, `name`, `account`, `by` and `reason`. It is written on the account's history; `delivered` is false when they were not in the game, and are shown it as they next log in.",
   'mobile.death':
     'A player or a creature died: the victim and killer (each with kind and its slayer groups, paragon and summoned for a creature, and the regions they stood in), the owner of a pet or summoned killer, and the damagers, everyone who hurt the victim with the harm they did, most first; and the blow, the weapon or spell that landed the last of it.',
   'combat.hit': 'A blow or an arrow landed, by a player or on one.',
@@ -106,14 +123,21 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'pet.renamed':
     'A creature was given a new name from its paperdoll: by its master, or by staff (who may rename anyone of a lower rank).',
   'help.paged':
-    'A player paged staff from the help menu: the page, its kind (question, stuck, bug, harassment...) and where they were. The queue is GET /api/pages.',
+    'A player paged staff from the help menu: the page, its kind (question, stuck, bug, harassment...), where they were, and whether it starts urgent (`urgent`). The queue is GET /api/pages.',
   'help.handled':
     'Someone took a page on: a staff member in the game, or someone on the admin panel.',
   'help.abandoned': 'Whoever was handling a page gave it up, back to the queue.',
   'help.answered':
     "Staff answered a page's sender: in their own words, or with a predefined response.",
   'help.removed':
-    'A page left the queue: handled, deleted, taken back by its sender (cancelled), or dropped when its sender left the game (logout).',
+    'A page left the queue into the page history (`why`): handled, answered (answered and closed), deleted, taken back by its sender (cancelled), or dropped when its sender left the game (logout).',
+  'help.assigned':
+    'A page was assigned to a staff account (`account`), or the assignment taken off (`account` null): by staff, or by handling it (`by`).',
+  'help.noted': 'Staff added a note to a page (`by`, `text`), which the player never sees.',
+  'help.urgent':
+    'Staff marked a page urgent (`urgent` true) or took the mark off (false); a harassment page that starts urgent says so on help.paged.',
+  'help.paging':
+    'Staff stopped a player paging them (`squelched` true), or let them page again (false): `serial`, `name`, `by`, and `reason` where one was given.',
   'help.stuck':
     'Someone was taken out of where they were stuck, to a town of the stuck menu: by their own choice, or by staff.',
   'ethics.joined':
@@ -351,6 +375,12 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'spawner.changed':
     'A spawner was changed where it is (`id`, and as it is now: `kind`, `count`, `map`, `x`, `y`, `z`, `range`, `respawnSeconds`; as it was, `before`).',
   'spawner.removed': 'A spawner was removed.',
+  'spawner.respawned':
+    'Staff emptied a spawner and had it fill again at once, on the panel, through the API or in the game (`id`, `by`).',
+  'spawners.bulk':
+    'Staff did one thing to many spawners at once (`action`, its `value`, how many the filter `matched` and how many `changed`, `by`); each spawner changed says spawner.changed too.',
+  'spawners.imported':
+    "A spawner file was read (`added`, `changed`, `unchanged`, `removed`, how many `problems`; the spawn groups it made, `groupsMade`, replaced, `groupsReplaced`, and of this shard's kept, `groupsKept`; `by`).",
   'spawner.triggered':
     'A spawner that waits to be set off was: a player came within its range (id, and by: who).',
   'spawner.stage':

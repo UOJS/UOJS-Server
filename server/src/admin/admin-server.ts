@@ -1,9 +1,11 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { AccountStore } from '../accounts/account-store.ts';
+import { bannedNow, type AccountStore } from '../accounts/account-store.ts';
 import { addressMatches } from '../accounts/security.ts';
 import type { StaffRoles } from '../accounts/staff-roles.ts';
 import type { Logger } from '../log.ts';
@@ -31,7 +33,9 @@ import type { PanelAnswer, PanelRequest } from './panel-requests.ts';
  *   (players, characters, the world, items, content) and none of what asks
  *   for a password again; everything else answers as if it were not there.
  * - A session is a random token in a cookie scripts cannot read and other
- *   sites cannot send. Every request that changes anything must also come
+ *   sites cannot send. It lasts while it is used (eight hours since the last
+ *   request, a week at most since signing in), and is kept on disk as a hash
+ *   of the token only, so a restart does not sign staff out. Every request that changes anything must also come
  *   from the panel's own origin and carry JSON, which a form on another site
  *   cannot produce.
  * - The actions that decide who controls the server (staff roles, deleting
@@ -50,7 +54,12 @@ import type { PanelAnswer, PanelRequest } from './panel-requests.ts';
  * something that adds TLS; do not expose it directly.
  */
 
-const SESSION_HOURS = 8;
+/** A session ends this long after its last use... */
+const SESSION_IDLE_HOURS = 8;
+/** ...and this long after signing in, however much it is used. */
+const SESSION_MOST_DAYS = 7;
+/** How often a session in use is extended (and so written to disk): not on every request. */
+const EXTEND_EVERY_MS = 60_000;
 /** How long a password given again is good for, in that session, before the next such action asks once more. */
 const CONFIRMED_MINUTES = 15;
 /** Wrong passwords given again that end a session, past the account's own limit where an action counts them: signing in again is limited per address. */
@@ -86,6 +95,9 @@ const SECURITY_HEADERS: Readonly<Record<string, string>> = {
 interface Session {
   account: string;
   address: string;
+  /** When it signed in: it lasts a week from then at most. */
+  signedIn: number;
+  /** When it ends unless used before then. */
   expires: number;
   /** Until when the password given again lately holds: an action that asks for it does not, till then. */
   confirmedUntil?: number;
@@ -112,19 +124,97 @@ export interface PanelSide {
   run(request: PanelRequest, req: IncomingMessage): Promise<PanelAnswer>;
 }
 
+/** The key a session is kept under: a hash of its token, so the file of sessions gives no way in. */
+export const sessionKeyOf = (token: string): string =>
+  createHash('sha256').update(token).digest('hex');
+
+/** When a session signed in at `signedIn` ends if it is used `now`. */
+const endOf = (signedIn: number, now: number): number =>
+  Math.min(now + SESSION_IDLE_HOURS * 3_600_000, signedIn + SESSION_MOST_DAYS * 86_400_000);
+
 /**
  * The panel's sessions and its count of wrong sign-ins. Where a login service
  * restarts in its own process (login/main.ts), it hands them to the new panel:
- * staff stay signed in, and a restart does not wipe the count.
+ * staff stay signed in, and a restart does not wipe the count. Given a file,
+ * the sessions are kept there too (a hash of each token, never the token), so
+ * a restart of the process does not sign staff out either.
  */
 export class PanelMemory {
+  /** Sessions by the hash of their token. */
   readonly sessions = new Map<string, Session>();
   readonly loginAttempts = new Map<string, { count: number; resetAt: number }>();
+  private readonly file: string | undefined;
+  private saving: NodeJS.Timeout | undefined;
+
+  constructor(file?: string) {
+    this.file = file;
+    if (!file) return;
+    let kept: unknown;
+    try {
+      kept = JSON.parse(readFileSync(file, 'utf8'));
+    } catch {
+      // No file yet, or one that cannot be read: no sessions kept, staff sign in again.
+      return;
+    }
+    const list = (kept as { sessions?: unknown } | null)?.sessions;
+    const now = Date.now();
+    for (const entry of Array.isArray(list) ? (list as unknown[]) : []) {
+      const { key, account, address, signedIn, expires } = (entry ?? {}) as Record<string, unknown>;
+      if (
+        typeof key === 'string' &&
+        /^[0-9a-f]{64}$/.test(key) &&
+        typeof account === 'string' &&
+        typeof address === 'string' &&
+        typeof signedIn === 'number' &&
+        typeof expires === 'number' &&
+        expires > now
+      )
+        this.sessions.set(key, {
+          account,
+          address,
+          signedIn,
+          expires: Math.min(expires, endOf(signedIn, now)),
+        });
+    }
+  }
+
+  /** Something about the sessions changed: written to the file shortly, once for a burst of changes. */
+  changed(): void {
+    if (!this.file || this.saving) return;
+    this.saving = setTimeout(() => this.save(), 1_000);
+    this.saving.unref();
+  }
+
+  /** Writes the sessions to the file now (when the panel stops, so nothing waiting is lost). */
+  save(): void {
+    if (this.saving) clearTimeout(this.saving);
+    this.saving = undefined;
+    if (!this.file) return;
+    const now = Date.now();
+    const sessions = [...this.sessions]
+      .filter(([, session]) => session.expires > now)
+      .map(([key, { account, address, signedIn, expires }]) => ({
+        key,
+        account,
+        address,
+        signedIn,
+        expires,
+      }));
+    try {
+      mkdirSync(dirname(this.file), { recursive: true });
+      const temporary = `${this.file}.tmp`;
+      writeFileSync(temporary, JSON.stringify({ sessions }), { mode: 0o600 });
+      renameSync(temporary, this.file);
+    } catch {
+      // Not written (a full disk, a folder taken away): the sessions hold in memory till the next change.
+    }
+  }
 }
 
 export class AdminServer {
   private readonly server: Server;
   private readonly sessions: Map<string, Session>;
+  private readonly memory: PanelMemory;
   private readonly loginAttempts: Map<string, { count: number; resetAt: number }>;
   private readonly side: PanelSide;
   private readonly audit: AuditLog;
@@ -132,6 +222,7 @@ export class AdminServer {
   port = 0;
 
   constructor(side: PanelSide, audit: AuditLog, secureCookies = false, memory = new PanelMemory()) {
+    this.memory = memory;
     this.sessions = memory.sessions;
     this.loginAttempts = memory.loginAttempts;
     this.secureCookies = secureCookies;
@@ -153,10 +244,11 @@ export class AdminServer {
 
   /** Ends every panel session of an account, as after its password or role changes; but for one (`except`), where the one asking keeps theirs. */
   endSessionsOf(account: string, except?: string): void {
-    for (const [token, session] of this.sessions) {
-      if (token !== except && session.account.toLowerCase() === account.toLowerCase())
-        this.sessions.delete(token);
+    for (const [key, session] of this.sessions) {
+      if (key !== except && session.account.toLowerCase() === account.toLowerCase())
+        this.sessions.delete(key);
     }
+    this.memory.changed();
   }
 
   listen(host: string, port: number): Promise<number> {
@@ -177,6 +269,7 @@ export class AdminServer {
   }
 
   stop(): Promise<void> {
+    this.memory.save();
     return new Promise((resolve) => {
       this.server.close(() => resolve());
       this.server.closeAllConnections();
@@ -192,13 +285,17 @@ export class AdminServer {
     res.end(JSON.stringify(body));
   }
 
+  /** The session a request carries, extended by its use; `token` is the key it is kept under (a hash of the cookie's). */
   private sessionOf(req: IncomingMessage): { token: string; session: Session } | undefined {
     const cookie = (req.headers.cookie ?? '').split(';').map((part) => part.trim().split('='));
-    const token = cookie.find(([name]) => name === SESSION_COOKIE)?.[1];
+    const raw = cookie.find(([name]) => name === SESSION_COOKIE)?.[1];
+    const token = raw ? sessionKeyOf(raw) : undefined;
     const session = token ? this.sessions.get(token) : undefined;
     if (!token || !session) return undefined;
-    if (session.expires < Date.now()) {
+    const now = Date.now();
+    if (session.expires < now) {
       this.sessions.delete(token);
+      this.memory.changed();
       return undefined;
     }
     // Staff rights are read each time, so taking someone's role away locks them out at once.
@@ -207,7 +304,14 @@ export class AdminServer {
       !this.side.mayUse(session.account)
     ) {
       this.sessions.delete(token);
+      this.memory.changed();
       return undefined;
+    }
+    // In use: it lasts another eight hours from now (up to its week), noted once a minute at most.
+    const extended = endOf(session.signedIn, now);
+    if (extended - session.expires >= EXTEND_EVERY_MS) {
+      session.expires = extended;
+      this.memory.changed();
     }
     return { token, session };
   }
@@ -276,6 +380,7 @@ export class AdminServer {
     if (path === '/api/logout' && req.method === 'POST') {
       await this.readBody(req);
       this.sessions.delete(current.token);
+      this.memory.changed();
       this.setSessionCookie(res, '', 0);
       return this.json(res, 200, { ok: true });
     }
@@ -328,6 +433,7 @@ export class AdminServer {
     if ((session.wrongConfirmations = (session.wrongConfirmations ?? 0) + 1) < WRONG_CONFIRMATIONS)
       return true;
     this.sessions.delete(current.token);
+    this.memory.changed();
     this.side.log.warn(`admin panel: ${session.account} signed out after too many wrong passwords`);
     return false;
   }
@@ -349,13 +455,16 @@ export class AdminServer {
   /** Signs an account in: a session, its cookie, and the record of it. */
   private signIn(res: ServerResponse, account: string, address: string): void {
     const token = randomBytes(32).toString('hex');
+    const now = Date.now();
     // Sessions that ran out without being used again are forgotten here.
     for (const [old, session] of this.sessions)
-      if (session.expires < Date.now()) this.sessions.delete(old);
-    this.sessions.set(token, {
+      if (session.expires < now) this.sessions.delete(old);
+    // Kept by a hash of the token: the token itself is only in the cookie.
+    this.sessions.set(sessionKeyOf(token), {
       account,
       address,
-      expires: Date.now() + SESSION_HOURS * 3_600_000,
+      signedIn: now,
+      expires: endOf(now, now),
       // The password was given just now: an action that asks for it again does not, for a while.
       confirmedUntil: Date.now() + CONFIRMED_MINUTES * 60_000,
     });
@@ -369,7 +478,9 @@ export class AdminServer {
       outcome: 'signed in',
       ok: true,
     });
-    this.setSessionCookie(res, token, SESSION_HOURS * 3600);
+    this.memory.changed();
+    // The cookie lasts the week at most; the server ends the session sooner when it is not used.
+    this.setSessionCookie(res, token, SESSION_MOST_DAYS * 86_400);
     this.json(res, 200, { ok: true, account });
   }
 
@@ -430,9 +541,10 @@ export class AdminServer {
         );
     }
     const username = accounts.get(account)!.username;
-    roles.set(username, 'admin');
+    // The first admin is the shard's Owner, the level nobody can take from them.
+    roles.set(username, 'owner');
     log.info(
-      `admin panel: ${username} is the first admin${made ? ', a new account' : ''}, made from ${address}`,
+      `admin panel: ${username} is the first admin, the Owner${made ? ', a new account' : ''}, made from ${address}`,
     );
     this.audit.record({
       admin: username,
@@ -447,7 +559,7 @@ export class AdminServer {
 
   private allowedAddress(username: string, address: string): boolean {
     const account = this.side.accounts.get(username);
-    if (!account || account.banned) return false;
+    if (!account || bannedNow(account)) return false;
     const restrictions = account.addressRestrictions ?? [];
     return (
       restrictions.length === 0 || restrictions.some((pattern) => addressMatches(pattern, address))

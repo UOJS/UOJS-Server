@@ -746,9 +746,13 @@ export class SystemHost {
     const key = name.toLowerCase();
     const reply = (text: string): void => mobile.client?.send(systemMessage(text));
     const staff = mobile.accessLevel > 0;
-    const mine = [...this.commands.values()].filter(
-      (command) => mobile.accessLevel >= command.level,
-    );
+    // A player's command is anyone's; a staff command, staff whose access level has it.
+    const mayUse = (command: { name: string; level: number }): boolean =>
+      command.level === 0 ||
+      (staff &&
+        (this.deps.world.staffMay?.(mobile, `command:${command.name}`) ??
+          mobile.accessLevel >= command.level));
+    const mine = [...this.commands.values()].filter(mayUse);
 
     if (key === 'help') {
       if (mine.length === 0 && !staff) return false;
@@ -763,7 +767,7 @@ export class SystemHost {
       return true;
     }
     const command = this.commands.get(key);
-    if (!command || mobile.accessLevel < command.level) {
+    if (!command || !mayUse(command)) {
       if (staff) reply(`Unknown command "${name}". Try [help.`);
       return staff;
     }
@@ -860,10 +864,18 @@ export class SystemHost {
   }
 
   /** The commands staff may use that systems added, for the server's own list of commands. */
-  commandsFor(level: number): { usage: string; help: string }[] {
+  /** The commands someone may use: a player's are anyone's, and a staff command needs its permission. */
+  commandsFor(
+    may: (permission: string) => boolean,
+  ): { name: string; usage: string; help: string; level: number }[] {
     return [...this.commands.values()]
-      .filter((command) => level >= command.level)
-      .map((command) => ({ usage: command.usage ?? command.name, help: command.help }));
+      .filter((command) => command.level === 0 || may(`command:${command.name}`))
+      .map((command) => ({
+        name: command.name,
+        usage: command.usage ?? command.name,
+        help: command.help,
+        level: command.level,
+      }));
   }
 
   /** Someone has said something aloud. */
@@ -1171,6 +1183,58 @@ export class SystemHost {
   }
 
   /** What every system offers the panel and the API, as the API lists it. */
+  /**
+   * The systems' staff commands and panel actions, as permissions an access level can have
+   * (accounts/access-levels.ts): each with the old tier that has it unless a level says otherwise.
+   * A player's command is anyone's, and no permission.
+   */
+  permissions(): {
+    key: string;
+    kind: 'command' | 'action';
+    system: string;
+    label: string;
+    help: string;
+    tier: 'gm' | 'admin';
+  }[] {
+    const commands = [...this.commands.values()]
+      .filter((command) => command.level > 0)
+      .map((command) => ({
+        key: `command:${command.name}`,
+        kind: 'command' as const,
+        system: command.system,
+        label: `[${command.usage ?? command.name}`,
+        help: command.help,
+        tier: command.level >= LEVELS.admin ? ('admin' as const) : ('gm' as const),
+      }));
+    const actions = [...this.apis].flatMap(([system, offered]) =>
+      Object.entries(offered.actions ?? {}).map(([name, action]) => ({
+        key: `action:${system}/${name}`,
+        kind: 'action' as const,
+        system,
+        label: action.label ?? name,
+        help: action.confirm ?? '',
+        tier: action.access === 'admin' ? ('admin' as const) : ('gm' as const),
+      })),
+    );
+    return [...commands, ...actions];
+  }
+
+  /** The old tier a command's or an action's permission belongs to, or undefined for one the systems do not have. */
+  permissionTier(permission: string): 'gm' | 'admin' | undefined {
+    if (permission.startsWith('command:')) {
+      const command = this.commands.get(permission.slice('command:'.length));
+      if (!command || command.level === 0) return undefined;
+      return command.level >= LEVELS.admin ? 'admin' : 'gm';
+    }
+    if (permission.startsWith('action:')) {
+      const [system = '', name = ''] = permission.slice('action:'.length).split('/');
+      const action = this.apis.get(system)?.actions?.[name];
+      if (!action) return undefined;
+      return action.access === 'admin' ? 'admin' : 'gm';
+    }
+    return undefined;
+  }
+
   listApis(): ListedApi[] {
     return [...this.apis].map(([system, offered]) =>
       listApi(system, offered, this.running.find((one) => one.key === system)?.file ?? null),
@@ -1243,14 +1307,14 @@ export class SystemHost {
 
   /**
    * Asks a system's read or action, with what was sent checked against its parameters first.
-   * `level` is who asks: an action for admins alone is refused a game master.
+   * `may` is what the one asking may do: an action needs its own permission ("action:system/name").
    */
   callApi(
     kind: 'read' | 'action',
     system: string,
     name: string,
     sent: Readonly<Record<string, unknown>>,
-    level: 'gm' | 'admin',
+    may: (permission: string) => boolean,
   ): { value: unknown } | ApiFault {
     const offered = this.apis.get(system);
     if (!offered)
@@ -1258,8 +1322,8 @@ export class SystemHost {
     const one = kind === 'read' ? offered.reads?.[name] : offered.actions?.[name];
     if (!one || !Object.hasOwn(kind === 'read' ? offered.reads! : offered.actions!, name))
       return { error: `The ${system} system has no ${kind} called ${name}.`, status: 404 };
-    if (kind === 'action' && (one as { access?: string }).access === 'admin' && level !== 'admin')
-      return { error: 'That is for admins.', status: 403 };
+    if (kind === 'action' && !may(`action:${system}/${name}`))
+      return { error: 'Your access level may not do that.', status: 403 };
     const checked = readValues(paramsOf(one), sent);
     if ('error' in checked) return checked;
     const done = { threw: true };

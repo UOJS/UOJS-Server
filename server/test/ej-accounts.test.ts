@@ -26,6 +26,7 @@ import type { EndlessAccounts } from '../scripts/game/social/endless-accounts.ts
 import type { MapDefinition } from '../src/world/definitions.ts';
 import { scene, withLuck } from './support/scene.ts';
 import { buildMultiFiles, TEST_CITIES, TEST_MAPS, testTerrain } from './support/terrain.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * Endless Journey's free accounts (EJ part 1): an account's kind, the
@@ -808,7 +809,7 @@ describe('Endless Journey accounts: the later publishes', () => {
         combat: w.s.combat,
         accounts: w.store,
         sessions: new Map(),
-        roles: { roleOf: () => '', levelOf: () => 0 },
+        roles: testRoles(),
       } as never,
       store: undefined as never,
       settings: undefined as never,

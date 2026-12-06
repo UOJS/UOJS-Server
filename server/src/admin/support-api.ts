@@ -320,7 +320,9 @@ export function buildSupportApi(deps: { ctx: ServerContext }): {
         };
       },
     },
+    // What is made on the panel changes the game for everyone: an admin's, as switching a script is. A game master looks.
     '/api/definitions/save': {
+      adminOnly: true,
       run: (body, admin) => {
         const renamedFrom =
           typeof body['renamedFrom'] === 'string' ? body['renamedFrom'] : undefined;
@@ -333,6 +335,7 @@ export function buildSupportApi(deps: { ctx: ServerContext }): {
       },
     },
     '/api/definitions/delete': {
+      adminOnly: true,
       run: (body, admin) => {
         const done = definitions().remove(
           words(body['kind'], 'kind'),

@@ -33,7 +33,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/status': {
     area: 'server',
     summary:
-      "Counts, tick and save timings, memory, the map (Felucca's) and loaded content; every map the world has open (`maps`: `id`, `name`, `width`, `height`, and whether it can be drawn, `drawable`); the world's era; the backup to be restored at the next start, if one is asked for; the login service, as /login-service has it; how many changed settings wait for a restart (`pendingRestart`); whether the shard may be shut down from the panel and the API (`canShutDown`); and whether a login service runs it (`runByService`), when it is started again from that service's Login service page.",
+      "Counts, tick and save timings, memory, the map (Felucca's) and loaded content; every map the world has open (`maps`: `id`, `name`, `width`, `height`, and whether it can be drawn, `drawable`); the world's era; the backup to be restored at the next start, if one is asked for; the login service, as /login-service has it; how many changed settings wait for a restart (`pendingRestart`); how many help pages are in the queue (`pagesWaiting`) and the newest one's number (`pagesNewest`), both null where no script offers the help menu; whether the shard may be shut down from the panel and the API (`canShutDown`); and whether a login service runs it (`runByService`), when it is started again from that service's Login service page.",
   },
   '/api/login-service': {
     area: 'server',
@@ -75,7 +75,16 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/accounts': {
     area: 'accounts',
     summary:
-      "Every account with its characters, role and whether it is banned or online; staff's comments and tags on it; the addresses it has logged in from (first the one it was made from) and any it is kept to (`restrictions`); and the address it is in the game from now; and from Time of Legends its gold on this shard (`gold`, in whole gold, a platinum being a billion; null where account gold is not in use); its `kind` on this shard (`full`, or `endless` for Endless Journey's free account, whose limits a world of Endless Journey or later heeds) and when a character of it was last in the game here (`lastSeen`, an ISO time, or null).",
+      "Every account with its characters, role and whether it is banned (a timed ban run out is not) or online; its ban (`ban`: `by`, `at`, `reason`, and `until`, null for good; null when not banned) and how many times it has been warned (`warnings`); staff's comments and tags on it; the addresses it has logged in from (first the one it was made from) and any it is kept to (`restrictions`); and the address it is in the game from now; and from Time of Legends its gold on this shard (`gold`, in whole gold, a platinum being a billion; null where account gold is not in use); its `kind` on this shard (`full`, or `endless` for Endless Journey's free account, whose limits a world of Endless Journey or later heeds) and when a character of it was last in the game here (`lastSeen`, an ISO time, or null). With `limit`, a page of them in place of the whole list: `accounts`, the `total` matched, `offset` and `limit`, how many the search finds in each filter (`counts`: `all`, `online`, `staff`, `banned`), and the shard's `accountsInAll` and `charactersInAll`.",
+    params: {
+      q: "optional: part of an account's name, a character's name, or an address it has logged in from or is in the game from",
+      account: 'optional: one account, by its whole name (any case)',
+      filter: 'optional: all (if not said), online, staff or banned',
+      alsoStaff:
+        "optional: account names, separated by commas, counted as staff too (the login service's admins, whom a shard keeps no role for)",
+      offset: 'optional: how many to skip, 0 if not said',
+      limit: 'optional: how many to give, 1 to 200; given, the answer is a page (see above)',
+    },
   },
   '/api/security': {
     area: 'accounts',
@@ -90,7 +99,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/character': {
     area: 'characters',
     summary:
-      "One character in full (where they are, `map`, `x`, `y` and `z`, in the world now or where they logged out; with their virtues (`virtues`: `virtues`, each with its `virtue`, `points`, `path` (Seeker, Follower, Knight or null) and `most`; from Time of Legends the Humility Hunt they are on, `hunt` (whether `ending`) or null, the Spirituality `shield` on them (who gave it, `by`, its `reduction`, the `pool` left and `secondsLeft`) or null, and the pets they `embraced` with Humility, each with its `regen` and `secondsLeft`), and from High Seas their arena stats (`arenas`: `survival` and `team` wins, losses and draws, `kills`, `deaths`, whether `openStats`), their Fire Casino chips (`casinoChips`), their Treasures of Doom `points` and Artifact `count` (`treasuresOfDoom`), from Time of Legends their Treasures of Kotl City `points` and `count` (`kotlCity`), their Treasures of the Sorcerer's Dungeon `points` and `count` (`sorcerersDungeon`), from Endless Journey their Rising Tide doubloons (`risingTide`: `doubloons`), their Treasures of Khaldun `points` and Artifact of the Cult `count` (`treasuresOfKhaldun`) and how far along Going Gumshoe they are (`goingGumshoe`: its `clues` documented of twelve, the `headstones` read and whether `cipherFound`) and the account vaults their account rents on this shard (`accountVaults`: `vaults`, each as GET /api/world's accountVaults lists it, and the account's vault `tokens`), the anniversary gifts they have had by year (`anniversaryGifts`: of 9, 12 to 24), the holiday gifts they have had by year (`holidayGifts`: of 2014 to 2019), the bulk orders each trade's vendors keep for them (`bulkOrderCache`: `Blacksmith` and `Tailoring`, each its `count` of three and when the next comes, `nextAt`), each null where its script is not running, their account in the veterans' rewards program (`veteranRewards`: its `level`, how many `chosen` of the `most`, those `left`, whether they had Mondain's Legacy's half-year `statReward` and whether it is `statRewardDue`, the veterans' `titles` its age has reached from High Seas, and the rewards it `mayChoose` now, each with its `id` in GET /api/world's list, `kind` and `year`; null offline), their Clean Up Britannia points (`cleanupPoints`), their Vice vs Virtue standing (`vvv`: whether `active`, their `silver`, `resigningUntil`, whether a `participant`, their `score`, `kills`, `deaths`, `assists`, sigils `stolen` and `returned`, traps `disarmed`, and their `totalKills` and `totalDeaths`; null if never in it), their City Loyalty (`cityLoyalty`: each loyalty city's love, hate, neutrality and rating, their citizenship, titles, a governor's title, the trade deal they use, and their trade orders delivered, fenced and given up), where the scripts keep them, their guild with their rank and title, their paperdoll profile, their page in the help queue and whether they may page, their chat channel, their ethic with its life force, from Lord Blackthorn's Revenge on which of Publish 16's specialization books they have read and whether their mining tools dig stone too (`specializations`: glassblowing, masonry, sandMining, stoneMining, from Stygian Abyss basketWeaving, mechanicalLife and gemMining, mineStone, and from Stygian Abyss whether they dig gems too, mineGems), and from Mondain's Legacy on whether they have learnt Spellweaving, their arcane focus and what the art has on them, and every recipe scroll with whether they have learnt it, `recipes`, and their own points for each Community Collection with the reward titles they have been given and the one they show, `collections`, and the item sets they wear pieces of, each with its pieces worn and whether it is whole, `itemSets`, and their points towards a virtue artifact with an Ankh Pendant's hour and a sculpture's luck, `virtueArtifacts`; and from Stygian Abyss on their power in Mysticism, its skill and the better of Focus and Imbuing together, and what the art has on them now, each by name with its seconds left and its amount, `mysticism`: Stone Form, Sleep or Mass Sleep, Spell Plague, Enchant with its hit spell, an immunity to Purge Magic, the wait before another spell stone), their loyalty to the Gargoyle Queen in points and its rank, Enemy to Noble (`queensLoyalty`), and whether they have done the Sacred Quest and may pass into the Abyss (`sacredQuest`), their titles (`titles`: their champion titles' `points` by spawn, the `harrower` title's count, whether `shown` before Stygian Abyss and the `titles` they hold; whether the titles `menu` is of the era, what is `chosen` in each place, the `paperdoll` title as it reads, and the `spawns`), and their mastery (`masteries`: the one they are on, `current`, with its `title`, how far each is `learned`, the `songs` they have going with whom each reaches, its upkeep and rounds, the songs `on` them and whose, the Virtuoso's bonus `virtuoso` with its seconds left and the wait before it again, and the masteries `available` in the era; from Time of Legends the seconds before they may switch again, `switchWaitSeconds`, the `passives` they hold with each one's `value`, and their `abilities`: those `going` (each `ability`, `target`, `secondsLeft`, `upkeep` and a Combat Training's `training`), those `on` them and whose, the move `readied`, the `waits` before each again, and whether in the white tiger's form, `whiteTiger`); and from High Seas on their standing with the fishmongers (`fishing`: `reputation`, their `orders` with each line's fish, wanted and had, and the fish `pies` they are under and until when), and their points of the revamped dungeons (`dungeonPoints`: `shame` and `voidPool`), and from Time of Legends their account's gold on this shard (`accountGold`: all of it in `gold`, as `platinum` and the `remainder`, and their own `secure` account; null before)): their race (human, elf or gargoyle), stats, skills, armour rating, the weapon in hand (with its `reach` now: a thrown weapon's, from Stygian Abyss on, by their strength), weight carried and its limit, murder counts and criminal flag, what they wear and carry, and their state for now (hidden, poisoned, paralysed, from Stygian Abyss on a gargoyle's flying and the points of Battle Lust on them, `battleLust` (null before), casting, fighting, bandaging, what magic has done to their stats, what wards they have and any disguise, with the seconds of play a disguise kit's has left), from Mondain's Legacy on the buff and debuff icons by their status bar (`buffs`: each by the client's number and its name, its title and description in the client's words by number, what fills their blanks, and the seconds left, null for one that does not count down), their pets and what they have summoned, whether staff have them in jail (`jailed`: `by`, `since`) and a release owed them as they next log in, for one released while logged out (`releaseOwed`: `by`, `since`), and for a thief the players they stole from, or tried to, who may attack them freely until they die (`permaFlaggedBy`: each `serial` and `name`), and from High Seas their New Magincia messages, soonest to expire first (`maginciaMessages`: each one's `id`, its `title` and `body` as the client's words by number or as words, the `args` filling the body's blanks, the `text` (`title`, `body`) as the client shows it where the server has the client's words, null where not, and when it came, `at`, and goes, `expires`; null where the new-magincia script is not running).",
+      "One character in full (what staff have done to their account, `moderation`: its `warnings`, whether `banned` and its `ban`, the newest 30 steps of its `history` as GET /accounts/history gives them and how many `steps` in all; null for no account; where they are, `map`, `x`, `y` and `z`, in the world now or where they logged out; with their virtues (`virtues`: `virtues`, each with its `virtue`, `points`, `path` (Seeker, Follower, Knight or null) and `most`; from Time of Legends the Humility Hunt they are on, `hunt` (whether `ending`) or null, the Spirituality `shield` on them (who gave it, `by`, its `reduction`, the `pool` left and `secondsLeft`) or null, and the pets they `embraced` with Humility, each with its `regen` and `secondsLeft`), and from High Seas their arena stats (`arenas`: `survival` and `team` wins, losses and draws, `kills`, `deaths`, whether `openStats`), their Fire Casino chips (`casinoChips`), their Treasures of Doom `points` and Artifact `count` (`treasuresOfDoom`), from Time of Legends their Treasures of Kotl City `points` and `count` (`kotlCity`), their Treasures of the Sorcerer's Dungeon `points` and `count` (`sorcerersDungeon`), from Endless Journey their Rising Tide doubloons (`risingTide`: `doubloons`), their Treasures of Khaldun `points` and Artifact of the Cult `count` (`treasuresOfKhaldun`) and how far along Going Gumshoe they are (`goingGumshoe`: its `clues` documented of twelve, the `headstones` read and whether `cipherFound`) and the account vaults their account rents on this shard (`accountVaults`: `vaults`, each as GET /api/world's accountVaults lists it, and the account's vault `tokens`), the anniversary gifts they have had by year (`anniversaryGifts`: of 9, 12 to 24), the holiday gifts they have had by year (`holidayGifts`: of 2014 to 2019), the bulk orders each trade's vendors keep for them (`bulkOrderCache`: `Blacksmith` and `Tailoring`, each its `count` of three and when the next comes, `nextAt`), each null where its script is not running, their account in the veterans' rewards program (`veteranRewards`: its `level`, how many `chosen` of the `most`, those `left`, whether they had Mondain's Legacy's half-year `statReward` and whether it is `statRewardDue`, the veterans' `titles` its age has reached from High Seas, and the rewards it `mayChoose` now, each with its `id` in GET /api/world's list, `kind` and `year`; null offline), their Clean Up Britannia points (`cleanupPoints`), their Vice vs Virtue standing (`vvv`: whether `active`, their `silver`, `resigningUntil`, whether a `participant`, their `score`, `kills`, `deaths`, `assists`, sigils `stolen` and `returned`, traps `disarmed`, and their `totalKills` and `totalDeaths`; null if never in it), their City Loyalty (`cityLoyalty`: each loyalty city's love, hate, neutrality and rating, their citizenship, titles, a governor's title, the trade deal they use, and their trade orders delivered, fenced and given up), where the scripts keep them, their guild with their rank and title, their paperdoll profile, their page in the help queue and whether they may page, their chat channel, their ethic with its life force, from Lord Blackthorn's Revenge on which of Publish 16's specialization books they have read and whether their mining tools dig stone too (`specializations`: glassblowing, masonry, sandMining, stoneMining, from Stygian Abyss basketWeaving, mechanicalLife and gemMining, mineStone, and from Stygian Abyss whether they dig gems too, mineGems), and from Mondain's Legacy on whether they have learnt Spellweaving, their arcane focus and what the art has on them, and every recipe scroll with whether they have learnt it, `recipes`, and their own points for each Community Collection with the reward titles they have been given and the one they show, `collections`, and the item sets they wear pieces of, each with its pieces worn and whether it is whole, `itemSets`, and their points towards a virtue artifact with an Ankh Pendant's hour and a sculpture's luck, `virtueArtifacts`; and from Stygian Abyss on their power in Mysticism, its skill and the better of Focus and Imbuing together, and what the art has on them now, each by name with its seconds left and its amount, `mysticism`: Stone Form, Sleep or Mass Sleep, Spell Plague, Enchant with its hit spell, an immunity to Purge Magic, the wait before another spell stone), their loyalty to the Gargoyle Queen in points and its rank, Enemy to Noble (`queensLoyalty`), and whether they have done the Sacred Quest and may pass into the Abyss (`sacredQuest`), their titles (`titles`: their champion titles' `points` by spawn, the `harrower` title's count, whether `shown` before Stygian Abyss and the `titles` they hold; whether the titles `menu` is of the era, what is `chosen` in each place, the `paperdoll` title as it reads, the `spawns`, and, while they are in the game, the titles they may choose in each place, `offered`: `prefix`, `suffix`, `champion`, `overhead` and `subtitle`, each a list of `value` (as POST /characters/title takes it) and `words`), and their mastery (`masteries`: the one they are on, `current`, with its `title`, how far each is `learned`, the `songs` they have going with whom each reaches, its upkeep and rounds, the songs `on` them and whose, the Virtuoso's bonus `virtuoso` with its seconds left and the wait before it again, and the masteries `available` in the era; from Time of Legends the seconds before they may switch again, `switchWaitSeconds`, the `passives` they hold with each one's `value`, and their `abilities`: those `going` (each `ability`, `target`, `secondsLeft`, `upkeep` and a Combat Training's `training`), those `on` them and whose, the move `readied`, the `waits` before each again, and whether in the white tiger's form, `whiteTiger`); and from High Seas on their standing with the fishmongers (`fishing`: `reputation`, their `orders` with each line's fish, wanted and had, and the fish `pies` they are under and until when), and their points of the revamped dungeons (`dungeonPoints`: `shame` and `voidPool`), and from Time of Legends their account's gold on this shard (`accountGold`: all of it in `gold`, as `platinum` and the `remainder`, and their own `secure` account; null before)): their race (human, elf or gargoyle), stats, skills, armour rating, the weapon in hand (with its `reach` now: a thrown weapon's, from Stygian Abyss on, by their strength), weight carried and its limit, murder counts and criminal flag, what they wear and carry, and their state for now (hidden, poisoned, paralysed, from Stygian Abyss on a gargoyle's flying and the points of Battle Lust on them, `battleLust` (null before), casting, fighting, bandaging, what magic has done to their stats, what wards they have and any disguise, with the seconds of play a disguise kit's has left), from Mondain's Legacy on the buff and debuff icons by their status bar (`buffs`: each by the client's number and its name, its title and description in the client's words by number, what fills their blanks, and the seconds left, null for one that does not count down), their pets and what they have summoned, whether staff have them in jail (`jailed`: `by`, `since`) and a release owed them as they next log in, for one released while logged out (`releaseOwed`: `by`, `since`), and for a thief the players they stole from, or tried to, who may attack them freely until they die (`permaFlaggedBy`: each `serial` and `name`), and from High Seas their New Magincia messages, soonest to expire first (`maginciaMessages`: each one's `id`, its `title` and `body` as the client's words by number or as words, the `args` filling the body's blanks, the `text` (`title`, `body`) as the client shows it where the server has the client's words, null where not, and when it came, `at`, and goes, `expires`; null where the new-magincia script is not running).",
     params: { serial: 'the character serial' },
   },
   '/api/world': {
@@ -134,10 +143,47 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       'One spawner by its id, as GET /api/spawners lists them (with `spec` and `status`). 404 if there is none.',
     params: { id: 'the spawner id' },
   },
+  '/api/spawners/near': {
+    area: 'world',
+    summary:
+      'The spawners at a spot (up to 100): those whose area (their rectangles, or the square of their range) covers it, or whose area or own spot is within `within` tiles of it. Those covering it come first, then the nearer area, then the nearer spawner, so the first is the one a click there means. Each as GET /api/spawners lists them, with `area` (tiles to the nearest edge of where it places, 0 inside), `distance` (tiles to the spawner) and `covers`.',
+    params: {
+      map: 'optional: the map, 0 if not said',
+      x: 'the spot',
+      y: 'the spot',
+      within: 'optional: 0 to 64 tiles, 8 if not said',
+    },
+  },
+  '/api/spawners/tags': {
+    area: 'world',
+    summary:
+      'The tags spawners have, the named sets staff find and change together: `tags`, each its `tag` and how many spawners have it (`count`), the most used first. Tags are matched without regard to case; GET /api/spawners takes one as `tag`.',
+  },
   '/api/spawn-groups': {
     area: 'world',
     summary:
       "The spawn groups, by name: named, weighted lists of what to make that any number of spawners use by `spec.group`, each its `name`, `notes`, `entries` (as a spec's) and how many spawners use it (`usedBy`).",
+  },
+  '/api/designs': {
+    area: 'items',
+    summary:
+      'The designs captured from the world, to stamp down again: the most pieces a design may have (`most`) and the widest a capture may be (`mostSide`), and each design by `name` with how many `pieces`, its footprint `width` and `height` in tiles, its `depth` in heights, how many pieces are scenery (`statics`), who saved it (`by`) and when (`at`).',
+  },
+  '/api/design': {
+    area: 'items',
+    summary:
+      "One design and its `pieces`, as a list's are said, each one's `dx`, `dy`, `dz` from the origin, `itemId`, `hue`, `name` if it has one and whether it is scenery (`fixed`), in the order the client draws them, back to front. 404 for a design there is not.",
+    params: { name: 'the design' },
+  },
+  '/api/stamps': {
+    area: 'items',
+    summary:
+      'The last 100 stamps, newest first, each its `id`, `design`, where (`map`, `x`, `y`, `z`), who stamped it (`by`) and when (`at`), how many `pieces` it laid and how many are still `standing` there.',
+  },
+  '/api/commands': {
+    area: 'world',
+    summary:
+      "The `[` commands the one asking may use in the game, by their rank (a key, an admin's): each its `name`, how it is typed (`usage`), its `help` and the rank it needs (`level`: player, gm or admin).",
   },
   '/api/props': {
     area: 'world',
@@ -158,6 +204,30 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     area: 'items',
     summary: 'Items lying on the ground around a spot (up to 500).',
     params: { ...spot, range: '0 to 30 tiles' },
+  },
+  '/api/world/area': {
+    area: 'world',
+    summary:
+      'What the live map shows of one patch of a map: every player on the map (`players`: `serial`, `name`, `account`, `x`, `y`, `z`, `dead`, `staff`); the creatures in the patch (`creatures`: `serial`, `name`, `kind`, `x`, `y`, `z`, and `tame` for a pet or one summoned), up to 2,000, with how many there are (`total`); and, asked from the panel, your own character in the game (`you`: `serial`, `name`, `map`, `x`, `y`, `z`, or null). Without a patch, only the players and you. The patch is 1,024 tiles a side at most.',
+    params: {
+      ...map,
+      x0: "optional: the patch's left edge, a tile X",
+      y0: 'optional: its top edge, a tile Y',
+      x1: 'optional: its right edge',
+      y1: 'optional: its bottom edge',
+    },
+  },
+  '/api/world/items': {
+    area: 'world',
+    summary:
+      'The items lying in the world in one patch of a map, up to 2,000 (loose things before fixed scenery), with how many there are (`total`): each with its `serial`, `itemId`, `name`, `hue`, `amount`, `x`, `y`, `z`, whether `fixed` and a `container`, and for a door or sign of a house the name of the house (`house`). The patch is 256 tiles a side at most.',
+    params: {
+      ...map,
+      x0: "the patch's left edge, a tile X",
+      y0: 'its top edge, a tile Y',
+      x1: 'its right edge',
+      y1: 'its bottom edge',
+    },
   },
   '/api/items/search': {
     area: 'items',
@@ -409,7 +479,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/backups': {
     area: 'backups',
     summary:
-      'The backups on disk, newest first, and their schedule. A backup kept for a reason (before a move to another era, before a restore) says why under `kept` and is never pruned. `restoreAtStart` is the restore asked for (with its `moment`, for a minute of the change journal), and `restoredFrom` the backup this run started from. `journal` is the change journal, or null where it is off: the `hours` it keeps, its size on disk in `bytes`, and its `reach`, the first and last minutes the world can be started from (`from`, `to`, how many `moments`), or null with no backup to carry forward.',
+      'The backups on disk, newest first, and their schedule. A backup kept for a reason (before a move to another era, before a restore) says why under `kept` and is never pruned. `restoreAtStart` is the restore asked for (with its `moment`, for a minute of the change journal), and `restoredFrom` the backup this run started from. `restartFrom` says where the restart that a restore waits for is done: `panel` (this server can restart itself, `POST /api/server/restart`), `service` (the Login service page restarts it) or `outside` (wherever it was started). `journal` is the change journal, or null where it is off: the `hours` it keeps, its size on disk in `bytes`, and its `reach`, the first and last minutes the world can be started from (`from`, `to`, how many `moments`), or null with no backup to carry forward.',
   },
   '/api/log': { area: 'logs', summary: 'The most recent entries of the server log.' },
   '/api/audit': {
@@ -433,7 +503,33 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/pages': {
     area: 'players',
     summary:
-      "The help menu's page queue, oldest first: each page's number (`id`), its sender and their account, its kind (question, stuck, bug, suggestion, account, other, verbal or physical harassment), the message, when and where it was sent, whether its sender is in the game, who is handling it, and what has been done about it (`responses`); for verbal harassment the sender's speech log of the twenty minutes before. Also the predefined responses staff answer with. 409 if no script offers the help menu.",
+      "The help menu's page queue, urgent pages first and then oldest first: each page's number (`id`), its sender and their account, its kind (question, stuck, bug, suggestion, account, other, verbal or physical harassment), the message, when and where it was sent and how long it has waited (`waitingSeconds`), whether its sender is in the game (`online`) and since when they have been away where pages are kept through a logout (`away`), who is handling it, the staff account it is assigned to (`assigned`: `account`, `by`, `at`), the urgent mark (`urgent`: `by`, `at`), staff notes (`notes`: `by`, `text`, `at`), when it was first handled or answered and by whom (`firstHandled`, `firstBy`), and what has been done about it (`responses`); for verbal harassment the sender's speech log of the twenty minutes before. Also the predefined responses staff answer with, whether pages are kept when their sender logs out (`keepAway`), and the accounts with a staff role a page may be assigned to (`staff`). 409 if no script offers the help menu.",
+  },
+  '/api/pages/history': {
+    area: 'players',
+    summary:
+      'The pages that have left the help queue, newest first: the last 180 days, 5,000 at most. Each with its whole record (as GET /pages has a page, with `ended`, how it ended as `outcome`: handled, answered, deleted, cancelled by its sender or logout, who ended it as `endedBy`, who was handling it, `waitedSeconds` to first handling and `openSeconds` in the queue), and `total` matched. 409 if no script offers the help menu.',
+    params: {
+      q: 'optional: words in the message, an answer or a note',
+      id: 'optional: one page, by its number (what became of a page that has left the queue)',
+      player: "optional: part of the sender character's name",
+      serial: 'optional: the sender character, by serial',
+      account: "optional: the sender's account",
+      staff:
+        "optional: part of a staff member's name: who handled, answered, noted, ended or was assigned it",
+      kind: 'optional: question, stuck, bug, suggestion, account, other, verbal or physical',
+      outcome: 'optional: handled, answered, deleted, cancelled or logout',
+      from: 'optional: ended on or after this day (2026-12-01) or ISO time',
+      to: 'optional: ended on or before this day, or before this ISO time',
+      offset: 'optional: how many to skip, 0 if not said',
+      limit: 'optional: how many to give, 1 to 200, 50 if not said',
+    },
+  },
+  '/api/pages/stats': {
+    area: 'players',
+    summary:
+      "The help queue's figures over the last `days` days: pages sent by day (`perDay`) and by week from Monday (`perWeek`), how the pages that ended did (`outcomes`), the wait to first handling (handled or answered) and to closing (handled, answered or deleted) as `count`, `median` and `p90` in seconds, by kind (`byKind`) and by staff member (`byStaff`: `firstHandled`, `closed`, `answers`); and the queue now (`queue`: `waiting`, `urgent`, `unassigned`, `unhandled`, `away`, `oldestSeconds`). 409 if no script offers the help menu.",
+    params: { days: 'optional: 1 to 180, 30 if not said' },
   },
   '/api/chat': {
     area: 'players',
@@ -446,7 +542,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/props/set': {
     area: 'world',
     summary:
-      'Sets one property of someone or something, by the name /props gives it, from what is typed: as [props sets it, checked as it is set (a number within its bounds, yes or no, a skill within its cap). Refused (403) for one of your own rank or higher, or what such a one carries.',
+      'Sets one property of someone or something, by the name /props gives it, from what is typed: as [props sets it, checked as it is set (a number within its bounds, yes or no, a skill within its cap). `location` ("x, y" or "x, y, z"), `x`, `y`, `z` and `map` (by number or name) move a mobile, as teleporting does, or an item lying in the world; an item carried or in a container is refused (400). Refused (403) for one of your own rank or higher, or what such a one carries.',
     params: {
       serial: 'a mobile or item serial',
       name: 'the property, as /props names it',
@@ -569,8 +665,27 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/accounts/ban': {
     area: 'accounts',
     summary:
-      'Ban an account, or lift the ban. For a staff account this needs the "protected" scope.',
-    params: { account: 'name', banned: 'true or false' },
+      'Ban an account, for good or for a time, or lift the ban. The ban keeps who made it, when and why; its player is told until when and why, and put out of the game; it ends on its own when its time is up (account.banned, account.unbanned). For a staff account this needs the "protected" scope.',
+    params: {
+      account: 'name',
+      banned: 'optional: false to lift the ban',
+      minutes:
+        'optional: how long the ban lasts, in whole minutes (at most ten years); left out with `until`, it is for good',
+      until: 'optional: an ISO time the ban lasts until, in place of `minutes`',
+      reason: 'optional: why, at most 300 letters; kept with the ban and in the account history',
+    },
+  },
+  '/api/accounts/history': {
+    area: 'accounts',
+    summary:
+      "An account's history of moderation on this shard, newest first: every jailing and release, squelch, freeze, kick, ban and lifting, warning, stop on paging, firewall entry covering an address it logged in from, and note written on it, each with `what`, `by`, `at`, `reason`, the `character` it was done to, a ban's `until` and a firewall `entry`; and how many `warnings`.",
+    params: { account: 'name' },
+  },
+  '/api/accounts/linked': {
+    area: 'accounts',
+    summary:
+      'The other accounts that have logged in from an address this one has, most addresses shared first: each `account`, the `addresses` shared and whether it is `banned`.',
+    params: { account: 'name' },
   },
   '/api/accounts/comment': {
     area: 'accounts',
@@ -580,6 +695,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       account: 'name',
       text: 'up to 1000 characters',
       index: 'optional: which comment, from 0',
+      at: 'optional: which comment, by its `time` as GET /accounts lists it, in place of `index`: safe when another has been removed meanwhile (404 if it is gone)',
     },
   },
   '/api/accounts/tag': {
@@ -621,8 +737,47 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/accounts/role': {
     area: 'accounts',
-    summary: 'Make an account gm or admin, or neither. Needs the "protected" scope.',
-    params: { account: 'name', role: '"", "gm" or "admin"' },
+    summary:
+      'Give an account an access level (`role`, the level\'s key: GET /api/levels lists them), or none (an empty `role`, or `player`) to take staff away. Only a level below your own, to an account below you; nobody lowers their own. Needs the power to give levels and the "protected" scope. Event account.changed (what: role).',
+    params: {
+      account: 'name',
+      role: "the level's key: gm, admin, owner, one the shard made, or empty for none",
+    },
+  },
+  '/api/levels': {
+    area: 'accounts',
+    summary:
+      'The access levels in order, lowest first: Player (rank 0) to Owner, each with its `key`, `name`, `rank`, whether it is `fixed` (Player and Owner), what it `follows` for permissions it does not set (`player`, `gm`, `admin`, or `all` for Owner), the permissions it turns on or off (`set`), those it has (`has`), who holds it (`holders`), and whether you may change it (`mayChange`) or give it (`mayGive`). Also every permission there is (`permissions`: `key`, `kind` power, read, change, command or action, `group`, `label`, `help`, and `tier`, gm or admin, the old role that has it unless a level says otherwise), your own `rank`, and `ownerClaim`, true while the shard has no Owner and you may claim it.',
+  },
+  '/api/levels/save': {
+    area: 'accounts',
+    summary:
+      "Make an access level (no `key`) or change one (`key`): its `name`, what it `follows` (`player`, `gm` or `admin`) and the permissions it turns on or off over that (`set`: each permission's key true or false). A new level goes just above `above` if said, else just below your own level. Only levels below your own, and only with permissions you hold. Needs the power to change levels. Event staff.levels.",
+    params: {
+      key: 'optional: the level to change; none makes one',
+      name: 'its name, at most 32 characters',
+      follows: 'player, gm or admin',
+      set: 'optional: { "<permission>": true or false }',
+      above: 'optional, for a new level: the key of the level it goes just above',
+    },
+  },
+  '/api/levels/delete': {
+    area: 'accounts',
+    summary:
+      'Delete an access level below your own that nobody holds (409 naming who does). Needs the power to change levels. Event staff.levels.',
+    params: { key: "the level's key" },
+  },
+  '/api/levels/order': {
+    area: 'accounts',
+    summary:
+      'Put the levels between Player and Owner in a new order (`keys`, lowest first, every one once). Levels as high as yours stay where they are. Needs the power to change levels. Event staff.levels.',
+    params: { keys: "every level's key between Player and Owner, lowest first" },
+  },
+  '/api/levels/claim-owner': {
+    area: 'accounts',
+    summary:
+      "On a shard from before access levels, with admins but no Owner: claim the Owner level with the code the server writes in its log. Only for one who may do everything; asks for your password again. 409 on a login service's shard, or one with an Owner.",
+    params: { code: "the code from the server's log" },
   },
   '/api/accounts/gold': {
     area: 'accounts',
@@ -648,8 +803,11 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/players/kick': {
     area: 'players',
     summary:
-      'Disconnect a player; one lingering after their connection closed leaves the world at once.',
-    params: { serial: 'the character serial' },
+      'Disconnect a player (staff.kicked); one lingering after their connection closed leaves the world at once.',
+    params: {
+      serial: 'the character serial',
+      reason: 'optional: why, kept in their account history',
+    },
   },
   '/api/pages/handle': {
     area: 'players',
@@ -675,12 +833,34 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/pages/answer': {
     area: 'players',
     summary:
-      "Answer a page's sender: they are shown it in the game's Message window, now or when they come back (seven days at most).",
+      "Answer a page's sender: they are shown it in the game's Message window, now or when they come back (seven days at most). With `close`, the page then leaves the queue as answered (not one someone else is handling).",
     params: {
       id: 'the page number',
       text: 'what to tell them',
       predefined: 'or the number of a predefined response, from 0',
+      close: 'optional: true to close the page as answered',
     },
+  },
+  '/api/pages/assign': {
+    area: 'players',
+    summary:
+      'Assign a page to a staff account (help.assigned), or take the assignment off with no `account`. Handling a page assigns it to whoever handles it.',
+    params: {
+      id: 'the page number',
+      account: 'optional: an account with a staff role here, or your own; leave out to unassign',
+    },
+  },
+  '/api/pages/note': {
+    area: 'players',
+    summary:
+      'Add a staff note to a page (help.noted): kept with it and its history, never shown to the player. 50 notes at most, 1,000 characters each.',
+    params: { id: 'the page number', text: 'the note' },
+  },
+  '/api/pages/urgent': {
+    area: 'players',
+    summary:
+      'Mark a page urgent, or not (help.urgent). Urgent pages come first in the queue, and so in the place each sender is told.',
+    params: { id: 'the page number', urgent: 'true or false' },
   },
   '/api/pages/goto': {
     area: 'players',
@@ -696,8 +876,12 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/characters/paging': {
     area: 'characters',
-    summary: 'Stop a character paging staff from the help menu, or let them again.',
-    params: { serial: 'the character serial', squelched: 'true or false' },
+    summary: 'Stop a character paging staff from the help menu, or let them again (help.paging).',
+    params: {
+      serial: 'the character serial',
+      squelched: 'true or false',
+      reason: 'optional: why, kept in their account history',
+    },
   },
   '/api/characters/magincia-message': {
     area: 'characters',
@@ -1408,13 +1592,30 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     area: 'characters',
     summary:
       'Send a character who is in the game to jail, where they cannot cast, fight or use skills; with release, let them go back to where they were taken from.',
-    params: { serial: 'the character serial', release: 'optional: true to let them go' },
+    params: {
+      serial: 'the character serial',
+      release: 'optional: true to let them go',
+      reason: 'optional: why, kept in their account history',
+    },
+  },
+  '/api/characters/warn': {
+    area: 'characters',
+    summary:
+      "Warn a player, as [warn does: they are shown a window with the warning and told it in red, or as they next log in if they are not in the game. It is written on their account's history and counted (staff.warned).",
+    params: {
+      serial: 'the character serial',
+      reason: 'what the warning is for, at most 300 letters',
+    },
   },
   '/api/characters/freeze': {
     area: 'characters',
     summary:
       'Hold a character who is in the game where they stand, as [freeze does: they cannot step or cast until unfrozen. Not saved, as in ServUO.',
-    params: { serial: 'the character serial', frozen: 'optional: false to let them go' },
+    params: {
+      serial: 'the character serial',
+      frozen: 'optional: false to let them go',
+      reason: 'optional: why, kept in their account history',
+    },
   },
   '/api/characters/land': {
     area: 'characters',
@@ -1487,8 +1688,12 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/characters/squelch': {
     area: 'characters',
     summary:
-      'Stop a character speaking aloud, as [squelch does, or let them again. It is saved with them.',
-    params: { serial: 'the character serial', squelched: 'optional: false to let them speak' },
+      'Stop a character talking to others, as [squelch does, or let them again: aloud, to their guild or alliance, to their party, in the chat window and on bulletin boards. It is saved with them.',
+    params: {
+      serial: 'the character serial',
+      squelched: 'optional: false to let them speak',
+      reason: 'optional: why, kept in their account history',
+    },
   },
   '/api/characters/kill': {
     area: 'characters',
@@ -1535,12 +1740,12 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/characters/stats': {
     area: 'characters',
-    summary: 'Set strength, dexterity and intelligence.',
+    summary: 'Set strength, dexterity and intelligence. Only what is named changes.',
     params: {
       serial: 'the character serial',
-      str: '10 to 125',
-      dex: '10 to 125',
-      int: '10 to 125',
+      str: 'optional, 10 to 125',
+      dex: 'optional, 10 to 125',
+      int: 'optional, 10 to 125',
     },
   },
   '/api/characters/standing': {
@@ -1621,26 +1826,28 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/spawners/respawn': {
     area: 'world',
-    summary: 'Empty a spawner and fill it again at once, its stages and cooldown begun afresh.',
+    summary:
+      'Empty a spawner and fill it again at once, its stages and cooldown begun afresh. The event spawner.respawned follows.',
     params: { id: 'the spawner id' },
   },
   '/api/spawners/bulk': {
     area: 'world',
     summary:
-      "Do one thing to every spawner a filter takes: `on` or `off`, `respawn`, `delete` (only with a filter), `count` (scale how many by a factor, each entry's most with it, at least 1), `delay` (scale its waits and respawn time by a factor), `swap` (one creature kind for another, in its entries and its kind), `tag` or `untag`. The answer says how many the filter took (`matched`) and changed (`changed`), and lists up to 200 `changes`, each its `id`, `name`, and the fields `before` and `after` (after null for one deleted). With `preview`, nothing is done and the answer says what would be.",
+      'Do one thing to every spawner a filter takes: `on` or `off`, `respawn`, `delete` (only with a filter), `count` (scale how many by a factor, each entry\'s most with it, at least 1), `delay` (scale its waits and respawn time by a factor), `swap` (one creature kind for another, in its entries and its kind), `tag` or `untag`, `group` (make a spawn group, in place of their own entries; "" for their own again), `set-count` (how many to keep alive), `set-range` (how far they place) or `move` (by `dx` and `dy` tiles, and to another `map` if said; their rectangles with them, their height kept; refused, with nothing moved, where one would go off the map). The event spawners.bulk follows. The answer says how many the filter took (`matched`) and changed (`changed`), and lists up to 200 `changes`, each its `id`, `name`, and the fields `before` and `after` (after null for one deleted). With `preview`, nothing is done and the answer says what would be.',
     params: {
       filter:
         'optional: which spawners, a record of the fields GET /api/spawners takes (and `ids`, a list); every spawner if not said',
-      action: 'on, off, respawn, delete, count, delay, swap, tag or untag',
+      action:
+        'on, off, respawn, delete, count, delay, swap, tag, untag, group, set-count, set-range or move',
       value:
-        'for count and delay a factor above 0, at most 100 (1.5); for swap { from, to } creature kinds; for tag and untag a word',
+        'for count and delay a factor above 0, at most 100 (1.5); for swap { from, to } creature kinds; for tag and untag a word; for group a spawn group\'s name, or "" for none; for set-count 1 to 200; for set-range 0 to 300; for move { dx, dy, map } (dx and dy -10000 to 10000, map optional)',
       preview: 'optional: true to change nothing and say what would change',
     },
   },
   '/api/spawners/export': {
     area: 'world',
     summary:
-      'The spawners a filter takes as a file to keep or carry to another shard: `file`, { format "uojs-spawners", version 1, `spawners` }, each its `uid`, `map`, `x`, `y`, `z`, `kind`, `count`, `range`, `respawnSeconds` and `spec`, without this shard\'s ids. A spawner without a file name is given one first, which changes nothing it does.',
+      'The spawners a filter takes as a file to keep or carry to another shard: `file`, { format "uojs-spawners", version 1, `spawners` }, each its `uid`, `map`, `x`, `y`, `z`, `kind`, `count`, `range`, `respawnSeconds` and `spec`, without this shard\'s ids; and `groups`, the spawn groups those spawners use (each its `name`, `notes` and `entries`), where they use any. A spawner without a file name is given one first, which changes nothing it does.',
     params: {
       filter:
         'optional: which spawners, a record of the fields GET /api/spawners takes (and `ids`, a list); every spawner if not said',
@@ -1649,12 +1856,14 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/spawners/import': {
     area: 'world',
     summary:
-      "Read a spawner file back (one /spawners/export made, here or on another shard): a spawner whose file name (`spec.uid`) is here already is changed to the file's, one that is not (or has none) is added; the same file read twice changes nothing. With `removeMissing`, spawners of that source or tag that are not in the file are removed. The answer counts what was `added`, `changed`, `unchanged` and `removed`, lists the `problems` (`at`, its place in the file from 0, and the `problem`: those are left out, the rest read) and up to 500 `changes` (`what`: added, changed or removed, `uid`, `id`, `name`, and for a change the `fields`). With `dryRun`, nothing is done and the answer says what would be.",
+      "Read a spawner file back (one /spawners/export made, here or on another shard): a spawner whose file name (`spec.uid`) is here already is changed to the file's, one that is not (or has none) is added; the same file read twice changes nothing. With `removeMissing`, spawners of that source or tag that are not in the file are removed. The file's spawn groups (`groups`) are read first: one the shard has not is made; one it has the same is left; one it has otherwise is a clash, which refuses the import (409, naming them) unless `groupClash` says to `keep` this shard's or `replace` it with the file's. The answer's `groups` says which were `made`, `replaced`, `kept`, the `same`, and the `clashes` (each its `name`, and the group `here` and in the `file`), and a dry run lists the clashes without refusing. The event spawners.imported follows. The answer counts what was `added`, `changed`, `unchanged` and `removed`, lists the `problems` (`at`, its place in the file from 0, or the spawn group's name in words, and the `problem`: those are left out, the rest read) and up to 500 `changes` (`what`: added, changed or removed, `uid`, `id`, `name`, and for a change the `fields`). With `dryRun`, nothing is done and the answer says what would be.",
     params: {
       file: 'the file, as /spawners/export gives it (or its JSON as words)',
       dryRun: 'optional: true to change nothing and say what would change',
       removeMissing:
         'optional: { source, tag } (either or both): spawners of these that are not in the file are removed',
+      groupClash:
+        "optional: keep or replace: what to do with a spawn group of the file that differs from this shard's (refused if one does and this is not said)",
     },
   },
   '/api/spawn-groups/save': {
@@ -2089,6 +2298,64 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       fixed: 'optional: true makes them scenery',
     },
   },
+  '/api/designs/capture': {
+    area: 'items',
+    summary:
+      "Capture a rectangle of the world as a design, to stamp down elsewhere: the things lying there (not in anything, not of a house or ship, not a corpse, not a scripted thing that is more than its graphic) and, if asked, the map's own statics, which are stamped as scenery. Each piece is kept by where it lies from the origin (the first corner, at the lowest piece's height, unless said). At most 128 by 128 tiles and 2000 pieces. With `preview` nothing is saved: the answer says how many `pieces`, `items` and `statics` would be taken, what was `skipped` (`scripted`, `houses`, `outside` the heights), the `width`, `height` and `origin`, and whether it `fits`. 409 for a name already taken, unless `replace`.",
+    params: {
+      name: 'the name to save it under (1 to 40 letters, numbers, spaces, hyphens or apostrophes); not needed with `preview`',
+      ...map,
+      x: 'one corner: tile X',
+      y: 'tile Y',
+      x2: 'the opposite corner: tile X',
+      y2: 'tile Y',
+      low: 'optional lowest height to take, -128 to 127',
+      high: 'optional highest height to take',
+      items: 'optional: false leaves out the things lying there',
+      statics: "optional: true takes the map's own statics too",
+      originX: 'optional origin: tile X',
+      originY: 'tile Y',
+      originZ: 'optional height of the origin; the lowest piece if not said',
+      remove:
+        'optional: true removes the things taken from where they lay, moving rather than copying',
+      replace: 'optional: true replaces a design of that name',
+      preview: 'optional: true only counts what would be taken',
+    },
+  },
+  '/api/designs/save': {
+    area: 'items',
+    summary:
+      "Make a design from its pieces, change one's pieces, or rename one (`renamedFrom`, refused onto a name another design has).",
+    params: {
+      name: 'its name',
+      renamedFrom: 'optional: the name it had, to rename it',
+      pieces:
+        'optional with `renamedFrom`: up to 2000 pieces, each `dx`, `dy` (within 128), `dz` (within 255), `itemId`, `hue`, optional `name` and `fixed`',
+    },
+  },
+  '/api/designs/delete': {
+    area: 'items',
+    summary: 'Delete a design. What was stamped from it stays.',
+    params: { name: 'the design' },
+  },
+  '/api/designs/stamp': {
+    area: 'items',
+    summary:
+      'Stamp a design down: every piece laid from the spot as it lay from its origin, or none. 409 when a piece would be off the map or outside the heights -128 to 127. The answer has the stamp `id`, the height used (`z`) and the new `serials`; the stamp is remembered (the last 100), to be taken back with /designs/unstamp.',
+    params: {
+      name: 'the design',
+      ...map,
+      x: 'the spot: tile X',
+      y: 'tile Y',
+      z: 'optional height; where someone could stand there, or the ground, if not said',
+    },
+  },
+  '/api/designs/unstamp': {
+    area: 'items',
+    summary:
+      'Take a stamp back: what it laid that still lies on the ground is removed (`removed`); what a player picked up since stays theirs (`gone`). Without `id`, your own last stamp.',
+    params: { id: 'optional: the stamp, by number, as /stamps lists them' },
+  },
   '/api/houses/demolish': {
     area: 'world',
     summary:
@@ -2358,7 +2625,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/definitions/save': {
     area: 'content',
     summary:
-      "Saves a definition made on the panel, new or changed, and makes it live at once: an effect is played by name, an encounter given to creatures. Checked first at its numbers' least, default and most; 422 with what is wrong and where. A name of the game's own is refused. Event definition.saved.",
+      "Saves a definition made on the panel, new or changed, and makes it live at once: an effect is played by name, an encounter given to creatures. Checked first at its numbers' least, default and most; 422 with what is wrong and where. A name of the game's own is refused. Event definition.saved. In the panel, for admins only.",
     params: {
       kind: 'its kind',
       name: '3 to 40 letters, numbers, spaces, hyphens or apostrophes',
@@ -2373,7 +2640,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/definitions/delete': {
     area: 'content',
     summary:
-      'Deletes a definition made on the panel, and takes it out of the game. Event definition.deleted. 404 for one there is not.',
+      'Deletes a definition made on the panel, and takes it out of the game. Event definition.deleted. 404 for one there is not. In the panel, for admins only.',
     params: { kind: 'its kind', name: 'its name' },
   },
   '/api/windows/show': {

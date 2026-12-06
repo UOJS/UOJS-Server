@@ -168,7 +168,8 @@ function morph(old, fresh) {
     if (old.nodeValue !== fresh.nodeValue) old.nodeValue = fresh.nodeValue;
     return old;
   }
-  // A button busy with what it does stays so until that is done, whatever a redraw meanwhile says.
+  // A button busy with what it does stays so until that is done, whatever a redraw meanwhile says,
+  // and keeps the words it says meanwhile ("Raising…").
   const busy = old.getAttribute('aria-busy') === 'true';
   for (const { name } of [...old.attributes]) {
     // A part someone opened stays open until the drawing says otherwise.
@@ -205,7 +206,7 @@ function morph(old, fresh) {
     // A choice the drawing makes by property, where nobody is at it.
     if (document.activeElement !== old && old.nodeName === 'SELECT' && fresh.value !== old.value)
       old.value = fresh.value;
-  } else morphChildren(old, [...fresh.childNodes]);
+  } else if (!(busy && old.nodeName === 'BUTTON')) morphChildren(old, [...fresh.childNodes]);
   standIn(fresh, old);
   return old;
 }
@@ -262,10 +263,26 @@ const otherwise =
     return fallback;
   };
 
+/** What pages read only now and then, by what it is and the shard it is of. */
+const slowReads = new Map();
+/**
+ * A read made only every `seconds` (what changes slowly, or is big), kept between: made again at
+ * once when `fresh` (something was just done, or asked anew).
+ */
+async function readSlowly(key, seconds, fresh, read) {
+  const at = `${state.shard ?? ''}|${key}`;
+  const kept = slowReads.get(at);
+  if (!fresh && kept && Date.now() - kept.when < seconds * 1000) return kept.value;
+  const value = await read();
+  if (slowReads.size > 100) slowReads.clear();
+  slowReads.set(at, { when: Date.now(), value });
+  return value;
+}
+
 /** On the login service's panel, which shard a request is for. */
 const shardHeaders = () => (state.shard ? { 'X-Shard': encodeURIComponent(state.shard) } : {});
 
-async function api(path, body, { headers = shardHeaders(), signal } = {}) {
+async function api(path, body, { headers = shardHeaders(), signal, again = true } = {}) {
   const response = await fetch(path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: {
@@ -276,8 +293,16 @@ async function api(path, body, { headers = shardHeaders(), signal } = {}) {
     credentials: 'same-origin',
     signal,
   });
-  if (response.status === 401 && path !== '/api/login' && path !== '/api/setup')
+  if (response.status === 401 && path !== '/api/login' && path !== '/api/setup') {
+    // The session ended while the panel is open: sign-in shows over the page, and what was being
+    // done is sent again once signed in, rather than dropped with what was typed. A poll (one with a
+    // signal) does not wait for it: it is asked again on its next turn anyway.
+    if (again && !$('panel').hidden && state.me) {
+      const signedIn = signInAgain(body !== undefined && !signal);
+      if (!signal && (await signedIn)) return api(path, body, { headers, signal, again: false });
+    }
     throw new SignedOut();
+  }
   const data = await response.json().catch(() => ({}));
   if (signal?.aborted) throw signal.reason;
   if (!response.ok) {
@@ -300,8 +325,13 @@ const state = {
   service: null,
   /** The shard chosen on the login service's panel, whose pages these are; null for the service's own alone. */
   shard: null,
-  /** 'admin' or 'gm', and for a game master the areas their role reaches (null means all). */
+  /**
+   * The key of the access level signed in with, the level itself ({ key, name, rank }), the
+   * permissions it holds (null means every one) and the areas it reaches (null means all).
+   */
   role: 'admin',
+  level: null,
+  permissions: null,
   areas: null,
   /** The UOJS staff tool, when the panel is open inside it: the way to the game's own pictures. */
   tool: window.uojsTool ?? null,
@@ -321,13 +351,16 @@ const state = {
   playerSearch: '',
   accountFilter: 'all',
   accountSearch: '',
+  /** Whether the search is one account by its whole name (opened from elsewhere), and how far down the list. */
+  accountExact: false,
+  accountOffset: 0,
   itemTab: 'pack',
   worldTool: 'spawner',
   worldList: 'spawners',
-  worldSearch: '',
-  // Which spawners World lists (those in the map's view, on its map or everywhere) and how many rows.
-  spawnerScope: 'view',
-  spawnerShown: 50,
+  // What was typed to find something in each of World's lists, by the list.
+  worldSearches: {},
+  // How many rows World's houses and ships show.
+  worldShown: 50,
   contentTab: 'creatures',
   // The script manager: which kind is listed, what was typed to find one, and which is open.
   scriptKind: 'all',
@@ -339,6 +372,10 @@ const state = {
   logLevel: 'all',
   logText: '',
   logData: null,
+  /** Whether the shard's and the login service's first setups are still to be finished: a line offers to carry on. */
+  setupWaiting: { shard: false, service: false },
+  /** The page asked for when a setup was shown first instead: Finish goes there. */
+  setupReturn: null,
   /** The spot last clicked on the map, offered to the World tools. */
   pick: null,
   mapImage: null,
@@ -394,17 +431,95 @@ function resetWorldSession() {
   deco.undo = null;
   game.undo = null;
   spawnerStates.asking = false;
+  // Another account's, or another shard's, buttons are asked for afresh.
+  Object.assign(mine, { loaded: false, loading: null, buttons: [], said: '', editing: false });
+  game.places = [];
 }
 
 function worldUndo(session, text, path, body) {
   return { text, run: () => session === worldSession() && act(path, body) };
 }
 
-async function showSignIn() {
+/** The sign-in shown over the page when a session ends, while it is up: resolves true once signed in again. */
+let signingInAgain = null;
+/** Ends that sign-in, saying whether it was signed in again. */
+let endSigningInAgain = null;
+
+/**
+ * The session ended while the panel is open (it ran out unused, the server forgot it, a password
+ * was changed elsewhere): sign-in is shown over the page, which is left as it was, dialogs and what
+ * was typed with it. Resolves true when the same account is signed in again, so whatever waited can
+ * be sent again; false when they chose to sign in as someone else instead, and the panel starts over.
+ * `waiting` says an action is held for it.
+ */
+function signInAgain(waiting = false) {
+  const dialog = $('again');
+  if (waiting) $('again-waiting').hidden = false;
+  if (signingInAgain) return signingInAgain;
+  // Timers keep polling meanwhile: each is refused and comes back here, to the one sign-in.
+  signingInAgain = new Promise((resolve) => {
+    $('again-account').value = state.me;
+    $('again-password').value = '';
+    $('again-error').hidden = true;
+    $('again-waiting').hidden = !waiting;
+    const done = (signedIn) => {
+      $('again-form').removeEventListener('submit', submit);
+      $('again-other').removeEventListener('click', other);
+      dialog.removeEventListener('cancel', stay);
+      if (dialog.open) dialog.close();
+      signingInAgain = null;
+      endSigningInAgain = null;
+      resolve(signedIn);
+    };
+    endSigningInAgain = done;
+    const submit = async (event) => {
+      event.preventDefault();
+      const ok = $('again-ok');
+      await whileBusy(ok, async () => {
+        try {
+          await api('/api/login', { account: state.me, password: $('again-password').value });
+          $('again-password').value = '';
+          // The same account, so nothing need start afresh: what waited is sent, the page refreshes.
+          done(true);
+          void refresh(false);
+        } catch (problem) {
+          $('again-error').textContent = problem.message;
+          $('again-error').hidden = false;
+        }
+      });
+    };
+    const other = () => {
+      done(false);
+      void showSignIn(true);
+    };
+    // Escape does not close it: the page behind cannot be used until signed in.
+    const stay = (event) => event.preventDefault();
+    $('again-form').addEventListener('submit', submit);
+    $('again-other').addEventListener('click', other);
+    dialog.addEventListener('cancel', stay);
+    // Over everything, an open question with its typed answer included.
+    dialog.showModal();
+    $('again-password').focus();
+  });
+  return signingInAgain;
+}
+
+/**
+ * Shows sign-in. While the panel is open, that is the sign-in over the page (signInAgain); `afresh`
+ * leaves the panel for the page of its own, as signing out or signing in as someone else does.
+ */
+async function showSignIn(afresh = false) {
+  if (!afresh && !$('panel').hidden && state.me) {
+    void signInAgain();
+    return;
+  }
+  // A sign-in over the page gives way to this one; what waited on it is not sent.
+  endSigningInAgain?.(false);
   const generation = ++panelGeneration;
   resetWorldSession();
   clearInterval(state.timer);
   clearInterval(state.shardTimer);
+  clearInterval(state.mapTimer);
   activeRefresh?.controller.abort();
   if ($('ask').open) $('ask').close('cancel');
   $('signout-error').hidden = true;
@@ -483,7 +598,7 @@ $('signout').addEventListener('click', async () => {
     if (result.ok !== true) throw new Error('Sign-out was not confirmed.');
     warning.hidden = true;
     announceLoginChange();
-    if (generation === panelGeneration) void showSignIn();
+    if (generation === panelGeneration) void showSignIn(true);
   } catch {
     if (generation === panelGeneration) warning.hidden = false;
   } finally {
@@ -506,12 +621,25 @@ document.addEventListener('keydown', (event) => {
 
 // ---- asking, notices and actions ---------------------------------------------
 
+/** How many questions have been asked: the newest is the one on screen. */
+let askTurn = 0;
+
 /**
  * Asks a question in a dialog: a confirmation, or a short form. Resolves with
  * the fields' values, or null when it was cancelled.
  */
-function ask({ title, text = '', fields = [], ok = 'OK', danger = false, error = '' }) {
+function ask({
+  title,
+  text = '',
+  fields = [],
+  ok = 'OK',
+  danger = false,
+  error = '',
+  content = null,
+}) {
   const dialog = $('ask');
+  // Each question is a turn: one closing late must not clear the fields of the next.
+  const turn = ++askTurn;
   $('ask-title').textContent = title;
   $('ask-text').textContent = text;
   $('ask-text').hidden = !text;
@@ -553,7 +681,15 @@ function ask({ title, text = '', fields = [], ok = 'OK', danger = false, error =
             ...(f.value === undefined ? {} : { value: String(f.value) }),
           }),
   );
+  // `onchange(fields)`, if given, is told when a field is changed, with every field by name: to fill
+  // another from it (a spawn chosen, its points shown).
+  const byName = Object.fromEntries(inputs.map((input) => [input.name, input]));
+  fields.forEach(
+    (f, i) => f.onchange && inputs[i].addEventListener('change', () => f.onchange(byName)),
+  );
+  // `content`, if given, is more to read above the fields: a list, with links in it (an account's history).
   $('ask-fields').replaceChildren(
+    ...(content ? [content] : []),
     ...fields.map((f, i) => el('label', { class: 'field' }, el('span', null, f.label), inputs[i])),
   );
 
@@ -568,7 +704,7 @@ function ask({ title, text = '', fields = [], ok = 'OK', danger = false, error =
       form.removeEventListener('submit', submit);
       $('ask-cancel').removeEventListener('click', cancel);
       const values = Object.fromEntries(inputs.map((input) => [input.name, input.value]));
-      $('ask-fields').replaceChildren();
+      if (turn === askTurn) $('ask-fields').replaceChildren();
       resolve(dialog.returnValue === 'ok' ? values : null);
     };
     form.addEventListener('submit', submit);
@@ -581,15 +717,34 @@ function ask({ title, text = '', fields = [], ok = 'OK', danger = false, error =
 }
 
 let noticeTimer;
-/** Says something at the top of the page. It goes after ten seconds unless it is `sticky`, which stays until replaced. */
+/**
+ * Says what an action answered, at the top of the page, where a screen reader reads it out too. A
+ * success goes after ten seconds unless it is `sticky` (something under way, which stays until
+ * replaced); a failure stays until it is closed or replaced, so it is not missed.
+ */
 function notice(text, failed = false, sticky = false) {
   const box = $('notice');
-  box.textContent = text;
+  const said = $('notice-text');
+  // A failure is said at once, over whatever the reader was reading; anything else in its turn.
+  said.setAttribute('aria-live', failed ? 'assertive' : 'polite');
+  said.textContent = text;
   box.classList.toggle('failed', failed);
   box.hidden = false;
   clearTimeout(noticeTimer);
-  if (!sticky) noticeTimer = setTimeout(() => (box.hidden = true), 10000);
+  if (!sticky && !failed) noticeTimer = setTimeout(() => (box.hidden = true), 10000);
 }
+
+/** Something that came in while the panel is open (a help page waiting): in a place of its own, so it never hides what an action answered, until closed. */
+function alertNote(text) {
+  $('alert-note-text').textContent = text;
+  $('alert-note').hidden = false;
+}
+
+$('notice-close').addEventListener('click', () => {
+  clearTimeout(noticeTimer);
+  $('notice').hidden = true;
+});
+$('alert-note-close').addEventListener('click', () => ($('alert-note').hidden = true));
 
 /**
  * Runs an action on the server, says what happened, and refreshes. With
@@ -818,13 +973,23 @@ async function act(path, body, confirm) {
 /** After something was refused: puts controls back as the server has them, but leaves a settings form being edited alone. */
 const redrawUnlessEditing = () => (state.section === 'settings' ? undefined : refresh(true));
 
-$('save').addEventListener('click', () => act('/api/save', {}));
-$('backup').addEventListener('click', () => act('/api/backup', {}));
+// Busy while they run: a double click is one save and one backup, and Enter pressed twice one message.
+$('save').addEventListener(
+  'click',
+  () => void whileBusy($('save'), () => act('/api/save', {}), 'Saving…'),
+);
+$('backup').addEventListener(
+  'click',
+  () => void whileBusy($('backup'), () => act('/api/backup', {}), 'Backing up…'),
+);
 $('broadcast-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const text = $('broadcast').value.trim();
   if (!text) return;
-  act('/api/broadcast', { text }).then((sent) => sent && ($('broadcast').value = ''));
+  const send = $('broadcast-form').querySelector('button[type="submit"]');
+  void whileBusy(send, async () => {
+    if (await act('/api/broadcast', { text })) $('broadcast').value = '';
+  });
 });
 
 /** The Overview's card of the shards on the login service, for a shard that shares its accounts through one. */
@@ -876,12 +1041,26 @@ function drawShards(service) {
 
 function table(headings, rows, emptyText) {
   if (rows.length === 0) return el('p', { class: 'empty' }, emptyText);
+  // On a phone each row is drawn as a block of its own (app.css, .stacks): each cell says its
+  // column's heading above it, and the last (its buttons, often) comes at the foot, in reach.
+  const labels = headings.map((h) =>
+    String((typeof h === 'object' && h !== null ? h.textContent : h) ?? '').trim(),
+  );
+  for (const row of rows) {
+    if (row?.nodeName !== 'TR' || !row.children) continue;
+    let column = 0;
+    for (const cell of row.children) {
+      if (cell.nodeName === 'TD' && labels[column] && !cell.hasAttribute('data-label'))
+        cell.setAttribute('data-label', labels[column]);
+      column += cell.colSpan || 1;
+    }
+  }
   return el(
     'div',
     { class: 'scroll' },
     el(
       'table',
-      null,
+      { class: 'stacks' },
       el('thead', null, el('tr', null, ...headings.map((h) => el('th', { scope: 'col' }, h)))),
       el('tbody', null, ...rows),
     ),
@@ -916,6 +1095,50 @@ const button = (label, onclick, kind = 'quiet') =>
     },
     label,
   );
+
+/**
+ * Runs `going` (a function, which may return a promise) with `control` (a button, or a form's submit
+ * button) shown busy until it is done: disabled, marked aria-busy, and saying `busyLabel` ("Raising…")
+ * meanwhile if one is given. A control already busy is not run again: a second click or a second Enter
+ * does nothing, so a slow action is not sent twice. Returns what `going` returned, or undefined when it
+ * did not run. For a plain button, `button()` does this itself.
+ */
+async function whileBusy(control, going, busyLabel) {
+  if (control?.getAttribute('aria-busy') === 'true') return undefined;
+  const label = control?.textContent;
+  if (control) {
+    control.setAttribute('aria-busy', 'true');
+    control.disabled = true;
+    if (busyLabel) control.textContent = busyLabel;
+  }
+  try {
+    return await going();
+  } finally {
+    if (control) {
+      control.removeAttribute('aria-busy');
+      control.disabled = false;
+      if (busyLabel) control.textContent = label;
+    }
+  }
+}
+/**
+ * What a number field holds: null when it is empty (left unset), otherwise the number typed. An emptied
+ * field is never read as 0, which would turn backups off or take a limit away unasked. Check the fields
+ * with numbersFit before sending.
+ */
+function numberOf(input) {
+  const text = String(input.value ?? '').trim();
+  return text === '' ? null : Number(text);
+}
+
+/**
+ * Checks number fields (and any others) before anything is sent: each must fit its own required, min,
+ * max and step. The first that does not is pointed at, with the browser's words for why. True when all fit.
+ */
+function numbersFit(...inputs) {
+  return inputs.every((input) => input.reportValidity());
+}
+
 /** A small label. `kind` is true or 'bad' for trouble, or 'good', 'info' or 'warn'. */
 const tag = (text, kind = '') =>
   el('span', { class: `tag ${kind === true ? 'bad' : kind || ''}`.trim() }, text);
@@ -991,11 +1214,6 @@ const permaFlaggedWords = (victims) =>
   `Stole, or tried to steal, from ${victims.map((v) => v.name ?? `#${v.serial}`).join(', ')}: each may attack them freely, without blame, until they die.`;
 
 /**
- * A small form: a heading, a line of help, some fields and one button.
- * `submit` is given the values, numbers already as numbers, and returns
- * whether it worked; the form is cleared of what it should forget when it did.
- */
-/**
  * Lets a graphic be found by what the item is called. Typing a name into the
  * field offers the items the server knows by that name; choosing one puts its
  * number in. A number typed directly is left alone.
@@ -1031,7 +1249,32 @@ function nameLookup(input) {
   return list;
 }
 
-function tool(title, help, fields, submitLabel, submit) {
+/** A serial typed into a form: decimal, or hex with 0x as Properties shows it. */
+const SERIAL_PATTERN = '\\s*(0[xX][0-9a-fA-F]+|[0-9]+)\\s*';
+
+/** What a tool's button says while it runs, by what it was chosen to do (its "what" or "action" field). */
+const TOOL_DOING = { raise: 'Raising…', place: 'Placing…', remove: 'Taking away…' };
+
+/** Which map a form's spot is on: the one the live map shows. */
+const toolMapWords = () => `On ${facetName(state.mapId)}, the map shown.`;
+/** Says again which map the spot forms are on, after the map shown changed. */
+function sayToolMaps() {
+  const words = toolMapWords();
+  for (const line of document.querySelectorAll('p.tool-map'))
+    if (line.textContent !== words) line.textContent = words;
+}
+
+/**
+ * A small form: a heading, a line of help, some fields and one button. `submit` is given the values,
+ * numbers already as numbers, and returns whether it worked; the form is cleared of what it should
+ * forget when it did. While it runs the button is busy (saying `busyLabel`, or what it gives for the
+ * values, if there is one), so a second press does not send it twice.
+ *
+ * A field may be `serial: true`: typed as a number or as 0x and hex, read as a number (0 when an
+ * optional one is left empty). A form with a spot (`spot: true` on its X) says which map that is, and
+ * a line under the help, `p.status`, says how the thing it works on stands, if the page fills it in.
+ */
+function tool(title, help, fields, submitLabel, submit, busyLabel) {
   const inputs = fields.map((f) => {
     if (f.options)
       return el(
@@ -1039,6 +1282,19 @@ function tool(title, help, fields, submitLabel, submit) {
         { name: f.name },
         ...f.options.map(([value, label]) => el('option', { value }, label)),
       );
+    if (f.serial)
+      return el('input', {
+        name: f.name,
+        type: 'text',
+        inputmode: 'text',
+        value: f.value ?? '',
+        pattern: SERIAL_PATTERN,
+        title: 'A serial: a number, or 0x and hex as Properties shows it',
+        placeholder: f.placeholder ?? '0x… or a number',
+        autocomplete: 'off',
+        spellcheck: 'false',
+        required: f.optional !== true,
+      });
     return el('input', {
       name: f.name,
       type: f.type ?? 'text',
@@ -1053,25 +1309,41 @@ function tool(title, help, fields, submitLabel, submit) {
       list: f.list,
     });
   });
+  const submitButton = el('button', { type: 'submit' }, submitLabel);
+  const spot = fields.some((f) => f.spot);
   const form = el(
     'form',
     {
       class: 'tool',
-      onsubmit: async (event) => {
+      onsubmit: (event) => {
         event.preventDefault();
         const values = Object.fromEntries(
-          fields.map((f, i) => [
-            f.name,
-            f.type === 'number' ? Number(inputs[i].value) : inputs[i].value.trim(),
-          ]),
+          fields.map((f, i) => {
+            const typed = inputs[i].value.trim();
+            if (f.serial) return [f.name, typed === '' ? 0 : typedSerial(typed)];
+            return [f.name, f.type === 'number' ? Number(typed) : typed];
+          }),
         );
         // A spot is on the map the live map shows, where it was picked.
-        if (fields.some((f) => f.spot)) values.map = state.mapId;
-        if (await submit(values)) fields.forEach((f, i) => f.forget && (inputs[i].value = ''));
+        if (spot) values.map = state.mapId;
+        // What the button says meanwhile: as given, else from what the form was chosen to do.
+        const saying =
+          typeof busyLabel === 'function'
+            ? busyLabel(values)
+            : (busyLabel ?? TOOL_DOING[values.what] ?? TOOL_DOING[values.action]);
+        return whileBusy(
+          submitButton,
+          async () => {
+            if (await submit(values)) fields.forEach((f, i) => f.forget && (inputs[i].value = ''));
+          },
+          saying,
+        );
       },
     },
     el('h3', null, title),
     help && el('p', { class: 'muted' }, help),
+    spot && el('p', { class: 'tool-map' }, toolMapWords()),
+    el('p', { class: 'status' }),
     el(
       'div',
       { class: 'fields' },
@@ -1084,7 +1356,7 @@ function tool(title, help, fields, submitLabel, submit) {
           f.lookup && nameLookup(inputs[i]),
         ),
       ),
-      el('button', { type: 'submit' }, submitLabel),
+      submitButton,
     ),
   );
   form.inputs = Object.fromEntries(fields.map((f, i) => [f.name, inputs[i]]));
@@ -1109,15 +1381,16 @@ function scriptField(param) {
       ...base,
       options: [...(param.optional ? [['', '(none)']] : []), ['true', 'Yes'], ['false', 'No']],
     };
-  if ((param.type === 'number' || param.type === 'serial') && !param.optional)
+  // A serial as Properties shows it (0x and hex) or as a number.
+  if (param.type === 'serial') return { ...base, serial: true };
+  if (param.type === 'number' && !param.optional)
     return {
       ...base,
       type: 'number',
-      min: param.type === 'serial' ? 1 : param.min,
+      min: param.min,
       max: param.max,
       step: param.step ?? 1,
       value: param.min !== undefined && param.min > 0 ? param.min : '',
-      lookup: param.type === 'serial',
     };
   return { ...base, maxlength: param.maxLength ?? 200 };
 }
@@ -1128,6 +1401,8 @@ function scriptValues(params, values) {
   for (const param of params) {
     const value = values[param.name];
     if (value === undefined || value === '') continue;
+    // A serial field left empty reads as 0: no serial given.
+    if (param.type === 'serial' && value === 0) continue;
     if (param.type === 'boolean') out[param.name] = value === 'true';
     else if (param.type === 'number' || param.type === 'serial') out[param.name] = Number(value);
     else out[param.name] = value;
@@ -1241,7 +1516,7 @@ const scriptReadsSeen = new Map();
 function scriptCharacterRow(c, offered) {
   const reads = offered.reads.filter((read) => read.character);
   const actions = offered.actions.filter(
-    (action) => action.character && (action.access !== 'admin' || state.role === 'admin'),
+    (action) => action.character && canAct(offered.system, action),
   );
   if (reads.length === 0 && actions.length === 0) return null;
   const seenKey = `${offered.system}\u0000${c.serial}`;
@@ -1327,11 +1602,12 @@ const WORLD_LEDES = {
 };
 
 /** What is done at a spot picked on the map. */
-const SPOT_TOOLS = ['spawner', 'spawn', 'item', 'clear'];
+const SPOT_TOOLS = ['spawner', 'spawn', 'item', 'design', 'clear'];
 const SPOT_TOOL_WORDS = {
   spawner: 'Add a spawner',
   spawn: 'Spawn now',
   item: 'Place an item',
+  design: 'Stamp a design',
   clear: 'Clear an area',
 };
 
@@ -2016,7 +2292,7 @@ function systemPage(system) {
               { class: 'row' },
               ...section.actions.flatMap((name) => {
                 const action = actionOf(name);
-                if (!action || (action.access === 'admin' && state.role !== 'admin')) return [];
+                if (!action || !canAct(system.offered.system, action)) return [];
                 return [
                   button(
                     action.label,
@@ -2063,8 +2339,8 @@ function scriptControls(offered) {
     el('h3', null, 'Its own controls'),
     ...reads.map((read) => scriptReadView(offered.system, read)),
     ...actions.map((action) =>
-      action.access === 'admin' && state.role !== 'admin'
-        ? el('p', { class: 'muted' }, `${action.label}: for admins.`)
+      !canAct(offered.system, action)
+        ? el('p', { class: 'muted' }, `${action.label}: not for your access level.`)
         : scriptActionForm(offered.system, action),
     ),
     elsewhere.length > 0 &&
@@ -2256,6 +2532,7 @@ function label(text, x, y, u, size = 12) {
 function drawMap() {
   listFollowsView();
   spawnersFollowView();
+  liveFollowsView();
   fitCanvas();
   const { cx, cy } = state.view;
   const scale = mapScale();
@@ -2314,13 +2591,33 @@ function drawMap() {
   const onScreen = (x, y, margin = 20 * u) =>
     x > -margin && y > -margin && x < canvas.width + margin && y < canvas.height + margin;
 
-  // Creatures first and smallest, so the things that matter sit on top.
-  paint.fillStyle = '#e2685a';
-  const creatures = state.world.creatures;
+  // Close in, the items lying there: smallest of all, the scenery dimmer than what may be picked up.
+  if (itemsShown()) {
+    const mark = Math.max(2 * u, Math.min(tile * 0.45, 6 * u));
+    for (const item of mapLive.items) {
+      const [x, y] = toCanvas(item.x + 0.5, item.y + 0.5);
+      if (!onScreen(x, y)) continue;
+      paint.fillStyle = item.fixed ? '#8a8172' : '#7fd1ff';
+      paint.fillRect(x - mark / 2, y - mark / 2, mark, mark);
+    }
+  }
+
+  // Creatures next, so the things that matter sit on top: close in, each one known (a pet in violet); from afar, dots.
   const dot = Math.max(3 * u, Math.min(tile, 8 * u));
-  for (let i = 0; i + 1 < creatures.length; i += 2) {
-    const [x, y] = toCanvas(creatures[i] + 0.5, creatures[i + 1] + 0.5);
-    if (onScreen(x, y)) paint.fillRect(x - dot / 2, y - dot / 2, dot, dot);
+  if (creaturesKnown()) {
+    for (const creature of mapLive.creatures) {
+      const [x, y] = toCanvas(creature.x + 0.5, creature.y + 0.5);
+      if (!onScreen(x, y)) continue;
+      paint.fillStyle = creature.tame ? '#b58be0' : '#e2685a';
+      paint.fillRect(x - dot / 2, y - dot / 2, dot, dot);
+    }
+  } else {
+    paint.fillStyle = '#e2685a';
+    const creatures = state.world.creatures;
+    for (let i = 0; i + 1 < creatures.length; i += 2) {
+      const [x, y] = toCanvas(creatures[i] + 0.5, creatures[i + 1] + 0.5);
+      if (onScreen(x, y)) paint.fillRect(x - dot / 2, y - dot / 2, dot, dot);
+    }
   }
 
   paint.lineWidth = 2 * u;
@@ -2421,7 +2718,9 @@ function drawMap() {
     }
   }
 
-  for (const player of state.players.filter(onShownMap)) {
+  const you = liveHere() && mapLive.you?.map === state.mapId ? mapLive.you : null;
+  for (const player of mapPlayers()) {
+    if (player.serial === you?.serial) continue;
     const [x, y] = toCanvas(player.x + 0.5, player.y + 0.5);
     if (!onScreen(x, y)) continue;
     paint.beginPath();
@@ -2433,6 +2732,27 @@ function drawMap() {
     paint.fillStyle = player.dead ? '#c3c9d2' : '#f5a524';
     paint.fill();
     if (state.view.zoom >= 3) label(player.name, x, y - 15 * u, u);
+  }
+
+  // Your own character: a ring around a dot, on top of every other mark, so it is found at a glance.
+  if (you) {
+    const [x, y] = toCanvas(you.x + 0.5, you.y + 0.5);
+    if (onScreen(x, y)) {
+      paint.beginPath();
+      paint.arc(x, y, 9 * u, 0, Math.PI * 2);
+      paint.fillStyle = '#18202b';
+      paint.fill();
+      paint.beginPath();
+      paint.arc(x, y, 7 * u, 0, Math.PI * 2);
+      paint.lineWidth = 2.5 * u;
+      paint.strokeStyle = '#ffffff';
+      paint.stroke();
+      paint.beginPath();
+      paint.arc(x, y, 4 * u, 0, Math.PI * 2);
+      paint.fillStyle = '#2ec4b6';
+      paint.fill();
+      if (state.view.zoom >= 3) label('You', x, y - 17 * u, u);
+    }
   }
 
   // What the World tool being filled in would reach: a dashed square, before anything is done.
@@ -2491,7 +2811,6 @@ function listFollowsView() {
   clearTimeout(viewSettling);
   viewSettling = setTimeout(() => {
     if (state.section !== 'world' || state.worldList !== 'spawners') return;
-    if (state.spawnerScope !== 'view') return;
     const area = shownArea().join(',');
     if (area === listedArea) return;
     listedArea = area;
@@ -2499,18 +2818,31 @@ function listFollowsView() {
   }, 250);
 }
 
-/** The spawners World lists: how many are in view, on the map and everywhere, how many of the chosen ones match, and the rows shown. */
+/** At most this many spawners in view are listed under the map; the Spawners page has them all. */
+const SPAWNERS_IN_VIEW_MOST = 50;
+
+/** The spawners World lists under the map: those in the map's view that match, at most SPAWNERS_IN_VIEW_MOST of them. */
 function spawnersListed(spawners, has) {
   const area = shownArea();
-  const onMap = spawners.filter(onShownMap);
-  const inView = onMap.filter((one) => inShownArea(one, area));
-  const scoped = { view: inView, map: onMap, all: spawners }[state.spawnerScope] ?? inView;
-  const found = scoped.filter((one) => has(one.id, one.kind));
+  const inView = spawners.filter((one) => onShownMap(one) && inShownArea(one, area));
+  const found = inView.filter((one) => has(one.id, one.kind));
   return {
-    counts: [inView.length, onMap.length, spawners.length],
+    inView: inView.length,
     found: found.length,
-    rows: found.slice(0, state.spawnerShown),
+    rows: found.slice(0, SPAWNERS_IN_VIEW_MOST),
   };
+}
+
+/** Opens the Spawners page on those in the map's view, found by what was typed under the map. */
+function allSpawnersInView() {
+  spawnersPage.tab = 'list';
+  spawnersPage.offset = 0;
+  spawnersPage.filter = {
+    ...spawnersPage.filter,
+    where: 'view',
+    text: state.worldSearches.spawners ?? '',
+  };
+  return go('spawners');
 }
 
 /** Changes a creature spawner where it is, keeping its number: in the spawner editor, with every part of it (see openSpawnerEditor). */
@@ -2519,24 +2851,10 @@ const editSpawner = (spawner) => openSpawnerEditor(spawner);
 /** Every spawner: the creatures' own, and what the world's spawns keep that is not a creature (the dungeons' treasure chests, the fields' crops), seen alike. */
 const allSpawners = () => [...state.world.spawners, ...(state.world.itemSpawners ?? [])];
 
-/** What is at, or very near, a tile: the nearest player, house or spawner. */
+/** What is at, or very near, a tile, in words: the nearest of what thingAt finds, else the town it is in. */
 function nearby(x, y) {
-  // Twelve screen pixels, in tiles.
-  const u = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
-  const reach = Math.max(1, (12 * u * MAP_SCALE) / mapScale());
-  const close = (thing) => Math.abs(thing.x - x) <= reach && Math.abs(thing.y - y) <= reach;
-  const player = state.players.filter(onShownMap).find(close);
-  if (player) return `${player.name} (${player.account})`;
-  const house = state.world.houses.filter(onShownMap).find(close);
-  if (house) return `${house.name}, owned by ${house.owner}`;
-  const ship = (state.world.ships ?? []).filter(onShownMap).find(close);
-  if (ship)
-    return `${ship.name ? `The ${ship.name}` : `A ${ship.kind}`}, owned by ${ship.ownerName ?? 'nobody'}${ship.damage ? `, ${ship.damage.toLowerCase()}` : ''}`;
-  const spawner = allSpawners().filter(onShownMap).find(close);
-  if (spawner) {
-    const standing = spawnerStates.byId.get(spawner.id);
-    return `Spawner ${spawner.id}: ${spawner.spec?.name ?? `${spawner.count} ${spawner.kind}`}${standing ? `, ${spawnerStateOf(standing)[1].toLowerCase()}` : ''}`;
-  }
+  const what = thingAt(x, y);
+  if (what) return what.label;
   const town = (state.world.towns ?? []).find((t) =>
     t.rects.some(([rx, ry, rw, rh]) => x >= rx && y >= ry && x < rx + rw && y < ry + rh),
   );
@@ -2572,11 +2890,18 @@ function zoomAt(factor, px, py) {
 /** Zooms about the middle of what is shown, for the buttons and the keyboard. */
 const zoomBy = (factor) => zoomAt(factor, canvas.width / 2, canvas.height / 2);
 
-/** Opens World, where the map is largest, with it centred on a tile (of a map, if said) and zoomed in. */
-async function showOnMap(x, y, map) {
-  await go('world');
+/** Opens World, where the map is largest, with it centred on a tile (of a map, if said) and zoomed in; with `mark`, the tile is picked too. */
+async function showOnMap(x, y, map, mark = false) {
+  // World's map part, whichever of its parts was open last.
+  await openWorldPage('map');
   if (map !== undefined && map !== state.mapId && state.status?.maps?.some((one) => one.id === map))
     await pickFacet(map);
+  // Looking somewhere else, the map stops following your character.
+  setMapFollow(false);
+  if (mark) {
+    state.pick = { x, y };
+    showPick();
+  }
   fitCanvas();
   state.view = {
     zoom: Math.max(state.view.zoom, 16),
@@ -2617,8 +2942,11 @@ function fillFacets() {
 async function pickFacet(id) {
   if (id === state.mapId) return;
   state.mapId = id;
+  sayToolMaps();
   state.pick = null;
   $('picked').hidden = true;
+  $('map-pick').hidden = true;
+  mapLive.picked = null;
   mapChunks.clear();
   await loadMap();
   await refresh(true);
@@ -2638,6 +2966,7 @@ function readOut(event) {
 $('zoom-in').addEventListener('click', () => zoomBy(2));
 $('zoom-out').addEventListener('click', () => zoomBy(0.5));
 $('zoom-reset').addEventListener('click', () => {
+  setMapFollow(false);
   const { w, h } = mapSize();
   state.view = { zoom: 1, cx: w / 2, cy: h / 2 };
   drawMap();
@@ -2649,13 +2978,19 @@ canvas.addEventListener(
     // A mouse wheel turns in notches of about a hundred; a trackpad in a stream of small numbers. Either way the
     // zoom follows how far it was turned, about a fifth closer for a notch.
     const turned = event.deltaY * (event.deltaMode === 1 ? 33 : event.deltaMode === 2 ? 300 : 1);
-    zoomAt(Math.exp(-Math.max(-300, Math.min(300, turned)) * 0.002), ...toPixel(event));
+    // Following your character, the map zooms about them, in the middle.
+    zoomAt(
+      Math.exp(-Math.max(-300, Math.min(300, turned)) * 0.002),
+      ...(mapLive.follow ? [canvas.width / 2, canvas.height / 2] : toPixel(event)),
+    );
     readOut(event);
   },
   { passive: false },
 );
 canvas.addEventListener('dblclick', (event) => {
   event.preventDefault();
+  // Its two clicks picked the spot; the coordinates typed into the forms are put back.
+  undoDoubleClickFill();
   zoomAt(2, ...toPixel(event));
 });
 canvas.addEventListener('keydown', (event) => {
@@ -2671,6 +3006,7 @@ canvas.addEventListener('keydown', (event) => {
   else if (event.key === '-') zoomBy(0.5);
   else if (event.key === '0' || event.key === 'Home') $('zoom-reset').click();
   else if (moves[event.key]) {
+    setMapFollow(false);
     state.view.cx += moves[event.key][0];
     state.view.cy += moves[event.key][1];
     clampView();
@@ -2679,10 +3015,20 @@ canvas.addEventListener('keydown', (event) => {
   event.preventDefault();
 });
 
-// One finger or the mouse drags; two fingers pinch.
+// One finger or the mouse drags; two fingers pinch; a finger held still opens the menu.
 const touching = new Map();
 let drag = null;
 let pinch = null;
+/**
+ * How far a press may move and still be a click, and how near a click must be to something to pick
+ * it, in screen pixels: a finger is less exact than a mouse, so it gets more of both.
+ */
+const MOUSE_SLOP_PX = 4;
+const TOUCH_SLOP_PX = 10;
+const MOUSE_REACH_PX = 12;
+const TOUCH_REACH_PX = 24;
+/** How long a finger is held still to open the menu, as a right-click does with a mouse. */
+const LONG_PRESS_MS = 550;
 const apart = () => {
   const [a, b] = [...touching.values()];
   return {
@@ -2690,19 +3036,45 @@ const apart = () => {
     middle: { clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 },
   };
 };
+/** A finger held still: picks the spot under it and opens the menu there. It is then no click and no drag. */
+function heldDown(event) {
+  if (!drag || drag.moved || touching.size !== 1) return;
+  clearTimeout(drag.holding);
+  drag.moved = true;
+  drag.held = true;
+  const [x, y] = toTile(event);
+  const map = shownMap();
+  if (map && (x < 0 || y < 0 || x >= map.width || y >= map.height)) return;
+  pickOnMap(x, y, TOUCH_REACH_PX);
+  openMapMenu(event.clientX, event.clientY);
+}
 canvas.addEventListener('pointerdown', (event) => {
   touching.set(event.pointerId, event);
   canvas.setPointerCapture(event.pointerId);
   if (touching.size === 2) {
     pinch = apart().distance;
-    // Two fingers are never a click.
-    if (drag) drag.moved = true;
+    // Two fingers are never a click, nor held.
+    if (drag) {
+      drag.moved = true;
+      clearTimeout(drag.holding);
+    }
     return;
   }
-  drag = { x: event.clientX, y: event.clientY, cx: state.view.cx, cy: state.view.cy, moved: false };
+  const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
+  drag = {
+    x: event.clientX,
+    y: event.clientY,
+    cx: state.view.cx,
+    cy: state.view.cy,
+    moved: false,
+    touch,
+    held: false,
+    holding: touch ? setTimeout(() => heldDown(event), LONG_PRESS_MS) : 0,
+  };
 });
 const lifted = (event) => {
   const wasPinch = touching.size >= 2;
+  if (drag) clearTimeout(drag.holding);
   touching.delete(event.pointerId);
   if (wasPinch) {
     pinch = null;
@@ -2713,14 +3085,12 @@ const lifted = (event) => {
       : null;
     return;
   }
-  // A press that did not turn into a drag picks the spot under it.
-  if (drag && !drag.moved && event.type === 'pointerup') {
+  // A press that did not turn into a drag picks the spot under it, and what is there (the right button opens its menu instead).
+  if (drag && !drag.moved && event.type === 'pointerup' && event.button === 0) {
     const [x, y] = toTile(event);
     const map = shownMap();
-    if (map && x >= 0 && y >= 0 && x < map.width && y < map.height) {
-      state.pick = { x, y };
-      showPick();
-    }
+    if (map && x >= 0 && y >= 0 && x < map.width && y < map.height)
+      pickOnMap(x, y, drag.touch ? TOUCH_REACH_PX : MOUSE_REACH_PX);
   }
   drag = null;
   canvas.style.cursor = '';
@@ -2736,7 +3106,15 @@ canvas.addEventListener('pointermove', (event) => {
     return;
   }
   if (drag) {
-    if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 4) drag.moved = true;
+    // A finger held down for the menu moves nothing.
+    if (drag.held) return;
+    const slop = drag.touch ? TOUCH_SLOP_PX : MOUSE_SLOP_PX;
+    if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > slop) {
+      // Moved by hand, the map stops following your character.
+      if (!drag.moved && mapLive.follow) setMapFollow(false);
+      drag.moved = true;
+      clearTimeout(drag.holding);
+    }
     if (!drag.moved) return;
     canvas.style.cursor = 'grabbing';
     const box = canvas.getBoundingClientRect();
@@ -2756,6 +3134,462 @@ new ResizeObserver(() => {
   clampView();
   drawMap();
 }).observe(canvas);
+
+// ---- the map close up: who and what is where, and going there ------------------------
+//
+// From afar the map shows creatures as bare dots, from the whole-map read. Closer in it asks, every
+// two seconds while it is on the page, for the patch it shows (GET /api/world/area): the creatures
+// there by serial, name and kind, every player on the map, and your own character; closer still, the
+// items lying there (GET /api/world/items). Whatever is under the pointer is named, and a click or
+// the right-click menu opens it in Properties, takes you there, or brings someone to it.
+
+/** What the map knows of the patch it shows, besides the page's own reads. */
+const mapLive = {
+  /** The world session and map these are of: anything else is not drawn. */
+  session: '',
+  map: -1,
+  /** The patch the creatures are of, [left, top, right, bottom], or null when the map was too far out. */
+  area: null,
+  creatures: [],
+  /** Every player on the map, fresher than the page's own list; null until asked. */
+  players: null,
+  /** Your own character in the game, or null when none of this account's is. */
+  you: null,
+  /** The patch the items are of, or null when the map was too far out for them. */
+  itemsArea: null,
+  items: [],
+  itemsTotal: 0,
+  /** Whether the map keeps your character in the middle. */
+  follow: false,
+  /** What was under the last click or right-click: { kind, serial, name, label, ... }, or null. */
+  picked: null,
+  /** The player last clicked on the map: who "Bring here" brings to the next spot picked. */
+  chosen: null,
+  asking: false,
+  at: 0,
+};
+/** The widest patch asked for, in tiles a side, for the creatures (as /api/world/area takes) and the items. */
+const AREA_MOST = 1024;
+const ITEMS_AREA_MOST = 256;
+/** Items are asked for and drawn from this close in: screen pixels a tile. */
+const ITEMS_FROM = 3;
+
+/** Whether what the map knows of the patch is of this world and the map shown. */
+const liveHere = () => mapLive.session === worldSession() && mapLive.map === state.mapId;
+
+/** The tiles shown, kept to the map's edges. */
+function shownTiles() {
+  const [left, top, right, bottom] = shownArea();
+  const map = shownMap();
+  const w = map?.width ?? Infinity;
+  const h = map?.height ?? Infinity;
+  return [Math.max(0, left), Math.max(0, top), Math.min(w - 1, right), Math.min(h - 1, bottom)];
+}
+
+/** A patch around what is shown, a quarter more each way so a small move stays inside it, at most `most` tiles a side; null when more than that is shown. */
+function paddedArea(most) {
+  const [left, top, right, bottom] = shownTiles();
+  const w = right - left + 1;
+  const h = bottom - top + 1;
+  if (w > most || h > most) return null;
+  const padX = Math.floor(Math.min(w / 4, (most - w) / 2));
+  const padY = Math.floor(Math.min(h / 4, (most - h) / 2));
+  const map = shownMap();
+  return [
+    Math.max(0, left - padX),
+    Math.max(0, top - padY),
+    Math.min((map?.width ?? Infinity) - 1, right + padX),
+    Math.min((map?.height ?? Infinity) - 1, bottom + padY),
+  ];
+}
+
+/** Whether a patch covers all that is shown. */
+const covers = (area) => {
+  if (!area) return false;
+  const [left, top, right, bottom] = shownTiles();
+  return area[0] <= left && area[1] <= top && area[2] >= right && area[3] >= bottom;
+};
+
+/** Screen pixels a tile, as the map is shown now. */
+const tilePixels = () => {
+  const u = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
+  return mapScale() / MAP_SCALE / u;
+};
+
+/** Whether the map is on the page and being looked at. */
+const mapOnPage = () =>
+  !$('panel').hidden &&
+  !$('map-card').hidden &&
+  $('map-card').isConnected &&
+  canvas.getBoundingClientRect().width > 0 &&
+  document.visibilityState === 'visible';
+
+/** Asks what is in the patch shown (and, close in, what lies there), then draws it; at most every second and a half unless `now`. */
+async function watchMap(now = false) {
+  if (!mapOnPage() || mapLive.asking || !may('world')) return;
+  if (!now && performance.now() - mapLive.at < 1500) return;
+  mapLive.asking = true;
+  const session = worldSession();
+  const mapId = state.mapId;
+  const query = (area) =>
+    new URLSearchParams({
+      map: String(mapId),
+      ...(area ? { x0: area[0], y0: area[1], x1: area[2], y1: area[3] } : {}),
+    });
+  try {
+    const area = paddedArea(AREA_MOST);
+    const itemsArea = tilePixels() >= ITEMS_FROM ? paddedArea(ITEMS_AREA_MOST) : null;
+    const [live, items] = await Promise.all([
+      api(`/api/world/area?${query(area)}`),
+      itemsArea ? api(`/api/world/items?${query(itemsArea)}`) : null,
+    ]);
+    if (session !== worldSession() || mapId !== state.mapId) return;
+    Object.assign(mapLive, {
+      session,
+      map: mapId,
+      area: live.area,
+      creatures: live.creatures,
+      players: live.players,
+      you: live.you,
+      itemsArea: items?.area ?? null,
+      items: items?.items ?? [],
+      itemsTotal: items?.total ?? 0,
+      at: performance.now(),
+    });
+    if (mapLive.follow) await followYou();
+    drawMap();
+  } catch (problem) {
+    if (problem instanceof SignedOut) void showSignIn();
+  } finally {
+    mapLive.asking = false;
+  }
+}
+let liveSettling = 0;
+/** When the map stops moving somewhere its patch does not cover (or comes close enough for the items), the patch is asked for at once. */
+function liveFollowsView() {
+  clearTimeout(liveSettling);
+  liveSettling = setTimeout(() => {
+    const itemsWanted = tilePixels() >= ITEMS_FROM && paddedArea(ITEMS_AREA_MOST) !== null;
+    const stale =
+      !liveHere() ||
+      (paddedArea(AREA_MOST) !== null && !covers(mapLive.area)) ||
+      (itemsWanted && !covers(mapLive.itemsArea));
+    if (stale) void watchMap(true);
+  }, 300);
+}
+
+/** Keeps the map on your character: on its map, in the middle. */
+async function followYou() {
+  const you = mapLive.you;
+  if (!you) {
+    setMapFollow(false);
+    return void notice(
+      'Log a character of this account in to the game first: the map follows where they stand.',
+      true,
+    );
+  }
+  if (you.map !== state.mapId) {
+    if (!state.status?.maps?.some((one) => one.id === you.map)) return;
+    // Onto their map, close in again: a map shown afresh starts whole.
+    await pickFacet(you.map);
+    if (!mapLive.follow) return;
+    state.view.zoom = Math.max(state.view.zoom, 16);
+  }
+  // While the map is being dragged, it is not pulled back.
+  if (drag?.moved) return;
+  state.view.cx = (you.x + 0.5) / MAP_SCALE;
+  state.view.cy = (you.y + 0.5) / MAP_SCALE;
+  clampView();
+}
+
+/** Turns following your character on or off: on, the map goes to them, close in. */
+function setMapFollow(on) {
+  mapLive.follow = on;
+  $('map-follow').setAttribute('aria-pressed', String(on));
+  if (!on) return;
+  state.view.zoom = Math.max(state.view.zoom, 16);
+  // Where they were last seen at once, and where they are now as soon as the server says.
+  if (liveHere() && mapLive.you) void followYou().then(drawMap);
+  else drawMap();
+  void watchMap(true);
+}
+$('map-follow').addEventListener('click', () => setMapFollow(!mapLive.follow));
+
+/** The nearest of some things (each with an x and y) to a tile, within a reach in tiles. */
+function nearest(things, x, y, reach) {
+  let best = null;
+  let bestDistance = Infinity;
+  for (const thing of things) {
+    const dx = Math.abs(thing.x - x);
+    const dy = Math.abs(thing.y - y);
+    if (dx > reach || dy > reach) continue;
+    const distance = dx * dx + dy * dy;
+    if (distance < bestDistance) {
+      best = thing;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** The players the map draws: its own fresh list close in, else the page's. */
+const mapPlayers = () =>
+  liveHere() && mapLive.players ? mapLive.players : state.players.filter(onShownMap);
+
+/** Whether the creatures drawn are the patch's, with their serials, rather than the bare dots. */
+const creaturesKnown = () => liveHere() && covers(mapLive.area);
+/** Whether the items lying in the patch are drawn. */
+const itemsShown = () => liveHere() && tilePixels() >= ITEMS_FROM && covers(mapLive.itemsArea);
+
+/**
+ * What is at, or very near, a tile: you, a player, a creature, an item, a house, a ship or a spawner,
+ * the nearest of the first sort found; null if nothing is. Near is within `reachPx` screen pixels:
+ * twelve for a mouse, more for a finger (TOUCH_REACH_PX).
+ */
+function thingAt(x, y, reachPx = MOUSE_REACH_PX) {
+  // The reach on the screen, in tiles.
+  const u = canvas.width / (canvas.getBoundingClientRect().width || canvas.width);
+  const reach = Math.max(1, (reachPx * u * MAP_SCALE) / mapScale());
+  const you = liveHere() ? mapLive.you : null;
+  if (you && you.map === state.mapId && nearest([you], x, y, reach))
+    return { kind: 'you', serial: you.serial, name: you.name, label: `You (${you.name})` };
+  const player = nearest(
+    mapPlayers().filter((one) => one.serial !== you?.serial),
+    x,
+    y,
+    reach,
+  );
+  if (player)
+    return {
+      kind: 'player',
+      serial: player.serial,
+      name: player.name,
+      staff: Boolean(player.staff),
+      label: `${player.name} (${player.account})${player.dead ? ', a ghost' : ''}`,
+    };
+  if (creaturesKnown()) {
+    const creature = nearest(mapLive.creatures, x, y, reach);
+    if (creature)
+      return {
+        kind: 'creature',
+        serial: creature.serial,
+        name: creature.name,
+        label: `${creature.name}, ${creature.kind}${creature.tame ? ', tame' : ''}`,
+      };
+  }
+  if (itemsShown()) {
+    const item = nearest(mapLive.items, x, y, reach);
+    if (item)
+      return {
+        kind: 'item',
+        serial: item.serial,
+        name: item.name,
+        label: `${item.amount > 1 ? `${item.amount} ` : ''}${item.name}${item.house ? `, of ${item.house}` : item.fixed ? ', fixed in place' : ''}`,
+      };
+  }
+  // A house is no object of its own: its doors and sign, which show close in, open in Properties.
+  const house = nearest(state.world.houses.filter(onShownMap), x, y, reach);
+  if (house)
+    return {
+      kind: 'house',
+      name: house.name,
+      label: `${house.name}, owned by ${house.owner}`,
+    };
+  const ship = nearest((state.world.ships ?? []).filter(onShownMap), x, y, reach);
+  if (ship)
+    return {
+      kind: 'ship',
+      serial: ship.serial,
+      name: ship.name ? `the ${ship.name}` : `a ${ship.kind}`,
+      label: `${ship.name ? `The ${ship.name}` : `A ${ship.kind}`}, owned by ${ship.ownerName ?? 'nobody'}${ship.damage ? `, ${ship.damage.toLowerCase()}` : ''}`,
+    };
+  const spawner = nearest(allSpawners().filter(onShownMap), x, y, reach);
+  if (spawner) {
+    const standing = spawnerStates.byId.get(spawner.id);
+    return {
+      kind: 'spawner',
+      spawner,
+      name: `spawner ${spawner.id}`,
+      label: `Spawner ${spawner.id}: ${spawner.spec?.name ?? `${spawner.count} ${spawner.kind}`}${standing ? `, ${spawnerStateOf(standing)[1].toLowerCase()}` : ''}`,
+    };
+  }
+  return null;
+}
+
+/** How long a player clicked on the map stays the one "Bring here" brings: a minute. */
+const CHOSEN_FOR_MS = 60_000;
+let chosenForgetting = 0;
+
+/** The player "Bring here" would bring now, or null: none was clicked, or it was over a minute ago. */
+function chosenNow() {
+  const chosen = mapLive.chosen;
+  if (chosen && Date.now() - chosen.at > CHOSEN_FOR_MS) mapLive.chosen = null;
+  return mapLive.chosen;
+}
+
+/** Chooses a player clicked on the map as the one "Bring here" brings next, for a minute; null forgets them. */
+function choosePlayer(who) {
+  clearTimeout(chosenForgetting);
+  mapLive.chosen = who
+    ? { serial: who.serial, name: who.name, staff: who.staff, at: Date.now() }
+    : null;
+  if (!who) return;
+  // Forgotten after a minute, and the strip under the map says so.
+  chosenForgetting = setTimeout(() => {
+    if (mapLive.chosen?.serial !== who.serial) return;
+    mapLive.chosen = null;
+    if (state.pick) drawPickStrip();
+  }, CHOSEN_FOR_MS + 50);
+}
+
+/**
+ * Brings the player chosen to a spot on the map shown, then forgets them. A player who is not staff
+ * is asked about first, naming them and the spot: they are moved in the middle of their play.
+ */
+async function bringTo(who, x, y) {
+  const where = `${x}, ${y} on ${facetName(state.mapId)}`;
+  const done = await act(
+    '/api/characters/move',
+    { serial: who.serial, map: state.mapId, x, y },
+    who.staff
+      ? undefined
+      : {
+          title: `Move ${who.name} to ${where}?`,
+          text: `${who.name} is a player in the game: they are taken from where they are to ${where}, at once.`,
+          ok: `Move ${who.name}`,
+        },
+  );
+  if (done && mapLive.chosen?.serial === who.serial) {
+    choosePlayer(null);
+    if (state.pick) drawPickStrip();
+  }
+  return done;
+}
+
+/** What may be done at a spot picked on the map, with what is there: each [label, run]. */
+function mapPickActions(x, y, what) {
+  const doings = [];
+  if (may('characters')) doings.push(['Go here', () => goToSpot(x, y, state.mapId)]);
+  if (what?.serial && what.kind !== 'ship' && may('world'))
+    doings.push([`Properties of ${what.name}`, () => showProps(what.serial)]);
+  if (what?.kind === 'spawner')
+    doings.push([`Edit ${what.name}`, () => openSpawnerEditor(what.spawner)]);
+  if (what?.kind === 'player' && may('characters'))
+    doings.push([`Bring ${what.name} to me`, () => bringHere(what.serial)]);
+  const chosen = chosenNow();
+  if (chosen && chosen.serial !== what?.serial && may('characters'))
+    doings.push([`Bring ${chosen.name} here`, () => bringTo(chosen, x, y)]);
+  if (may('world'))
+    doings.push(['Add a spawner here', () => openSpawnerEditor(null, { map: state.mapId, x, y })]);
+  doings.push([
+    'Copy coordinates',
+    async () => {
+      const text = `${x} ${y}${state.mapId ? ` ${state.mapId}` : ''}`;
+      try {
+        await navigator.clipboard.writeText(text);
+        notice(`Copied ${text}.`);
+      } catch {
+        notice(`Could not copy. The spot is ${text}.`, true);
+      }
+    },
+  ]);
+  return doings;
+}
+
+/**
+ * Notes what is under a spot clicked on the map, within `reachPx` screen pixels: a player clicked is
+ * the one "Bring here" brings next, for a minute.
+ */
+function pickOnMap(x, y, reachPx) {
+  state.pick = { x, y };
+  const what = thingAt(x, y, reachPx);
+  mapLive.picked = what;
+  if (what?.kind === 'player') choosePlayer(what);
+  showPick();
+}
+
+// The right-click menu: what showPick offers, by the spot.
+const mapMenu = $('map-menu');
+function closeMapMenu() {
+  if (mapMenu.hidden) return;
+  mapMenu.hidden = true;
+  canvas.focus({ preventScroll: true });
+}
+function openMapMenu(clientX, clientY) {
+  const { x, y } = state.pick;
+  const what = mapLive.picked;
+  mapMenu.replaceChildren(
+    el('p', { class: 'map-menu-head' }, what ? `${x}, ${y}: ${what.label}` : `${x}, ${y}`),
+    ...mapPickActions(x, y, what).map(([label, run]) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          role: 'menuitem',
+          onclick: () => {
+            mapMenu.hidden = true;
+            void run();
+          },
+        },
+        label,
+      ),
+    ),
+  );
+  mapMenu.hidden = false;
+  // Kept on the screen, beside the pointer.
+  const box = mapMenu.getBoundingClientRect();
+  mapMenu.style.left = `${Math.max(8, Math.min(clientX, window.innerWidth - box.width - 8))}px`;
+  mapMenu.style.top = `${Math.max(8, Math.min(clientY, window.innerHeight - box.height - 8))}px`;
+  mapMenu.querySelector('button')?.focus();
+}
+mapMenu.addEventListener('keydown', (event) => {
+  const items = [...mapMenu.querySelectorAll('button')];
+  const at = items.indexOf(document.activeElement);
+  if (event.key === 'Escape') closeMapMenu();
+  else if (event.key === 'ArrowDown') items[(at + 1) % items.length]?.focus();
+  else if (event.key === 'ArrowUp') items[(at - 1 + items.length) % items.length]?.focus();
+  else if (event.key === 'Home') items[0]?.focus();
+  else if (event.key === 'End') items.at(-1)?.focus();
+  else if (event.key === 'Tab') closeMapMenu();
+  else return;
+  event.preventDefault();
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!mapMenu.contains(event.target)) closeMapMenu();
+});
+window.addEventListener('resize', closeMapMenu);
+document.addEventListener('scroll', closeMapMenu, true);
+canvas.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  // A finger held down (where the browser says so itself) opens the menu as the long press does, once.
+  if (drag?.touch) {
+    if (!drag.held) heldDown(event);
+    return;
+  }
+  const map = shownMap();
+  // From the keyboard (the menu key, Shift+F10) the menu is of the spot picked, or the middle of the map.
+  const fromKeys = event.clientX === 0 && event.clientY === 0;
+  const box = canvas.getBoundingClientRect();
+  let x;
+  let y;
+  let at;
+  if (fromKeys) {
+    [x, y] = state.pick
+      ? [state.pick.x, state.pick.y]
+      : tileAt(canvas.width / 2, canvas.height / 2);
+    const [px, py] = toCanvas(x + 0.5, y + 0.5);
+    at = [
+      box.left + Math.max(0, Math.min(box.width, (px / canvas.width) * box.width)),
+      box.top + Math.max(0, Math.min(box.height, (py / canvas.height) * box.height)),
+    ];
+  } else {
+    [x, y] = toTile(event);
+    at = [event.clientX, event.clientY];
+  }
+  if (map && (x < 0 || y < 0 || x >= map.width || y >= map.height)) return;
+  pickOnMap(x, y);
+  openMapMenu(...at);
+});
 
 // ---- the last hour, as three small charts -----------------------------------------
 
@@ -3076,17 +3910,92 @@ function worldPreview() {
   return Number.isFinite(x + y + range) && range >= 0 ? { x, y, range } : null;
 }
 
+/**
+ * The strip under the map: what is at the spot picked and everything that may be done there (the
+ * same as the menu, so a phone or tablet, which has no right-click, reaches it all), "More…" for the
+ * menu itself, and the player "Bring here" would bring, with a × to forget them.
+ */
+function drawPickStrip() {
+  if (!state.pick) return;
+  const { x, y } = state.pick;
+  const what = mapLive.picked;
+  const chosen = chosenNow();
+  const more = button('More…', (event) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    openMapMenu(box.left, box.bottom + 4);
+  });
+  more.setAttribute('aria-haspopup', 'menu');
+  $('map-pick').replaceChildren(
+    el('span', { class: 'grow' }, what ? `${x}, ${y}: ${what.label}` : `${x}, ${y}`),
+    el(
+      'span',
+      { class: 'map-pick-actions' },
+      ...mapPickActions(x, y, what).map(([label, run], i) =>
+        button(label, run, i === 0 ? '' : 'quiet'),
+      ),
+      more,
+    ),
+    chosen && chosen.serial !== what?.serial
+      ? el(
+          'span',
+          { class: 'map-chosen', 'data-key': 'map-chosen' },
+          `Bring here brings ${chosen.name}`,
+          button(
+            '×',
+            () => {
+              choosePlayer(null);
+              drawPickStrip();
+            },
+            'quiet small',
+          ),
+        )
+      : '',
+  );
+  // The × says whom it forgets.
+  $('map-pick')
+    .querySelector('.map-chosen button')
+    ?.setAttribute('aria-label', `Forget ${chosen?.name}: Bring here brings nobody`);
+  $('map-pick').hidden = false;
+}
+
+/** What the spot forms held before a click filled them in, kept for a moment in case the click was half of a double click. */
+let pickFill = { at: -Infinity, before: [] };
+/** The longest between the two clicks of a double click, in milliseconds. */
+const DOUBLE_CLICK_MS = 500;
+
 /** A spot was picked on the map: says so, and starts the World tools from it. */
 function showPick() {
   const { x, y } = state.pick;
   $('picked').textContent = `Picked ${x}, ${y}`;
   $('picked').hidden = false;
-  for (const form of Object.values(parts.toolForms ?? {})) {
+  drawPickStrip();
+  const forms = Object.values(parts.toolForms ?? {}).filter(
     // The world's systems' forms ask for no spot.
-    if (!form.inputs?.x || !form.inputs?.y) continue;
+    (form) => form.inputs?.x && form.inputs?.y,
+  );
+  // What was typed before the first of two quick clicks, so a double click (which zooms) can put it back.
+  const now = performance.now();
+  if (now - pickFill.at > DOUBLE_CLICK_MS)
+    pickFill = {
+      at: now,
+      before: forms.map((form) => [form, form.inputs.x.value, form.inputs.y.value]),
+    };
+  for (const form of forms) {
     form.inputs.x.value = x;
     form.inputs.y.value = y;
   }
+  spawnerPickLine();
+  drawMap();
+}
+
+/** A double click zooms, and is not a pick: the spot forms get back what they held before its clicks. */
+function undoDoubleClickFill() {
+  if (performance.now() - pickFill.at > DOUBLE_CLICK_MS * 2) return;
+  for (const [form, x, y] of pickFill.before) {
+    form.inputs.x.value = x;
+    form.inputs.y.value = y;
+  }
+  pickFill = { at: -Infinity, before: [] };
   spawnerPickLine();
   drawMap();
 }
@@ -3465,7 +4374,10 @@ async function pickInGame(prompt) {
   const session = worldSession();
   notice(`${prompt} Escape in the game cancels.`, false, true);
   try {
-    const { picked } = await api('/api/staff/target', {});
+    // The game says what the click is for, too: "Now click the person to jail, in the game." is
+    // "Click the person to jail." there.
+    const inGame = prompt.replace(/^Now click/, 'Click').replace(/,? in the game\.$/, '.');
+    const { picked } = await api('/api/staff/target', { prompt: inGame });
     if (session !== worldSession()) return null;
     $('notice').hidden = true;
     return picked;
@@ -3762,7 +4674,8 @@ function drawHues() {
 
 /** What is filled in on the In game section. It outlives leaving the section. */
 const game = {
-  places: kept('uojs.places', []),
+  /** Your saved places: your place buttons, kept on the server (loadMine). */
+  places: [],
   creature: '',
   count: 1,
   keep: false,
@@ -3773,6 +4686,10 @@ const game = {
   amount: 1,
   clear: 5,
   undo: null,
+  /** A spawn group the spawner makes, in place of the creatures typed. */
+  group: '',
+  /** The spawners near your character, as last asked for: where, and the list. */
+  near: null,
 };
 
 /** Where your character stands, or null (with the reason said) when none is in the game. */
@@ -3798,6 +4715,41 @@ async function pickPerson(doing) {
       null
     );
   return picked;
+}
+
+/**
+ * A character, by the name typed (the whole name, in any case; asked which where several share it),
+ * or, with nothing typed, by a click on them in the game. Null when none is found, with the reason said.
+ */
+async function findCharacter(typed, doing) {
+  const name = typed.trim();
+  if (!name) return pickPerson(doing);
+  let found;
+  try {
+    found = (await api(`/api/characters?q=${encodeURIComponent(name)}`)).filter(
+      (c) => c.name.toLowerCase() === name.toLowerCase(),
+    );
+  } catch (problem) {
+    return (notice(problem.message, true), null);
+  }
+  if (found.length === 0) return (notice(`Nobody is called ${name}.`, true), null);
+  if (found.length === 1) return found[0];
+  const answer = await ask({
+    title: `Which ${name}?`,
+    text: `${found.length} characters are called that.`,
+    fields: [
+      {
+        name: 'serial',
+        label: 'Character',
+        options: found.map((c) => ({
+          value: String(c.serial),
+          label: `${c.name}, account ${c.account || 'none'} (${hex(c.serial)}${c.online ? ', online' : ''})`,
+        })),
+      },
+    ],
+    ok: 'Choose',
+  });
+  return answer ? found.find((c) => String(c.serial) === answer.serial) : null;
 }
 
 /** A click on a spot in the game: the ground, or wherever the thing clicked is. */
@@ -3844,7 +4796,756 @@ const bringHere = async (serial) => {
   return you ? act('/api/characters/move', { serial, map: you.map, x: you.x, y: you.y }) : false;
 };
 
-// ---- the help menu's page queue and the chat window, on the Players page ----------------
+// ---- your own buttons: commands, places and actions, kept on the server for your account ----
+
+const MOST_BUTTONS = 40;
+/** Your buttons as the server keeps them for your account, and what the last command said back. */
+const mine = { loaded: false, loading: null, buttons: [], editing: false, said: '' };
+
+/** Your saved places, which are your place buttons, as the Go to list shows them. */
+const myPlaces = () =>
+  mine.buttons.filter((b) => b.kind === 'place').map((b) => ({ name: b.label, ...b.place }));
+
+/** What a button does, in words. */
+const describeMine = (b) =>
+  b.kind === 'command'
+    ? `Runs [${b.text}`
+    : b.kind === 'place'
+      ? `Takes you to ${b.place.x}, ${b.place.y}, ${facetName(b.place.map)}`
+      : `Runs ${b.path}`;
+
+/** Asks the server for your buttons, once a session. The places this browser kept before are moved in the first time. */
+function loadMine(again = false) {
+  // Each shard keeps its own (on the login service's panel, the one chosen).
+  if (mine.loading && !again && mine.shard === state.shard) return mine.loading;
+  mine.shard = state.shard;
+  mine.loading = (async () => {
+    const prefs = await api('/api/staff/prefs').catch(() => null);
+    if (!prefs) return;
+    mine.buttons = prefs.buttons ?? [];
+    mine.loaded = true;
+    if (!prefs.placesMoved) {
+      const moved = kept('uojs.places', [])
+        .filter(
+          (p) =>
+            Number.isInteger(p?.x) &&
+            Number.isInteger(p?.y) &&
+            !mine.buttons.some((b) => b.kind === 'place' && b.label === p.name),
+        )
+        .map((p) => ({
+          label: String(p.name || 'A place').slice(0, 30),
+          kind: 'place',
+          place: { map: Number.isInteger(p.map) ? p.map : 0, x: p.x, y: p.y },
+        }));
+      if (await saveMine([...mine.buttons, ...moved].slice(0, MOST_BUTTONS), true)) {
+        try {
+          localStorage.removeItem('uojs.places');
+        } catch {
+          // Kept in the browser as well does no harm: the server's are the ones used.
+        }
+        if (moved.length > 0)
+          notice(
+            `Your ${moved.length} saved ${moved.length === 1 ? 'place is' : 'places are'} kept on the server now, as buttons: they follow you to any browser and the staff tool.`,
+          );
+      }
+    }
+    game.places = myPlaces();
+    drawMine();
+  })();
+  return mine.loading;
+}
+
+/** Keeps your buttons on the server, in place of what was there. */
+async function saveMine(buttons, placesMoved = false) {
+  try {
+    const saved = await api('/api/staff/prefs', {
+      buttons,
+      ...(placesMoved ? { placesMoved: true } : {}),
+    });
+    mine.buttons = saved.buttons;
+    game.places = myPlaces();
+    drawMine();
+    return true;
+  } catch (problem) {
+    if (problem instanceof SignedOut) void showSignIn();
+    else notice(problem.message, true);
+    return false;
+  }
+}
+
+/** Runs one of your buttons: a command as your character, a trip to a place, or a panel action. */
+async function runMine(b) {
+  if (b.confirm && !(await ask({ title: `${b.label}?`, text: `${describeMine(b)}.`, ok: 'Go' })))
+    return;
+  if (b.kind === 'place') return goToSpot(b.place.x, b.place.y, b.place.map);
+  if (b.kind === 'action') return act(b.path, b.body ?? {});
+  try {
+    const done = await api('/api/staff/command', { text: b.text });
+    const said =
+      done.replies.length > 0
+        ? done.replies.join(' · ')
+        : done.ran
+          ? `Ran ${done.command}. The game said nothing back.`
+          : `The game did not take ${done.command} as a command.`;
+    mine.said = `${done.command}: ${said}`;
+    notice(said, !done.ran);
+    drawMine();
+  } catch (problem) {
+    if (problem instanceof SignedOut) void showSignIn();
+    else notice(problem.message, true);
+  }
+}
+
+/** The commands you may use, as suggestions where a command is typed; asked for once. */
+let myCommands = null;
+async function loadMyCommands() {
+  myCommands ??= api('/api/commands')
+    .then(({ commands }) => {
+      const list =
+        document.getElementById('my-commands') ??
+        document.body.appendChild(el('datalist', { id: 'my-commands' }));
+      list.replaceChildren(
+        ...commands.map((c) => el('option', { value: c.usage }, `${c.help} (${c.level})`)),
+      );
+      return commands;
+    })
+    .catch(() => ((myCommands = null), []));
+  return myCommands;
+}
+
+/** Adds a button (`at` -1), or changes one, in a small form; then keeps them all. */
+async function editMine(at) {
+  const was = at >= 0 ? mine.buttons[at] : null;
+  if (!was && mine.buttons.length >= MOST_BUTTONS)
+    return notice(`You may keep at most ${MOST_BUTTONS} buttons. Remove one first.`, true);
+  let kind = was?.kind;
+  if (!kind) {
+    const chosen = await ask({
+      title: 'Add a button',
+      text: 'What is it to do when clicked?',
+      fields: [
+        {
+          name: 'kind',
+          label: 'It',
+          options: [
+            { value: 'command', label: 'Runs a command, as your character in the game' },
+            { value: 'place', label: 'Takes you to a place' },
+            { value: 'action', label: 'Runs one of the panel’s actions (as the API names it)' },
+          ],
+          value: 'command',
+        },
+      ],
+      ok: 'Next',
+    });
+    if (!chosen) return;
+    kind = chosen.kind;
+  }
+  if (kind === 'command') await loadMyCommands();
+  const you = kind === 'place' && !was ? await api('/api/staff/you').catch(() => null) : null;
+  const here = was?.place ?? (you?.online ? you : { map: state.mapId, x: '', y: '' });
+  const fields = [{ name: 'label', label: 'Label', maxlength: 30, value: was?.label ?? '' }];
+  if (kind === 'command')
+    fields.push({
+      name: 'text',
+      label: 'Command, without the [ (choose one or type it)',
+      list: 'my-commands',
+      value: was?.text ?? '',
+    });
+  if (kind === 'place')
+    fields.push(
+      {
+        name: 'map',
+        label: 'Map',
+        options: (state.status?.maps ?? [{ id: 0, name: 'Felucca' }]).map((m) => ({
+          value: String(m.id),
+          label: m.name,
+        })),
+        value: String(here.map ?? 0),
+      },
+      { name: 'x', label: 'X', type: 'number', min: 0, value: here.x },
+      { name: 'y', label: 'Y', type: 'number', min: 0, value: here.y },
+    );
+  if (kind === 'action')
+    fields.push(
+      { name: 'path', label: 'Action, such as /api/save', value: was?.path ?? '/api/' },
+      {
+        name: 'body',
+        label: 'What it is sent, as JSON',
+        multiline: true,
+        optional: true,
+        value: JSON.stringify(was?.body ?? {}),
+      },
+    );
+  fields.push({
+    name: 'confirm',
+    label: 'Ask before it runs',
+    options: [
+      { value: 'no', label: 'No' },
+      { value: 'yes', label: 'Yes' },
+    ],
+    value: was?.confirm ? 'yes' : 'no',
+  });
+  const answer = await ask({
+    title: was ? `Change “${was.label}”` : 'Add a button',
+    fields,
+    ok: 'Save',
+  });
+  if (!answer) return;
+  const made = {
+    label: answer.label.trim(),
+    kind,
+    ...(answer.confirm === 'yes' ? { confirm: true } : {}),
+  };
+  if (kind === 'command') made.text = answer.text.trim().replace(/^\[+/, '');
+  if (kind === 'place')
+    made.place = { map: Number(answer.map), x: Number(answer.x), y: Number(answer.y) };
+  if (kind === 'action') {
+    made.path = answer.path.trim();
+    try {
+      made.body = answer.body.trim() ? JSON.parse(answer.body) : {};
+    } catch {
+      return notice('What it is sent is not JSON. Write it as {"key": "value"}.', true);
+    }
+  }
+  const buttons = [...mine.buttons];
+  if (was) buttons[at] = made;
+  else buttons.push(made);
+  if (await saveMine(buttons)) notice(`Saved the button “${made.label}”.`);
+}
+
+/** Moves one of your buttons along the bar, or takes it off. */
+function moveMine(at, by) {
+  const buttons = [...mine.buttons];
+  const [one] = buttons.splice(at, 1);
+  if (by !== null) buttons.splice(Math.max(0, Math.min(buttons.length, at + by)), 0, one);
+  return saveMine(buttons);
+}
+
+/** The bar of your buttons, on the In game and Decorate sections: drawn into `parts.mine` wherever it is. */
+function drawMine() {
+  const bar = parts.mine;
+  if (!bar?.isConnected) return;
+  parts.fillPlaces?.();
+  const head = el(
+    'div',
+    { class: 'meter-line' },
+    el('h2', null, 'My buttons'),
+    el(
+      'div',
+      { class: 'row' },
+      mine.buttons.length > 0 &&
+        button(
+          mine.editing ? 'Done' : 'Change them',
+          () => {
+            mine.editing = !mine.editing;
+            drawMine();
+          },
+          'quiet small',
+        ),
+      button('Add a button', () => editMine(-1), 'quiet small'),
+    ),
+  );
+  const shown = mine.buttons.map((b, i) => {
+    if (mine.editing)
+      return el(
+        'li',
+        { 'data-key': `${i}:${b.label}` },
+        el(
+          'span',
+          { class: 'grow' },
+          el('strong', null, b.label),
+          ' ',
+          el('span', { class: 'muted' }, describeMine(b)),
+        ),
+        button('Earlier', () => moveMine(i, -1), 'quiet small'),
+        button('Later', () => moveMine(i, 1), 'quiet small'),
+        button('Change', () => editMine(i), 'quiet small'),
+        button(
+          'Remove',
+          async () =>
+            (await ask({ title: `Remove “${b.label}”?`, ok: 'Remove', danger: true })) &&
+            moveMine(i, null),
+          'danger small',
+        ),
+      );
+    const made = button(b.label, () => runMine(b), b.kind === 'command' ? '' : 'quiet');
+    made.title = describeMine(b);
+    return made;
+  });
+  bar.replaceChildren(
+    head,
+    mine.buttons.length === 0
+      ? el(
+          'p',
+          { class: 'muted' },
+          mine.loaded
+            ? 'None yet. Add the commands you use most, places you go to and panel actions, to run each with one click. They are kept for your account, in any browser and in the staff tool.'
+            : 'Loading your buttons…',
+        )
+      : mine.editing
+        ? el('ol', { class: 'my-buttons editing' }, ...shown)
+        : el('div', { class: 'row my-buttons' }, ...shown),
+    ...(!mine.editing && mine.said ? [el('p', { class: 'muted my-said' }, mine.said)] : []),
+  );
+}
+
+// ---- designs: a piece of the world captured, and stamped down again elsewhere ----------------
+//
+// The same part is on Decorate inside the staff tool (with a picture of each design, drawn from
+// the game's own art as the client lays it out) and on World's map as "Stamp a design" (without
+// pictures, the spot picked on the map). The designs themselves are the server's.
+
+/** What is chosen of the designs, on either section. */
+const designing = {
+  chosen: '',
+  list: [],
+  stamps: [],
+  most: 2000,
+  mostSide: 128,
+  pieces: new Map(),
+};
+
+/** A design's pieces, asked for once for each time it was saved. */
+async function designPieces(design) {
+  const key = `${design.name}:${design.at}`;
+  if (!designing.pieces.has(key)) {
+    if (designing.pieces.size > 20) designing.pieces.clear();
+    designing.pieces.set(
+      key,
+      api(`/api/design?name=${encodeURIComponent(design.name)}`).then((one) => one.pieces),
+    );
+  }
+  return designing.pieces.get(key);
+}
+
+/**
+ * Draws a design as the client lays it out: each piece's picture standing on its tile, a tile
+ * 44 pixels wide, a height step 4 pixels up, back to front; shrunk to fit, never enlarged.
+ */
+async function drawDesign(canvas, design) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!design || !state.tool || !deco.art) return;
+  const pieces = await designPieces(design).catch(() => []);
+  // Every picture asked for at once, and drawn when they have come (five seconds at most).
+  const missing = [...new Set(pieces.map((p) => `${p.itemId}:${p.hue}`))].filter(
+    (key) => !deco.pictures.has(key),
+  );
+  for (const key of missing) pictureOf(...key.split(':').map(Number), () => {});
+  for (let waited = 0; waited < 50 && missing.some((key) => !deco.pictures.has(key)); waited++)
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  // Another design was chosen meanwhile: that one is drawn instead.
+  if (canvas.dataset.design !== design.name) return;
+  const laid = pieces
+    .map((p) => ({ p, picture: deco.pictures.get(`${p.itemId}:${p.hue}`) }))
+    .filter((one) => one.picture)
+    .sort((a, b) => a.p.dx + a.p.dy - (b.p.dx + b.p.dy) || a.p.dz - b.p.dz)
+    .map(({ p, picture }) => {
+      const x = (p.dx - p.dy) * 22 - picture.width / 2;
+      const y = (p.dx + p.dy) * 22 - p.dz * 4 + 44 - picture.height;
+      return { picture, x, y };
+    });
+  if (laid.length === 0) return;
+  const left = Math.min(...laid.map((one) => one.x));
+  const top = Math.min(...laid.map((one) => one.y));
+  const right = Math.max(...laid.map((one) => one.x + one.picture.width));
+  const bottom = Math.max(...laid.map((one) => one.y + one.picture.height));
+  const scale = Math.min(1, canvas.width / (right - left), canvas.height / (bottom - top));
+  const offsetX = (canvas.width - (right - left) * scale) / 2;
+  const offsetY = (canvas.height - (bottom - top) * scale) / 2;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.imageSmoothingEnabled = scale < 1;
+  for (const { picture, x, y } of laid)
+    ctx.drawImage(
+      picture,
+      offsetX + (x - left) * scale,
+      offsetY + (y - top) * scale,
+      picture.width * scale,
+      picture.height * scale,
+    );
+}
+
+/** A design in a line: its size and who saved it. */
+const designWords = (d) =>
+  `${plural(d.pieces, 'piece', 'pieces')}, ${d.width} by ${d.height} tiles${d.statics > 0 ? `, ${d.statics} fixed in place` : ''}. Saved by ${d.by.replace(/^game:/, '')}.`;
+
+/**
+ * Asks how to capture the rectangle between two corners, shows how much it would take, and saves
+ * it as a design. Resolves with the name saved, or null.
+ */
+async function captureDesign(corners) {
+  const answer = await ask({
+    title: 'Capture a design',
+    text: `From ${corners.x}, ${corners.y} to ${corners.x2}, ${corners.y2}, measured from the first corner. At most ${designing.mostSide} by ${designing.mostSide} tiles and ${designing.most.toLocaleString()} pieces.`,
+    fields: [
+      { name: 'name', label: 'Name', maxlength: 40, value: '' },
+      {
+        name: 'take',
+        label: 'Take',
+        options: [
+          { value: 'items', label: 'The things lying there' },
+          { value: 'both', label: 'Those and the map’s own statics (stamped fixed in place)' },
+          { value: 'statics', label: 'Only the map’s own statics' },
+        ],
+        value: 'items',
+      },
+      { name: 'low', label: 'Lowest height (empty for all)', type: 'number', optional: true },
+      { name: 'high', label: 'Highest height (empty for all)', type: 'number', optional: true },
+      {
+        name: 'remove',
+        label: 'Afterwards',
+        options: [
+          { value: 'keep', label: 'Leave the things where they are (copy)' },
+          { value: 'remove', label: 'Take the things up (move)' },
+        ],
+        value: 'keep',
+      },
+    ],
+    ok: 'Count them',
+  });
+  if (!answer) return null;
+  const asked = {
+    ...corners,
+    name: answer.name.trim(),
+    items: answer.take !== 'statics',
+    statics: answer.take !== 'items',
+    ...(answer.low === '' ? {} : { low: Number(answer.low) }),
+    ...(answer.high === '' ? {} : { high: Number(answer.high) }),
+    remove: answer.remove === 'remove',
+  };
+  let counted;
+  try {
+    counted = await api('/api/designs/capture', { ...asked, preview: true });
+  } catch (problem) {
+    notice(problem.message, true);
+    return null;
+  }
+  if (!counted.fits) return (notice(counted.message, true), null);
+  const skipped = counted.skipped;
+  const left = [
+    skipped.houses && `${skipped.houses} of houses, ships or corpses`,
+    skipped.scripted && `${skipped.scripted} scripted things`,
+    skipped.outside && `${skipped.outside} outside the heights`,
+  ].filter(Boolean);
+  const replace = designing.list.some((d) => d.name.toLowerCase() === asked.name.toLowerCase());
+  if (
+    !(await ask({
+      title: `Save “${asked.name}”?`,
+      text: `${counted.message}${left.length > 0 ? ` Left out: ${left.join(', ')}.` : ''}${replace ? ' It replaces the design of that name.' : ''}${asked.remove ? ' The things taken are removed from where they lie.' : ''}`,
+      ok: 'Save it',
+    }))
+  )
+    return null;
+  const saved = await act('/api/designs/capture', { ...asked, replace });
+  if (!saved) return null;
+  designing.chosen = saved.name;
+  return saved.name;
+}
+
+/**
+ * The designs part: choose one, see it (in the tool), stamp it, capture another, rename or
+ * delete one, and take back any recent stamp. `where` is 'decorate' (clicks in the game, with
+ * pictures) or 'world' (the spot picked on the map). Its `refresh()` asks the server again.
+ */
+function designsPart(where) {
+  const inTool = where === 'decorate';
+  const box = el('div', { class: 'designs' });
+  const choose = el('select', {
+    'aria-label': 'Design',
+    onchange: () => ((designing.chosen = choose.value), draw()),
+  });
+  const words = el('p', { class: 'muted' });
+  const picture = inTool
+    ? el('canvas', {
+        class: 'preview design-preview',
+        width: 256,
+        height: 176,
+        'aria-hidden': 'true',
+      })
+    : null;
+  const stamps = el('ul', { class: 'stamp-list' });
+  const chosen = () => designing.list.find((d) => d.name === designing.chosen);
+  const need = () => chosen() ?? (notice('Choose a design first, or capture one.', true), null);
+  const session = worldSession();
+
+  const stampAt = async (spot) => {
+    const design = need();
+    if (!design) return false;
+    const made = await act('/api/designs/stamp', {
+      name: design.name,
+      map: spot.map,
+      x: spot.x,
+      y: spot.y,
+      ...(spot.z === undefined || spot.z === '' ? {} : { z: Number(spot.z) }),
+    });
+    if (!made || session !== worldSession()) return false;
+    if (inTool)
+      deco.undo = worldUndo(session, `Undo stamping ${design.name}`, '/api/designs/unstamp', {
+        id: made.id,
+      });
+    await refresh();
+    return true;
+  };
+
+  // World: the spot picked on the map, or typed; the second corner typed for a capture.
+  const number = (name, label, value = '') =>
+    el('input', { name, type: 'number', value, 'aria-label': label, placeholder: label });
+  const inputs = inTool
+    ? null
+    : {
+        x: number('x', 'X', state.pick?.x ?? ''),
+        y: number('y', 'Y', state.pick?.y ?? ''),
+        z: number('z', 'Height'),
+        x2: number('x2', 'X2'),
+        y2: number('y2', 'Y2'),
+      };
+  const typedSpot = () => {
+    const x = Number(inputs.x.value);
+    const y = Number(inputs.y.value);
+    if (inputs.x.value === '' || inputs.y.value === '')
+      return (notice('Pick a spot on the map, or type its X and Y.', true), null);
+    return { map: state.mapId, x, y, z: inputs.z.value };
+  };
+
+  const controls = inTool
+    ? [
+        el(
+          'div',
+          { class: 'row deco-line' },
+          clicker(
+            'Stamp where I click',
+            'Again after each, until you press Escape in the game.',
+            async () => {
+              if (!need()) return;
+              for (;;) {
+                const spot = await pickInGame('Now click where to stamp it, in the game.');
+                if (!spot || session !== worldSession()) return;
+                if (spot.x === undefined)
+                  return notice('That is not somewhere in the world. Click the ground.', true);
+                if (!(await stampAt(spot))) return;
+              }
+            },
+            '',
+          ),
+          button('At my feet', async () => {
+            const you = await whereIAm();
+            if (you) await stampAt(you);
+          }),
+          clicker(
+            'Capture between two clicks',
+            'Click one corner, then the opposite one.',
+            async () => {
+              const first = await pickInGame(
+                'Now click one corner of what to capture, in the game.',
+              );
+              if (!first || first.x === undefined) return;
+              const second = await pickInGame('Now click the opposite corner, in the game.');
+              if (!second || second.x === undefined) return;
+              if (first.map !== second.map)
+                return notice('Choose both corners on the same facet.', true);
+              if (
+                await captureDesign({
+                  map: first.map,
+                  x: first.x,
+                  y: first.y,
+                  x2: second.x,
+                  y2: second.y,
+                })
+              )
+                await refresh();
+            },
+          ),
+        ),
+      ]
+    : [
+        el(
+          'div',
+          { class: 'fields' },
+          el('label', { class: 'field' }, el('span', null, 'X'), inputs.x),
+          el('label', { class: 'field' }, el('span', null, 'Y'), inputs.y),
+          el('label', { class: 'field' }, el('span', null, 'Height (empty: the ground)'), inputs.z),
+          button(
+            'Stamp it here',
+            () => {
+              const spot = typedSpot();
+              return spot && stampAt(spot);
+            },
+            '',
+          ),
+        ),
+        el(
+          'div',
+          { class: 'fields' },
+          el('label', { class: 'field' }, el('span', null, 'Opposite corner X'), inputs.x2),
+          el('label', { class: 'field' }, el('span', null, 'Y'), inputs.y2),
+          button('Capture from here to there', async () => {
+            const spot = typedSpot();
+            if (!spot) return;
+            if (inputs.x2.value === '' || inputs.y2.value === '')
+              return notice('Type the opposite corner’s X and Y.', true);
+            if (
+              await captureDesign({
+                map: spot.map,
+                x: spot.x,
+                y: spot.y,
+                x2: Number(inputs.x2.value),
+                y2: Number(inputs.y2.value),
+              })
+            )
+              await refresh();
+          }),
+        ),
+      ];
+
+  let manage = [];
+  function draw() {
+    const list = designing.list;
+    if (!list.some((d) => d.name === designing.chosen)) designing.chosen = list[0]?.name ?? '';
+    choose.replaceChildren(
+      ...(list.length === 0
+        ? [el('option', { value: '' }, 'No designs yet')]
+        : list.map((d) => el('option', { value: d.name }, d.name))),
+    );
+    choose.value = designing.chosen;
+    const design = chosen();
+    for (const one of manage) one.disabled = !design;
+    words.textContent = design
+      ? designWords(design)
+      : inTool
+        ? 'Capture what you have built: click two corners in the game. Then stamp it down anywhere.'
+        : 'Capture what is built between two corners: pick one on the map, type the other. Then stamp it down anywhere.';
+    if (picture) {
+      picture.dataset.design = design?.name ?? '';
+      void drawDesign(picture, design);
+    }
+    stamps.replaceChildren(
+      ...(designing.stamps.length === 0
+        ? [el('li', { class: 'muted' }, 'Nothing stamped lately.')]
+        : designing.stamps.slice(0, 8).map((s) =>
+            el(
+              'li',
+              { 'data-key': String(s.id) },
+              el(
+                'span',
+                { class: 'grow' },
+                `${s.design} at ${s.x}, ${s.y}, ${facetName(s.map)}: ${s.standing} of ${s.pieces} standing. By ${s.by.replace(/^game:/, '')}.`,
+              ),
+              button(
+                'Undo',
+                () => {
+                  // Another's stamp is asked about first: they may be building on it.
+                  const by = s.by.replace(/^game:/, '');
+                  const mine = by.toLowerCase() === state.me.toLowerCase();
+                  return act(
+                    '/api/designs/unstamp',
+                    { id: s.id },
+                    mine
+                      ? undefined
+                      : {
+                          title: `Undo ${by}’s stamp of ${s.design}?`,
+                          text: `The ${plural(s.standing, 'piece', 'pieces')} of it still standing at ${s.x}, ${s.y}, ${facetName(s.map)} are taken away. ${by} stamped it, and may be building on it.`,
+                          ok: 'Undo it',
+                        },
+                  ).then((done) => done && refresh());
+                },
+                'quiet small',
+              ),
+            ),
+          )),
+    );
+  }
+
+  async function refresh() {
+    try {
+      const [designs, recent] = await Promise.all([api('/api/designs'), api('/api/stamps')]);
+      Object.assign(designing, {
+        list: designs.designs,
+        most: designs.most,
+        mostSide: designs.mostSide,
+        stamps: recent.stamps,
+      });
+    } catch (problem) {
+      if (problem instanceof SignedOut) return void showSignIn();
+      words.textContent = problem.message;
+      return;
+    }
+    draw();
+  }
+
+  box.append(
+    el(
+      'div',
+      { class: 'row deco-line' },
+      el('label', { class: 'inline grow' }, 'Design', choose),
+      button(
+        'Rename',
+        async () => {
+          const design = need();
+          const answer =
+            design &&
+            (await ask({
+              title: `Rename “${design.name}”`,
+              fields: [{ name: 'name', label: 'New name', maxlength: 40, value: design.name }],
+              ok: 'Rename',
+            }));
+          if (!answer) return;
+          const done = await act('/api/designs/save', {
+            name: answer.name.trim(),
+            renamedFrom: design.name,
+          });
+          if (done) ((designing.chosen = done.name), await refresh());
+        },
+        'quiet small',
+      ),
+      button(
+        'Delete',
+        async () => {
+          const design = need();
+          if (
+            design &&
+            (await act(
+              '/api/designs/delete',
+              { name: design.name },
+              {
+                title: `Delete “${design.name}”?`,
+                text: 'What was stamped from it stays where it is.',
+                ok: 'Delete',
+              },
+            ))
+          )
+            await refresh();
+        },
+        'danger small',
+      ),
+    ),
+    ...(picture ? [picture] : []),
+    words,
+    ...controls,
+    el('h3', null, 'Stamped lately'),
+    stamps,
+  );
+  // Rename and Delete are for a design: with none yet, there is nothing to rename.
+  manage = [...box.querySelector('.deco-line').querySelectorAll('button')];
+  box.inputs = inputs ?? {};
+  box.refresh = refresh;
+  draw();
+  void refresh();
+  // The designs and stamps follow what others do, as the page's own lists do: read again every few seconds
+  // while this part is on the page and the page is in view, and no more once it has gone.
+  let shown = false;
+  let checks = 0;
+  const follow = setInterval(() => {
+    checks++;
+    // Gone from the page, or never put on it after a while: done.
+    if ((shown && !box.isConnected) || (!shown && checks > 12)) return clearInterval(follow);
+    if (!box.isConnected) return;
+    shown = true;
+    if (!document.hidden && session === worldSession()) void refresh();
+  }, 5000);
+  return box;
+}
+
+// ---- the help menu's page queue: the Help pages page; and the chat window, on the Players page ----
 
 const PAGE_KINDS = {
   bug: 'Bug',
@@ -3857,14 +5558,50 @@ const PAGE_KINDS = {
   physical: 'Physical harassment',
 };
 
-/** Answers a page's sender: in your own words, or with a predefined response. */
-async function answerPage(page) {
+/** How a page left the queue, as the history says it. */
+const PAGE_OUTCOMES = {
+  handled: 'Handled',
+  answered: 'Answered and closed',
+  deleted: 'Deleted',
+  cancelled: 'Taken back by the player',
+  logout: 'Gone when they logged out',
+};
+
+/** The Help pages page's parts, each at an address of its own: /help-pages, /help-pages/history... */
+const HELP_TABS = [
+  ['queue', 'Queue'],
+  ['history', 'History'],
+  ['figures', 'Figures'],
+  ['responses', 'Predefined responses'],
+];
+
+const helpPage = {
+  tab: 'queue',
+  /** The page open beside the queue or the history, by its number. */
+  selected: null,
+  /** The queue's filters: a kind, and whose ('all', 'mine', 'unassigned'). */
+  kind: '',
+  whose: 'all',
+  /** What the history's search form holds; what it was searched by (as Search was pressed); how far into it. */
+  query: { q: '', player: '', account: '', staff: '', kind: '', outcome: '', from: '', to: '' },
+  searched: {},
+  offset: 0,
+  /** How many days the figures cover. */
+  days: 30,
+  /** A note being written on a page, by its number: kept for the writer if the page leaves meanwhile. */
+  notes: {},
+};
+
+/** Answers a page's sender: in your own words, or with a predefined response; with `close`, the page then leaves the queue. */
+async function answerPage(page, close = false) {
   const predefined = state.predefined ?? [];
   const answer = await ask({
-    title: `Answer ${page.senderName}`,
-    text: page.online
-      ? 'They see it in the game, in a Message window.'
-      : 'They are not in the game: it waits for them, seven days at most.',
+    title: close ? `Answer ${page.senderName} and close the page` : `Answer ${page.senderName}`,
+    text: `${
+      page.online
+        ? 'They see it in the game, in a Message window.'
+        : 'They are not in the game: it waits for them, seven days at most.'
+    }${close ? ' The page then leaves the queue, kept in the history as answered.' : ''}`,
     fields: [
       ...(predefined.length > 0
         ? [
@@ -3881,12 +5618,13 @@ async function answerPage(page) {
         : []),
       { name: 'text', label: 'Your answer', multiline: true, optional: predefined.length > 0 },
     ],
-    ok: 'Send',
+    ok: close ? 'Send and close' : 'Send',
   });
   if (!answer) return;
-  if (answer.predefined)
-    await act('/api/pages/answer', { id: page.id, predefined: Number(answer.predefined) });
-  else await act('/api/pages/answer', { id: page.id, text: answer.text });
+  const sent = answer.predefined
+    ? { id: page.id, predefined: Number(answer.predefined) }
+    : { id: page.id, text: answer.text };
+  await act('/api/pages/answer', close ? { ...sent, close: true } : sent);
 }
 
 /** Takes your character to a page's sender, or to where it was sent from. */
@@ -3895,113 +5633,997 @@ async function goToPage(page, to) {
   if (you) await act('/api/pages/goto', { id: page.id, serial: you.serial, to });
 }
 
-function showSpeechLog(page) {
-  const lines = page.speechLog ?? [];
-  ask({
-    title: `What ${page.senderName} heard`,
-    text:
-      lines.length === 0
-        ? 'Nothing was heard.'
-        : lines.map((l) => `${l.at.slice(11, 19)} ${l.name}: ${l.text}`).join('\n'),
-    ok: 'Close',
-  });
+/** The most predefined responses there may be, as the server keeps them. */
+const PREDEFINED_MOST = 50;
+let predefinedKey = 0;
+
+/** Starts editing the predefined responses: one row each, its title and its message, on the page. */
+function editPredefined() {
+  helpPage.drafts = (state.predefined ?? []).map((p) => ({
+    key: ++predefinedKey,
+    title: p.title,
+    message: p.message,
+  }));
+  helpPage.draftsFrom = JSON.stringify(state.predefined ?? []);
+  redraw();
 }
 
-/** The predefined responses staff answer pages with: one to a line, the title, a bar, then the message. */
-async function editPredefined() {
-  const now = (state.predefined ?? []).map((p) => `${p.title} | ${p.message}`).join('\n');
-  const answer = await ask({
-    title: 'Predefined responses',
-    text: 'One to a line: its title, a bar ( | ), then what the player is told. They are offered in the game and here.',
-    fields: [
-      {
-        name: 'list',
-        label: 'Responses',
-        multiline: true,
-        optional: true,
-        maxlength: 20000,
-        value: now,
-      },
-    ],
-    ok: 'Save',
-  });
-  if (!answer) return;
-  const responses = answer.list
-    .split('\n')
-    .map((line) => line.split('|'))
-    .filter((parts) => parts.length >= 2 && parts[0].trim())
-    .map(([title, ...rest]) => ({ title: title.trim(), message: rest.join('|').trim() }));
-  await act('/api/pages/predefined', { responses });
+/** The responses as being edited, as the server takes them. */
+const predefinedDrafted = () =>
+  (helpPage.drafts ?? []).map((d) => ({ title: d.title.trim(), message: d.message.trim() }));
+
+/** Whether the responses being edited differ from those saved. */
+const predefinedChanged = () =>
+  helpPage.drafts !== null &&
+  helpPage.drafts !== undefined &&
+  JSON.stringify(predefinedDrafted()) !== helpPage.draftsFrom;
+
+/** Puts the edits aside, asking first where there are changes. Resolves true when they are gone. */
+async function leavePredefined() {
+  if (
+    predefinedChanged() &&
+    !(await ask({
+      title: 'Discard your changes to the responses?',
+      text: 'What you changed here is not saved.',
+      ok: 'Discard changes',
+      danger: true,
+    }))
+  )
+    return false;
+  helpPage.drafts = null;
+  return true;
 }
 
-function drawPages(data) {
-  if (!parts.pages) return;
-  if (data === null)
-    return parts.pages.replaceChildren(
-      el('p', { class: 'empty' }, 'No script on this server offers the help menu.'),
-    );
-  const me = state.me.toLowerCase();
-  parts.pages.replaceChildren(
-    table(
-      ['Sent', 'From', 'Kind', 'Message', 'Handled by', ''],
-      data.pages.map((page) => {
-        const mine =
-          page.handler &&
-          page.handler.serial === undefined &&
-          page.handler.name.toLowerCase() === me;
-        return el(
-          'tr',
-          null,
-          el('td', null, new Date(page.sent).toLocaleTimeString()),
-          el(
-            'td',
-            null,
-            button(page.senderName, () => openCharacter(page.sender), 'link'),
-            page.online ? tag('online', 'good') : tag('gone'),
-          ),
-          el('td', null, PAGE_KINDS[page.type] ?? page.type),
-          el(
-            'td',
-            null,
-            el('div', { class: 'prewrap' }, page.message),
-            ...page.responses.map((r) => el('div', { class: 'muted small' }, `${r.by}: ${r.text}`)),
-          ),
-          el(
-            'td',
-            null,
-            page.handler ? page.handler.name : el('span', { class: 'muted' }, 'Nobody'),
-          ),
-          el(
-            'td',
-            { class: 'act' },
-            !page.handler && button('Handle', () => act('/api/pages/handle', { id: page.id })),
-            mine && button('Handled', () => act('/api/pages/handled', { id: page.id })),
-            mine && button('Abandon', () => act('/api/pages/abandon', { id: page.id })),
-            button('Answer', () => answerPage(page)),
-            page.online && button('Go to sender', () => goToPage(page, 'sender')),
-            button('Go to where sent', () => goToPage(page, 'location')),
-            page.speechLog && button('Speech log', () => showSpeechLog(page)),
-            !page.handler &&
-              button(
-                'Delete',
-                () =>
-                  act(
-                    '/api/pages/delete',
-                    { id: page.id },
-                    {
-                      title: `Delete ${page.senderName}'s page?`,
-                      text: 'It is taken from the queue unanswered.',
-                      ok: 'Delete page',
-                    },
-                  ),
-                'danger',
+async function savePredefined() {
+  const responses = predefinedDrafted();
+  const untitled = responses.findIndex((r) => !r.title || !r.message);
+  if (untitled !== -1)
+    return notice(`Response ${untitled + 1} needs a title and a message, or remove it.`, true);
+  if (await act('/api/pages/predefined', { responses })) {
+    helpPage.drafts = null;
+    redraw();
+  }
+}
+
+/** The responses being edited: a row each, moved up or down, removed, or added to. */
+function predefinedEditor() {
+  const drafts = helpPage.drafts;
+  const move = (i, by) => {
+    [drafts[i], drafts[i + by]] = [drafts[i + by], drafts[i]];
+    redraw();
+  };
+  return card(
+    { class: 'pad' },
+    el(
+      'div',
+      { class: 'card-head' },
+      el('h2', { class: 'grow' }, 'Predefined responses'),
+      button('Cancel', async () => (await leavePredefined()) && redraw()),
+      button('Save', () => savePredefined(), ''),
+    ),
+    el(
+      'p',
+      { class: 'muted' },
+      'Each has a title, which staff choose it by, and what the player is told, line breaks and all. They are offered when answering a page, here and in the game, in this order.',
+    ),
+    drafts.length === 0
+      ? el('p', { class: 'empty' }, 'None yet. Add one below.')
+      : el(
+          'ol',
+          { class: 'hp-responses' },
+          ...drafts.map((d, i) =>
+            el(
+              'li',
+              { class: 'hp-response', 'data-key': `response-${d.key}` },
+              el(
+                'label',
+                { class: 'field' },
+                el('span', null, 'Title'),
+                el('input', {
+                  value: d.title,
+                  maxlength: 80,
+                  'aria-label': `Title of response ${i + 1}`,
+                  oninput: (event) => (d.title = event.currentTarget.value),
+                }),
               ),
+              el(
+                'label',
+                { class: 'field' },
+                el('span', null, 'What the player is told'),
+                el(
+                  'textarea',
+                  {
+                    rows: 3,
+                    maxlength: 1000,
+                    'aria-label': `Message of response ${i + 1}`,
+                    oninput: (event) => (d.message = event.currentTarget.value),
+                  },
+                  d.message,
+                ),
+              ),
+              el(
+                'div',
+                { class: 'hp-response-tools' },
+                Object.assign(
+                  button('Up', () => move(i, -1), 'quiet small'),
+                  {
+                    disabled: i === 0,
+                  },
+                ),
+                Object.assign(
+                  button('Down', () => move(i, 1), 'quiet small'),
+                  {
+                    disabled: i === drafts.length - 1,
+                  },
+                ),
+                button(
+                  'Remove',
+                  () => {
+                    drafts.splice(i, 1);
+                    redraw();
+                  },
+                  'quiet small',
+                ),
+              ),
+            ),
           ),
-        );
-      }),
-      'Nobody is waiting for help.',
+        ),
+    el(
+      'p',
+      { class: 'card-foot' },
+      Object.assign(
+        button(
+          'Add a response',
+          () => {
+            drafts.push({ key: ++predefinedKey, title: '', message: '' });
+            redraw();
+          },
+          'quiet small',
+        ),
+        { disabled: drafts.length >= PREDEFINED_MOST },
+      ),
+      ` ${drafts.length} of ${PREDEFINED_MOST} at most.`,
+      predefinedChanged() ? ' Not saved yet.' : '',
     ),
   );
+}
+
+/** Whether a page is assigned to the account signed in. */
+const assignedToMe = (page) =>
+  page.assigned?.account.toLowerCase() === (state.me ?? '').toLowerCase();
+
+/** Whether the account signed in is handling a page from the panel. */
+const handlingIt = (page) =>
+  page.handler &&
+  page.handler.serial === undefined &&
+  page.handler.name.replace(/^game:/, '').toLowerCase() === (state.me ?? '').toLowerCase();
+
+/** A time and how long ago it was. */
+const agoWords = (iso) =>
+  `${new Date(iso).toLocaleString()} (${duration(Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)))} ago)`;
+
+/** Seconds as a wait reads: "12 min"; a dash for none. */
+const waitWords = (seconds) =>
+  seconds === null || seconds === undefined ? '–' : duration(seconds);
+
+/** What has been said on a page, oldest first: answers or notes, each with who and when. */
+const saidList = (list, empty) =>
+  list.length === 0
+    ? el('p', { class: 'muted' }, empty)
+    : el(
+        'ul',
+        { class: 'hp-said' },
+        ...list.map((one) =>
+          el(
+            'li',
+            null,
+            el('div', { class: 'prewrap' }, one.text),
+            el('div', { class: 'muted small' }, `${one.by}, ${when(one.at)}`),
+          ),
+        ),
+      );
+
+/** A verbal harassment page's speech log: what the sender heard in the twenty minutes before. */
+const speechLogBox = (lines) =>
+  el(
+    'div',
+    { class: 'hp-log' },
+    lines.length === 0
+      ? el('p', { class: 'muted' }, 'Nothing was heard.')
+      : lines.map((l) =>
+          el(
+            'div',
+            null,
+            el('span', { class: 'muted' }, new Date(l.at).toLocaleTimeString()),
+            ' ',
+            el('strong', null, l.name),
+            ': ',
+            l.text,
+          ),
+        ),
+  );
+
+/** The help pages read, where no script offers the help menu. */
+const noHelpMenu = () =>
+  card(null, el('p', { class: 'empty' }, 'No script on this server offers the help menu.'));
+
+/** One page in the queue, open: everything about it, and what staff can do. */
+function queuedPageCard(page, data) {
+  const mine = handlingIt(page);
+  const staff = data.staff.map((one) => one.account);
+  for (const more of [state.me, page.assigned?.account])
+    if (more && !staff.some((a) => a.toLowerCase() === more.toLowerCase())) staff.unshift(more);
+  const assign = el(
+    'select',
+    {
+      'aria-label': 'Assigned to',
+      onchange: () => act('/api/pages/assign', { id: page.id, account: assign.value }),
+    },
+    el('option', { value: '', selected: !page.assigned }, 'Nobody'),
+    ...staff.map((account) =>
+      el(
+        'option',
+        {
+          value: account,
+          selected: page.assigned?.account.toLowerCase() === account.toLowerCase(),
+        },
+        account,
+      ),
+    ),
+  );
+  const noteBox = el('textarea', {
+    rows: 3,
+    maxlength: 1000,
+    placeholder: 'Only staff see notes.',
+    'aria-label': 'A note for staff',
+    oninput: (event) => (helpPage.notes[page.id] = event.currentTarget.value),
+  });
+  return card(
+    { class: 'pad hp-detail', 'data-key': `page-${page.id}` },
+    el(
+      'div',
+      { class: 'meter-line' },
+      el('h2', null, `${PAGE_KINDS[page.type] ?? page.type} from ${page.senderName}`),
+      el('span', { class: 'muted' }, `Page ${page.id}`),
+    ),
+    el(
+      'div',
+      { class: 'tags' },
+      page.urgent && tag('urgent', true),
+      page.online ? tag('online', 'good') : tag(page.away ? 'away' : 'not in the game', 'warn'),
+      page.handler ? tag(`handled by ${page.handler.name}`, 'info') : tag('unhandled'),
+    ),
+    el(
+      'dl',
+      { class: 'facts' },
+      el('dt', null, 'Sent'),
+      el('dd', null, agoWords(page.sent)),
+      el('dt', null, 'From'),
+      el(
+        'dd',
+        null,
+        button(page.senderName, () => openCharacter(page.sender), 'link'),
+        page.account ? ` (account ${page.account})` : '',
+      ),
+      el('dt', null, 'Sent from'),
+      el('dd', null, `${page.mapName} ${page.at.x}, ${page.at.y}`),
+      page.away && el('dt', null, 'Away since'),
+      page.away && el('dd', null, agoWords(page.away)),
+      el('dt', null, 'Assigned to'),
+      el(
+        'dd',
+        { class: 'hp-assign' },
+        assign,
+        !assignedToMe(page) &&
+          button('Take it', () => act('/api/pages/assign', { id: page.id, account: state.me })),
+      ),
+      page.urgent && el('dt', null, 'Urgent'),
+      page.urgent && el('dd', null, `Marked by ${page.urgent.by}, ${when(page.urgent.at)}`),
+    ),
+    el('h3', null, 'Message'),
+    el('p', { class: 'prewrap' }, page.message),
+    page.speechLog && el('h3', null, 'What they heard'),
+    page.speechLog && speechLogBox(page.speechLog),
+    el('h3', null, 'Answers'),
+    saidList(page.responses, 'Not answered yet.'),
+    el('h3', null, 'Staff notes'),
+    saidList(page.notes, 'No notes yet.'),
+    el(
+      'form',
+      {
+        class: 'stack tight',
+        onsubmit: (event) => {
+          event.preventDefault();
+          const text = noteBox.value.trim();
+          if (text)
+            void act('/api/pages/note', { id: page.id, text }).then(
+              (done) => done && ((noteBox.value = ''), delete helpPage.notes[page.id]),
+            );
+        },
+      },
+      noteBox,
+      el('div', null, el('button', { type: 'submit', class: 'quiet small' }, 'Add note')),
+    ),
+    el(
+      'div',
+      { class: 'hp-actions' },
+      !page.handler && button('Handle', () => act('/api/pages/handle', { id: page.id }), ''),
+      mine && button('Handled', () => act('/api/pages/handled', { id: page.id }), ''),
+      mine && button('Abandon', () => act('/api/pages/abandon', { id: page.id })),
+      button('Answer', () => answerPage(page)),
+      (!page.handler || mine) && button('Answer and close', () => answerPage(page, true)),
+      button(page.urgent ? 'Not urgent' : 'Mark urgent', () =>
+        act('/api/pages/urgent', { id: page.id, urgent: !page.urgent }),
+      ),
+      page.online && button('Go to sender', () => goToPage(page, 'sender')),
+      button('Go to where sent', () => goToPage(page, 'location')),
+      !page.handler &&
+        button(
+          'Delete',
+          () =>
+            act(
+              '/api/pages/delete',
+              { id: page.id },
+              {
+                title: `Delete ${page.senderName}'s page?`,
+                text: 'It is taken from the queue unanswered, and kept in the history as deleted.',
+                ok: 'Delete page',
+              },
+            ),
+          'danger',
+        ),
+    ),
+  );
+}
+
+/** One page of the history, open: its whole record. */
+function pastPageCard(past) {
+  return card(
+    { class: 'pad hp-detail', 'data-key': `past-${past.id}` },
+    el(
+      'div',
+      { class: 'meter-line' },
+      el('h2', null, `${PAGE_KINDS[past.type] ?? past.type} from ${past.senderName}`),
+      el('span', { class: 'muted' }, `Page ${past.id}`),
+    ),
+    el(
+      'div',
+      { class: 'tags' },
+      tag(PAGE_OUTCOMES[past.outcome] ?? past.outcome, past.outcome === 'logout' ? 'warn' : 'info'),
+      past.urgent && tag('urgent', true),
+    ),
+    el(
+      'dl',
+      { class: 'facts' },
+      el('dt', null, 'Sent'),
+      el('dd', null, when(past.sent)),
+      el('dt', null, 'Ended'),
+      el(
+        'dd',
+        null,
+        `${when(past.ended)}, by ${past.endedBy}, ${waitWords(past.openSeconds)} after it was sent`,
+      ),
+      el('dt', null, 'First handled'),
+      el(
+        'dd',
+        null,
+        past.firstHandled
+          ? `${when(past.firstHandled)} by ${past.firstBy}, ${waitWords(past.waitedSeconds)} after it was sent`
+          : 'Never',
+      ),
+      el('dt', null, 'From'),
+      el(
+        'dd',
+        null,
+        button(past.senderName, () => openCharacter(past.sender), 'link'),
+        past.account ? ` (account ${past.account})` : '',
+      ),
+      el('dt', null, 'Handled by'),
+      el('dd', null, past.handler ?? 'Nobody'),
+      el('dt', null, 'Assigned to'),
+      el('dd', null, past.assigned ?? 'Nobody'),
+    ),
+    el('h3', null, 'Message'),
+    el('p', { class: 'prewrap' }, past.message),
+    past.speechLog && el('h3', null, 'What they heard'),
+    past.speechLog && speechLogBox(past.speechLog),
+    el('h3', null, 'Answers'),
+    saidList(past.responses, 'Never answered.'),
+    el('h3', null, 'Staff notes'),
+    saidList(past.notes, 'No notes.'),
+  );
+}
+
+/** A row of the queue or the history: chosen by a click, or Enter, to open beside the list. */
+const pickRow = (id, open, ...cells) => {
+  const choose = () => {
+    helpPage.selected = id;
+    redraw();
+  };
+  return el(
+    'tr',
+    {
+      class: `hp-row${id === open ? ' open' : ''}`,
+      'data-key': `row-${id}`,
+      tabindex: 0,
+      'aria-selected': String(id === open),
+      onclick: choose,
+      onkeydown: (event) => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        choose();
+      },
+    },
+    ...cells,
+  );
+};
+
+function drawHelpQueue(data, left = null) {
+  if (data === null) return parts.hpBody.replaceChildren(noHelpMenu());
+  const shown = data.pages.filter(
+    (page) =>
+      (!helpPage.kind || page.type === helpPage.kind) &&
+      (helpPage.whose === 'all' ||
+        (helpPage.whose === 'mine' ? assignedToMe(page) : !page.assigned)),
+  );
+  // The page open stays the one chosen: once it leaves the queue, the card says so, and what
+  // became of it, rather than another page taking its place under the pointer.
+  if (helpPage.selected === null && shown[0]) helpPage.selected = shown[0].id;
+  const open = data.pages.find((page) => page.id === helpPage.selected);
+  const gone = helpPage.selected !== null && !open;
+  const kinds = new Set(data.pages.map((page) => page.type));
+  const kindPick = el(
+    'select',
+    {
+      'aria-label': 'Kind',
+      onchange: () => {
+        helpPage.kind = kindPick.value;
+        redraw();
+      },
+    },
+    el('option', { value: '' }, 'Every kind'),
+    ...Object.entries(PAGE_KINDS)
+      .filter(([key]) => kinds.has(key) || key === helpPage.kind)
+      .map(([key, name]) => el('option', { value: key, selected: key === helpPage.kind }, name)),
+  );
+  const keep = data.keepAway
+    ? 'A page stays in the queue while its sender is out of the game, marked away.'
+    : 'A page goes when its sender leaves the game, unless the shard keeps pages through a logout.';
+  parts.hpBody.replaceChildren(
+    el(
+      'div',
+      { class: 'split' },
+      el(
+        'div',
+        { class: 'stack grow3' },
+        card(
+          null,
+          el(
+            'div',
+            { class: 'card-head' },
+            el('h2', { class: 'grow' }, `Waiting: ${data.pages.length}`),
+            tabs(
+              'Whose',
+              [
+                ['all', 'Everyone'],
+                ['mine', `Assigned to me ${data.pages.filter(assignedToMe).length}`],
+                ['unassigned', `Unassigned ${data.pages.filter((page) => !page.assigned).length}`],
+              ],
+              helpPage.whose,
+              (whose) => {
+                helpPage.whose = whose;
+                redraw();
+              },
+              'seg',
+            ),
+            kindPick,
+          ),
+          table(
+            ['', 'Waiting', 'From', 'Kind', 'Message', 'Sent from', 'Handler', 'Assigned'],
+            shown.map((page) =>
+              pickRow(
+                page.id,
+                open?.id,
+                el(
+                  'td',
+                  { class: 'hp-marks' },
+                  page.urgent && tag('urgent', true),
+                  page.notes.length > 0 && tag(plural(page.notes.length, 'note', 'notes'), 'info'),
+                ),
+                el('td', null, waitWords(page.waitingSeconds)),
+                el(
+                  'td',
+                  null,
+                  page.senderName,
+                  !page.online && tag(page.away ? 'away' : 'gone', 'warn'),
+                ),
+                el('td', null, PAGE_KINDS[page.type] ?? page.type),
+                el('td', { class: 'hp-message' }, page.message),
+                el('td', null, `${page.mapName} ${page.at.x}, ${page.at.y}`),
+                el(
+                  'td',
+                  null,
+                  page.handler ? page.handler.name : el('span', { class: 'muted' }, 'Nobody'),
+                ),
+                el(
+                  'td',
+                  null,
+                  page.assigned
+                    ? [page.assigned.account, assignedToMe(page) && tag('you', 'info')]
+                    : el('span', { class: 'muted' }, 'Nobody'),
+                ),
+              ),
+            ),
+            data.pages.length === 0
+              ? 'Nobody is waiting for help.'
+              : 'No page in the queue is of that kind, or for whom you chose.',
+          ),
+          el(
+            'p',
+            { class: 'card-foot' },
+            `Urgent pages come first, then the oldest. ${keep} `,
+            can('power:scripts.manage') &&
+              button(
+                data.keepAway ? 'Let pages go at logout' : 'Keep pages through a logout',
+                () =>
+                  act(
+                    '/api/scripts/setting',
+                    { script: 'system:help', key: 'keepAway', value: !data.keepAway },
+                    {
+                      title: data.keepAway
+                        ? 'Let pages go when their sender logs out?'
+                        : 'Keep pages when their sender logs out?',
+                      text: data.keepAway
+                        ? 'As the game had it: a page goes with its sender. The pages of those away now go at their next status.'
+                        : 'A page then stays in the queue while its sender is away, and they are told its place as they come back. It is the help script’s setting "Keep a page when its sender logs out", on the Scripts page.',
+                      ok: data.keepAway ? 'Let them go' : 'Keep them',
+                    },
+                  ),
+                'link',
+              ),
+          ),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'stack grow2' },
+        open
+          ? queuedPageCard(open, data)
+          : gone
+            ? leftQueueCard(helpPage.selected, left, shown)
+            : card({ class: 'pad' }, el('p', { class: 'muted' }, 'Choose a page to see it here.')),
+      ),
+    ),
+  );
+}
+
+/** The page that was open, now gone from the queue: who ended it and how, and the note being written. */
+function leftQueueCard(id, past, shown) {
+  const note = helpPage.notes[id]?.trim();
+  const how = past
+    ? `${PAGE_OUTCOMES[past.outcome] ?? past.outcome}${past.outcome === 'cancelled' || past.outcome === 'logout' ? '' : ` by ${past.endedBy}`}, ${when(past.ended)}.`
+    : 'It is not in the queue any more.';
+  return card(
+    { class: 'pad hp-detail hp-gone', 'data-key': `gone-${id}`, role: 'status' },
+    el(
+      'div',
+      { class: 'meter-line' },
+      el(
+        'h2',
+        null,
+        past ? `${past.senderName}'s page has left the queue` : 'This page has left the queue',
+      ),
+      el('span', { class: 'muted' }, `Page ${id}`),
+    ),
+    el('p', null, how),
+    note &&
+      el(
+        'div',
+        { class: 'stack tight' },
+        el('h3', null, 'Your note, not added'),
+        el('p', { class: 'prewrap hp-unsent' }, note),
+        el(
+          'p',
+          { class: 'muted small' },
+          'Copy it before you move on: a page that has left takes no more notes.',
+        ),
+      ),
+    el(
+      'div',
+      { class: 'hp-actions' },
+      past &&
+        button('See it in the history', () => {
+          helpPage.tab = 'history';
+          helpPage.query = { ...helpPage.query, q: '', player: '', account: '', staff: '' };
+          helpPage.searched = {};
+          helpPage.offset = 0;
+          helpPage.selected = id;
+          return go('helpPages');
+        }),
+      button(
+        shown.length > 0 ? 'Open the next page' : 'Close',
+        () => {
+          delete helpPage.notes[id];
+          helpPage.selected = shown[0]?.id ?? null;
+          redraw();
+        },
+        '',
+      ),
+    ),
+  );
+}
+
+/** The history's search, as the read takes it. */
+const historyQuery = () =>
+  new URLSearchParams(
+    Object.entries({ ...helpPage.searched, offset: helpPage.offset, limit: 50 }).filter(
+      ([, value]) => value !== '' && value !== null,
+    ),
+  );
+
+function drawHelpHistory(data, found) {
+  if (data === null || found === null) return parts.hpBody.replaceChildren(noHelpMenu());
+  const q = helpPage.query;
+  const search = () => {
+    helpPage.searched = { ...q };
+    helpPage.offset = 0;
+    helpPage.selected = null;
+    return refresh(true);
+  };
+  const box = (key, label, type = 'text') =>
+    el(
+      'label',
+      { class: 'field' },
+      el('span', null, label),
+      el('input', {
+        type,
+        value: q[key],
+        maxlength: 80,
+        oninput: (event) => (q[key] = event.currentTarget.value.trim()),
+      }),
+    );
+  const choice = (key, label, options) =>
+    el(
+      'label',
+      { class: 'field' },
+      el('span', null, label),
+      el(
+        'select',
+        { onchange: (event) => ((q[key] = event.currentTarget.value), search()) },
+        el('option', { value: '' }, 'Any'),
+        ...Object.entries(options).map(([value, name]) =>
+          el('option', { value, selected: value === q[key] }, name),
+        ),
+      ),
+    );
+  const open = found.pages.find((past) => past.id === helpPage.selected) ?? found.pages[0];
+  const last = Math.min(found.total, found.offset + found.pages.length);
+  parts.hpBody.replaceChildren(
+    card(
+      { class: 'pad' },
+      el(
+        'form',
+        {
+          class: 'hp-search',
+          onsubmit: (event) => {
+            event.preventDefault();
+            void search();
+          },
+        },
+        box('q', 'Words'),
+        box('player', 'Player'),
+        box('account', 'Account'),
+        box('staff', 'Staff member'),
+        choice('kind', 'Kind', PAGE_KINDS),
+        choice('outcome', 'How it ended', PAGE_OUTCOMES),
+        box('from', 'Ended from', 'date'),
+        box('to', 'Ended to', 'date'),
+        el(
+          'div',
+          { class: 'hp-search-go' },
+          el('button', { type: 'submit' }, 'Search'),
+          button('Clear', () => {
+            for (const key of Object.keys(q)) q[key] = '';
+            helpPage.searched = {};
+            helpPage.offset = 0;
+            return go('helpPages');
+          }),
+        ),
+      ),
+    ),
+    el(
+      'div',
+      { class: 'split' },
+      el(
+        'div',
+        { class: 'stack grow3' },
+        card(
+          null,
+          el(
+            'div',
+            { class: 'card-head' },
+            el(
+              'h2',
+              { class: 'grow' },
+              found.total === 0
+                ? 'No pages'
+                : `Pages ${found.offset + 1} to ${last} of ${found.total.toLocaleString()}`,
+            ),
+            found.offset > 0 &&
+              button(
+                'Newer',
+                () => {
+                  helpPage.offset = Math.max(0, found.offset - found.limit);
+                  return refresh(true);
+                },
+                'quiet small',
+              ),
+            last < found.total &&
+              button(
+                'Older',
+                () => {
+                  helpPage.offset = found.offset + found.limit;
+                  return refresh(true);
+                },
+                'quiet small',
+              ),
+          ),
+          table(
+            ['Ended', 'From', 'Kind', 'Message', 'How it ended', 'By', 'Waited'],
+            found.pages.map((past) =>
+              pickRow(
+                past.id,
+                open?.id,
+                el('td', null, when(past.ended)),
+                el('td', null, past.senderName),
+                el('td', null, PAGE_KINDS[past.type] ?? past.type),
+                el('td', { class: 'hp-message' }, past.message),
+                el('td', null, PAGE_OUTCOMES[past.outcome] ?? past.outcome),
+                el('td', null, past.endedBy),
+                el('td', null, waitWords(past.waitedSeconds)),
+              ),
+            ),
+            'No page that left the queue matches.',
+          ),
+          el(
+            'p',
+            { class: 'card-foot' },
+            'Every page that leaves the queue is kept here: the last 180 days, the newest 5,000 at most. Waited is the time to first handling or answer.',
+          ),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'stack grow2' },
+        open
+          ? pastPageCard(open)
+          : card({ class: 'pad' }, el('p', { class: 'muted' }, 'Choose a page to see it here.')),
+      ),
+    ),
+  );
+}
+
+/** A small bar chart of pages by day: a column each, as high as its share of the most. */
+function pagesChart(rows, label) {
+  const most = Math.max(1, ...rows.map((row) => row.pages));
+  return el(
+    'div',
+    { class: 'hp-chart', role: 'img', 'aria-label': label },
+    ...rows.map((row) => {
+      const column = el('span', { class: 'hp-chart-bar' });
+      column.style.height = `${(row.pages / most) * 100}%`;
+      return el(
+        'span',
+        { class: 'hp-chart-day', title: `${row.day}: ${plural(row.pages, 'page', 'pages')}` },
+        column,
+      );
+    }),
+  );
+}
+
+/** A wait's median and 90th percentile, as two cells of a table. */
+const waitCells = (w) => [el('td', null, waitWords(w.median)), el('td', null, waitWords(w.p90))];
+
+function drawHelpFigures(data, figures) {
+  if (data === null || figures === null) return parts.hpBody.replaceChildren(noHelpMenu());
+  const f = figures;
+  const waitHeads = ['Median to first handling', '90% within', 'Median to closing', '90% within'];
+  parts.hpBody.replaceChildren(
+    el(
+      'div',
+      { class: 'hp-days' },
+      tabs(
+        'Over',
+        [
+          [7, 'Last 7 days'],
+          [30, 'Last 30 days'],
+          [90, 'Last 90 days'],
+          [180, 'Last 180 days'],
+        ],
+        helpPage.days,
+        (days) => {
+          helpPage.days = days;
+          void refresh(true);
+        },
+        'seg',
+      ),
+    ),
+    el(
+      'dl',
+      { class: 'stats' },
+      ...stats([
+        [
+          'Waiting now',
+          String(f.queue.waiting),
+          f.queue.urgent > 0 ? `${f.queue.urgent} urgent` : '',
+        ],
+        ['Oldest waiting', waitWords(f.queue.oldestSeconds)],
+        ['Unassigned', String(f.queue.unassigned)],
+        ['Sent', f.sent.toLocaleString(), `in ${f.days} days`],
+        [
+          'To first handling',
+          waitWords(f.toFirstHandling.median),
+          `median; 90% within ${waitWords(f.toFirstHandling.p90)}`,
+        ],
+        [
+          'To closing',
+          waitWords(f.toClosing.median),
+          `median; 90% within ${waitWords(f.toClosing.p90)}`,
+        ],
+      ]),
+    ),
+    el(
+      'div',
+      { class: 'split' },
+      el(
+        'div',
+        { class: 'stack grow3' },
+        card(
+          { class: 'pad' },
+          el(
+            'div',
+            { class: 'meter-line' },
+            el('h2', null, 'Pages sent each day'),
+            el(
+              'span',
+              { class: 'muted' },
+              `at most ${Math.max(0, ...f.perDay.map((row) => row.pages))} in a day`,
+            ),
+          ),
+          pagesChart(f.perDay, `Pages sent each day over the last ${f.days} days`),
+          el(
+            'p',
+            { class: 'muted small' },
+            `${f.perDay[0]?.day ?? ''} to ${f.perDay.at(-1)?.day ?? ''}, by days of the server's clock (UTC). Each week from Monday: ${f.perWeek.map((row) => row.pages).join(', ')}.`,
+          ),
+        ),
+        card(
+          null,
+          el('div', { class: 'card-head' }, el('h2', null, 'By kind')),
+          table(
+            ['Kind', 'Sent', 'Ended', 'Waiting', ...waitHeads],
+            f.byKind.map((row) =>
+              el(
+                'tr',
+                null,
+                el('td', null, PAGE_KINDS[row.kind] ?? row.kind),
+                el('td', null, String(row.sent)),
+                el('td', null, String(row.ended)),
+                el('td', null, String(row.waiting)),
+                ...waitCells(row.toFirstHandling),
+                ...waitCells(row.toClosing),
+              ),
+            ),
+            'No pages in this time.',
+          ),
+        ),
+        card(
+          null,
+          el('div', { class: 'card-head' }, el('h2', null, 'By staff member')),
+          table(
+            ['Staff member', 'First to handle', 'Closed', 'Answers', ...waitHeads],
+            f.byStaff.map((row) =>
+              el(
+                'tr',
+                null,
+                el('td', null, row.staff),
+                el('td', null, String(row.firstHandled)),
+                el('td', null, String(row.closed)),
+                el('td', null, String(row.answers)),
+                ...waitCells(row.toFirstHandling),
+                ...waitCells(row.toClosing),
+              ),
+            ),
+            'No page was handled in this time.',
+          ),
+          el(
+            'p',
+            { class: 'card-foot' },
+            'First handling is handling a page or answering it, whichever came first; closing is marking it handled, answering and closing it, or deleting it. A staff member’s waits are of the pages they handled first, and of those they closed.',
+          ),
+        ),
+      ),
+      el(
+        'div',
+        { class: 'stack grow2' },
+        card(
+          null,
+          el('div', { class: 'card-head' }, el('h2', null, 'How they ended')),
+          table(
+            ['How', 'Pages'],
+            Object.entries(PAGE_OUTCOMES).map(([key, name]) =>
+              el('tr', null, el('td', null, name), el('td', null, String(f.outcomes[key] ?? 0))),
+            ),
+            '',
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+function drawHelpResponses(data) {
+  if (data === null) return parts.hpBody.replaceChildren(noHelpMenu());
+  if (helpPage.drafts) return parts.hpBody.replaceChildren(predefinedEditor());
+  parts.hpBody.replaceChildren(
+    card(
+      null,
+      el(
+        'div',
+        { class: 'card-head' },
+        el('h2', { class: 'grow' }, 'Predefined responses'),
+        button('Edit', () => editPredefined()),
+      ),
+      table(
+        ['Title', 'What the player is told'],
+        data.predefined.map((p) =>
+          el('tr', null, el('td', null, p.title), el('td', { class: 'prewrap' }, p.message)),
+        ),
+        'None yet. Staff answer pages with them here and in the game ([pages, Predefined Response).',
+      ),
+      el(
+        'p',
+        { class: 'card-foot' },
+        'Offered when answering a page, here and in the game: 50 at most.',
+      ),
+    ),
+  );
+}
+
+/** On the Players page, a line for the help pages waiting, from the status every page reads. */
+function drawPagesLink() {
+  if (!parts.pagesLink) return;
+  const waiting = state.status?.pagesWaiting ?? null;
+  parts.pagesLink.hidden = waiting === null;
+  parts.pagesLink.replaceChildren(
+    waiting > 0
+      ? `${plural(waiting, 'help page', 'help pages')} waiting. `
+      : 'No help pages waiting. ',
+    button('Open Help pages', () => go('helpPages'), 'link'),
+  );
+}
+
+/**
+ * The help pages waiting, on the People menu and its Help pages entry, and in the tab's title;
+ * and a notice when a page comes in while the panel is open (staff in the game are told by the
+ * game itself).
+ */
+function drawPagesWaiting(status, ofService) {
+  const waiting = ofService || status.noShard ? null : (status.pagesWaiting ?? null);
+  for (const badge of document.querySelectorAll('[data-count="pages"]')) {
+    badge.hidden = !waiting;
+    badge.textContent = waiting ? String(waiting) : '';
+  }
+  if (waiting) document.title = `(${waiting}) ${document.title}`;
+  if (waiting === null) return;
+  const shard = state.shard ?? '';
+  const newest = status.pagesNewest ?? 0;
+  const seen = state.pagesSeen?.shard === shard ? state.pagesSeen.newest : null;
+  if (seen !== null && newest > seen)
+    alertNote(
+      `A new help page is waiting, ${plural(waiting, 'page', 'pages')} in the queue: see Help pages, under People.`,
+    );
+  state.pagesSeen = { shard, newest: Math.max(newest, seen ?? 0) };
 }
 
 function drawChat(data) {
@@ -4141,49 +6763,513 @@ async function accountKind(a) {
   return act('/api/accounts/kind', { account: a.username, kind: answer.kind });
 }
 
-/** An account's comments, tags, addresses and restrictions, and ways to add to them. */
-async function accountNotes(a) {
-  const lines = [
-    ...(a.comments ?? []).map(
-      (c, i) => `${i + 1}. ${c.by}, ${new Date(c.time).toLocaleDateString()}: ${c.text}`,
+/** What each step of an account's history of moderation is called. */
+const MODERATION_WORDS = {
+  jail: 'Jailed',
+  release: 'Released from jail',
+  squelch: 'Squelched',
+  unsquelch: 'Unsquelched',
+  freeze: 'Frozen',
+  unfreeze: 'Unfrozen',
+  kick: 'Disconnected',
+  ban: 'Banned',
+  unban: 'Ban lifted',
+  warn: 'Warned',
+  'paging-off': 'Stopped from paging',
+  'paging-on': 'Let page again',
+  firewall: 'Address firewalled',
+  note: 'Note',
+};
+
+/** An account's history of moderation, newest first: what, to which character, why, by whom and when. */
+function historyList(steps) {
+  if (steps.length === 0)
+    return el('p', { class: 'muted' }, 'Staff have done nothing to this account yet.');
+  return el(
+    'ul',
+    { class: 'plain history' },
+    ...steps.map((s) =>
+      el(
+        'li',
+        null,
+        el('strong', null, MODERATION_WORDS[s.what] ?? s.what),
+        s.character ? ` ${s.character.name}` : '',
+        s.what === 'ban' ? (s.until ? ` until ${when(s.until)}` : ' for good') : '',
+        s.entry ? ` (${s.entry})` : '',
+        s.reason ? `: ${s.reason}` : '',
+        el('div', { class: 'muted' }, `${s.by}, ${when(s.at)}`),
+      ),
     ),
-    a.comments?.length ? '' : 'No comments yet.',
+  );
+}
+
+/** How the account list says a ban: until when, or for good. */
+const banWords = (ban) => (ban?.until ? `banned until ${when(ban.until)}` : 'banned for good');
+
+/** Asks how long a ban lasts and why, and bans the account. Resolves as act does. */
+async function banAccount(account) {
+  const answer = await ask({
+    title: `Ban ${account}?`,
+    text: 'If they are in the game they are told until when and why, and put out of it. They cannot log in until the ban ends or is lifted.',
+    fields: [
+      {
+        name: 'minutes',
+        label: 'For',
+        options: [
+          { value: '60', label: '1 hour' },
+          { value: '720', label: '12 hours' },
+          { value: '1440', label: '1 day' },
+          { value: '4320', label: '3 days' },
+          { value: '10080', label: '1 week' },
+          { value: '43200', label: '30 days' },
+          { value: '', label: 'Good, until lifted' },
+        ],
+        value: '1440',
+      },
+      { name: 'reason', label: 'Reason (they are told it)', optional: true, maxlength: 300 },
+    ],
+    ok: 'Ban',
+    danger: true,
+  });
+  if (!answer) return false;
+  const reason = answer.reason.trim();
+  return act('/api/accounts/ban', {
+    account,
+    banned: true,
+    ...(answer.minutes ? { minutes: Number(answer.minutes) } : {}),
+    ...(reason ? { reason } : {}),
+  });
+}
+
+/** Asks what a warning is for, and warns the character: shown in a window in the game, or as they next log in. */
+async function warnCharacter(who) {
+  const answer = await ask({
+    title: `Warn ${who.name}`,
+    text: 'They are shown it in a window in the game, or as they next log in. It is written on their account and counted.',
+    fields: [{ name: 'reason', label: 'What for', maxlength: 300 }],
+    ok: 'Warn',
+  });
+  if (answer) return act('/api/characters/warn', { serial: who.serial, reason: answer.reason });
+  return false;
+}
+
+/** Asks why, optionally, and does a step of moderation to a character with it. */
+async function withReason(title, text, ok, path, body) {
+  const answer = await ask({
+    title,
+    text,
+    fields: [{ name: 'reason', label: 'Reason (optional)', optional: true, maxlength: 300 }],
+    ok,
+  });
+  if (!answer) return false;
+  const reason = answer.reason.trim();
+  return act(path, { ...body, ...(reason ? { reason } : {}) });
+}
+
+/**
+ * Each step of moderation done to a character, the same from every page (In game, the character's
+ * page): the same question, the same words, a reason asked wherever the server keeps one. `who` is
+ * the character: a `serial` and a `name`, and their `account` where it is known.
+ */
+const moderate = {
+  warn: (who) => warnCharacter(who),
+  pardon: (who) =>
+    act(
+      '/api/characters/pardon',
+      { serial: who.serial },
+      {
+        title: `Pardon ${who.name}?`,
+        text: 'Their murder counts are cleared and they are no longer a criminal.',
+        ok: 'Pardon',
+      },
+    ),
+  freeze: (who, frozen = true) =>
+    frozen
+      ? withReason(
+          `Freeze ${who.name}?`,
+          'They are held where they stand, as [freeze does: they cannot step or cast until they are unfrozen. The reason is kept in their account history.',
+          'Freeze',
+          '/api/characters/freeze',
+          { serial: who.serial, frozen: true },
+        )
+      : act('/api/characters/freeze', { serial: who.serial, frozen: false }),
+  squelch: (who, squelched = true) =>
+    squelched
+      ? withReason(
+          `Squelch ${who.name}?`,
+          'Nobody hears them, aloud, in their guild or party, in the chat or on the boards, until they are unsquelched. The reason is kept in their account history.',
+          'Squelch',
+          '/api/characters/squelch',
+          { serial: who.serial, squelched: true },
+        )
+      : act('/api/characters/squelch', { serial: who.serial, squelched: false }),
+  jail: (who, jailed = true) =>
+    jailed
+      ? withReason(
+          `Jail ${who.name}?`,
+          'They are taken to the jail, where they cannot cast, fight or use skills, until they are released. The reason is kept in their account history.',
+          'Jail',
+          '/api/characters/jail',
+          { serial: who.serial },
+        )
+      : act('/api/characters/jail', { serial: who.serial, release: true }),
+  paging: (who, stopped = true) =>
+    stopped
+      ? withReason(
+          `Stop ${who.name} paging?`,
+          'They can no longer page staff from the help menu until they are let again. The reason is kept in their account history.',
+          'Stop paging',
+          '/api/characters/paging',
+          { serial: who.serial, squelched: true },
+        )
+      : act('/api/characters/paging', { serial: who.serial, squelched: false }),
+  disconnect: (who) =>
+    withReason(
+      `Disconnect ${who.name}?`,
+      'They are put out of the game and can log straight back in; to keep them out, ban their account. The reason is kept in their account history.',
+      'Disconnect',
+      '/api/players/kick',
+      { serial: who.serial },
+    ),
+  kill: (who) =>
+    act(
+      '/api/characters/kill',
+      { serial: who.serial },
+      {
+        title: `Kill ${who.name}?`,
+        text: 'They die where they stand, as [kill does, leaving a corpse.',
+        ok: 'Kill',
+      },
+    ),
+  ban: async (who) => {
+    const account =
+      who.account ?? (await api(`/api/character?serial=${who.serial}`).catch(() => null))?.account;
+    if (!account) return void notice(`${who.name} has no account.`, true);
+    return banAccount(account);
+  },
+};
+
+/**
+ * Keeps a form's fields showing what the server has now (`now`, by field name), but for a field
+ * someone has typed in: that keeps what they typed until it is sent. See sendChanged.
+ */
+function showCurrent(form, now) {
+  form.current = now;
+  for (const [key, value] of Object.entries(now)) {
+    const input = form.inputs[key];
+    if (!input) continue;
+    if (!input.dataset.watched) {
+      input.dataset.watched = '1';
+      input.addEventListener('input', () => (input.dataset.typed = '1'));
+    }
+    if (input.dataset.typed !== '1') input.value = value ?? '';
+  }
+}
+
+/**
+ * Sends a form's fields that were typed in and differ from what the server has, and nothing else:
+ * a figure that moved on since the form was drawn (karma earned meanwhile) is not set back.
+ */
+async function sendChanged(form, path, serial) {
+  const changed = {};
+  for (const [key, value] of Object.entries(form.current ?? {})) {
+    const input = form.inputs[key];
+    const typed = input && input.dataset.typed === '1' ? numberOf(input) : null;
+    if (typed === null) continue;
+    if (!Number.isFinite(typed)) return (notice(`${key} is not a number.`, true), false);
+    if (typed !== value) changed[key] = typed;
+  }
+  if (Object.keys(changed).length === 0) {
+    notice('Nothing to set: type a new figure first.', true);
+    return false;
+  }
+  const done = await act(path, { serial, ...changed });
+  if (done) {
+    for (const input of Object.values(form.inputs)) delete input.dataset.typed;
+    showCurrent(form, form.current);
+  }
+  return done;
+}
+
+/** The expansions in order, as the server's eras are; a world's era is one of them. */
+const ERA_ORDER = ['t2a', 'uor', 'td', 'lbr', 'aos', 'se', 'ml', 'sa', 'hs', 'tol', 'ej'];
+/** Whether the world is of the era named or a later one; so until its era is known. */
+const eraFrom = (key) => {
+  const now = ERA_ORDER.indexOf(state.status?.era?.key);
+  return now === -1 || now >= ERA_ORDER.indexOf(key);
+};
+/** Marks a control as one an era brings: shown only on a world of that era or later (see showEraControls). */
+const since = (key, control) => {
+  if (control) control.dataset.since = key;
+  return control;
+};
+/** Shows or hides what `since` marked under `root` by the world's era, and a group of buttons left empty with it. */
+function showEraControls(root) {
+  for (const control of root.querySelectorAll('[data-since]')) {
+    const hidden = !eraFrom(control.dataset.since);
+    (control.closest('.with-help') ?? control).hidden = hidden;
+  }
+  for (const group of root.querySelectorAll('.click-group'))
+    group.hidden = ![...group.querySelector('.actions').children].some((one) => !one.hidden);
+}
+
+/** A button with what it does (its title) written under it, shown where the page is set to explain its buttons. */
+const withHelp = (control) =>
+  el('span', { class: 'with-help' }, control, el('span', { class: 'help-line' }, control.title));
+
+/**
+ * A button with what it does as its title (written under it where the page explains its buttons).
+ * With `off`, why it does not apply now: it is greyed and says so, keeping its place in the row.
+ */
+const does = (label, title, run, kind = 'quiet', off = false) => {
+  const made = button(label, run, kind);
+  made.title = off ? `${title} Not now: ${off}` : title;
+  if (off) made.disabled = true;
+  return made;
+};
+
+/** A group of buttons: a heading, a line saying what they are for, and the buttons, each with its help. */
+const clickGroup = (title, about, buttons, kind = '') =>
+  el(
+    'section',
+    { class: `click-group ${kind}`.trim() },
+    el('h3', null, title),
+    el('p', { class: 'muted click-about' }, about),
+    el(
+      'div',
+      { class: 'actions' },
+      ...buttons.filter(Boolean).map((one) => (one.title ? withHelp(one) : one)),
+    ),
+  );
+
+/** Whether a page explains its buttons under each: on until said otherwise on a touch screen, which shows no tooltips. */
+const explaining = () => {
+  try {
+    const kept = localStorage.getItem('uojs.explain');
+    if (kept !== null) return kept === '1';
+  } catch {
+    // Not kept: as the screen suits.
+  }
+  return matchMedia('(hover: none)').matches;
+};
+/** A switch that writes what each button does under it, on `root`; remembered in this browser. */
+function explainSwitch(root) {
+  const flip = el(
+    'button',
+    {
+      type: 'button',
+      class: 'quiet small',
+      'aria-pressed': String(explaining()),
+      onclick: () => {
+        const on = !explaining();
+        try {
+          localStorage.setItem('uojs.explain', on ? '1' : '0');
+        } catch {
+          // Only for now, then.
+        }
+        flip.setAttribute('aria-pressed', String(on));
+        root.classList.toggle('explain', on);
+      },
+    },
+    'Say what each button does',
+  );
+  root.classList.toggle('explain', explaining());
+  return flip;
+}
+
+/** The Accounts page shows this many at a time; the rest are a page further, or found by searching. */
+const ACCOUNTS_PAGE = 50;
+
+/**
+ * Whether the accounts are shared by every shard on a login service and the one signed in is not
+ * one of its admins: then the server refuses to create, ban, delete or change them, so the page
+ * does not offer it.
+ */
+const accountsShared = () => Boolean(state.status?.loginService) && state.service?.admin !== true;
+
+/**
+ * An account's row on the Accounts page, found by its whole name (not "bobby" for "bob"); for a
+ * game master, who has no Accounts page, the character's page.
+ */
+function openAccount(name, serial) {
+  if (!may('accounts')) {
+    if (serial !== undefined) return openCharacter(serial);
+    return void notice('Your access level does not reach accounts.', true);
+  }
+  state.accountSearch = name.toLowerCase();
+  state.accountExact = true;
+  state.accountFilter = 'all';
+  state.accountOffset = 0;
+  return go('accounts');
+}
+
+/** An account's comments, tags, addresses and restrictions, and ways to add to them; its history and the accounts it shares an address with. */
+async function accountNotes(a) {
+  const query = `account=${encodeURIComponent(a.username)}`;
+  const [history, linked] = await Promise.all([
+    api(`/api/accounts/history?${query}`).catch(() => null),
+    api(`/api/accounts/linked?${query}`).catch(() => null),
+  ]);
+  // On a login service, only its admins change accounts: the rest read them.
+  const locked = accountsShared();
+  /** Closes the notes to do something (which may ask first), then opens them again, as they are now. */
+  const thenBack = (run) => async () => {
+    $('ask').close('cancel');
+    await run();
+    const fresh = await api(`/api/accounts?${query}`).catch(() => []);
+    if (fresh[0]) void accountNotes(fresh[0]);
+  };
+  /** Who else has logged in from an address, as the accounts sharing one say. */
+  const sharing = (address) =>
+    (linked?.linked ?? []).filter((l) => l.addresses.includes(address)).map((l) => l.account);
+  const block = (address) => {
+    const others = sharing(address);
+    return act(
+      '/api/firewall/add',
+      { entry: address, note: `account ${a.username}` },
+      {
+        title: `Block ${address}?`,
+        text: `Nobody can connect from ${address} while it is in the firewall, and whoever is in the game from it is put out. ${others.length > 0 ? `Besides ${a.username}, ${others.join(', ')} ${others.length === 1 ? 'has' : 'have'} logged in from it.` : `Only ${a.username} has logged in from it.`} It is taken out again under Firewall on the Accounts page.`,
+        ok: 'Block address',
+      },
+    );
+  };
+  const comments = a.comments ?? [];
+  const addresses = [...new Set([...(a.addresses ?? []), ...(a.address ? [a.address] : [])])];
+  const content = el(
+    'div',
+    { class: 'ask-more' },
+    el('h3', null, 'Comments'),
+    comments.length === 0
+      ? el('p', { class: 'muted' }, 'No comments yet.')
+      : el(
+          'ul',
+          { class: 'plain history' },
+          ...comments.map((c) =>
+            el(
+              'li',
+              null,
+              el('div', { class: 'prewrap' }, c.text),
+              el(
+                'div',
+                { class: 'muted' },
+                `${c.by}, ${when(c.time)} `,
+                !locked &&
+                  button(
+                    'Remove',
+                    thenBack(() =>
+                      act(
+                        '/api/accounts/comment',
+                        // By its time: the right one, whatever else was removed meanwhile.
+                        { account: a.username, at: c.time, text: '' },
+                        {
+                          title: 'Remove this comment?',
+                          text: `${c.by}'s comment on ${a.username}, “${c.text.length > 80 ? `${c.text.slice(0, 80)}…` : c.text}”, is taken off.`,
+                          ok: 'Remove comment',
+                        },
+                      ),
+                    ),
+                    'link',
+                  ),
+              ),
+            ),
+          ),
+        ),
+    el('h3', null, 'Logged in from'),
+    addresses.length === 0
+      ? el('p', { class: 'muted' }, 'Only this computer, or never.')
+      : el(
+          'ul',
+          { class: 'plain address-chips' },
+          ...addresses.map((address) =>
+            el(
+              'li',
+              null,
+              el('span', { class: 'mono' }, address),
+              address === a.address && tag('in the game from it now', 'good'),
+              address === a.addresses?.[0] && tag('made from it'),
+              !locked &&
+                button(
+                  'Block',
+                  thenBack(() => block(address)),
+                  'link',
+                ),
+            ),
+          ),
+        ),
+    el(
+      'h3',
+      null,
+      history?.warnings
+        ? `History (${plural(history.warnings, 'warning', 'warnings')})`
+        : 'History',
+    ),
+    history
+      ? historyList(history.history)
+      : el('p', { class: 'muted' }, 'The history could not be read.'),
+    el('h3', null, 'Accounts sharing an address'),
+    !linked
+      ? el('p', { class: 'muted' }, 'They could not be read.')
+      : linked.linked.length === 0
+        ? el('p', { class: 'muted' }, 'None.')
+        : el(
+            'ul',
+            { class: 'plain' },
+            ...linked.linked.map((l) =>
+              el(
+                'li',
+                null,
+                button(
+                  l.account,
+                  () => {
+                    $('ask').close('cancel');
+                    openAccount(l.account);
+                  },
+                  'link',
+                ),
+                ` ${l.addresses.join(', ')} `,
+                l.banned && tag('banned', true),
+              ),
+            ),
+          ),
+  );
+  const lines = [
+    a.banned && a.ban
+      ? `${banWords(a.ban)}, by ${a.ban.by ?? 'staff'}${a.ban.reason ? `: ${a.ban.reason}` : '.'}`
+      : '',
     `Tags: ${(a.tags ?? []).map((t) => `${t.name} = ${t.value}`).join(', ') || 'none'}`,
-    `Logged in from: ${(a.addresses ?? []).join(', ') || 'only this computer, or never'}${a.address ? ` (now ${a.address})` : ''}`,
     `Kept to: ${(a.restrictions ?? []).join(', ') || 'anywhere'}`,
+    locked
+      ? "Shared by every shard on the login service: only its admins change it, from the login service's panel."
+      : '',
   ];
   const answer = await ask({
     title: `Notes on ${a.username}`,
-    text: lines.join('\n'),
-    fields: [
-      {
-        name: 'what',
-        label: 'Do',
-        options: [
-          { value: 'comment', label: 'Add a comment' },
-          { value: 'uncomment', label: 'Remove a comment (by its number)' },
-          { value: 'tag', label: 'Set a tag (name = value; no value removes it)' },
+    text: lines.filter(Boolean).join('\n'),
+    content,
+    fields: locked
+      ? []
+      : [
           {
-            value: 'restrict',
-            label: 'Keep to addresses (separated by commas; empty for anywhere)',
+            name: 'what',
+            label: 'Do',
+            options: [
+              { value: 'comment', label: 'Add a comment' },
+              { value: 'tag', label: 'Set a tag (name = value; no value removes it)' },
+              {
+                value: 'restrict',
+                label: 'Keep to addresses (separated by commas; empty for anywhere)',
+              },
+            ],
+            value: 'comment',
           },
-          { value: 'block', label: 'Put an address it logged in from in the firewall' },
+          { name: 'text', label: 'What', multiline: true, optional: true },
         ],
-        value: 'comment',
-      },
-      { name: 'text', label: 'What', multiline: true, optional: true },
-    ],
-    ok: 'Do it',
+    ok: locked ? 'Close' : 'Do it',
   });
-  if (!answer) return;
+  if (!answer || locked) return;
   const text = answer.text.trim();
   if (answer.what === 'comment') return act('/api/accounts/comment', { account: a.username, text });
-  if (answer.what === 'uncomment')
-    return act('/api/accounts/comment', {
-      account: a.username,
-      index: Math.round(Number(text)) - 1,
-      text: '',
-    });
   if (answer.what === 'tag') {
     const [name, ...value] = text.split('=');
     return act('/api/accounts/tag', {
@@ -4192,19 +7278,14 @@ async function accountNotes(a) {
       value: value.join('=').trim(),
     });
   }
-  if (answer.what === 'restrict')
-    return act('/api/accounts/restrict', {
-      account: a.username,
-      addresses: text
-        ? text
-            .split(',')
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : [],
-    });
-  return act('/api/firewall/add', {
-    entry: text || (a.address ?? a.addresses?.at(-1) ?? ''),
-    note: `account ${a.username}`,
+  return act('/api/accounts/restrict', {
+    account: a.username,
+    addresses: text
+      ? text
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [],
   });
 }
 
@@ -4236,26 +7317,29 @@ function drawSecurity(data) {
                 null,
                 el('span', { class: 'mono' }, f.entry),
                 ` by ${f.by}${f.note ? `: ${f.note}` : ''} `,
-                button('Remove', () => act('/api/firewall/remove', { entry: f.entry }), 'link'),
+                !accountsShared() &&
+                  button('Remove', () => act('/api/firewall/remove', { entry: f.entry }), 'link'),
               ),
             ),
           ),
-      button(
-        'Block an address',
-        async () => {
-          const answer = await ask({
-            title: 'Block an address',
-            text: 'An address, a block such as 10.0.0.0/8, or a pattern such as 192.168.* or 10.0.1-5.*. It is turned away as it connects, and whoever is in the game from it is put out.',
-            fields: [
-              { name: 'entry', label: 'Address', maxlength: 64 },
-              { name: 'note', label: 'Why (optional)', optional: true },
-            ],
-            ok: 'Block',
-          });
-          if (answer) await act('/api/firewall/add', answer);
-        },
-        'quiet small',
-      ),
+      // The firewall is every shard's on a login service: its admins change it.
+      !accountsShared() &&
+        button(
+          'Block an address',
+          async () => {
+            const answer = await ask({
+              title: 'Block an address',
+              text: 'An address, a block such as 10.0.0.0/8, or a pattern such as 192.168.* or 10.0.1-5.*. It is turned away as it connects, and whoever is in the game from it is put out.',
+              fields: [
+                { name: 'entry', label: 'Address', maxlength: 64 },
+                { name: 'note', label: 'Why (optional)', optional: true },
+              ],
+              ok: 'Block',
+            });
+            if (answer) await act('/api/firewall/add', answer);
+          },
+          'quiet small',
+        ),
       data.throttled.length > 0 && el('h3', null, 'Slowed down for failed logins'),
       data.throttled.length > 0 &&
         el(
@@ -4802,17 +7886,172 @@ async function giveSetPiece(c) {
 }
 
 /** Puts creatures at a spot: once, or as a spawner that keeps them coming back, which can be taken back straight after. */
-/** Spawns the creature chosen at a spot: on a map, if said, else Felucca. */
-async function spawnAt(x, y, map) {
+/** How far around your character "Spawners near me" looks, and around a click "Edit the spawner where I click". */
+const NEAR_ME_TILES = 24;
+const NEAR_CLICK_TILES = 8;
+
+/** The spawners at a spot, those whose area covers it first (GET /api/spawners/near). */
+const spawnersAt = (spot, within) =>
+  api(
+    `/api/spawners/near?${new URLSearchParams({
+      map: String(spot.map ?? 0),
+      x: String(spot.x),
+      y: String(spot.y),
+      within: String(within),
+    })}`,
+  ).then(({ spawners }) => spawners ?? []);
+
+/**
+ * In game's spawners: the one where you click, opened in the editor, and those near your
+ * character in a list, each to edit, go to, respawn, or switch on or off.
+ */
+function spawnersNearCard() {
+  const list = el('div', { class: 'sp-near', 'aria-live': 'polite' });
+  const show = () => {
+    const near = game.near;
+    if (!near) return list.replaceChildren();
+    list.replaceChildren(
+      el(
+        'p',
+        { class: 'muted small' },
+        near.spawners.length === 0
+          ? `No spawner places within ${NEAR_ME_TILES} tiles of ${near.x}, ${near.y}.`
+          : `${plural(near.spawners.length, 'spawner', 'spawners')} within ${NEAR_ME_TILES} tiles of ${near.x}, ${near.y} on ${facetName(near.map)}, nearest first.`,
+      ),
+      near.spawners.length > 0
+        ? table(
+            ['Spawner', 'Away', 'Now', ''],
+            near.spawners.map((s) => {
+              const [, words, kind] = spawnerStateOf(s.status?.state);
+              const off = s.spec?.off === true;
+              return el(
+                'tr',
+                { 'data-key': String(s.id) },
+                el(
+                  'td',
+                  null,
+                  el('strong', null, s.spec?.name || `${s.count} ${spawnerMakes(s)}`),
+                  el(
+                    'div',
+                    { class: 'muted small' },
+                    `Spawner ${s.id}${s.spec?.name ? `, ${spawnerMakes(s)}` : ''}`,
+                  ),
+                ),
+                el(
+                  'td',
+                  { class: 'nowrap' },
+                  s.covers ? 'Here' : plural(Math.min(s.area, s.distance), 'tile', 'tiles'),
+                ),
+                el('td', null, el('span', { class: `tag ${kind} sp-state` }, words)),
+                el(
+                  'td',
+                  { class: 'act' },
+                  button('Edit', async () => {
+                    if (await openSpawnerEditor(s)) await again();
+                  }),
+                  button('Go there', () => goToSpot(s.x, s.y, s.map)),
+                  button(off ? 'Turn on' : 'Turn off', async () => {
+                    if (await toggleSpawner(s)) await again();
+                  }),
+                  button('Respawn', async () => {
+                    if (await respawnSpawner(s)) await again();
+                  }),
+                ),
+              );
+            }),
+            '',
+          )
+        : '',
+    );
+  };
+  /** Asks again for those near where it last looked. */
+  const again = async () => {
+    const near = game.near;
+    if (!near) return;
+    try {
+      game.near = { ...near, spawners: await spawnersAt(near, NEAR_ME_TILES) };
+    } catch (problem) {
+      if (problem instanceof SignedOut) return showSignIn();
+      notice(problem.message, true);
+    }
+    show();
+  };
+  const nearMe = button(
+    'Spawners near me',
+    async () => {
+      const you = await whereIAm();
+      if (!you) return;
+      game.near = { map: you.map, x: you.x, y: you.y, spawners: [] };
+      await again();
+    },
+    '',
+  );
+  const whereIClick = clicker(
+    'Edit the spawner where I click',
+    'Click where a spawner places, or near it, in the game: the one whose area covers the spot opens, or else the nearest.',
+    async () => {
+      const spot = await pickSpot('find the spawner');
+      if (!spot) return;
+      const found = await spawnersAt(spot, NEAR_CLICK_TILES).catch((problem) => {
+        notice(problem.message, true);
+        return null;
+      });
+      if (!found) return;
+      if (found.length === 0)
+        return notice(
+          `No spawner places at ${spot.x}, ${spot.y}, and none stands within ${NEAR_CLICK_TILES} tiles of it.`,
+          true,
+        );
+      if (await openSpawnerEditor(found[0])) await again();
+    },
+  );
+  show();
+  return card(
+    { class: 'pad' },
+    el('h2', null, 'Spawners'),
+    el(
+      'p',
+      { class: 'muted' },
+      'Open the spawner where you click, or list those around your character.',
+    ),
+    el('div', { class: 'row deco-line' }, whereIClick, nearMe),
+    list,
+  );
+}
+
+/** The creatures typed in In game's Which: one, or several with commas between. */
+const gameKinds = () =>
+  game.creature
+    .split(',')
+    .map((one) => one.trim().toLowerCase())
+    .filter(Boolean);
+
+/**
+ * Spawns the creatures chosen at a spot (on a map, if said, else Felucca; at a height, if said):
+ * once, so many of each; or as a spawner keeping so many of them, or of a spawn group.
+ */
+async function spawnAt(x, y, map, z) {
   const session = worldSession();
-  const kind = game.creature.trim().toLowerCase();
-  if (!kind) return notice('Say which creature first.', true);
-  if (!game.keep) return act('/api/creatures/spawn', { kind, map, x, y, count: game.count });
+  const kinds = gameKinds();
+  const group = game.keep ? game.group : '';
+  if (!group && kinds.length === 0) return notice('Say which creature first.', true);
+  if (!game.keep) {
+    for (const kind of kinds)
+      if (!(await act('/api/creatures/spawn', { kind, map, x, y, count: game.count })))
+        return false;
+    return true;
+  }
   const made = await act('/api/spawners/create', {
-    kind,
+    // One kind is a plain spawner; several are its entries, alike in weight; a group is the group's.
+    ...(group
+      ? { spec: { group } }
+      : kinds.length > 1
+        ? { spec: { entries: kinds.map((kind) => ({ kind })) } }
+        : { kind: kinds[0] }),
     map,
     x,
     y,
+    ...(z === undefined ? {} : { z }),
     count: game.count,
     range: game.range,
     respawnSeconds: game.respawn * 60,
@@ -4846,7 +8085,9 @@ const SECTION_AREAS = {
   overview: ['server', 'events'],
   ingame: ['players', 'characters'],
   players: ['players'],
+  helpPages: ['players'],
   accounts: ['accounts'],
+  levels: ['accounts'],
   world: ['world'],
   spawners: ['world'],
   games: ['content'],
@@ -4861,6 +8102,10 @@ const SECTION_AREAS = {
   backups: ['backups'],
 };
 const may = (area) => state.areas === null || state.areas.includes(area);
+/** Whether the access level signed in with holds a permission ("power:era.change", "action:help/close"). */
+const can = (permission) => state.permissions === null || state.permissions.includes(permission);
+/** The permission a script's panel action needs: its own, whatever tier it started at. */
+const canAct = (system, action) => can(`action:${system}/${action.name}`);
 const offered = (section) => {
   // On the login service's panel, its own page and the API's keys are its admins'; the rest is the chosen shard's.
   if (state.service) {
@@ -4872,9 +8117,31 @@ const offered = (section) => {
     (SECTION_AREAS[section] ?? []).every(may) &&
     (section !== 'decorate' || state.tool !== null) &&
     // The windows are drawn from the client's art, which is the panel's admins' own.
-    (section !== 'windows' || state.role === 'admin')
+    (section !== 'windows' || can('power:windows.art')) &&
+    // Access levels are read with the accounts.
+    (section !== 'levels' || can('read:accounts'))
   );
 };
+
+/**
+ * Whether a page is the login service's own rather than the chosen shard's: its page, its setup, and
+ * the API, whose keys cover every shard. Such a page stands alone in the address, without the shard.
+ */
+const ofServicePage = (section) =>
+  state.service !== null &&
+  (section === 'service' || section === 'serviceSetup' || section === 'api');
+
+/** Where the API's page is in the menu: on a shard's own panel under Server; on a login service's, beside Login service, since its keys cover every shard. */
+let apiNavHome = null;
+function placeApiNav() {
+  const item = document.querySelector('#nav [data-section="api"]');
+  const service = document.querySelector('#nav [data-section="service"]');
+  if (!item || !service) return;
+  // Where the page has it to start with: the Server menu.
+  apiNavHome ??= item.parentElement;
+  if (state.service) service.after(item);
+  else apiNavHome.append(item);
+}
 
 /** A host runs this login service for a customer: what only a machine's owner can do is left out, or said of the host. */
 const hostedService = () => state.service?.hosted === true;
@@ -4882,13 +8149,90 @@ const hostedService = () => state.service?.hosted === true;
 const BACK = {
   accounts: 'Accounts',
   players: 'Players',
+  helpPages: 'Help pages',
   overview: 'Overview',
   ingame: 'In game',
   props: 'Properties',
   games: 'Games',
+  world: 'World',
+  spawners: 'Spawners',
 };
 
+/**
+ * The page a character's page goes back to: the one it was opened from, where the role has it;
+ * else the first of those that it has (a game master has no Accounts page).
+ */
+function backPage() {
+  if (state.cameFrom in BACK && offered(state.cameFrom)) return state.cameFrom;
+  return ['players', 'ingame', 'overview', 'accounts'].find(offered) ?? 'overview';
+}
+
 // ---- the first setup's pages ----------------------------------------------------------
+
+/**
+ * Whether a setup not finished yet is to be shown first: once in this tab's session for each (a
+ * shard's, by its name, or the login service's), so it does not take every reload over. After
+ * that the line at the top offers it (drawSetupNote).
+ */
+function setupFirstTime(which) {
+  const key = `uojs.setupShown.${which}`;
+  try {
+    if (sessionStorage.getItem(key)) return false;
+    sessionStorage.setItem(key, '1');
+  } catch {
+    // No storage: shown first each time the panel starts, as before.
+  }
+  return true;
+}
+
+/** Keeps the page that was asked for when a setup was shown first instead: Finish goes on to it. */
+function setupReturnTo(section) {
+  state.setupReturn =
+    section && section !== 'onboarding' && section !== 'serviceSetup' ? section : null;
+}
+
+/** After a setup is finished: the page that was asked for, where there was one this role may see. */
+function afterSetup(otherwise) {
+  const back = state.setupReturn;
+  state.setupReturn = null;
+  return back && offered(back) && (back !== 'character' || state.character) ? back : otherwise;
+}
+
+/** The line on every other page while a setup is not finished: it says so, and opens it. */
+function drawSetupNote() {
+  let note = $('setup-note');
+  if (!note) {
+    note = el(
+      'div',
+      { id: 'setup-note', class: 'notice warn setup-note' },
+      el('span', { id: 'setup-note-text' }),
+      el('button', { type: 'button', class: 'quiet small', id: 'setup-note-go' }, 'Continue'),
+    );
+    $('restart-note').before(note);
+    $('setup-note-go').addEventListener('click', () => {
+      setupReturnTo(state.section);
+      void go(note.dataset.which);
+    });
+  }
+  const onSetup = state.section === 'onboarding' || state.section === 'serviceSetup';
+  // The login service's own setup comes first, on its own pages; a shard's on that shard's.
+  const ofService = state.service !== null && (state.section === 'service' || !state.shard);
+  const which =
+    state.setupWaiting.service &&
+    offered('serviceSetup') &&
+    (ofService || !state.setupWaiting.shard)
+      ? 'serviceSetup'
+      : state.setupWaiting.shard && offered('onboarding')
+        ? 'onboarding'
+        : null;
+  note.hidden = onSetup || !which;
+  if (!which) return;
+  note.dataset.which = which;
+  $('setup-note-text').textContent =
+    which === 'serviceSetup'
+      ? "The login service's setup isn't finished. "
+      : "This shard's setup isn't finished. ";
+}
 
 /** Goes on to a page of the setup, or back to one. */
 function onboardingGo(step) {
@@ -4928,7 +8272,8 @@ function onboardingFoot(step, primary, primaryLabel) {
       'div',
       { class: 'row' },
       button('Skip this page', () => onboardingGo(step + 1)),
-      el('button', { type: 'button', onclick: primary }, primaryLabel),
+      // Busy while it saves: a double click saves once, and goes on one page.
+      button(primaryLabel, primary, 'primary'),
     ),
   );
 }
@@ -5127,7 +8472,13 @@ function onboardingShard(data) {
       : `None is set. ${without} Put the game data in content or specify a folder containing creatures.json.`;
 
   const save = async () => {
-    const values = (await api('/api/settings')).values;
+    // Another era is asked about first, as the Settings page's era card asks: nothing is saved if not.
+    if (era.value !== shard.era) {
+      const eraData = await api('/api/era');
+      const to = eraData.eras.find((one) => one.key === era.value);
+      if (to && !(await ask({ danger: true, ...eraMoveQuestion(eraData, to) }))) return;
+    }
+    const { values } = await api('/api/settings');
     // A hosted shard's folders are its host's: only its name is saved here.
     const changes = hosted
       ? { serverName: name.value.trim() }
@@ -5137,6 +8488,7 @@ function onboardingShard(data) {
           contentDir: content.value.trim() || null,
         };
     if (!(await onboardingSave(changes, values))) return;
+    // Asked about above, so not again here.
     if (era.value !== shard.era && (await act('/api/era/change', { era: era.value })) === false)
       return;
     // A new client folder is read as the shard starts: it is restarted now, so the next pages have its maps.
@@ -5378,12 +8730,14 @@ function onboardingWorld(data) {
   const later = rows.filter(({ piece }) => !piece.offered).map(({ row }) => row);
   // Raising is shown as it goes; once done, the page stays to show what each did, and offers to go on.
   let raising = false;
+  // Once what was ticked is raised, the same button goes on.
+  let raised = false;
   const raise = async () => {
     if (raising) return;
+    if (raised) return onboardingDone('world', at + 1);
     const chosen = data.world.pieces.filter((piece) => boxes.get(piece.key).checked);
     if (chosen.length === 0) return onboardingDone('world', at + 1);
     raising = true;
-    primary.disabled = true;
     primary.textContent = 'Raising…';
     for (const piece of chosen) {
       const result = results.get(piece.key);
@@ -5406,9 +8760,8 @@ function onboardingWorld(data) {
       }
     }
     raising = false;
-    primary.disabled = false;
+    raised = true;
     primary.textContent = 'Go on';
-    primary.onclick = () => onboardingDone('world', at + 1);
   };
   const foot = onboardingFoot(at, () => raise(), 'Raise the ticked');
   const primary = foot.querySelector('.row > button:last-child');
@@ -5462,11 +8815,12 @@ function onboardingStaff(data) {
   const { staff } = data;
   const at = data.steps.indexOf('staff');
   const who = el('input', { placeholder: 'Account name', 'aria-label': 'Account' });
+  // The levels this account may give, the game master's first where it may give that.
+  const choices = levelChoices(data.levels).filter((one) => one.key !== '');
   const role = el(
     'select',
-    { 'aria-label': 'Role' },
-    el('option', { value: 'gm' }, 'Game master'),
-    el('option', { value: 'admin' }, 'Admin'),
+    { 'aria-label': 'Access level', disabled: choices.length === 0 },
+    ...choices.map((one) => el('option', { value: one.key, selected: one.key === 'gm' }, one.name)),
   );
   const give = async () => {
     const account = who.value.trim();
@@ -5476,24 +8830,30 @@ function onboardingStaff(data) {
       state.onboardDrawn = null;
     }
   };
+  // Never left empty: an emptied "every" read as 0 would turn backups off unasked.
   const every = el('input', {
     id: 'ob-every',
     type: 'number',
     min: 0,
+    step: 1,
+    required: true,
     value: staff.backupIntervalMinutes,
   });
   const keepCount = el('input', {
     id: 'ob-keep',
     type: 'number',
     min: 1,
+    step: 1,
+    required: true,
     value: staff.backupsToKeep,
   });
   const api_ = el('input', { id: 'ob-api', type: 'checkbox', checked: staff.apiPort !== null });
   const save = async () => {
+    if (!numbersFit(every, keepCount)) return;
     const values = (await api('/api/settings')).values;
     const changes = {
-      backupIntervalMinutes: Number(every.value),
-      backupsToKeep: Number(keepCount.value),
+      backupIntervalMinutes: numberOf(every),
+      backupsToKeep: numberOf(keepCount),
     };
     if (!data.sharesAccounts) changes.apiPort = api_.checked ? (values.apiPort ?? 2595) : null;
     if (!(await onboardingSave(changes, values))) return;
@@ -5504,12 +8864,12 @@ function onboardingStaff(data) {
     el('div', { class: 'card-head' }, el('h2', null, 'Staff and safety')),
     onboardingRow(
       'Staff',
-      'Game masters have the everyday staff commands and the In game, Players, World and Scripts pages; admins have everything. The account must have logged in once, or been made on the Accounts page.',
+      'Each staff account holds an access level: Counselor, Game master, Seer and Admin to start with, and Owner above them, which may do everything. The Access levels page, under People, changes what each may do. The account must have logged in once, or been made on the Accounts page.',
       el(
         'div',
         { class: 'stack tight' },
         table(
-          ['Account', 'Role'],
+          ['Account', 'Access level'],
           [
             // The login service's admins are admins on every shard, the first admin among them.
             ...(state.service?.admins ?? [])
@@ -5525,18 +8885,18 @@ function onboardingStaff(data) {
                   el(
                     'td',
                     null,
-                    'admin',
+                    'Admin',
                     el('small', { class: 'muted' }, ', of the login service: every shard'),
                   ),
                 ),
               ),
             ...staff.roles.map((one) =>
-              el('tr', null, el('td', null, one.account), el('td', null, one.role)),
+              el('tr', null, el('td', null, one.account), el('td', null, one.level ?? one.role)),
             ),
           ],
           'No staff yet but you.',
         ),
-        el('div', { class: 'row' }, who, role, button('Give the role', give)),
+        el('div', { class: 'row' }, who, role, button('Give the level', give)),
       ),
       undefined,
       true,
@@ -5568,7 +8928,9 @@ function onboardingStaff(data) {
 function onboardingFinish(data) {
   const finish = async () => {
     if ((await act('/api/onboarding/step', { done: true })) === false) return;
-    await go('overview');
+    state.setupWaiting.shard = false;
+    // On to the page that was asked for when the setup was shown first, or the Overview.
+    await go(afterSetup('overview'));
   };
   const waiting = data.pendingRestart;
   // Where players go next: on a login service's shard, where the service says they log in.
@@ -5613,7 +8975,7 @@ function onboardingFinish(data) {
         'div',
         { class: 'row' },
         waiting.length > 0 && data.canRestart && button('Restart now', () => onboardingRestart()),
-        el('button', { type: 'button', onclick: finish }, 'Finish the setup'),
+        button('Finish the setup', finish, 'primary'),
       ),
     ),
   );
@@ -5691,13 +9053,17 @@ function serviceSetupConnect(data) {
     type: 'checkbox',
     checked: connect.autoCreateAccounts === true,
   });
+  // Never left empty: an emptied limit read as 0 would take it away unasked.
   const perAddress = el('input', {
     id: 'sv-per',
     type: 'number',
     min: 0,
+    step: 1,
+    required: true,
     value: connect.accountsPerAddress,
   });
   const save = async () => {
+    if (!numbersFit(perAddress)) return;
     const changes = {};
     if (!hosted) {
       const picked = document.querySelector('input[name="sv-reach"]:checked')?.value ?? reach;
@@ -5716,8 +9082,8 @@ function serviceSetupConnect(data) {
     }
     if (autoCreate.checked !== connect.autoCreateAccounts)
       changes.autoCreateAccounts = autoCreate.checked;
-    if (Number(perAddress.value) !== connect.accountsPerAddress)
-      changes.accountsPerAddress = Number(perAddress.value);
+    if (numberOf(perAddress) !== connect.accountsPerAddress)
+      changes.accountsPerAddress = numberOf(perAddress);
     if (
       Object.keys(changes).length > 0 &&
       (await act('/api/service/settings', { changes })) === false
@@ -5843,13 +9209,23 @@ function serviceSetupShards(data) {
   );
 }
 
+/** What is asked before an account is made an admin of the login service: whom, and that it is every shard. */
+const makeAdminQuestion = (account) => ({
+  title: `Make ${account} an admin?`,
+  text: `${account} becomes an admin of the login service, and so an admin on every shard: they can change every shard's settings, accounts, bans and the API's keys, and make other admins.`,
+  ok: 'Make an admin',
+});
+
 /** The service's admins. */
 function serviceSetupAdmins(data) {
   const who = el('input', { placeholder: 'Account name', 'aria-label': 'Account' });
   const add = async () => {
     const account = who.value.trim();
     if (!account) return;
-    if ((await act('/api/service/admins', { account, admin: true })) !== false) {
+    if (
+      (await act('/api/service/admins', { account, admin: true }, makeAdminQuestion(account))) !==
+      false
+    ) {
       who.value = '';
       state.onboardDrawn = null;
       await refresh(true);
@@ -5863,7 +9239,7 @@ function serviceSetupAdmins(data) {
     el('div', { class: 'card-head' }, el('h2', null, 'Admins')),
     onboardingRow(
       'Admins of the login service',
-      "They manage what every shard shares (accounts, bans, the firewall, the API's keys) and are admins on every shard. A shard's own game masters and admins are given their roles on that shard's Accounts page.",
+      "They manage what every shard shares (accounts, bans, the firewall, the API's keys) and are admins on every shard. A shard's own staff are given their access levels on that shard's Accounts page.",
       el(
         'div',
         { class: 'stack tight' },
@@ -5897,8 +9273,10 @@ function serviceSetupFinish(data) {
   const names = { connect: 'Who logs in', shards: 'Add shards', admins: 'Admins' };
   const finish = async () => {
     if ((await act('/api/service/onboarding/step', { done: true })) === false) return;
-    // Out of the setup: to the first page there is, which start() otherwise keeps the page being looked at.
-    state.section = null;
+    state.setupWaiting.service = false;
+    // Out of the setup: to the page that was asked for when it was shown first, or the first page
+    // there is (start() otherwise keeps the page being looked at).
+    state.section = afterSetup(null);
     await start();
   };
   const waiting = data.pendingRestart;
@@ -5940,7 +9318,7 @@ function serviceSetupFinish(data) {
         'div',
         { class: 'row' },
         waiting.length > 0 && data.canRestart && button('Restart now', serviceRestart),
-        el('button', { type: 'button', onclick: finish }, 'Finish the setup'),
+        button('Finish the setup', finish, 'primary'),
       ),
     ),
   );
@@ -5987,16 +9365,22 @@ function shardMaker(managed) {
         type: 'number',
         min: 1,
         max: 65535,
+        step: 1,
+        required: true,
         value: managed.port,
         'aria-label': 'Its port',
         class: 'port',
       });
-  const make = async (event) => {
+  const make = (event) => {
     event.preventDefault();
+    // Busy while it is made: Enter pressed twice makes one shard.
+    return whileBusy(event.currentTarget.querySelector('[type="submit"]'), () => making());
+  };
+  const making = async () => {
     if (!name.value.trim()) return notice('Name the shard.', true);
     const done = await act('/api/service/shards/create', {
       name: name.value.trim(),
-      port: Number(port.value),
+      port: numberOf(port),
     });
     if (done) {
       name.value = '';
@@ -6116,18 +9500,22 @@ function managedShards(managed) {
                   ),
                 ),
               el('label', { class: 'inline' }, on, ' Starts with the service'),
-              button('Take away', () =>
-                act(
-                  '/api/service/shards/delete',
-                  { folder: shard.folder },
-                  {
-                    title: `Take ${shard.name} away?`,
-                    text: managed.hosted
-                      ? 'It is stopped, and its world, backups and logs are put aside: your host can put it back. Its players keep their accounts.'
-                      : 'It is stopped, and its folder (its world, backups and logs) is moved to the deleted folder beside it, from where it can be put back. Its players keep their accounts.',
-                    ok: 'Take it away',
-                  },
-                ),
+              // Last, and drawn as the danger it is: not one more button among Start, Restart and Stop.
+              button(
+                'Take away',
+                () =>
+                  act(
+                    '/api/service/shards/delete',
+                    { folder: shard.folder },
+                    {
+                      title: `Take ${shard.name} away?`,
+                      text: managed.hosted
+                        ? 'It is stopped, and its world, backups and logs are put aside: your host can put it back. Its players keep their accounts.'
+                        : 'It is stopped, and its folder (its world, backups and logs) is moved to the deleted folder beside it, from where it can be put back. Its players keep their accounts.',
+                      ok: 'Take it away',
+                    },
+                  ),
+                'destroy row-end',
               ),
             ),
           ),
@@ -9149,6 +12537,12 @@ function currencyRows(c) {
 }
 
 /** Each boss given an encounter: its phase, health and who has done most; Reset, Next phase, Use, Take away. */
+/** Who is in a boss fight, for a confirmation: those who have harmed it, by name. */
+const fightersWords = (f) =>
+  f.credit.length === 0
+    ? 'Nobody has harmed it yet.'
+    : `${f.credit.length === 1 ? 'In the fight' : `${f.credit.length} in the fight`}: ${f.credit.map((c) => c.name).join(', ')}.`;
+
 function encountersList(data, has) {
   if (!data.available)
     return [el('p', { class: 'empty' }, 'The encounters system is switched off.'), ''];
@@ -9193,7 +12587,16 @@ function encountersList(data, has) {
                 { class: 'act' },
                 button(
                   'Reset',
-                  () => act('/api/encounters/reset', { serial: f.serial }),
+                  () =>
+                    act(
+                      '/api/encounters/reset',
+                      { serial: f.serial },
+                      {
+                        title: `Reset ${f.name}'s fight?`,
+                        text: `${fightersWords(f)} ${f.name} is put back whole and the fight is over: the harm done so far counts for nothing.`,
+                        ok: 'Reset the fight',
+                      },
+                    ),
                   'quiet small',
                 ),
                 f.phaseNumber + 1 < f.phases &&
@@ -9231,8 +12634,17 @@ function encountersList(data, has) {
                   ),
                 button(
                   'Take away',
-                  () => act('/api/encounters/detach', { serial: f.serial }),
-                  'quiet small',
+                  () =>
+                    act(
+                      '/api/encounters/detach',
+                      { serial: f.serial },
+                      {
+                        title: `Take the encounter away from ${f.name}?`,
+                        text: `${fightersWords(f)} ${f.name} stays as a plain creature; its phases, abilities and adds go, and the fight's credit with them.`,
+                        ok: 'Take it away',
+                      },
+                    ),
+                  'danger small',
                 ),
               ),
             );
@@ -9264,9 +12676,14 @@ function encountersList(data, has) {
         }),
         button(
           'Make an encounter…',
-          () => {
+          async () => {
+            // A draft of another kind is put aside for a fresh encounter, asked first when it was changed.
+            if (made.kind !== 'encounter') {
+              if (!(await madeMayLeave())) return;
+              made.kind = 'encounter';
+              made.draft = null;
+            }
             state.contentView = 'made';
-            made.kind = 'encounter';
             go('content');
           },
           'quiet',
@@ -9449,6 +12866,57 @@ function scheduleList(data, has) {
   ];
 }
 
+// ---- reading the scripts again, which interrupts the game runs under way ----
+
+/**
+ * The game runs under way now, as the Games page reads them: each game's title and how many runs
+ * it has going. Null when they could not be read.
+ */
+async function gameRunsNow() {
+  try {
+    const { games } = await sections.games.fetch((path) => api(path));
+    return games
+      .filter((one) => one.game && one.game.runs.length > 0)
+      .map((one) => ({ title: one.game.title, runs: one.game.runs.length }));
+  } catch (problem) {
+    if (problem instanceof SignedOut) throw problem;
+    return null;
+  }
+}
+
+/** What reading the scripts again does to the game runs under way, in words. */
+function runsInterruptedWords(games) {
+  if (games === null)
+    return 'Whether any game run is under way could not be read: any that is will be interrupted.';
+  if (games.length === 0) return 'No game run is under way, so none is interrupted.';
+  const total = games.reduce((sum, one) => sum + one.runs, 0);
+  return `${plural(total, 'game run is', 'game runs are')} under way (${games.map((one) => `${one.title}: ${one.runs}`).join(', ')}). ${total === 1 ? 'It' : 'They'} will be interrupted: each game ends its runs and sends ${total === 1 ? 'its party' : 'their parties'} home.`;
+}
+
+/**
+ * Does something that reads every script again (a reload, a script switched on or off, mixed in),
+ * once the one asking has seen how many game runs it interrupts and said to go on. Resolves when the
+ * scripts have been read again, so the button that asked stays busy until then.
+ */
+async function withScriptsReread(path, body, { title, text, ok, saying }) {
+  let games;
+  try {
+    games = await gameRunsNow();
+  } catch {
+    void showSignIn();
+    return false;
+  }
+  const sure = await ask({
+    title,
+    text: `${text} ${runsInterruptedWords(games)}`,
+    ok,
+    danger: games === null || games.length > 0,
+  });
+  if (!sure) return false;
+  notice(saying, false, true);
+  return act(path, body);
+}
+
 // ---- definitions made on the panel, on the Scripts page ----
 
 /** What is chosen on the "Made on the panel" view. */
@@ -9482,9 +12950,30 @@ async function loadMade() {
   }
   if (!made.data.kinds.some((k) => k.kind === made.kind))
     made.kind = made.data.kinds[0]?.kind ?? '';
-  if (!made.draft) made.draft = freshDraft(made.data.kinds.find((k) => k.kind === made.kind));
+  if (!made.draft) setMadeDraft(freshDraft(made.data.kinds.find((k) => k.kind === made.kind)));
   drawMade();
   void checkMade();
+}
+
+/** Puts a draft in the editor, as it stands unchanged: what is typed after is what a switch would throw away. */
+function setMadeDraft(draft) {
+  made.draft = draft;
+  made.base = JSON.stringify(draft);
+}
+
+/**
+ * Whether the draft may be put aside for another (another kind, entry, a new one or an example): at
+ * once when nothing in it was changed, else when the one editing says to discard what they changed.
+ */
+async function madeMayLeave() {
+  if (!made.draft || JSON.stringify(made.draft) === made.base) return true;
+  const sure = await ask({
+    title: 'Discard your changes?',
+    text: `What you changed in ${made.draft.editing ? made.draft.editing : 'the new one'} is not kept.`,
+    ok: 'Discard',
+    danger: true,
+  });
+  return Boolean(sure);
 }
 
 /** Checks the draft as it stands: what is wrong and where, or what it comes to. */
@@ -9539,6 +13028,10 @@ function drawMade() {
   const kind = data.kinds.find((k) => k.kind === made.kind);
   const saved = data.saved.filter((one) => one.kind === made.kind);
   const d = made.draft;
+  // The kind shown is in the address (/scripts/made/encounter).
+  if (state.section === 'content' && state.contentView === 'made') showAddress({ replace: true });
+  // Making, changing and deleting needs its power; the server refuses anyone without it.
+  const mayMake = can('power:content.manage');
   const again = () => {
     clearTimeout(made.typing);
     made.typing = setTimeout(() => void checkMade(), 350);
@@ -9569,9 +13062,10 @@ function drawMade() {
             'Kind',
             data.kinds.map((k) => [k.kind, k.title]),
             made.kind,
-            (value) => {
+            async (value) => {
+              if (!(await madeMayLeave())) return drawMade();
               made.kind = value;
-              made.draft = freshDraft(data.kinds.find((k) => k.kind === value));
+              setMadeDraft(freshDraft(data.kinds.find((k) => k.kind === value)));
               made.check = null;
               drawMade();
               void checkMade();
@@ -9580,8 +13074,9 @@ function drawMade() {
           ),
           button(
             'Make a new one',
-            () => {
-              made.draft = freshDraft(kind);
+            async () => {
+              if (!(await madeMayLeave())) return;
+              setMadeDraft(freshDraft(kind));
               made.check = null;
               drawMade();
               void checkMade();
@@ -9608,15 +13103,16 @@ function drawMade() {
                     class: 'script-row',
                     role: 'option',
                     'aria-selected': String(d.editing === one.name),
-                    onclick: () => {
-                      made.draft = {
+                    onclick: async () => {
+                      if (d.editing === one.name || !(await madeMayLeave())) return;
+                      setMadeDraft({
                         editing: one.name,
                         name: one.name,
                         description: one.description,
                         group: one.group,
                         numbers: JSON.stringify(one.numbers, null, 2),
                         definition: JSON.stringify(one.definition, null, 2),
-                      };
+                      });
                       drawMade();
                       void checkMade();
                     },
@@ -9651,9 +13147,16 @@ function drawMade() {
               'select',
               {
                 'aria-label': 'Start from an example',
-                onchange: (event) => {
-                  const example = kind?.examples?.[event.target.value];
+                onchange: async (event) => {
+                  const select = event.target;
+                  const example = kind?.examples?.[select.value];
                   if (!example) return;
+                  // The JSON typed so far is replaced by the example's: asked first when it was changed.
+                  if (!(await madeMayLeave())) {
+                    select.value = '';
+                    return;
+                  }
+                  select.value = '';
                   d.numbers = JSON.stringify(example.numbers ?? {}, null, 2);
                   d.definition = JSON.stringify(example.definition, null, 2);
                   drawMade();
@@ -9674,36 +13177,45 @@ function drawMade() {
           ),
           field('Definition (JSON)', 'definition', { rows: 18 }),
           (parts.madeCheck = el('div', { class: 'made-check' })),
+          !mayMake &&
+            el(
+              'p',
+              { class: 'muted' },
+              'Your access level may look, and check a draft here; making, changing and deleting these needs “Manage content and definitions”.',
+            ),
           el(
             'div',
             { class: 'actions' },
-            button(
-              d.editing ? 'Save' : 'Make it',
-              async () => {
-                let definition;
-                let numbers;
-                try {
-                  definition = JSON.parse(d.definition);
-                  numbers = JSON.parse(d.numbers || '{}');
-                } catch (problem) {
-                  return notice(`Not JSON: ${problem.message}`, true);
-                }
-                const done = await act('/api/definitions/save', {
-                  kind: made.kind,
-                  name: d.name,
-                  description: d.description,
-                  group: d.group,
-                  numbers,
-                  definition,
-                  ...(d.editing ? { renamedFrom: d.editing } : {}),
-                });
-                if (!done) return;
-                d.editing = d.name;
-                await loadMade();
-              },
-              '',
-            ),
-            d.editing &&
+            mayMake &&
+              button(
+                d.editing ? 'Save' : 'Make it',
+                async () => {
+                  let definition;
+                  let numbers;
+                  try {
+                    definition = JSON.parse(d.definition);
+                    numbers = JSON.parse(d.numbers || '{}');
+                  } catch (problem) {
+                    return notice(`Not JSON: ${problem.message}`, true);
+                  }
+                  const done = await act('/api/definitions/save', {
+                    kind: made.kind,
+                    name: d.name,
+                    description: d.description,
+                    group: d.group,
+                    numbers,
+                    definition,
+                    ...(d.editing ? { renamedFrom: d.editing } : {}),
+                  });
+                  if (!done) return;
+                  d.editing = d.name;
+                  made.base = JSON.stringify(d);
+                  await loadMade();
+                },
+                '',
+              ),
+            mayMake &&
+              d.editing &&
               button(
                 'Delete',
                 async () => {
@@ -9717,7 +13229,7 @@ function drawMade() {
                     },
                   );
                   if (!done) return;
-                  made.draft = freshDraft(kind);
+                  setMadeDraft(freshDraft(kind));
                   await loadMade();
                 },
                 'danger',
@@ -9796,26 +13308,56 @@ function showProps(serial) {
 function openProps(serial) {
   if (!Number.isInteger(serial) || serial <= 0) return notice('That is not a serial.', true);
   if (serial === propsPage.serial) return refresh(true);
-  if (propsPage.serial) {
-    const shown = state.lastData?.serial === propsPage.serial ? state.lastData.name : undefined;
-    propsPage.back = [
-      { serial: propsPage.serial, name: shown ?? hex(propsPage.serial) },
-      ...propsPage.back,
-    ].slice(0, 20);
-  }
+  const before = propsPage.serial;
+  if (before) propsPage.back = [propsBackEntry(), ...propsPage.back].slice(0, 20);
   propsPage.serial = serial;
   propsPage.group = 'overview';
   propsPage.search = '';
   propsPage.inside = null;
   if (parts.propsSearch) parts.propsSearch.value = '';
   clearPropsView();
+  // Each object followed is a step in the browser's history, its serial in the address, so the
+  // browser's Back goes back through them; the step notes whom it came from, for the page's own Back.
+  showAddress();
+  if (before && location.pathname.endsWith(`/${hex(serial)}`))
+    history.replaceState({ propsFrom: before }, '', location.href);
   return refresh(true);
+}
+
+/** The object shown now, as Back lists it: its serial and its name where it has been shown. */
+function propsBackEntry() {
+  const shown = state.lastData?.serial === propsPage.serial ? state.lastData.name : undefined;
+  return { serial: propsPage.serial, name: shown ?? hex(propsPage.serial) };
+}
+
+/**
+ * The Properties page's address was gone to (the browser's Back or Forward, or the panel opened at
+ * it): shows that serial. Back to the object before steps back through those followed; anything else
+ * is followed as a click on it would be.
+ */
+function propsFromAddress(serial) {
+  // Back to the page it was opened from stays as it was while the page stays Properties.
+  propsPage.arriving = state.section === 'props' ? propsPage.from : propsPage.arriving;
+  const wanted = serial > 0 ? serial : 0;
+  if (wanted === propsPage.serial) return;
+  if (wanted && propsPage.back[0]?.serial === wanted) propsPage.back = propsPage.back.slice(1);
+  else if (wanted && propsPage.serial)
+    propsPage.back = [propsBackEntry(), ...propsPage.back].slice(0, 20);
+  propsPage.serial = wanted;
+  propsPage.group = 'overview';
+  propsPage.search = '';
+  propsPage.inside = null;
 }
 
 /** Back: to the object shown before, or to the page the Properties were opened from. */
 function propsBack() {
   const [previous, ...rest] = propsPage.back;
   if (previous !== undefined) {
+    // Where the browser's last step was from that object, Back is the browser's Back.
+    if (history.state?.propsFrom === previous.serial) {
+      history.back();
+      return undefined;
+    }
     propsPage.back = rest;
     propsPage.serial = previous.serial;
     propsPage.group = 'overview';
@@ -9823,6 +13365,7 @@ function propsBack() {
     propsPage.inside = null;
     if (parts.propsSearch) parts.propsSearch.value = '';
     clearPropsView();
+    showAddress();
     return refresh(true);
   }
   const from = propsPage.from;
@@ -9934,6 +13477,677 @@ function propsPicture(view) {
 /** A small button for the lists of items: opens that one's properties. */
 const propsButton = (serial) => button('Properties', () => showProps(serial));
 
+// ---- access levels ----------------------------------------------------------------------
+//
+// A shard's access levels (GET /api/levels): Player at the bottom, Owner at the top, and the
+// shard's own between, each following an old tier ("player" nothing, "gm" what a game master
+// could, "admin" everything) with single permissions turned on or off over that.
+
+/** What a level follows, as its choice says it. */
+const FOLLOWS_CHOICES = [
+  ['player', 'Nobody (Player): only what it turns on'],
+  ['gm', 'Game master: what a game master always could'],
+  ['admin', 'Admin: everything'],
+];
+/** What a level follows, in a line about it. */
+const FOLLOWS_NAME = { player: 'Player', gm: 'Game master', admin: 'Admin' };
+/** Where a permission a level does not set itself comes from. */
+const FOLLOWS_FROM = {
+  player: 'not given by Player',
+  gm: 'as a game master has it',
+  admin: 'as an admin has it',
+};
+
+/** The shard's access levels, read now and then and kept; null where this account may not read them. */
+const readLevels = (read, fresh, seconds = 30) =>
+  readSlowly('levels', seconds, fresh, () => read('/api/levels').catch(otherwise(null, 403, 404)));
+
+/** Whether a level that follows `follows` has a permission it does not set itself. */
+const levelDefault = (follows, permission) =>
+  follows === 'all' || follows === 'admin' || (follows === 'gm' && permission.tier === 'gm');
+
+/** A level's own choices as words that are the same however they were put in, to tell whether they changed. */
+const levelShape = (follows, set) =>
+  JSON.stringify([follows, Object.entries(set).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))]);
+
+/** The levels an account may be given from here: Player first, then those this account may give, lowest first. */
+function levelChoices(levels) {
+  return [
+    { key: '', name: 'Player', rank: 0 },
+    ...(levels?.levels ?? []).filter((one) => one.key !== 'player' && one.mayGive),
+  ];
+}
+
+/**
+ * An account's access level on the Accounts page: a choice among those this account may give, asked
+ * before it is given. A level held that this account may not give is above what it may change: shown,
+ * not offered. Nobody lowers their own level, so their own choice offers only the same or higher.
+ */
+function levelSelect(a, levels, choices, mine) {
+  const held = a.staff || '';
+  const known = levels?.levels.find((one) => one.key === held);
+  const heldName = held ? (a.level ?? known?.name ?? held) : 'Player';
+  const heldRank = held ? (a.rank ?? known?.rank ?? 0) : 0;
+  const givable = choices.some((one) => one.key === held);
+  const offered = mine ? choices.filter((one) => one.rank >= heldRank) : choices;
+  const options = givable ? offered : [{ key: held, name: heldName, rank: heldRank }, ...offered];
+  const select = el(
+    'select',
+    {
+      'aria-label': `Access level of ${a.username}`,
+      disabled: !givable || options.length < 2,
+      title: givable
+        ? false
+        : choices.length < 2
+          ? 'Your access level may not give access levels.'
+          : `Only those above ${heldName} may change their level.`,
+      // Asked first, naming the account and the level: a level is not given by a slip of the pointer.
+      onchange: async () => {
+        const to = select.value;
+        const name = options.find((one) => one.key === to)?.name ?? to;
+        const done = await act(
+          '/api/accounts/role',
+          { account: a.username, role: to },
+          {
+            title: to === '' ? `Make ${a.username} a player?` : `Give ${a.username} ${name}?`,
+            text: `${
+              to === ''
+                ? 'They lose the staff commands and the panel on this shard.'
+                : `They may do on this shard what ${name} may, and no more; the Access levels page shows what that is.`
+            } Changing an access level asks for your password again.`,
+            ok: to === '' ? 'Make them a player' : `Give ${name}`,
+          },
+        );
+        if (!done) select.value = held;
+      },
+    },
+    ...options.map((one) => el('option', { value: one.key, selected: one.key === held }, one.name)),
+  );
+  return select;
+}
+
+/** The Access levels page: which level's permissions are shown, and the changes to them not saved yet. */
+const levelsPage = {
+  /** The level shown below the list, by key: in the address as ?level=. */
+  chosen: '',
+  /** Its permissions as they are being changed: { key, follows, set }. */
+  draft: null,
+  /** What the server has for that level, as levelShape says it. */
+  base: '',
+  /** What was typed to find a command or action. */
+  search: '',
+};
+
+/** Shows another level's permissions, after asking where changes to the one shown would be lost. */
+async function chooseLevel(key) {
+  if (key === levelsPage.chosen) return;
+  const d = levelsPage.draft;
+  if (
+    d &&
+    levelShape(d.follows, d.set) !== levelsPage.base &&
+    !(await ask({
+      title: 'Leave the changes unsaved?',
+      text: 'The permissions changed on the level shown have not been saved. They are lost if another level is shown.',
+      ok: 'Leave them',
+      danger: true,
+    }))
+  )
+    return;
+  levelsPage.chosen = key;
+  levelsPage.draft = null;
+  showAddress();
+  redraw();
+  parts.levelEditor?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+/** A level renamed: its name only, with its permissions as the server has them. */
+async function renameLevel(level) {
+  const answer = await ask({
+    title: `Rename ${level.name}`,
+    text: 'Accounts that hold it keep it: only its name changes.',
+    fields: [{ name: 'name', label: 'Name', value: level.name, maxlength: 32 }],
+    ok: 'Rename',
+  });
+  const name = answer?.name.trim();
+  if (!name || name === level.name) return;
+  await act('/api/levels/save', { key: level.key, name, follows: level.follows, set: level.set });
+}
+
+/** A new level: its name, what it follows, and which level it goes just above. */
+async function makeLevel(data) {
+  const { levels, you } = data;
+  // It goes below the asker's own level; at the top, anywhere below Owner.
+  const highest = you.top ? levels.length - 2 : you.rank - 1;
+  const places = levels.filter((one) => one.key !== 'owner' && one.rank <= highest).reverse();
+  if (places.length === 0) return void notice('There is no place below your own level.', true);
+  const answer = await ask({
+    title: 'Make a level',
+    text: 'It starts with what the level it follows may do; its permissions can be changed after. It can only have what your own level has.',
+    fields: [
+      { name: 'name', label: 'Name', maxlength: 32 },
+      {
+        name: 'follows',
+        label: 'What it follows',
+        value: 'gm',
+        options: FOLLOWS_CHOICES.map(([value, label]) => ({ value, label })),
+      },
+      {
+        name: 'above',
+        label: 'Where it goes',
+        value: places[0].key,
+        options: places.map((one) => ({ value: one.key, label: `Just above ${one.name}` })),
+      },
+    ],
+    ok: 'Make level',
+  });
+  if (!answer) return;
+  const made = await act('/api/levels/save', {
+    name: answer.name.trim(),
+    follows: answer.follows,
+    above: answer.above,
+  });
+  if (made?.key) {
+    levelsPage.chosen = made.key;
+    levelsPage.draft = null;
+    showAddress();
+    redraw();
+  }
+}
+
+/** A shard from before access levels has admins but no Owner: one who may do everything claims it with the code from the log. */
+function ownerClaimCard() {
+  const code = el('input', {
+    type: 'text',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    maxlength: 64,
+    placeholder: 'The code from the log',
+    'aria-label': "The code from the server's log",
+  });
+  const claim = async () => {
+    const value = code.value.trim();
+    if (!value) return void notice("Type the code from the server's log first.", true);
+    if (await act('/api/levels/claim-owner', { code: value })) {
+      code.value = '';
+      // Their own level is now another: the panel is started afresh on it.
+      void start();
+    }
+  };
+  return card(
+    { class: 'pad level-claim', 'data-key': 'owner-claim' },
+    el('h2', null, 'This shard has no Owner yet'),
+    el(
+      'p',
+      null,
+      "The shard was made before access levels, so nobody holds Owner, the level that may always do everything. The server wrote a code in its log when it started: type it here to become the shard's Owner. It asks for your password.",
+    ),
+    el('div', { class: 'row' }, code, button('Claim', claim, 'primary')),
+  );
+}
+
+/** A level in the list: its name and rank, who holds it, what it follows, and what may be done with it. */
+function levelRow(level, data) {
+  const kept = data.levels.filter((one) => !one.fixed);
+  const at = kept.findIndex((one) => one.key === level.key);
+  const move = (by) => {
+    const keys = kept.map((one) => one.key);
+    [keys[at], keys[at + by]] = [keys[at + by], keys[at]];
+    return act('/api/levels/order', { keys });
+  };
+  const own = Object.keys(level.set).length;
+  const follows =
+    level.key === 'owner'
+      ? 'Every permission, always.'
+      : level.key === 'player'
+        ? 'The players: no staff permissions.'
+        : `Follows ${FOLLOWS_NAME[level.follows] ?? level.follows}${own > 0 ? `, with ${plural(own, 'change', 'changes')} of its own` : ''}.`;
+  const chosen = level.key === levelsPage.chosen;
+  const shownHolders = level.holders.slice(0, 12);
+  const disabled = (made, off, why) => {
+    made.disabled = off;
+    if (off && why) made.title = why;
+    return made;
+  };
+  return el(
+    'li',
+    { class: `level-row${chosen ? ' level-row-chosen' : ''}`, 'data-key': `level-${level.key}` },
+    el(
+      'div',
+      { class: 'level-name' },
+      el('strong', null, level.name),
+      tag(`rank ${level.rank}`),
+      level.fixed && tag('fixed', 'info'),
+      level.key === state.level?.key && tag('yours', 'info'),
+    ),
+    el('p', { class: 'muted level-follows' }, follows),
+    level.key !== 'player' &&
+      el(
+        'p',
+        { class: 'level-holders' },
+        level.holders.length === 0
+          ? el('span', { class: 'muted' }, 'Nobody holds it.')
+          : [
+              el('span', { class: 'muted' }, 'Held by '),
+              ...shownHolders.flatMap((name, i) => [
+                i > 0 ? ', ' : '',
+                may('accounts') ? button(name, () => openAccount(name), 'link') : name,
+              ]),
+              level.holders.length > shownHolders.length
+                ? ` and ${level.holders.length - shownHolders.length} more`
+                : '',
+            ],
+      ),
+    el(
+      'div',
+      { class: 'row level-actions' },
+      // The level shown says so, and takes you to its permissions: a greyed button read as "not yours to change".
+      level.key !== 'player' &&
+        (chosen
+          ? el(
+              'button',
+              {
+                type: 'button',
+                class: 'quiet small',
+                'aria-pressed': 'true',
+                onclick: () =>
+                  parts.levelEditor?.scrollIntoView({ block: 'start', behavior: 'smooth' }),
+              },
+              'Permissions shown below',
+            )
+          : button('Permissions', () => chooseLevel(level.key), 'quiet small')),
+      level.mayChange && [
+        button('Rename', () => renameLevel(level), 'quiet small'),
+        disabled(
+          button('Move up', () => move(1), 'quiet small'),
+          !kept[at + 1]?.mayChange,
+          kept[at + 1] ? `Only those above ${kept[at + 1].name} may move it.` : '',
+        ),
+        disabled(
+          button('Move down', () => move(-1), 'quiet small'),
+          !kept[at - 1]?.mayChange,
+          kept[at - 1] ? `Only those above ${kept[at - 1].name} may move it.` : '',
+        ),
+        button(
+          'Delete',
+          () =>
+            act(
+              '/api/levels/delete',
+              { key: level.key },
+              {
+                title: `Delete ${level.name}?`,
+                text:
+                  level.holders.length > 0
+                    ? `${plural(level.holders.length, 'account holds', 'accounts hold')} it: give each another level first, or the server will not delete it.`
+                    : 'Nobody holds it. The level and its permissions are deleted; this cannot be undone.',
+                ok: `Delete ${level.name}`,
+              },
+            ),
+          'danger small',
+        ),
+      ],
+    ),
+  );
+}
+
+/** The permissions of the level chosen, grouped, each on or off and whether by the level's own choice or by what it follows. */
+function drawLevelEditor(data, level) {
+  const editor = parts.levelEditor;
+  if (!level || level.key === 'player') {
+    editor.replaceChildren(
+      el(
+        'p',
+        { class: 'empty' },
+        'Player has no staff permissions. Choose a level above to see its.',
+      ),
+    );
+    return;
+  }
+  // Changes not saved stay through a refresh; without any, what is shown follows the server.
+  const before = levelsPage.draft;
+  if (
+    !before ||
+    before.key !== level.key ||
+    levelShape(before.follows, before.set) === levelsPage.base
+  )
+    levelsPage.draft = { key: level.key, follows: level.follows, set: { ...level.set } };
+  levelsPage.base = levelShape(level.follows, level.set);
+  const draft = levelsPage.draft;
+  const dirty = levelShape(draft.follows, draft.set) !== levelsPage.base;
+  const editable = level.mayChange;
+  const always = level.follows === 'all';
+  const readOnly = level.fixed
+    ? `${level.name} is always as it is: it has every permission.`
+    : !can('power:levels.edit')
+      ? 'Your access level may not change levels: this is what it has.'
+      : `Only those above ${level.name} may change it: this is what it has.`;
+
+  const isOn = (p) => always || (draft.set[p.key] ?? levelDefault(draft.follows, p));
+  const ownOf = (p) => (always ? undefined : draft.set[p.key]);
+  /** Sets one permission in the draft: undefined, or the same as its default, is the default. */
+  const put = (p, value) => {
+    if (value === undefined || value === levelDefault(draft.follows, p)) delete draft.set[p.key];
+    else draft.set[p.key] = value;
+  };
+  const set = (p, value) => {
+    put(p, value);
+    redraw();
+  };
+  const lacks = (p) => !can(p.key);
+  const box = (p, label) =>
+    el('input', {
+      type: 'checkbox',
+      'data-perm': p.key,
+      'aria-label': label,
+      checked: isOn(p),
+      // One's own level gives only what it holds itself: what it lacks can be taken away, not given.
+      disabled: !editable || (!isOn(p) && lacks(p)),
+      title:
+        editable && !isOn(p) && lacks(p)
+          ? 'Your own level does not have this, so it cannot give it.'
+          : false,
+      onchange: (event) => set(p, event.currentTarget.checked),
+    });
+  const words = (p) =>
+    always
+      ? 'On, always'
+      : `${isOn(p) ? 'On' : 'Off'}, ${ownOf(p) === undefined ? FOLLOWS_FROM[draft.follows] : 'set for this level'}`;
+  const back = (p, label = 'Back to default') =>
+    editable && ownOf(p) !== undefined && button(label, () => set(p, undefined), 'link');
+  const row = (p) =>
+    el(
+      'div',
+      { class: `perm${ownOf(p) === undefined ? '' : ' own'}`, 'data-key': `perm-${p.key}` },
+      el(
+        'label',
+        { class: 'perm-main' },
+        box(p, p.label),
+        el(
+          'span',
+          { class: 'perm-text' },
+          el('span', { class: 'perm-label' }, p.label, p.kind === 'action' && tag('panel action')),
+          p.help && el('span', { class: 'perm-help muted' }, p.help),
+        ),
+      ),
+      el('span', { class: 'perm-state' }, words(p), ' ', back(p)),
+    );
+
+  const perms = data.permissions;
+  const onCount = perms.filter(isOn).length;
+  const powers = perms.filter((p) => p.kind === 'power');
+  // The areas, each with its See and Change, in the order the server lists them.
+  const areaPerms = perms.filter((p) => p.kind === 'read' || p.kind === 'change');
+  const areas = [...new Set(areaPerms.map((p) => p.key.slice(p.key.indexOf(':') + 1)))];
+  const areaOf = (kind, area) => areaPerms.find((p) => p.key === `${kind}:${area}`);
+  const cell = (p, label) =>
+    p
+      ? el(
+          'td',
+          { class: `perm-cell${ownOf(p) === undefined ? '' : ' own'}` },
+          box(p, label),
+          el(
+            'span',
+            { class: 'perm-cell-state muted' },
+            always ? 'always' : ownOf(p) === undefined ? 'default' : 'set here',
+          ),
+          back(p, 'Default'),
+        )
+      : el('td');
+
+  // Commands and actions, by the system they are of, narrowed by what was typed.
+  const search = levelsPage.search;
+  const found = perms.filter(
+    (p) =>
+      (p.kind === 'command' || p.kind === 'action') &&
+      (!search || `${p.label} ${p.key} ${p.help} ${p.group}`.toLowerCase().includes(search)),
+  );
+  const groups = new Map();
+  for (const p of found) groups.set(p.group, [...(groups.get(p.group) ?? []), p]);
+  const setAll = (list, value) => {
+    for (const p of list) if (!(value && !isOn(p) && lacks(p))) put(p, value);
+    redraw();
+  };
+
+  editor.replaceChildren(
+    el(
+      'div',
+      { class: 'card-head level-editor-head' },
+      el('h2', null, `What ${level.name} may do`),
+      el(
+        'span',
+        { class: 'muted' },
+        `${onCount} of ${plural(perms.length, 'permission', 'permissions')} on`,
+      ),
+    ),
+    el(
+      'div',
+      { class: 'pad level-editor-body' },
+      !always &&
+        el(
+          'label',
+          { class: 'field level-follows-pick' },
+          el('span', null, 'What it follows, for what it does not set itself'),
+          el(
+            'select',
+            {
+              disabled: !editable,
+              onchange: (event) => {
+                draft.follows = event.currentTarget.value;
+                // A choice that is now the default is the default.
+                for (const p of perms) if (draft.set[p.key] !== undefined) put(p, draft.set[p.key]);
+                redraw();
+              },
+            },
+            ...FOLLOWS_CHOICES.map(([value, label]) =>
+              el('option', { value, selected: value === draft.follows }, label),
+            ),
+          ),
+        ),
+      !editable && el('p', { class: 'muted' }, readOnly),
+      el('h3', null, 'Powers'),
+      el('div', { class: 'perm-list' }, ...powers.map(row)),
+      el('h3', null, 'Panel and API'),
+      el(
+        'p',
+        { class: 'muted' },
+        'What its pages and the API may see and change, area by area. A page needs every area it shows.',
+      ),
+      el(
+        'table',
+        { class: 'perm-areas' },
+        el(
+          'thead',
+          null,
+          el(
+            'tr',
+            null,
+            el('th', { scope: 'col' }, 'Area'),
+            el('th', { scope: 'col' }, 'See'),
+            el('th', { scope: 'col' }, 'Change'),
+          ),
+        ),
+        el(
+          'tbody',
+          null,
+          ...areas.map((area) =>
+            el(
+              'tr',
+              { 'data-key': `area-${area}` },
+              el(
+                'th',
+                { scope: 'row' },
+                el('span', { class: 'perm-label' }, area.charAt(0).toUpperCase() + area.slice(1)),
+                el('span', { class: 'perm-help muted' }, areaOf('read', area)?.help ?? ''),
+              ),
+              cell(areaOf('read', area), `See ${area}`),
+              cell(areaOf('change', area), `Change ${area}`),
+            ),
+          ),
+        ),
+      ),
+      el('h3', null, 'Commands and actions'),
+      el(
+        'p',
+        { class: 'muted' },
+        "The staff's “[” commands in the game and the actions scripts offer the panel, by the system they are of.",
+      ),
+      (parts.levelSearch ??= searchBox('Find a command or action', search, (text) => {
+        levelsPage.search = text;
+        redraw();
+      })),
+      groups.size === 0
+        ? el('p', { class: 'empty' }, search ? 'No command or action matches that.' : 'None.')
+        : el(
+            'div',
+            { class: 'perm-groups' },
+            ...[...groups.entries()]
+              .sort(([a], [b]) => a.localeCompare(b))
+              .map(([name, list]) =>
+                el(
+                  'details',
+                  {
+                    class: 'perm-group',
+                    'data-key': `group-${name}`,
+                    // Open where something was searched for; otherwise as it was left.
+                    open: Boolean(search),
+                  },
+                  el(
+                    'summary',
+                    null,
+                    el('strong', null, name),
+                    el(
+                      'span',
+                      { class: 'muted' },
+                      ` ${list.filter(isOn).length} of ${list.length} on`,
+                    ),
+                  ),
+                  editable &&
+                    el(
+                      'div',
+                      { class: 'row perm-group-bar' },
+                      button(
+                        search ? 'All found on' : 'All on',
+                        () => setAll(list, true),
+                        'quiet small',
+                      ),
+                      button(
+                        search ? 'All found off' : 'All off',
+                        () => setAll(list, false),
+                        'quiet small',
+                      ),
+                    ),
+                  el('div', { class: 'perm-list' }, ...list.map(row)),
+                ),
+              ),
+          ),
+    ),
+    editable &&
+      el(
+        'div',
+        { class: 'level-save' },
+        el('span', { class: 'muted' }, dirty ? 'Changes not saved yet.' : 'Saved.'),
+        el(
+          'div',
+          { class: 'row' },
+          Object.assign(
+            button('Undo changes', () => {
+              levelsPage.draft = null;
+              redraw();
+            }),
+            { disabled: !dirty },
+          ),
+          Object.assign(
+            button(
+              'Save',
+              async () => {
+                const done = await act('/api/levels/save', {
+                  key: level.key,
+                  name: level.name,
+                  follows: draft.follows,
+                  set: draft.set,
+                });
+                if (done) {
+                  levelsPage.draft = null;
+                  redraw();
+                }
+              },
+              'primary',
+            ),
+            { disabled: !dirty },
+          ),
+        ),
+      ),
+  );
+  // A box a click changed keeps its own state: each is set to what the draft says.
+  for (const input of editor.querySelectorAll('input[data-perm]')) {
+    const p = perms.find((one) => one.key === input.dataset.perm);
+    if (p) input.checked = isOn(p);
+  }
+}
+
+/** The Access levels page: the levels, a level made, the Owner claimed, and the permissions of one. */
+function drawLevels(data) {
+  if (!data) {
+    parts.claim.replaceChildren();
+    parts.levelSide.replaceChildren();
+    parts.levelList.replaceChildren(
+      el('p', { class: 'empty' }, 'Your access level may not see the access levels.'),
+    );
+    parts.levelEditor.hidden = true;
+    return;
+  }
+  const levels = data.levels;
+  const byKey = new Map(levels.map((one) => [one.key, one]));
+  // The level shown: the one asked for, else the highest this account may change, else its own.
+  if (!byKey.has(levelsPage.chosen) || levelsPage.chosen === 'player')
+    levelsPage.chosen = (
+      [...levels].reverse().find((one) => one.mayChange) ??
+      byKey.get(state.level?.key ?? '') ??
+      byKey.get('gm') ??
+      levels[levels.length - 1]
+    ).key;
+  parts.claim.replaceChildren(...(data.ownerClaim ? [ownerClaimCard()] : []));
+  parts.levelList.replaceChildren(
+    el(
+      'div',
+      { class: 'card-head' },
+      el('h2', null, 'Levels'),
+      el('span', { class: 'muted' }, 'The highest first'),
+    ),
+    el(
+      'ol',
+      { class: 'level-list' },
+      ...[...levels].reverse().map((level) => levelRow(level, data)),
+    ),
+  );
+  const mayEdit = can('power:levels.edit');
+  parts.levelSide.replaceChildren(
+    card(
+      { class: 'pad' },
+      el('h2', null, 'Make a level'),
+      el(
+        'p',
+        { class: 'muted' },
+        mayEdit
+          ? 'A new level between Player and your own. It starts with what the level it follows may do.'
+          : 'Your access level may not make or change levels.',
+      ),
+      mayEdit && button('Make a level', () => makeLevel(data), 'primary'),
+    ),
+    card(
+      { class: 'pad' },
+      el('h2', null, 'How levels work'),
+      el(
+        'p',
+        { class: 'muted' },
+        'Staff act only on those of a lower level, give only the levels below their own, and change only those levels, with nothing their own level lacks. Player and Owner are always as they are; Owner may do everything.',
+      ),
+    ),
+  );
+  parts.levelEditor.hidden = false;
+  drawLevelEditor(data, byKey.get(levelsPage.chosen));
+  showAddress({ replace: true });
+}
+
 const sections = {
   overview: {
     title: 'Overview',
@@ -10040,18 +14254,107 @@ const sections = {
         if (answer) await act('/api/players/message', { serial: who.serial, text: answer.text });
       };
 
-      // Someone else, by clicking them.
+      // Someone else, by clicking them: in groups, the everyday first, what can go wrong last.
+      const vvv = async (who) => {
+        const answer = await ask({
+          title: `Vice vs Virtue: ${who.name ?? who.serial}`,
+          fields: [
+            {
+              name: 'action',
+              label: 'Do',
+              options: [
+                { value: 'kick', label: 'Put them out now' },
+                { value: 'resign', label: 'Begin their three days of quitting' },
+              ],
+              value: 'kick',
+            },
+          ],
+          ok: 'Go',
+        });
+        if (answer) await act('/api/characters/vvv', { serial: who.serial, action: answer.action });
+      };
+      const theirGuild = async (who) => {
+        const c = await api(`/api/character?serial=${who.serial}`).catch(() => null);
+        if (!c?.guild) return void notice(`${who.name} is in no guild.`, true);
+        await act('/api/guilds/show', { guild: c.guild.id });
+      };
+      const mastery = async (who) => {
+        const c = await api(`/api/character?serial=${who.serial}`).catch(() => null);
+        if (!c?.masteries) return void notice('There are no masteries in this era.', true);
+        const answer = await ask({
+          title: `Mastery for ${c.name}`,
+          fields: [
+            {
+              name: 'mastery',
+              label: 'Mastery',
+              value: c.masteries.current ?? '',
+              options: [
+                { value: '', label: 'None' },
+                ...c.masteries.available.map((one) => ({ value: one, label: one })),
+              ],
+            },
+          ],
+          ok: 'Set',
+        });
+        if (answer)
+          await act('/api/characters/mastery', {
+            serial: who.serial,
+            mastery: answer.mastery === '' ? null : answer.mastery,
+          });
+      };
+      const theirAccount = async (who) => {
+        const c = await api(`/api/character?serial=${who.serial}`).catch(() => null);
+        if (!c?.account) return void notice(`${who.name} has no account.`, true);
+        return openAccount(c.account, who.serial);
+      };
+      const gauntletReward = async (who) => {
+        const answer = await ask({
+          title: `A Gauntlet reward for ${who.name}`,
+          fields: [
+            {
+              name: 'pick',
+              label: 'Reward',
+              value: '',
+              options: [
+                { value: '', label: 'At random' },
+                ...[
+                  'Hat of the Magi',
+                  'Staff of the Magi',
+                  'Ornament of the Magician',
+                  'Shadow Dancer Leggings',
+                  'Ring of the Elements',
+                  'Gauntlets of Nobility',
+                  'Leggings of Bane',
+                  'Midnight Bracers',
+                  'Glenda',
+                  'Bow of the Infinite Swarm',
+                  'The Deceiver',
+                  "The Scholar's Halo",
+                  'A Doom recipe scroll',
+                  'A legacy Doom artifact',
+                  'A Prized item',
+                ].map((label, i) => ({ value: String(i), label })),
+              ],
+            },
+          ],
+          ok: 'Give',
+        });
+        if (answer)
+          await act('/api/world/doom', {
+            action: 'reward',
+            serial: who.serial,
+            ...(answer.pick === '' ? {} : { pick: Number(answer.pick) }),
+          });
+      };
       const others = card(
-        { class: 'pad' },
+        { class: 'pad click-card' },
         el(
           'div',
           { class: 'meter-line' },
           el('h2', null, 'Someone else'),
           el('span', { class: 'muted' }, 'Pick one, then click them in the game'),
         ),
-        el(
-          'div',
-          { class: 'actions' },
+        clickGroup('Help them', 'Put right what has gone wrong for a player.', [
           onPerson('Heal', 'Restore them to full health, stamina and mana.', 'heal', (who) =>
             act('/api/characters/heal', { serial: who.serial }),
           ),
@@ -10061,102 +14364,11 @@ const sections = {
           onPerson('Resurrect', 'Bring a ghost back to life.', 'resurrect', (who) =>
             act('/api/characters/resurrect', { serial: who.serial }),
           ),
-          onPerson('Bring to me', 'Move them to where you stand.', 'bring', (who) =>
-            bringHere(who.serial),
-          ),
           onPerson('Reveal', 'Bring someone hidden back into sight.', 'reveal', (who) =>
             act('/api/characters/reveal', { serial: who.serial }),
           ),
-          onPerson('Pardon', 'Clear their murder counts and criminal flag.', 'pardon', (who) =>
-            act('/api/characters/pardon', { serial: who.serial }),
-          ),
-          onPerson(
-            'VvV',
-            'From High Seas: put a member out of Vice vs Virtue at once, or begin their three days of quitting.',
-            'take out of Vice vs Virtue',
-            async (who) => {
-              const answer = await ask({
-                title: `Vice vs Virtue: ${who.name ?? who.serial}`,
-                fields: [
-                  {
-                    name: 'action',
-                    label: 'Do',
-                    options: [
-                      { value: 'kick', label: 'Put them out now' },
-                      { value: 'resign', label: 'Begin their three days of quitting' },
-                    ],
-                    value: 'kick',
-                  },
-                ],
-                ok: 'Go',
-              });
-              if (answer)
-                await act('/api/characters/vvv', { serial: who.serial, action: answer.action });
-            },
-          ),
-          onPerson(
-            'Look at',
-            'Open their page: health, skills, what they carry.',
-            'look at',
-            (who) => openCharacter(who.serial),
-          ),
-          onPerson(
-            'Their guild',
-            "Open their guild's window to you in the game, with the leader's say in it, as [GuildProps does (from Samurai Empire on).",
-            'see the guild of',
-            async (who) => {
-              const c = await api(`/api/character?serial=${who.serial}`).catch(() => null);
-              if (!c?.guild) return void notice(`${who.name} is in no guild.`, true);
-              await act('/api/guilds/show', { guild: c.guild.id });
-            },
-          ),
-          onPerson(
-            'Mastery',
-            "From Stygian Abyss: put them on a mastery (a bard's, and from Time of Legends any), learnt whole as its quest gives it, or take theirs away.",
-            'set the mastery of',
-            async (who) => {
-              const c = await api(`/api/character?serial=${who.serial}`).catch(() => null);
-              if (!c?.masteries) return void notice('There are no masteries in this era.', true);
-              const answer = await ask({
-                title: `Mastery for ${c.name}`,
-                fields: [
-                  {
-                    name: 'mastery',
-                    label: 'Mastery',
-                    value: c.masteries.current ?? '',
-                    options: [
-                      { value: '', label: 'None' },
-                      ...c.masteries.available.map((one) => ({ value: one, label: one })),
-                    ],
-                  },
-                ],
-                ok: 'Set',
-              });
-              if (answer)
-                await act('/api/characters/mastery', {
-                  serial: who.serial,
-                  mastery: answer.mastery === '' ? null : answer.mastery,
-                });
-            },
-          ),
-          onPerson('Message', 'Send them a line only they will see.', 'message', message),
-          onPerson(
-            'Freeze',
-            'Hold them where they stand, as [freeze does, until unfrozen.',
-            'freeze',
-            (who) => act('/api/characters/freeze', { serial: who.serial, frozen: true }),
-          ),
-          onPerson('Unfreeze', 'Let someone frozen move again.', 'unfreeze', (who) =>
-            act('/api/characters/freeze', { serial: who.serial, frozen: false }),
-          ),
-          onPerson(
-            'Squelch',
-            'Stop their words being heard, as [squelch does; it is saved.',
-            'squelch',
-            (who) => act('/api/characters/squelch', { serial: who.serial, squelched: true }),
-          ),
-          onPerson('Unsquelch', 'Let a squelched player speak again.', 'unsquelch', (who) =>
-            act('/api/characters/squelch', { serial: who.serial, squelched: false }),
+          onPerson('Bring to me', 'Move them to where you stand.', 'bring to you', (who) =>
+            bringHere(who.serial),
           ),
           onPerson(
             'Out of instance',
@@ -10164,103 +14376,175 @@ const sections = {
             'put out of their instance',
             (who) => act('/api/instances/leave', { serial: who.serial }),
           ),
+        ]),
+        clickGroup('Look and talk', 'See who they are, and speak to them alone.', [
           onPerson(
-            'Kill',
-            'Kill them where they stand, as [kill does.',
-            'kill',
-            (who) =>
-              act(
-                '/api/characters/kill',
-                { serial: who.serial },
-                {
-                  title: `Kill ${who.name}?`,
-                  text: 'They die where they stand, leaving a corpse.',
-                  ok: 'Kill',
-                },
-              ),
-            'danger',
+            'Look at',
+            'Open their page: health, skills, what they carry.',
+            'look at',
+            (who) => openCharacter(who.serial),
           ),
+          onPerson('Message', 'Send them a line only they will see.', 'message', message),
           onPerson(
-            'Gauntlet reward',
-            "From Time of Legends (Publish 96): give them one of the Doom Gauntlet's fifteen equal rewards, chosen or at random.",
-            'give a Gauntlet reward to',
-            async (who) => {
-              const answer = await ask({
-                title: `A Gauntlet reward for ${who.name}`,
-                fields: [
-                  {
-                    name: 'pick',
-                    label: 'Reward',
-                    value: '',
-                    options: [
-                      { value: '', label: 'At random' },
-                      ...[
-                        'Hat of the Magi',
-                        'Staff of the Magi',
-                        'Ornament of the Magician',
-                        'Shadow Dancer Leggings',
-                        'Ring of the Elements',
-                        'Gauntlets of Nobility',
-                        'Leggings of Bane',
-                        'Midnight Bracers',
-                        'Glenda',
-                        'Bow of the Infinite Swarm',
-                        'The Deceiver',
-                        "The Scholar's Halo",
-                        'A Doom recipe scroll',
-                        'A legacy Doom artifact',
-                        'A Prized item',
-                      ].map((label, i) => ({ value: String(i), label })),
-                    ],
-                  },
-                ],
-                ok: 'Give',
-              });
-              if (answer)
-                await act('/api/world/doom', {
-                  action: 'reward',
-                  serial: who.serial,
-                  ...(answer.pick === '' ? {} : { pick: Number(answer.pick) }),
-                });
-            },
+            'Open their account',
+            'Go to their account on the Accounts page: its notes, history and ban (their page, for a game master).',
+            'open the account of',
+            theirAccount,
           ),
-          onPerson(
-            'Disconnect',
-            'Put them out of the game.',
-            'disconnect',
-            (who) =>
-              act(
-                '/api/players/kick',
-                { serial: who.serial },
-                {
-                  title: `Disconnect ${who.name}?`,
-                  text: 'They can log straight back in. To keep someone out, ban their account.',
-                  ok: 'Disconnect',
-                },
-              ),
-            'danger',
+          since(
+            'se',
+            onPerson(
+              'Their guild',
+              "Open their guild's window to you in the game, with the leader's say in it, as [GuildProps does.",
+              'see the guild of',
+              theirGuild,
+            ),
           ),
+        ]),
+        clickGroup(
+          'Moderation',
+          'Steps against trouble. Each is written in their account history, most with the reason you give.',
+          [
+            onPerson(
+              'Warn',
+              'Show them a warning in a window, as [warn does; it is written on their account and counted.',
+              'warn',
+              moderate.warn,
+            ),
+            onPerson(
+              'Freeze',
+              'Hold them where they stand, as [freeze does, until unfrozen.',
+              'freeze',
+              (who) => moderate.freeze(who),
+            ),
+            onPerson('Unfreeze', 'Let someone frozen move again.', 'unfreeze', (who) =>
+              moderate.freeze(who, false),
+            ),
+            onPerson(
+              'Squelch',
+              'Stop their words being heard, as [squelch does; it is saved.',
+              'squelch',
+              (who) => moderate.squelch(who),
+            ),
+            onPerson('Unsquelch', 'Let a squelched player speak again.', 'unsquelch', (who) =>
+              moderate.squelch(who, false),
+            ),
+            onPerson(
+              'Jail',
+              'Send them to the jail, as [jail does, where they cannot cast, fight or use skills.',
+              'jail',
+              (who) => moderate.jail(who),
+            ),
+            onPerson(
+              'Release from jail',
+              'Let them out of the jail, back to where they were taken from.',
+              'release from jail',
+              (who) => moderate.jail(who, false),
+            ),
+            onPerson(
+              'Stop paging',
+              'Stop them paging staff from the help menu, as [pagingsquelch does.',
+              'stop from paging',
+              (who) => moderate.paging(who),
+            ),
+            onPerson('Let page', 'Let them page staff again.', 'let page again', (who) =>
+              moderate.paging(who, false),
+            ),
+            onPerson(
+              'Pardon',
+              'Clear their murder counts and criminal flag.',
+              'pardon',
+              moderate.pardon,
+            ),
+          ],
         ),
+        clickGroup("This era's features", 'What the world’s expansion brings to a player.', [
+          since(
+            'sa',
+            onPerson(
+              'Mastery',
+              "Put them on a mastery (a bard's, and from Time of Legends any), learnt whole as its quest gives it, or take theirs away.",
+              'set the mastery of',
+              mastery,
+            ),
+          ),
+          since(
+            'hs',
+            onPerson(
+              'Vice vs Virtue',
+              'Put a member out of Vice vs Virtue at once, or begin their three days of quitting.',
+              'take out of Vice vs Virtue',
+              vvv,
+            ),
+          ),
+          since(
+            'tol',
+            onPerson(
+              'Gauntlet reward',
+              "Give them one of the Doom Gauntlet's fifteen equal rewards (Publish 96), chosen or at random.",
+              'give a Gauntlet reward to',
+              gauntletReward,
+            ),
+          ),
+        ]),
         // What the scripts' systems offer to do to someone clicked in the game (their own `api`, `person`).
-        (parts.scriptClickers = el('div', { class: 'actions' })),
+        (parts.scriptGroup = clickGroup(
+          "The shard's scripts",
+          'What the scripts running on this shard offer to do to a player.',
+          [],
+        )),
+        clickGroup(
+          'Last resorts',
+          'They cannot be taken back. Each asks first.',
+          [
+            onPerson(
+              'Disconnect',
+              'Put them out of the game; they can log straight back in.',
+              'disconnect',
+              moderate.disconnect,
+              'danger',
+            ),
+            onPerson(
+              'Kill',
+              'Kill them where they stand, as [kill does.',
+              'kill',
+              moderate.kill,
+              'danger',
+            ),
+            can('change:accounts') &&
+              onPerson(
+                'Ban',
+                'Ban their account, for a time or for good, with a reason they are told; they are put out of the game.',
+                'ban',
+                moderate.ban,
+                'danger',
+              ),
+          ],
+          'danger-group',
+        ),
       );
+      parts.scriptClickers = parts.scriptGroup.querySelector('.actions');
+      parts.scriptGroup.hidden = true;
       api('/api/scripts/apis')
         .then(({ systems }) =>
           parts.scriptClickers?.append(
             ...systems.flatMap((offered) =>
               offered.actions
-                .filter(
-                  (action) =>
-                    action.person && (action.access !== 'admin' || state.role === 'admin'),
-                )
+                .filter((action) => action.person && canAct(offered.system, action))
                 .map((action) =>
-                  onPerson(action.label, action.summary, action.label.toLowerCase(), (who) =>
-                    scriptActOn(offered.system, action, who.serial),
+                  withHelp(
+                    onPerson(action.label, action.summary, action.label.toLowerCase(), (who) =>
+                      scriptActOn(offered.system, action, who.serial),
+                    ),
                   ),
                 ),
             ),
           ),
         )
+        .then(() => {
+          if (parts.scriptGroup)
+            parts.scriptGroup.hidden = parts.scriptClickers.children.length === 0;
+        })
         .catch(() => undefined);
 
       // A creature or a thing, by clicking it.
@@ -10504,16 +14788,19 @@ const sections = {
           await act('/api/items/properties', { serial: thing.serial, slayer: answer.slayer });
       };
       const beasts = card(
-        { class: 'pad' },
+        { class: 'pad click-card' },
         el(
           'div',
           { class: 'meter-line' },
           el('h2', null, 'A creature or a thing'),
           el('span', { class: 'muted' }, 'Pick one, then click it in the game'),
         ),
-        el(
-          'div',
-          { class: 'actions' },
+        clickGroup('A creature', 'Pets, bosses and names, and the properties of anything.', [
+          clicker(
+            'Properties of what I click',
+            'Click someone or something in the game to open its properties here: to read, set, or move it.',
+            pickPropsInGame,
+          ),
           onCreature(
             'Give as a pet',
             'Make a creature someone’s pet: click it, then click its new master.',
@@ -10570,6 +14857,8 @@ const sections = {
                 });
             },
           ),
+        ]),
+        clickGroup('A chest or a thing', 'Locks, traps, wear, and which way it faces.', [
           onThing('Lock', 'Lock a chest, as if by magic.', 'lock', (thing) =>
             act('/api/items/lock', { serial: thing.serial }),
           ),
@@ -10589,293 +14878,347 @@ const sections = {
             'turn',
             (thing) => act('/api/items/decorate', { serial: thing.serial, action: 'turn' }),
           ),
-          onThing(
-            'Vault',
-            "From Endless Journey: an account vault in a bank. Give it to an account, set its rent account or when its rent is due, put it past due or up for auction, or end its rental (what it holds to the bank of the account's first character).",
-            'manage the account vault of',
-            async (thing) => {
-              const answer = await ask({
-                title: 'This account vault',
-                fields: [
-                  {
-                    name: 'action',
-                    label: 'Do',
-                    options: [
-                      ['assign', 'Give it to an account'],
-                      ['balance', 'Set its rent account (gold)'],
-                      ['due', 'Set its rent due, days from now'],
-                      ['past-due', 'Put it past due now'],
-                      ['auction', 'Put its contents up for auction now'],
-                      ['release', 'End the rental'],
-                    ],
-                  },
-                  { name: 'account', label: 'Account (to give it to)', optional: true },
-                  { name: 'amount', label: 'Gold or days', type: 'number', min: 0, optional: true },
-                ],
-                ok: 'Do it',
-              });
-              if (!answer) return;
-              const amount = Number(answer.amount);
-              await act('/api/world/account-vaults', {
-                action: answer.action,
-                vault: thing.serial,
-                ...(answer.action === 'assign' ? { account: answer.account } : {}),
-                ...(answer.action === 'assign' && amount > 0 ? { days: amount } : {}),
-                ...(answer.action === 'balance' ? { balance: amount } : {}),
-                ...(answer.action === 'due' ? { days: amount } : {}),
-              });
-            },
-          ),
-          onThing(
-            'Ship',
-            "Mend a ship whole, set its hit points (from High Seas on), stop it, dry dock it into its owner's pack, or sink it: click its tillerman, wheel, hold, a plank or a rope.",
-            'manage the ship of',
-            async (thing) => {
-              const answer = await ask({
-                title: 'This ship',
-                fields: [
-                  {
-                    name: 'action',
-                    label: 'Do',
-                    options: [
-                      ['repair', 'Mend it whole'],
-                      ['hits', 'Set its hit points'],
-                      ['stop', 'Stop it'],
-                      ['dock', "Dry dock it into its owner's pack"],
-                      ['sink', 'Sink it'],
-                    ],
-                  },
-                  {
-                    name: 'hits',
-                    label: 'Hit points (to set)',
-                    type: 'number',
-                    min: 0,
-                    optional: true,
-                  },
-                ],
-                ok: 'Do it',
-              });
-              if (!answer) return;
-              await act('/api/world/ships', {
-                serial: thing.serial,
-                action: answer.action,
-                ...(answer.action === 'hits' ? { hits: Number(answer.hits) } : {}),
-              });
-            },
-          ),
-          onThing(
-            'Cannon',
-            'From High Seas: make a ship cannon ready to fire, fire it, empty it, mend it or take it away; or click any part of a galleon to put a cannon on every free weapon pad.',
-            'work the cannon of',
-            async (thing) => {
-              // From Endless Journey the culverin, carronade and blundercannon, and their magazines.
-              const ej = state.world?.cannons?.endlessJourney === true;
-              const answer = await ask({
-                title: 'This cannon',
-                fields: [
-                  {
-                    name: 'action',
-                    label: 'Do',
-                    options: [
-                      ['ready', 'Make it ready to fire'],
-                      ...(ej ? [['stock', 'Fill its magazine']] : []),
-                      ['fire', 'Fire it'],
-                      ['unload', 'Empty it'],
-                      ['repair', 'Mend it'],
-                      ['remove', 'Take it away'],
-                      ['arm', 'Arm the whole galleon (a part of it clicked)'],
-                    ],
-                  },
-                  {
-                    name: 'ammo',
-                    label: ej ? 'Shot (to make ready or stock)' : 'Shot (to make ready)',
-                    options: [
-                      ['cannonball', 'Cannonball'],
-                      ['grapeshot', 'Grapeshot'],
-                      ['flame', 'Flame shot'],
-                      ['frost', 'Frost shot'],
-                    ],
-                  },
-                  {
-                    name: 'size',
-                    label: 'Size (to arm)',
-                    options: ej
-                      ? [
-                          ['light', 'Culverin'],
-                          ['heavy', 'Carronade'],
-                          ['massive', 'Blundercannon'],
-                        ]
-                      : [
-                          ['light', 'Light'],
-                          ['heavy', 'Heavy'],
-                        ],
-                  },
-                ],
-                ok: 'Do it',
-              });
-              if (!answer) return;
-              await act('/api/world/cannons', {
-                serial: thing.serial,
-                action: answer.action,
-                ...(answer.action === 'ready' || answer.action === 'stock'
-                  ? { ammo: answer.ammo }
-                  : {}),
-                ...(answer.action === 'arm' ? { size: answer.size } : {}),
-              });
-            },
-          ),
-          clicker(
-            'Pirate ship',
-            "From High Seas: put a pirate's or a merchant's ship out on open water where you click, with its captain, crew, cannons and hold. Sink one with the Ship button (its crew go down with it).",
-            async () => {
-              const answer = await ask({
-                title: "A pirate's or a merchant's ship",
-                fields: [
-                  {
-                    name: 'sort',
-                    label: 'Whose',
-                    options: [
-                      ['pirate', "A pirate's Orc galleon"],
-                      ['merchant', "A merchant's galleon"],
-                    ],
-                  },
-                ],
-                ok: 'Choose where',
-              });
-              if (!answer) return;
-              const spot = await pickSpot('put it out');
-              if (spot)
-                await act('/api/world/npc-ships', {
-                  action: 'spawn',
-                  sort: answer.sort,
-                  map: spot.map,
-                  x: spot.x,
-                  y: spot.y,
+        ]),
+        clickGroup(
+          'Ships and vaults',
+          'A ship, its cannons, the sea’s ships, and an account vault.',
+          [
+            onThing(
+              'Vault',
+              "From Endless Journey: an account vault in a bank. Give it to an account, set its rent account or when its rent is due, put it past due or up for auction, or end its rental (what it holds to the bank of the account's first character).",
+              'manage the account vault of',
+              async (thing) => {
+                const answer = await ask({
+                  title: 'This account vault',
+                  fields: [
+                    {
+                      name: 'action',
+                      label: 'Do',
+                      options: [
+                        ['assign', 'Give it to an account'],
+                        ['balance', 'Set its rent account (gold)'],
+                        ['due', 'Set its rent due, days from now'],
+                        ['past-due', 'Put it past due now'],
+                        ['auction', 'Put its contents up for auction now'],
+                        ['release', 'End the rental'],
+                      ],
+                    },
+                    { name: 'account', label: 'Account (to give it to)', optional: true },
+                    {
+                      name: 'amount',
+                      label: 'Gold or days',
+                      type: 'number',
+                      min: 0,
+                      optional: true,
+                    },
+                  ],
+                  ok: 'Do it',
                 });
-            },
-          ),
-          onThing(
-            'Magic',
-            'Give a weapon, armour or a jewel a property, or a bonus to a skill (from Age of Shadows on).',
-            'give magic to',
-            magic,
-          ),
-          onThing(
-            'Slayer',
-            'Make a weapon a slayer, or no longer one (from Age of Shadows on).',
-            'make a slayer of',
-            slayer,
-          ),
-          onThing(
-            'Imbuing',
-            'See what a thing is to Imbuing (its weight, properties and what it unravels into) and set the times it has been imbued (from Stygian Abyss on).',
-            'look at for Imbuing',
-            imbuing,
-          ),
-          onThing(
-            'Loot',
-            'From High Seas: see how strong the random item generator made a weapon, armour or a jewel (its power, names and drawback), make it anew from a budget, take its magic away, or give it a drawback.',
-            'look at the loot of',
-            lootOf,
-          ),
-          onThing(
-            'Refine',
-            "From High Seas: set a piece of armour's refinement, what it adds to (or takes from) each resistance's most, Defense Chance Increase's moving the other way.",
-            'refine',
-            refineOf,
-          ),
-          onThing(
-            'City',
-            "From High Seas: at a loyalty city's stone, move its election on, seat a governor (a character's serial; empty for none), set its treasury, or set its herald's announcement.",
-            'act on (a city stone) of',
-            async (thing) => {
-              const answer = await ask({
-                title: 'Loyalty city',
-                text: "The city of the stone clicked: its election, its governor, its treasury, its herald's announcement.",
-                fields: [
-                  {
-                    name: 'action',
-                    label: 'Do',
-                    options: [
-                      { value: 'election-start', label: 'Begin an election now' },
-                      { value: 'election-voting', label: 'Close nominations: a week of voting' },
-                      { value: 'election-end', label: 'End the election' },
-                      { value: 'election-cancel', label: 'Call the election off' },
-                      { value: 'governor', label: 'Seat a governor' },
-                      { value: 'treasury', label: 'Set the treasury' },
-                      { value: 'announce', label: "Set the herald's announcement" },
-                    ],
-                    value: 'election-start',
-                  },
-                  { name: 'value', label: 'Serial, gold or words', value: '', optional: true },
-                ],
-                ok: 'Go',
-              });
-              if (!answer) return;
-              const value = answer.value.trim();
-              const body = answer.action.startsWith('election-')
-                ? { action: 'election', stage: answer.action.slice(9) }
-                : answer.action === 'governor'
-                  ? { action: 'governor', governor: value === '' ? null : Number(value) }
-                  : answer.action === 'treasury'
-                    ? { action: 'treasury', gold: Number(value.replace(/[, ]/g, '')) }
-                    : { action: 'announce', text: value === '' ? null : value };
-              await act('/api/world/city-loyalty', { serial: thing.serial, ...body });
-            },
-          ),
-          onThing(
-            'Magincia',
-            "From High Seas: at a New Magincia plot's lottery stone, hold its draw now or begin it again; at a bazaar stall's sign, end its auction now.",
-            'act on (a plot stone or a stall sign) of',
-            async (thing) => {
-              const answer = await ask({
-                title: 'New Magincia',
-                text: "A plot's stone: draw or begin again. A stall's sign: end its auction.",
-                fields: [
-                  {
-                    name: 'action',
-                    label: 'Do',
-                    options: [
-                      { value: 'draw', label: "Hold the plot's draw now" },
-                      { value: 'restart', label: "Begin the plot's lottery again" },
-                      { value: 'free', label: 'Let the plot go' },
-                      { value: 'end-auction', label: "End the stall's auction now" },
-                    ],
-                    value: 'draw',
-                  },
-                ],
-                ok: 'Go',
-              });
-              if (answer)
-                await act('/api/world/new-magincia', {
+                if (!answer) return;
+                const amount = Number(answer.amount);
+                await act('/api/world/account-vaults', {
+                  action: answer.action,
+                  vault: thing.serial,
+                  ...(answer.action === 'assign' ? { account: answer.account } : {}),
+                  ...(answer.action === 'assign' && amount > 0 ? { days: amount } : {}),
+                  ...(answer.action === 'balance' ? { balance: amount } : {}),
+                  ...(answer.action === 'due' ? { days: amount } : {}),
+                });
+              },
+            ),
+            onThing(
+              'Ship',
+              "Mend a ship whole, set its hit points (from High Seas on), stop it, dry dock it into its owner's pack, or sink it: click its tillerman, wheel, hold, a plank or a rope.",
+              'manage the ship of',
+              async (thing) => {
+                const answer = await ask({
+                  title: 'This ship',
+                  fields: [
+                    {
+                      name: 'action',
+                      label: 'Do',
+                      options: [
+                        ['repair', 'Mend it whole'],
+                        ['hits', 'Set its hit points'],
+                        ['stop', 'Stop it'],
+                        ['dock', "Dry dock it into its owner's pack"],
+                        ['sink', 'Sink it'],
+                      ],
+                    },
+                    {
+                      name: 'hits',
+                      label: 'Hit points (to set)',
+                      type: 'number',
+                      min: 0,
+                      optional: true,
+                    },
+                  ],
+                  ok: 'Do it',
+                });
+                if (!answer) return;
+                await act('/api/world/ships', {
                   serial: thing.serial,
                   action: answer.action,
+                  ...(answer.action === 'hits' ? { hits: Number(answer.hits) } : {}),
                 });
-            },
-          ),
-          onThing(
-            'Empty barrel',
-            "From High Seas: empty a trash barrel now (a house's or a cleanup trash barrel), counting what is in it for Clean Up Britannia for whoever threw it away.",
-            'empty',
-            (thing) => act('/api/world/cleanup', { serial: thing.serial, action: 'empty' }),
-          ),
-          onThing(
-            'Reset altar',
-            "End a peerless altar's encounter (from Mondain's Legacy on): click its altar, a pillar, its gate or the pad out of its master's room.",
-            'reset the encounter of',
-            (thing) =>
-              act(
-                '/api/world/peerless/reset',
-                { serial: thing.serial },
-                {
-                  title: 'End this encounter?',
-                  text: 'Its master and helpers go, everyone in its room is put out, and its master keys and offering are lost.',
-                  ok: 'End it',
-                },
-              ),
-          ),
+              },
+            ),
+            onThing(
+              'Cannon',
+              'From High Seas: make a ship cannon ready to fire, fire it, empty it, mend it or take it away; or click any part of a galleon to put a cannon on every free weapon pad.',
+              'work the cannon of',
+              async (thing) => {
+                // From Endless Journey the culverin, carronade and blundercannon, and their magazines.
+                const ej = state.world?.cannons?.endlessJourney === true;
+                const answer = await ask({
+                  title: 'This cannon',
+                  fields: [
+                    {
+                      name: 'action',
+                      label: 'Do',
+                      options: [
+                        ['ready', 'Make it ready to fire'],
+                        ...(ej ? [['stock', 'Fill its magazine']] : []),
+                        ['fire', 'Fire it'],
+                        ['unload', 'Empty it'],
+                        ['repair', 'Mend it'],
+                        ['remove', 'Take it away'],
+                        ['arm', 'Arm the whole galleon (a part of it clicked)'],
+                      ],
+                    },
+                    {
+                      name: 'ammo',
+                      label: ej ? 'Shot (to make ready or stock)' : 'Shot (to make ready)',
+                      options: [
+                        ['cannonball', 'Cannonball'],
+                        ['grapeshot', 'Grapeshot'],
+                        ['flame', 'Flame shot'],
+                        ['frost', 'Frost shot'],
+                      ],
+                    },
+                    {
+                      name: 'size',
+                      label: 'Size (to arm)',
+                      options: ej
+                        ? [
+                            ['light', 'Culverin'],
+                            ['heavy', 'Carronade'],
+                            ['massive', 'Blundercannon'],
+                          ]
+                        : [
+                            ['light', 'Light'],
+                            ['heavy', 'Heavy'],
+                          ],
+                    },
+                  ],
+                  ok: 'Do it',
+                });
+                if (!answer) return;
+                await act('/api/world/cannons', {
+                  serial: thing.serial,
+                  action: answer.action,
+                  ...(answer.action === 'ready' || answer.action === 'stock'
+                    ? { ammo: answer.ammo }
+                    : {}),
+                  ...(answer.action === 'arm' ? { size: answer.size } : {}),
+                });
+              },
+            ),
+            clicker(
+              'Pirate ship',
+              "From High Seas: put a pirate's or a merchant's ship out on open water where you click, with its captain, crew, cannons and hold. Sink one with the Ship button (its crew go down with it).",
+              async () => {
+                const answer = await ask({
+                  title: "A pirate's or a merchant's ship",
+                  fields: [
+                    {
+                      name: 'sort',
+                      label: 'Whose',
+                      options: [
+                        ['pirate', "A pirate's Orc galleon"],
+                        ['merchant', "A merchant's galleon"],
+                      ],
+                    },
+                  ],
+                  ok: 'Choose where',
+                });
+                if (!answer) return;
+                const spot = await pickSpot('put it out');
+                if (spot)
+                  await act('/api/world/npc-ships', {
+                    action: 'spawn',
+                    sort: answer.sort,
+                    map: spot.map,
+                    x: spot.x,
+                    y: spot.y,
+                  });
+              },
+            ),
+          ],
+        ),
+        clickGroup(
+          'Magic on a weapon or armour',
+          'Its properties, slayer, Imbuing, loot and refinement.',
+          [
+            onThing(
+              'Magic',
+              'Give a weapon, armour or a jewel a property, or a bonus to a skill (from Age of Shadows on).',
+              'give magic to',
+              magic,
+            ),
+            onThing(
+              'Slayer',
+              'Make a weapon a slayer, or no longer one (from Age of Shadows on).',
+              'make a slayer of',
+              slayer,
+            ),
+            onThing(
+              'Imbuing',
+              'See what a thing is to Imbuing (its weight, properties and what it unravels into) and set the times it has been imbued (from Stygian Abyss on).',
+              'look at for Imbuing',
+              imbuing,
+            ),
+            onThing(
+              'Loot',
+              'From High Seas: see how strong the random item generator made a weapon, armour or a jewel (its power, names and drawback), make it anew from a budget, take its magic away, or give it a drawback.',
+              'look at the loot of',
+              lootOf,
+            ),
+            onThing(
+              'Refine',
+              "From High Seas: set a piece of armour's refinement, what it adds to (or takes from) each resistance's most, Defense Chance Increase's moving the other way.",
+              'refine',
+              refineOf,
+            ),
+          ],
+        ),
+        clickGroup(
+          'Places in the world',
+          'A city stone, a plot or stall, a barrel, a peerless altar.',
+          [
+            onThing(
+              'City',
+              "At a loyalty city's stone, move its election on, seat a governor or leave the seat empty, set its treasury, or set its herald's announcement.",
+              'act on (a city stone) of',
+              async (thing) => {
+                const answer = await ask({
+                  title: 'Loyalty city',
+                  text: "The city of the stone clicked: its election, its governor, its treasury, its herald's announcement. To seat a governor, type their name, or leave it empty and click them in the game next.",
+                  fields: [
+                    {
+                      name: 'action',
+                      label: 'Do',
+                      options: [
+                        { value: 'election-start', label: 'Begin an election now' },
+                        { value: 'election-voting', label: 'Close nominations: a week of voting' },
+                        { value: 'election-end', label: 'End the election' },
+                        { value: 'election-cancel', label: 'Call the election off' },
+                        { value: 'governor', label: 'Seat a governor' },
+                        { value: 'no-governor', label: 'Leave the seat empty' },
+                        { value: 'treasury', label: 'Set the treasury' },
+                        { value: 'announce', label: "Set the herald's announcement" },
+                      ],
+                      value: 'election-start',
+                    },
+                    {
+                      name: 'value',
+                      label: "Governor's name, gold or words",
+                      value: '',
+                      optional: true,
+                    },
+                  ],
+                  ok: 'Go',
+                });
+                if (!answer) return;
+                const value = answer.value.trim();
+                let governor = null;
+                if (answer.action === 'governor') {
+                  const who = await findCharacter(value, 'seat as governor');
+                  if (!who) return;
+                  governor = who.serial;
+                }
+                const body = answer.action.startsWith('election-')
+                  ? { action: 'election', stage: answer.action.slice(9) }
+                  : answer.action === 'governor' || answer.action === 'no-governor'
+                    ? { action: 'governor', governor }
+                    : answer.action === 'treasury'
+                      ? { action: 'treasury', gold: Number(value.replace(/[, ]/g, '')) }
+                      : { action: 'announce', text: value === '' ? null : value };
+                await act('/api/world/city-loyalty', { serial: thing.serial, ...body });
+              },
+            ),
+            onThing(
+              'Magincia',
+              "From High Seas: at a New Magincia plot's lottery stone, hold its draw now or begin it again; at a bazaar stall's sign, end its auction now.",
+              'act on (a plot stone or a stall sign) of',
+              async (thing) => {
+                const answer = await ask({
+                  title: 'New Magincia',
+                  text: "A plot's stone: draw or begin again. A stall's sign: end its auction.",
+                  fields: [
+                    {
+                      name: 'action',
+                      label: 'Do',
+                      options: [
+                        { value: 'draw', label: "Hold the plot's draw now" },
+                        { value: 'restart', label: "Begin the plot's lottery again" },
+                        { value: 'free', label: 'Let the plot go' },
+                        { value: 'end-auction', label: "End the stall's auction now" },
+                      ],
+                      value: 'draw',
+                    },
+                  ],
+                  ok: 'Go',
+                });
+                if (answer)
+                  await act('/api/world/new-magincia', {
+                    serial: thing.serial,
+                    action: answer.action,
+                  });
+              },
+            ),
+            onThing(
+              'Empty barrel',
+              "From High Seas: empty a trash barrel now (a house's or a cleanup trash barrel), counting what is in it for Clean Up Britannia for whoever threw it away.",
+              'empty',
+              (thing) => act('/api/world/cleanup', { serial: thing.serial, action: 'empty' }),
+            ),
+            onThing(
+              'Reset altar',
+              "End a peerless altar's encounter (from Mondain's Legacy on): click its altar, a pillar, its gate or the pad out of its master's room.",
+              'reset the encounter of',
+              (thing) =>
+                act(
+                  '/api/world/peerless/reset',
+                  { serial: thing.serial },
+                  {
+                    title: 'End this encounter?',
+                    text: 'Its master and helpers go, everyone in its room is put out, and its master keys and offering are lost.',
+                    ok: 'End it',
+                  },
+                ),
+            ),
+          ],
         ),
       );
+      // What a later expansion brings is shown only on a world of it (showEraControls, as the page is drawn).
+      const THING_ERAS = {
+        Turn: 'td',
+        'Reset altar': 'ml',
+        Magic: 'aos',
+        Slayer: 'aos',
+        Imbuing: 'sa',
+        Loot: 'hs',
+        Refine: 'hs',
+        Cannon: 'hs',
+        'Pirate ship': 'hs',
+        City: 'hs',
+        Magincia: 'hs',
+        'Empty barrel': 'hs',
+        Vault: 'ej',
+      };
+      for (const one of beasts.querySelectorAll('button'))
+        if (THING_ERAS[one.textContent]) since(THING_ERAS[one.textContent], one);
 
       // Yourself.
       parts.hide = button('Hide me', async () => {
@@ -10909,6 +15252,8 @@ const sections = {
           : parts.towns?.[Number(at)];
       };
       fillPlaces();
+      // Your places come with your buttons, from the server.
+      parts.fillPlaces = () => fillPlaces();
       if (may('world'))
         api(`/api/places?map=${state.mapId}`)
           // The towns of the map the live map shows, each knowing it.
@@ -10962,34 +15307,38 @@ const sections = {
                 you &&
                 (await ask({
                   title: 'Save this spot',
-                  text: 'What shall it be called? It goes to the top of the Go to list.',
-                  fields: [{ name: 'name', label: 'Name', maxlength: 40 }],
+                  text: 'What shall it be called? It goes to the top of the Go to list, and is one of My buttons.',
+                  fields: [{ name: 'name', label: 'Name', maxlength: 30 }],
                   ok: 'Save',
                 }));
               if (!answer) return;
-              game.places = [
-                { name: answer.name, map: you.map, x: you.x, y: you.y },
-                ...game.places.filter((place) => place.name !== answer.name),
-              ];
-              localStorage.setItem('uojs.places', JSON.stringify(game.places));
-              fillPlaces();
-              notice(`Saved ${answer.name}. It is at the top of the list.`);
+              const name = answer.name.trim();
+              await loadMine();
+              const saved = await saveMine([
+                {
+                  label: name,
+                  kind: 'place',
+                  place: { map: you.map, x: you.x, y: you.y, z: you.z },
+                },
+                ...mine.buttons.filter((b) => !(b.kind === 'place' && b.label === name)),
+              ]);
+              if (saved)
+                notice(`Saved ${name}. It is at the top of the list, and one of My buttons.`);
             },
             'quiet small',
           ),
           button(
             'Forget this place',
-            () => {
+            async () => {
               const place = chosenPlace();
               if (place?.mine === undefined)
                 return notice(
                   'Choose one of the places you saved; the towns are the server’s.',
                   true,
                 );
-              game.places.splice(place.mine, 1);
-              localStorage.setItem('uojs.places', JSON.stringify(game.places));
-              fillPlaces();
-              notice(`Forgot ${place.name}.`);
+              let left = place.mine;
+              const others = mine.buttons.filter((b) => b.kind !== 'place' || left-- !== 0);
+              if (await saveMine(others)) notice(`Forgot ${place.name}.`);
             },
             'quiet small',
           ),
@@ -11003,27 +15352,96 @@ const sections = {
       if (may('world')) {
         const creature = el('input', {
           value: game.creature,
-          placeholder: 'orc',
+          placeholder: 'orc, or several: orc, orc captain',
           list: 'kinds',
           'aria-label': 'Creature',
+          title: 'One creature, or several with commas between: a spawner makes them alike.',
           oninput: () => (game.creature = creature.value),
         });
+        // A spawner may make a spawn group in place of the creatures typed.
+        const groupPick = el(
+          'select',
+          {
+            'aria-label': 'Spawn group',
+            onchange: () => {
+              game.group = groupPick.value;
+              creature.disabled = Boolean(game.group);
+            },
+          },
+          el('option', { value: '' }, 'None: the creatures typed'),
+          ...(game.group ? [el('option', { value: game.group, selected: true }, game.group)] : []),
+        );
+        const fillGroups = () =>
+          api('/api/spawn-groups')
+            .then(({ groups }) => {
+              groupPick.replaceChildren(
+                el('option', { value: '' }, 'None: the creatures typed'),
+                ...(groups ?? []).map((one) =>
+                  el(
+                    'option',
+                    { value: one.name, selected: one.name === game.group },
+                    `${one.name} (${spGroupMakes(one)})`,
+                  ),
+                ),
+              );
+              if (!(groups ?? []).some((one) => one.name === game.group)) {
+                game.group = '';
+                creature.disabled = false;
+              }
+            })
+            .catch(() => undefined);
+        creature.disabled = game.keep && Boolean(game.group);
         const keep = el('input', {
           type: 'checkbox',
           checked: game.keep,
-          onchange: () => ((game.keep = keep.checked), (parts.keepRow.hidden = !game.keep)),
+          onchange: () => {
+            game.keep = keep.checked;
+            parts.keepRow.hidden = !game.keep;
+            creature.disabled = game.keep && Boolean(game.group);
+            if (game.keep) void fillGroups();
+          },
         });
+        if (game.keep) void fillGroups();
         parts.keepRow = el(
           'div',
-          { class: 'row deco-line', hidden: !game.keep },
+          { hidden: !game.keep },
           el(
-            'label',
-            { class: 'inline' },
-            'They roam within',
-            number('range', 0, 300, 'Range in tiles'),
-            'tiles. A new one after',
-            number('respawn', 1, 1440, 'Minutes to respawn'),
-            'minutes.',
+            'div',
+            { class: 'row deco-line' },
+            el(
+              'label',
+              { class: 'inline' },
+              'They roam within',
+              number('range', 0, 300, 'Range in tiles'),
+              'tiles. A new one after',
+              number('respawn', 1, 1440, 'Minutes to respawn'),
+              'minutes.',
+            ),
+          ),
+          el(
+            'div',
+            { class: 'row deco-line' },
+            el('label', { class: 'inline grow' }, 'Or a spawn group', groupPick),
+            button(
+              'More choices…',
+              async () => {
+                // The full editor, begun with what is said here and the spot where you stand.
+                const you = await api('/api/staff/you').catch(() => ({ online: false }));
+                const kinds = gameKinds();
+                return openSpawnerEditor(null, {
+                  ...(you.online ? { map: you.map, x: you.x, y: you.y, z: you.z } : {}),
+                  count: game.count,
+                  range: game.range,
+                  respawnSeconds: game.respawn * 60,
+                  ...(game.group
+                    ? { spec: { group: game.group } }
+                    : kinds.length > 1
+                      ? { spec: { entries: kinds.map((kind) => ({ kind })) } }
+                      : { kind: kinds[0] ?? '' }),
+                });
+              },
+              'quiet',
+            ),
           ),
         );
         parts.undo = button(
@@ -11070,19 +15488,22 @@ const sections = {
                 async () => {
                   const session = worldSession();
                   const you = await whereIAm();
-                  if (you && session === worldSession()) await spawnAt(you.x, you.y, you.map);
+                  if (you && session === worldSession())
+                    await spawnAt(you.x, you.y, you.map, you.z);
                 },
                 '',
               ),
               clicker('Where I click', 'Click the ground in the game.', async () => {
                 const session = worldSession();
                 const spot = await pickSpot('put them');
-                if (spot && session === worldSession()) await spawnAt(spot.x, spot.y, spot.map);
+                if (spot && session === worldSession())
+                  await spawnAt(spot.x, spot.y, spot.map, spot.z);
               }),
               parts.undo,
             ),
           ),
         );
+        right.push(spawnersNearCard());
         api('/api/creatures/names')
           .then(({ names }) =>
             parts.kinds?.replaceChildren(...names.map((value) => el('option', { value }))),
@@ -11365,6 +15786,10 @@ const sections = {
 
       root.append(
         (parts.you = el('p', { class: 'callout' })),
+        // A touch screen shows no tooltips: what each button does can be written under it instead.
+        el('div', { class: 'explain-bar' }, explainSwitch(root)),
+        // Your own commands, places and actions, a click each.
+        (parts.mine = card({ class: 'pad my-bar' })),
         el(
           'div',
           { class: 'split' },
@@ -11372,6 +15797,8 @@ const sections = {
           el('div', { class: 'stack grow2' }, ...right),
         ),
       );
+      drawMine();
+      void loadMine();
     },
     fetch: async (api) => {
       const you = await api('/api/staff/you');
@@ -11387,6 +15814,8 @@ const sections = {
         ? `In the game as ${you.name}, at ${you.x}, ${you.y}${me?.state?.hidden ? ', hidden' : ''}. A click you are asked for happens there.`
         : 'No character of this account is in the game. Log one in to use this page: everything here is done where they stand, or by clicking in the game.';
       parts.you.classList.toggle('warn', !you.online);
+      // Only what the world's era has: a later expansion's buttons would fail after the click.
+      showEraControls($('view'));
       parts.hide.textContent = me?.state?.hidden ? 'Show me' : 'Hide me';
       if (parts.undo) {
         parts.undo.hidden = !game.undo;
@@ -11415,18 +15844,9 @@ const sections = {
           (parts.foot = el('p', { class: 'card-foot' })),
         ),
       );
-      // The help menu's page queue, as staff in the game see it with [pages; and the chat window's channels.
+      // The help pages waiting, which have a page of their own; and the chat window's channels.
+      root.prepend((parts.pagesLink = el('p', { class: 'callout', hidden: true })));
       root.append(
-        card(
-          null,
-          el(
-            'div',
-            { class: 'card-head' },
-            el('h2', { class: 'grow' }, 'Help pages'),
-            button('Predefined responses', () => editPredefined(), 'quiet small'),
-          ),
-          (parts.pages = el('div')),
-        ),
         card(
           null,
           el(
@@ -11471,13 +15891,11 @@ const sections = {
         may('characters') && state.anyoneSearch
           ? await api(`/api/characters?q=${encodeURIComponent(state.anyoneSearch)}`)
           : null,
-      // Null where no script offers them.
-      pages: await api('/api/pages').catch(otherwise(null, 403, 404)),
+      // Null where no script offers it.
       chat: await api('/api/chat').catch(otherwise(null, 403, 404)),
     }),
-    draw({ players, anyone, pages, chat }) {
-      state.predefined = pages?.predefined ?? [];
-      drawPages(pages);
+    draw({ players, anyone, chat }) {
+      drawPagesLink();
       drawChat(chat);
       if (parts.anyone) {
         const found = (anyone ?? [])
@@ -11534,10 +15952,22 @@ const sections = {
   accounts: {
     title: 'Accounts',
     enter(root) {
-      const search = searchBox('Find an account or character', state.accountSearch, (text) => {
-        state.accountSearch = text;
-        redraw();
-      });
+      let typing;
+      const search = searchBox(
+        'Find an account, character or address',
+        state.accountSearch,
+        (text) => {
+          // Searched on the server, a moment after the typing stops, from the first page.
+          clearTimeout(typing);
+          typing = setTimeout(() => {
+            state.accountSearch = text;
+            state.accountExact = false;
+            state.accountOffset = 0;
+            void refresh(true);
+          }, 300);
+        },
+      );
+      parts.accountSearchBox = search;
       root.append(
         el(
           'div',
@@ -11556,7 +15986,13 @@ const sections = {
           el(
             'div',
             { class: 'grow1' },
-            tool(
+            // On a login service the accounts are every shard's: only its admins change them.
+            (parts.sharedNote = el(
+              'p',
+              { class: 'callout', hidden: !accountsShared() },
+              "These accounts are shared by every shard on the login service, so only the login service's admins create, ban, delete or change them, from its panel. You can give roles here, and set an account's gold and kind on this shard.",
+            )),
+            (parts.createAccount = tool(
               'Create an account',
               'For when accounts are not created on first login. The password is 1 to 30 characters; the player can be given it and an admin can change it later.',
               [
@@ -11573,52 +16009,74 @@ const sections = {
               ],
               'Create account',
               (values) => act('/api/accounts/create', values),
-            ),
+            )),
             // ServUO's Firewall, IPLimiter and AccountAttackLimiter: who is turned away, and who is slowed down.
             (parts.security = card({ class: 'pad' })),
           ),
         ),
       );
     },
-    fetch: async (api) => ({
-      accounts: await api('/api/accounts'),
-      security: await api('/api/security').catch(otherwise(null, 403, 404)),
-    }),
-    draw({ accounts, security }) {
+    // A page of accounts at a time, searched and filtered on the server. It is read again at once
+    // when asked anew or after something is done, when someone logs in or out or an account is made,
+    // and otherwise every fifteen seconds: a shard's every account is not read every two.
+    fetch: async (api, fresh) => {
+      const query = new URLSearchParams({
+        filter: state.accountFilter,
+        offset: String(state.accountOffset ?? 0),
+        limit: String(ACCOUNTS_PAGE),
+      });
+      if (state.accountSearch) query.set(state.accountExact ? 'account' : 'q', state.accountSearch);
+      // The login service's admins are staff on every shard, though the shard keeps no role for them.
+      const admins = state.service?.admins ?? [];
+      if (admins.length > 0) query.set('alsoStaff', admins.join(','));
+      const s = state.status ?? {};
+      const changes = `${s.accounts}:${s.players}:${s.characters}`;
+      return {
+        accounts: await readSlowly(`accounts?${query}|${changes}`, 15, fresh, () =>
+          api(`/api/accounts?${query}`),
+        ),
+        security: await readSlowly(`security|${changes}`, 15, fresh, () =>
+          api('/api/security').catch(otherwise(null, 403, 404)),
+        ),
+        levels: await readLevels(api, fresh),
+      };
+    },
+    draw({ accounts: found, security, levels }) {
       drawSecurity(security);
-      const filters = [
-        ['all', 'All', () => true],
-        ['online', 'Online', (a) => a.online],
-        ['staff', 'Staff', (a) => Boolean(a.staff) || serviceAdmin(a.username)],
-        ['banned', 'Banned', (a) => a.banned],
-      ];
-      const wanted = filters.find(([key]) => key === state.accountFilter)[2];
-      const text = state.accountSearch;
-      const shown = accounts.filter(
-        (a) =>
-          wanted(a) &&
-          (!text ||
-            `${a.username} ${a.characters.map((c) => c.name).join(' ')}`
-              .toLowerCase()
-              .includes(text)),
-      );
-      const characters = accounts.reduce((sum, a) => sum + a.characters.length, 0);
+      const accounts = found.accounts;
+      // A page emptied by what was done on it (the last account on it deleted): back to the first.
+      if (accounts.length === 0 && found.offset > 0) {
+        state.accountOffset = 0;
+        void refresh(true);
+      }
       const shared = state.status.loginService;
+      const locked = accountsShared();
+      parts.sharedNote.hidden = !locked;
+      parts.createAccount.hidden = locked;
       $('lede').textContent =
-        `${plural(accounts.length, 'account', 'accounts')}, ${plural(characters, 'character', 'characters')}.` +
+        `${plural(found.accountsInAll, 'account', 'accounts')}, ${plural(found.charactersInAll, 'character', 'characters')}.` +
         (shared
           ? shared.connected
             ? " Shared with every shard on the login service: a change here is made on all of them. The characters are this shard's."
             : ' The login service cannot be reached, so accounts cannot be changed until it can.'
           : '');
+      // The search box says what is searched, as the address may have set it.
+      if (document.activeElement !== parts.accountSearchBox)
+        parts.accountSearchBox.value = state.accountSearch;
       parts.filters.replaceChildren(
         chips(
           'Filter accounts',
-          filters.map(([key, label, test]) => [key, `${label} ${accounts.filter(test).length}`]),
+          [
+            ['all', 'All'],
+            ['online', 'Online'],
+            ['staff', 'Staff'],
+            ['banned', 'Banned'],
+          ].map(([key, label]) => [key, `${label} ${found.counts[key]}`]),
           state.accountFilter,
           (key) => {
             state.accountFilter = key;
-            redraw();
+            state.accountOffset = 0;
+            return refresh(true);
           },
         ),
       );
@@ -11643,38 +16101,27 @@ const sections = {
         if (answer)
           act('/api/accounts/password', { account: a.username, password: answer.password });
       };
+      // The levels this account may give, Player first; the rest are shown only where an account holds one.
+      const levelOptions = levelChoices(levels);
       parts.list.replaceChildren(
         table(
-          ['Account', 'Characters', 'Created', 'Role', ''],
-          shown.map((a) => {
+          ['Account', 'Characters', 'Created', 'Access level', ''],
+          accounts.map((a) => {
             const mine = a.username.toLowerCase() === state.me.toLowerCase();
-            const role = el(
-              'select',
-              {
-                'aria-label': `Role of ${a.username}`,
-                // One's own role may be raised (a login service's admin taking a role on a shard), never lowered.
-                disabled: mine && a.staff === 'admin',
-                onchange: () =>
-                  act('/api/accounts/role', { account: a.username, role: role.value }),
-              },
-              ...[
-                ['', 'Player'],
-                ['gm', 'Game master'],
-                ['admin', 'Admin'],
-              ].map(([value, label]) =>
-                el('option', { value, selected: value === a.staff }, label),
-              ),
-            );
+            const role = levelSelect(a, levels, levelOptions, mine);
+            // Each row keyed by its account, so a redraw never wires one account's controls to another's.
             return el(
               'tr',
-              null,
+              { 'data-key': `account-${a.username.toLowerCase()}` },
               el(
                 'td',
                 null,
                 el('strong', null, a.username),
                 mine && tag('you', 'info'),
                 a.online && tag('online', 'good'),
-                a.banned && tag('banned', true),
+                a.banned && tag(banWords(a.ban), true),
+                a.warnings > 0 &&
+                  tag(`${a.warnings} ${a.warnings === 1 ? 'warning' : 'warnings'}`, 'warn'),
                 a.comments?.length > 0 &&
                   tag(
                     `${a.comments.length} ${a.comments.length === 1 ? 'comment' : 'comments'}`,
@@ -11698,39 +16145,31 @@ const sections = {
               el(
                 'td',
                 null,
-                // An admin of the login service is an admin here whatever this shard's role says: made and unmade on its page.
-                serviceAdmin(a.username)
-                  ? [
-                      el('span', null, 'Admin'),
-                      el('div', { class: 'role-note muted' }, 'of the login service'),
-                    ]
-                  : role,
+                // An admin of the login service is at the top here whatever level this shard gives them (made and
+                // unmade on the service's page), and may still hold one of this shard's, Owner too.
+                role,
+                serviceAdmin(a.username) &&
+                  el('div', { class: 'role-note muted' }, 'Admin of the login service'),
               ),
               el(
                 'td',
                 { class: 'act' },
-                button('Set password', () => setPassword(a)),
+                !locked && button('Set password', () => setPassword(a)),
                 button('Notes', () => accountNotes(a)),
                 a.gold !== null && a.gold !== undefined && button('Gold', () => accountGold(a)),
                 button('Account kind', () => accountKind(a)),
-                // The server refuses these on the account you are signed in with, so they are not offered.
+                // The server refuses these on the account you are signed in with, so they are not offered;
+                // nor, on a login service, to those who are not its admins.
                 !mine &&
+                  !locked &&
                   (a.banned
                     ? button('Lift ban', () =>
                         act('/api/accounts/ban', { account: a.username, banned: false }),
                       )
-                    : button('Ban', () =>
-                        act(
-                          '/api/accounts/ban',
-                          { account: a.username, banned: true },
-                          {
-                            title: `Ban ${a.username}?`,
-                            text: 'They are disconnected and cannot log in until the ban is lifted.',
-                            ok: 'Ban',
-                          },
-                        ),
-                      )),
+                    : button('Ban', () => banAccount(a.username))),
                 !mine &&
+                  !locked &&
+                  can('power:accounts.delete') &&
                   button(
                     'Delete',
                     () =>
@@ -11748,14 +16187,61 @@ const sections = {
               ),
             );
           }),
-          accounts.length === 0 ? 'No accounts exist yet.' : 'No account matches that.',
+          found.accountsInAll === 0 ? 'No accounts exist yet.' : 'No account matches that.',
         ),
       );
-      parts.foot.textContent =
-        shown.length === accounts.length
-          ? 'Changing a role asks for your password again.'
-          : `Showing ${shown.length} of ${accounts.length}.`;
+      // Where in the list this is, and the way to the rest of it.
+      const last = found.offset + accounts.length;
+      const page = (offset) => {
+        state.accountOffset = Math.max(0, offset);
+        return refresh(true);
+      };
+      parts.foot.replaceChildren(
+        found.total === 0
+          ? ''
+          : found.total > accounts.length
+            ? `Accounts ${found.offset + 1} to ${last} of ${found.total.toLocaleString()}. `
+            : `${plural(found.total, 'account', 'accounts')}. `,
+        state.accountExact
+          ? button(
+              `Only ${state.accountSearch}: show all that match`,
+              () => {
+                state.accountExact = false;
+                return refresh(true);
+              },
+              'link',
+            )
+          : '',
+        found.offset > 0
+          ? button('Earlier', () => page(found.offset - found.limit), 'quiet small')
+          : '',
+        last < found.total
+          ? button('Later', () => page(found.offset + found.limit), 'quiet small')
+          : '',
+        ' Changing an access level asks for your password again.',
+      );
+      showAddress({ replace: true });
     },
+  },
+
+  levels: {
+    title: 'Access levels',
+    lede: 'Who may do what on this shard: the levels in order, who holds each, and what each may do.',
+    enter(root) {
+      root.append(
+        (parts.claim = el('div')),
+        el(
+          'div',
+          { class: 'split' },
+          (parts.levelList = card({ class: 'grow2' })),
+          (parts.levelSide = el('div', { class: 'grow1 stack' })),
+        ),
+        (parts.levelEditor = card({ class: 'level-editor' })),
+      );
+    },
+    // Read again every ten seconds, and at once after something is done.
+    fetch: (read, fresh) => readLevels(read, fresh, 10),
+    draw: (data) => drawLevels(data),
   },
 
   character: {
@@ -11766,11 +16252,12 @@ const sections = {
         el(
           'nav',
           { class: 'crumbs', 'aria-label': 'Where this is' },
-          button(BACK[state.cameFrom], () => go(state.cameFrom), 'link'),
+          button(BACK[backPage()], () => go(backPage()), 'link'),
           el('span', { 'aria-hidden': 'true' }, '/'),
           (parts.crumb = el('span')),
         ),
         (parts.hero = card({ class: 'hero' })),
+        el('div', { class: 'explain-bar' }, explainSwitch(root)),
         (parts.split = el(
           'div',
           { class: 'split' },
@@ -11815,13 +16302,7 @@ const sections = {
                 { name: 'int', label: 'Intelligence', type: 'number', min: 10, max: 125 },
               ],
               'Set stats',
-              (values) =>
-                act('/api/characters/stats', {
-                  serial,
-                  str: values.str,
-                  dex: values.dex,
-                  int: values.int,
-                }),
+              () => sendChanged(parts.statForm, '/api/characters/stats', serial),
             )),
             (parts.standingForm = tool(
               'Set fame and karma',
@@ -11839,15 +16320,7 @@ const sections = {
                 },
               ],
               'Set fame and karma',
-              (values) =>
-                act('/api/characters/standing', {
-                  serial,
-                  fame: values.fame,
-                  karma: values.karma,
-                  ...(parts.standingForm.inputs.tithing.closest('label').hidden
-                    ? {}
-                    : { tithing: values.tithing }),
-                }),
+              () => sendChanged(parts.standingForm, '/api/characters/standing', serial),
             )),
             tool(
               'Give an item',
@@ -11889,57 +16362,92 @@ const sections = {
             { class: 'card-head tabbed' },
             el('h2', null, 'Belongings'),
             (parts.itemTabs = el('div')),
+            (parts.itemFind = searchBox(
+              'Find by name or serial',
+              state.itemFilter ?? '',
+              (text) => {
+                state.itemFilter = text;
+                redraw();
+              },
+            )),
           ),
           (parts.items = el('div')),
-          el('p', { class: 'card-foot' }, 'Indented rows are inside the container above them.'),
+          (parts.itemsFoot = el(
+            'p',
+            { class: 'card-foot' },
+            'Indented rows are inside the container above them.',
+          )),
         )),
         // Where they stand with each of the shard's systems, one line each; or one system's own page.
         (parts.standing = card({ class: 'standing' })),
+        // What staff have done to their account: warnings, jailings, bans, notes, newest first.
+        (parts.moderation = card({ class: 'pad' })),
+        // The help pages their account has sent that have left the queue, newest first.
+        (parts.pastPages = card(null)),
       );
     },
-    fetch: async (api) => {
+    fetch: async (api, fresh) => {
       const { character: serial, characterSystem } = state;
-      const [character, belongings] = await Promise.all([
-        api(`/api/character?serial=${serial}`),
-        api(`/api/character/items?serial=${serial}`),
-      ]).catch(otherwise([null, null], 404));
-      if (!character) return null;
-      const scriptApis =
-        (await api('/api/scripts/apis').catch(otherwise(null, 403, 404)))?.systems ?? [];
+      const query = (more) => new URLSearchParams({ serial: String(serial), ...more });
+      // Every read at once. The character, what they carry and the scripts' standing change from
+      // second to second; the rest (the scripts there are, past pages, currencies, a totem's shape)
+      // is read every half a minute, or at once after something is done.
+      const slow = (key, read) => readSlowly(`character:${serial}:${key}`, 30, fresh, read);
+      const scriptsThere = slow(
+        'apis',
+        async () =>
+          (await api('/api/scripts/apis').catch(otherwise(null, 403, 404)))?.systems ?? [],
+      );
+      const [character, belongings, scriptApis, scriptStanding, currencies] = await Promise.all([
+        api(`/api/character?serial=${serial}`).catch(otherwise(null, 404)),
+        api(`/api/character/items?serial=${serial}`).catch(otherwise(null, 404)),
+        scriptsThere,
+        api(`/api/scripts/standing?${query()}`)
+          .then((read) => read?.systems ?? [])
+          .catch(otherwise([], 403, 404)),
+        slow('currencies', () =>
+          api(`/api/currencies/of?serial=${serial}`).catch(otherwise(null, 403, 404)),
+        ),
+      ]);
+      if (!character || !belongings) return null;
       // On a script's system's page of them, how that system lays it out.
       const viewing = scriptApis.find(
         (one) => one.character?.view && systemKey(one.system) === characterSystem,
       );
-      const query = (more) => new URLSearchParams({ serial: String(serial), ...more });
+      const [view, pastPages, totemShape] = await Promise.all([
+        viewing
+          ? api(`/api/scripts/view?${query({ system: viewing.system })}`)
+              .then((read) => read?.view ?? null)
+              .catch(otherwise(null, 403, 404))
+          : null,
+        // The help pages of their account that have left the queue (of the character alone, with no account).
+        slow('pages', () =>
+          api(
+            `/api/pages/history?${new URLSearchParams(character.account ? { account: character.account, limit: '10' } : { serial: String(serial), limit: '10' })}`,
+          ).catch(otherwise(null, 403, 404, 409)),
+        ),
+        // From Endless Journey on: a Mystical Polymorph Totem's shape on them, from the totem script's own read.
+        scriptApis.some((one) => one.system === 'polymorph-totem')
+          ? slow(
+              'totem',
+              async () =>
+                (
+                  await api('/api/scripts/read?system=polymorph-totem&read=shapes').catch(
+                    otherwise(null, 403, 404),
+                  )
+                )?.find?.((one) => one.serial === serial) ?? null,
+            )
+          : null,
+      ]);
       return {
         ...character,
         belongings,
         scriptApis,
-        scriptStanding:
-          (await api(`/api/scripts/standing?${query()}`).catch(otherwise(null, 403, 404)))
-            ?.systems ?? [],
-        scriptView: viewing
-          ? {
-              system: viewing.system,
-              view:
-                (
-                  await api(`/api/scripts/view?${query({ system: viewing.system })}`).catch(
-                    otherwise(null, 403, 404),
-                  )
-                )?.view ?? null,
-            }
-          : null,
-        currencies: await api(`/api/currencies/of?serial=${serial}`).catch(
-          otherwise(null, 403, 404),
-        ),
-        // From Endless Journey on: a Mystical Polymorph Totem's shape on them, from the totem script's own read.
-        totemShape: scriptApis.some((one) => one.system === 'polymorph-totem')
-          ? ((
-              await api('/api/scripts/read?system=polymorph-totem&read=shapes').catch(
-                otherwise(null, 403, 404),
-              )
-            )?.find?.((one) => one.serial === serial) ?? null)
-          : null,
+        scriptStanding,
+        scriptView: viewing ? { system: viewing.system, view } : null,
+        currencies,
+        pastPages,
+        totemShape,
       };
     },
     draw(c) {
@@ -11947,15 +16455,19 @@ const sections = {
       const select = parts.skillForm.inputs.skill;
       if (select.options.length === 0)
         select.append(...c.skills.map((s) => el('option', { value: s.id }, s.name)));
-      // The form starts from what they have, once, and is then left to whoever is typing in it.
-      if (parts.statForm.inputs.str.value === '')
-        for (const stat of ['str', 'dex', 'int']) parts.statForm.inputs[stat].value = c[stat];
+      // The forms show what they have now, but for a field someone has typed in; only what was typed is sent.
+      showCurrent(parts.statForm, { str: c.str, dex: c.dex, int: c.int });
       const standing = parts.standingForm.inputs;
       // A server started before fame and karma were offered says nothing of them: the form waits for one that does.
       parts.standingForm.hidden = !c.standing;
-      if (c.standing) standing.tithing.closest('label').hidden = c.standing.tithing === null;
-      if (c.standing && standing.fame.value === '')
-        for (const key of ['fame', 'karma', 'tithing']) standing[key].value = c.standing[key] ?? '';
+      if (c.standing) {
+        standing.tithing.closest('label').hidden = c.standing.tithing === null;
+        showCurrent(parts.standingForm, {
+          fame: c.standing.fame,
+          karma: c.standing.karma,
+          ...(c.standing.tithing === null ? {} : { tithing: c.standing.tithing }),
+        });
+      }
       const s = c.state;
       const called = (thing) => thing.name || hex(thing.itemId);
       const signed = (n) => (n > 0 ? `+${n}` : String(n));
@@ -12016,110 +16528,174 @@ const sections = {
           c.help?.pagingSquelched && tag('may not page', 'warn'),
           c.ethic && tag(c.ethic.ethic === 'hero' ? 'Hero' : 'Evil', 'info'),
           tag(c.account ? `account ${c.account}` : 'no account'),
+          c.moderation?.banned && tag(`account ${banWords(c.moderation.ban)}`, true),
+          c.moderation?.warnings > 0 &&
+            tag(plural(c.moderation.warnings, 'warning', 'warnings'), 'warn'),
         ),
+        // In groups, each button in a place of its own whatever their state: one that does not
+        // apply now is greyed, saying why, rather than gone, so the row never moves under the pointer.
         el(
           'div',
-          { class: 'row' },
-          c.dead &&
-            button('Resurrect', () => act('/api/characters/resurrect', { serial: c.serial }), ''),
-          !c.dead &&
-            c.hits !== null &&
-            c.hits < c.hitsMax &&
-            button('Heal fully', () => act('/api/characters/heal', { serial: c.serial }), ''),
-          (s.poison || s.paralyzed || weakened) &&
-            button('Cure', () => act('/api/characters/cure', { serial: c.serial }), ''),
-          s.hidden && button('Reveal', () => act('/api/characters/reveal', { serial: c.serial })),
-          s.disguise &&
-            button('End disguise', () => act('/api/characters/undisguise', { serial: c.serial })),
-          c.online &&
-            !c.dead &&
-            !s.hidden &&
-            button('Hide', () => act('/api/characters/hide', { serial: c.serial })),
-          button('Go to', () => goToSpot(c.x, c.y, c.map)),
-          button('Bring here', () => bringHere(c.serial)),
-          c.jailed
-            ? button('Release from jail', () =>
-                act('/api/characters/jail', { serial: c.serial, release: true }),
-              )
-            : c.online &&
-                button('Jail', () =>
-                  act(
-                    '/api/characters/jail',
-                    { serial: c.serial },
-                    {
-                      title: `Jail ${c.name}?`,
-                      text: 'They are taken to the jail, where they cannot cast, fight or use skills, until they are released.',
-                      ok: 'Jail',
-                    },
-                  ),
-                ),
-          (c.kills > 0 || c.shortMurders > 0 || c.criminal) &&
-            button('Pardon', () =>
-              act(
-                '/api/characters/pardon',
-                { serial: c.serial },
-                {
-                  title: `Pardon ${c.name}?`,
-                  text: 'Their murder counts are cleared and they are no longer a criminal.',
-                  ok: 'Pardon',
-                },
-              ),
+          { class: 'hero-actions' },
+          clickGroup('Where they are', 'Go to them, bring them to you, or see the spot.', [
+            does('Go to', 'Take your character to where they are.', () =>
+              goToSpot(c.x, c.y, c.map),
             ),
-          // ServUO's [freeze, [squelch and [kill, as the game's staff commands do them.
-          c.online &&
-            button(s.frozen ? 'Unfreeze' : 'Freeze', () =>
-              act('/api/characters/freeze', { serial: c.serial, frozen: !s.frozen }),
+            does('Bring here', 'Move them to where your character stands.', () =>
+              bringHere(c.serial),
             ),
-          button(s.squelched ? 'Unsquelch' : 'Squelch', () =>
-            act('/api/characters/squelch', { serial: c.serial, squelched: !s.squelched }),
-          ),
-          // A gargoyle in the air brought down where it is (Stygian Abyss's flight).
-          s.flying && button('Land', () => act('/api/characters/land', { serial: c.serial })),
-          c.online &&
-            !c.dead &&
-            button(
-              'Kill',
-              () =>
-                act(
-                  '/api/characters/kill',
-                  { serial: c.serial },
-                  {
-                    title: `Kill ${c.name}?`,
-                    text: 'They die where they stand, as [kill does, leaving a corpse.',
-                    ok: 'Kill',
-                  },
-                ),
-              'danger',
-            ),
-          c.help &&
-            button(c.help.pagingSquelched ? 'Let them page' : 'Stop them paging', () =>
-              act('/api/characters/paging', {
-                serial: c.serial,
-                squelched: !c.help.pagingSquelched,
-              }),
-            ),
-          c.chat && button('Put out of chat', () => act('/api/chat/kick', { serial: c.serial })),
-          button('Show on map', () => showOnMap(c.x, c.y)),
-          state.role === 'admin' &&
-            button(
-              'Delete character',
-              async () => {
-                const from = state.cameFrom;
-                if (
-                  await act(
-                    '/api/characters/delete',
-                    { serial: c.serial },
-                    {
-                      title: `Delete ${c.name}?`,
-                      text: 'The character and what they carry are removed. Their houses pass to another character of their account, or are condemned or pulled down; their ships sink; their pets are let go. This cannot be undone.',
-                      ok: 'Delete character',
-                    },
-                  )
+            does('Show on map', 'Show where they are on the World map.', () => showOnMap(c.x, c.y)),
+          ]),
+          clickGroup('Help them', 'Put right what has gone wrong for them.', [
+            c.dead
+              ? does(
+                  'Resurrect',
+                  'Bring them back to life.',
+                  () => act('/api/characters/resurrect', { serial: c.serial }),
+                  '',
                 )
-                  go(from);
-              },
-              'danger',
+              : does(
+                  'Heal fully',
+                  'Restore them to full health, stamina and mana.',
+                  () => act('/api/characters/heal', { serial: c.serial }),
+                  '',
+                  c.hits === null
+                    ? 'They are not in the game.'
+                    : c.hits >= c.hitsMax && 'They are at full health.',
+                ),
+            does(
+              'Cure',
+              'Free them of poison, paralysis and curses.',
+              () => act('/api/characters/cure', { serial: c.serial }),
+              '',
+              !(s.poison || s.paralyzed || weakened) && 'Nothing ails them.',
             ),
+            s.hidden
+              ? does('Reveal', 'Bring them back into sight.', () =>
+                  act('/api/characters/reveal', { serial: c.serial }),
+                )
+              : does(
+                  'Hide',
+                  'Hide them from sight, as staff hide.',
+                  () => act('/api/characters/hide', { serial: c.serial }),
+                  'quiet',
+                  !c.online ? 'They are not in the game.' : c.dead && 'They are dead.',
+                ),
+            s.disguise &&
+              does('End disguise', 'Take off the disguise they wear.', () =>
+                act('/api/characters/undisguise', { serial: c.serial }),
+              ),
+            // A gargoyle in the air brought down where it is (Stygian Abyss's flight).
+            s.flying &&
+              does('Land', 'Bring them down from flight where they are.', () =>
+                act('/api/characters/land', { serial: c.serial }),
+              ),
+          ]),
+          clickGroup(
+            'Moderation',
+            'Steps against trouble. Each is written in their account history, most with the reason you give.',
+            [
+              does(
+                'Warn',
+                'Show them a warning in a window; it is written on their account and counted.',
+                () => moderate.warn(c),
+              ),
+              does(
+                s.frozen ? 'Unfreeze' : 'Freeze',
+                s.frozen ? 'Let them move again.' : 'Hold them where they stand, as [freeze does.',
+                () => moderate.freeze(c, !s.frozen),
+                'quiet',
+                !c.online && !s.frozen && 'They are not in the game.',
+              ),
+              does(
+                s.squelched ? 'Unsquelch' : 'Squelch',
+                s.squelched
+                  ? 'Let them speak again.'
+                  : 'Stop their words being heard, as [squelch does.',
+                () => moderate.squelch(c, !s.squelched),
+              ),
+              does(
+                c.jailed ? 'Release from jail' : 'Jail',
+                c.jailed
+                  ? 'Let them out, back to where they were taken from.'
+                  : 'Send them to the jail, where they cannot cast, fight or use skills.',
+                () => moderate.jail(c, !c.jailed),
+                'quiet',
+                !c.jailed && !c.online && 'They are not in the game.',
+              ),
+              c.help &&
+                does(
+                  c.help.pagingSquelched ? 'Let them page' : 'Stop them paging',
+                  c.help.pagingSquelched
+                    ? 'Let them page staff from the help menu again.'
+                    : 'Stop them paging staff from the help menu.',
+                  () => moderate.paging(c, !c.help.pagingSquelched),
+                ),
+              does(
+                'Pardon',
+                'Clear their murder counts and criminal flag.',
+                () => moderate.pardon(c),
+                'quiet',
+                !(c.kills > 0 || c.shortMurders > 0 || c.criminal) &&
+                  'They have no murders and are not a criminal.',
+              ),
+              c.chat &&
+                does('Put out of chat', 'Put them out of the chat channel they are in.', () =>
+                  act('/api/chat/kick', { serial: c.serial }),
+                ),
+            ],
+          ),
+          clickGroup(
+            'Last resorts',
+            'They cannot be taken back. Each asks first.',
+            [
+              does(
+                'Disconnect',
+                'Put them out of the game; they can log straight back in.',
+                () => moderate.disconnect(c),
+                'danger',
+                !c.online && 'They are not in the game.',
+              ),
+              does(
+                'Kill',
+                'Kill them where they stand, as [kill does.',
+                () => moderate.kill(c),
+                'danger',
+                !c.online ? 'They are not in the game.' : c.dead && 'They are dead already.',
+              ),
+              c.account &&
+                can('change:accounts') &&
+                does(
+                  'Ban account',
+                  'Ban their account, for a time or for good; they are put out of the game.',
+                  () => moderate.ban(c),
+                  'danger',
+                  c.moderation?.banned && 'Their account is banned already.',
+                ),
+              can('power:characters.delete') &&
+                does(
+                  'Delete character',
+                  'Remove the character and what they carry, for good.',
+                  async () => {
+                    const from = backPage();
+                    if (
+                      await act(
+                        '/api/characters/delete',
+                        { serial: c.serial },
+                        {
+                          title: `Delete ${c.name}?`,
+                          text: 'The character and what they carry are removed. Their houses pass to another character of their account, or are condemned or pulled down; their ships sink; their pets are let go. This cannot be undone.',
+                          ok: 'Delete character',
+                        },
+                      )
+                    )
+                      go(from);
+                  },
+                  'danger',
+                ),
+            ],
+            'danger-group',
+          ),
         ),
       );
 
@@ -12407,7 +16983,15 @@ const sections = {
                   'span',
                   null,
                   `A page in the queue (number ${c.help.page}) `,
-                  button('See the queue', () => go('players'), 'link'),
+                  button(
+                    'Open it',
+                    () => {
+                      helpPage.tab = 'queue';
+                      helpPage.selected = c.help.page;
+                      return go('helpPages');
+                    },
+                    'link',
+                  ),
                 ),
               ],
             ]
@@ -12423,9 +17007,10 @@ const sections = {
                   button(
                     'See the guilds',
                     () => {
+                      // World's Guilds part, found by the guild's name.
                       state.worldList = 'guilds';
-                      state.worldSearch = c.guild.name.toLowerCase();
-                      go('world');
+                      state.worldSearches.guilds = c.guild.name.toLowerCase();
+                      return openWorldPage('guilds');
                     },
                     'link',
                   ),
@@ -12572,6 +17157,10 @@ const sections = {
                   button(
                     'Champion points',
                     async () => {
+                      const pointsOf = (type) =>
+                        type === 'harrower'
+                          ? (c.titles.champion.harrower ?? 0)
+                          : (c.titles.champion.points?.[type] ?? 0);
                       const answer = await ask({
                         title: `Champion title points for ${c.name}`,
                         text: 'Above 300, 600 and 800 a spawn gives its three titles; they fade by 90 a day. The Harrower title of Evil is 1 to 10 (0 for none) and never fades.',
@@ -12584,8 +17173,16 @@ const sections = {
                               value: one,
                               label: one,
                             })),
+                            // The points start as they have them, for the spawn chosen.
+                            onchange: (fields) =>
+                              (fields.points.value = String(pointsOf(fields.type.value))),
                           },
-                          { name: 'points', label: 'Points', type: 'number', value: '0' },
+                          {
+                            name: 'points',
+                            label: 'Points',
+                            type: 'number',
+                            value: String(pointsOf(c.titles.spawns[0])),
+                          },
                         ],
                         ok: 'Set',
                       });
@@ -12602,23 +17199,54 @@ const sections = {
                     ? button(
                         'Choose a title',
                         async () => {
+                          const offered = c.titles.offered;
+                          if (!offered)
+                            return notice(
+                              `${c.name} must be in the game to have a title chosen.`,
+                              true,
+                            );
+                          const PLACES = {
+                            prefix: 'Before the name (fame and karma)',
+                            suffix: 'After the name (a skill)',
+                            champion: 'After the name (a champion title)',
+                            overhead: 'Over their head',
+                            subtitle: 'Under the name (subtitle)',
+                          };
+                          // What may be chosen in a place, as the titles menu offers it; the prefix's
+                          // "none" is the default title, the others' clears the place.
+                          const choices = (place) => [
+                            {
+                              value: '-',
+                              label:
+                                place === 'prefix'
+                                  ? 'The default, from fame and karma'
+                                  : 'None: clear it',
+                            },
+                            ...(offered[place] ?? []).map((one) => ({
+                              value: one.value,
+                              label: one.words,
+                            })),
+                          ];
                           const answer = await ask({
                             title: `A title for ${c.name}`,
-                            text: 'As the titles menu has it: prefix (a fame and karma title, or empty for the default), suffix (a skill), champion (a spawn or harrower), overhead (skill:<skill> above 90, mastery or guild) or subtitle (skill:<skill> or guild). Empty clears it.',
+                            text: 'As the titles menu offers them: only what they have come to is listed.',
                             fields: [
                               {
                                 name: 'place',
-                                label: 'Place',
+                                label: 'Where',
                                 value: 'overhead',
-                                options: [
-                                  'prefix',
-                                  'suffix',
-                                  'champion',
-                                  'overhead',
-                                  'subtitle',
-                                ].map((one) => ({ value: one, label: one })),
+                                options: Object.entries(PLACES).map(([value, label]) => ({
+                                  value,
+                                  label,
+                                })),
+                                onchange: (fields) =>
+                                  fields.title.replaceChildren(
+                                    ...choices(fields.place.value).map((one) =>
+                                      el('option', { value: one.value }, one.label),
+                                    ),
+                                  ),
                               },
-                              { name: 'title', label: 'Title', value: '' },
+                              { name: 'title', label: 'Title', options: choices('overhead') },
                             ],
                             ok: 'Set',
                           });
@@ -12626,7 +17254,7 @@ const sections = {
                             await act('/api/characters/title', {
                               serial: c.serial,
                               place: answer.place,
-                              title: answer.title === '' ? null : answer.title,
+                              title: answer.title === '-' ? null : answer.title,
                             });
                         },
                         'link',
@@ -12759,6 +17387,8 @@ const sections = {
                   button(
                     'Set',
                     async () => {
+                      const virtuePoints = (virtue) =>
+                        c.virtues.virtues.find((v) => v.virtue === virtue)?.points ?? 0;
                       const answer = await ask({
                         title: `A virtue of ${c.name}`,
                         text: 'From 4,000 points a Seeker, from 10,000 a Follower, and a Knight at the most (20,000 for Honor, 22,000 for Sacrifice, 21,000 for the rest).',
@@ -12771,8 +17401,16 @@ const sections = {
                               label: v.virtue,
                             })),
                             value: 'humility',
+                            // The points start as they have them, for the virtue chosen.
+                            onchange: (fields) =>
+                              (fields.points.value = String(virtuePoints(fields.virtue.value))),
                           },
-                          { name: 'points', label: 'Points', type: 'number', value: '0' },
+                          {
+                            name: 'points',
+                            label: 'Points',
+                            type: 'number',
+                            value: String(virtuePoints('humility')),
+                          },
                         ],
                         ok: 'Set',
                       });
@@ -14002,6 +18640,80 @@ const sections = {
       parts.standing.replaceChildren(
         ...(shownSystem ? systemPage(shownSystem) : systemsCard(systems)),
       );
+      // Their account's history of moderation, newest first.
+      const m = c.moderation;
+      parts.moderation.hidden = Boolean(shownSystem) || !m;
+      if (m)
+        parts.moderation.replaceChildren(
+          el(
+            'div',
+            { class: 'meter-line' },
+            el('h2', null, 'Moderation'),
+            el(
+              'span',
+              { class: 'muted' },
+              `${plural(m.warnings, 'warning', 'warnings')} on account ${c.account}${m.steps > m.history.length ? `; the newest ${m.history.length} of ${m.steps} steps` : ''}`,
+            ),
+          ),
+          historyList(m.history),
+          may('accounts')
+            ? el(
+                'div',
+                { class: 'row' },
+                button('Open their account', () => openAccount(c.account, c.serial)),
+              )
+            : '',
+        );
+      // Their account's past help pages, newest first, with the way to the rest in the history.
+      const past = c.pastPages;
+      parts.pastPages.hidden = Boolean(shownSystem) || !past;
+      if (past)
+        parts.pastPages.replaceChildren(
+          el(
+            'div',
+            { class: 'card-head' },
+            el('h2', { class: 'grow' }, 'Past help pages'),
+            el(
+              'span',
+              { class: 'muted' },
+              c.account
+                ? `${plural(past.total, 'page', 'pages')} from account ${c.account}`
+                : plural(past.total, 'page', 'pages'),
+            ),
+            past.total > 0 &&
+              button(
+                'See them in the history',
+                () => {
+                  helpPage.tab = 'history';
+                  helpPage.query = {
+                    ...Object.fromEntries(Object.keys(helpPage.query).map((key) => [key, ''])),
+                    ...(c.account ? { account: c.account } : { player: c.name }),
+                  };
+                  helpPage.searched = { ...helpPage.query };
+                  helpPage.offset = 0;
+                  helpPage.selected = null;
+                  return go('helpPages');
+                },
+                'quiet small',
+              ),
+          ),
+          table(
+            ['Ended', 'Character', 'Kind', 'Message', 'How it ended', 'By'],
+            past.pages.map((one) =>
+              el(
+                'tr',
+                null,
+                el('td', null, when(one.ended)),
+                el('td', null, one.senderName),
+                el('td', null, PAGE_KINDS[one.type] ?? one.type),
+                el('td', { class: 'hp-message' }, one.message),
+                el('td', null, PAGE_OUTCOMES[one.outcome] ?? one.outcome),
+                el('td', null, one.endedBy),
+              ),
+            ),
+            'None in the last 180 days.',
+          ),
+        );
       parts.sheet.replaceChildren(
         el('h2', null, 'Sheet'),
         el(
@@ -14092,14 +18804,33 @@ const sections = {
           'danger',
         );
       if (state.itemTab === 'back') {
+        parts.itemFind.hidden = true;
+        parts.itemsFoot.textContent = '';
         parts.items.replaceChildren(lookBackView(c));
         return;
       }
       const worn = state.itemTab === 'worn';
+      // A big bank is found in by name, graphic or serial; what matches is shown on its own.
+      const wanted = (state.itemFilter ?? '').trim().toLowerCase();
+      const all = b[state.itemTab];
+      const matched = wanted
+        ? all.filter((item) =>
+            [item.name ?? '', hex(item.itemId), hex(item.serial), String(item.serial)].some(
+              (text) => text.toLowerCase().includes(wanted),
+            ),
+          )
+        : all;
+      const most = 200;
+      parts.itemFind.hidden = all.length < 12 && !wanted;
+      parts.itemsFoot.textContent = wanted
+        ? `${matched.length} of ${all.length} match.${matched.length > most ? ` Showing the first ${most}.` : ''}`
+        : all.length > most
+          ? `Showing the first ${most} of ${all.length}: find one by name above. Indented rows are inside the container above them.`
+          : 'Indented rows are inside the container above them.';
       parts.items.replaceChildren(
         table(
           ['What', 'Graphic', 'Amount', 'Serial', ''],
-          b[state.itemTab].map((item) => {
+          matched.slice(0, most).map((item) => {
             const what = el(
               'td',
               null,
@@ -14111,10 +18842,11 @@ const sections = {
               ...(item.notes ?? []).map((note) => tag(note)),
             );
             // Each level of container a thing is inside moves it a step to the right.
-            if (!worn && item.depth > 0) what.style.paddingLeft = `${1 + item.depth * 1.375}rem`;
+            if (!worn && !wanted && item.depth > 0)
+              what.style.paddingLeft = `${1 + item.depth * 1.375}rem`;
             return el(
               'tr',
-              null,
+              { 'data-key': `item-${item.serial}` },
               what,
               el('td', { class: 'mono' }, hex(item.itemId)),
               el('td', null, item.amount),
@@ -14128,11 +18860,13 @@ const sections = {
               ),
             );
           }),
-          {
-            worn: 'This character wears nothing.',
-            pack: 'The pack is empty.',
-            bank: 'The bank box is empty.',
-          }[state.itemTab],
+          wanted
+            ? 'Nothing here is called that.'
+            : {
+                worn: 'This character wears nothing.',
+                pack: 'The pack is empty.',
+                bank: 'The bank box is empty.',
+              }[state.itemTab],
         ),
       );
     },
@@ -14168,7 +18902,11 @@ const sections = {
             },
           ],
           'Add spawner',
-          (values) => act('/api/spawners/create', values),
+          // A spot from the game keeps its height: a floor of a dungeon stays that floor.
+          (values) => {
+            const z = pickedZ(values.x, values.y);
+            return act('/api/spawners/create', z === undefined ? values : { ...values, z });
+          },
         ),
         spawn: tool(
           'Spawn creatures now',
@@ -14180,10 +18918,11 @@ const sections = {
           ],
           'Spawn',
           (values) => act('/api/creatures/spawn', values),
+          'Spawning…',
         ),
         item: tool(
           'Place an item',
-          'On the ground at a spot. Type what it is called and choose from the list, or give its graphic number (0xeed is gold). Scenery cannot be taken by players and never decays.',
+          'On the ground at a spot. Type what it is called and choose from the list, or give its graphic number (0xeed is gold). What is fixed in place cannot be taken by players and never decays.',
           [
             {
               name: 'itemId',
@@ -14199,7 +18938,7 @@ const sections = {
               label: 'As',
               options: [
                 ['loose', 'A loose item'],
-                ['fixed', 'Scenery'],
+                ['fixed', 'Fixed in place'],
               ],
             },
           ],
@@ -14364,7 +19103,7 @@ const sections = {
           'Treasure maps',
           "Put a treasure map in a character's pack (they must be in the game). Before Stygian Abyss a map is for Felucca or Trammel and leads to one of the content's fixed spots; from it (Publish 67) a map may be for any facet and leads to a spot of open country chosen afresh, guarded by the facet's own creatures. From Endless Journey (Publish 105) there are five levels, Stash to Trove, each map leading to a profession's treasure, and Ter Mur's may lead to the Valley of Eodon. A youthful map leads to Haven.",
           [
-            { name: 'serial', label: 'Character serial', type: 'number', min: 1 },
+            { name: 'serial', label: 'Character serial', serial: true },
             {
               name: 'level',
               label: 'Level',
@@ -14728,7 +19467,7 @@ const sections = {
         rewardAddons: tool(
           "Veterans' add-ons",
           "From Mondain's Legacy: the veterans' house add-ons that work (tree stumps, mining carts, sheep statues and rugs that fill by the day or week; decorative cannons and craft stations with charges; Davies' Locker; lighthouses; gadgetry tables). Fill one by its first piece's serial: its store to its most, its charges full, a gadgetry table ready now.",
-          [{ name: 'addon', label: "Add-on's serial", type: 'number', min: 1 }],
+          [{ name: 'addon', label: "Add-on's serial", serial: true }],
           'Fill it',
           (values) =>
             act('/api/world/reward-addons', { action: 'fill', serial: Number(values.addon) }),
@@ -14736,7 +19475,7 @@ const sections = {
         auctionSafes: tool(
           'Auction safes',
           "From Time of Legends (Publish 91): a first-year veteran's reward, placed in a public house, where its owner auctions an item to bidders paying from their account, with a Buy Now price; the winner has three days to claim it. End a running auction now by its safe's serial.",
-          [{ name: 'safe', label: "Safe's serial", type: 'number', min: 1 }],
+          [{ name: 'safe', label: "Safe's serial", serial: true }],
           'End its auction',
           (values) =>
             act(
@@ -15151,9 +19890,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (for a reward)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
             {
@@ -15373,7 +20110,7 @@ const sections = {
               ],
             },
             { name: 'instance', label: 'Instance (1 to 17)', type: 'number', min: 1, value: 1 },
-            { name: 'serial', label: 'Character serial', type: 'number', min: 0, value: '' },
+            { name: 'serial', label: 'Character serial', serial: true },
           ],
           'Go',
           (values) =>
@@ -15586,9 +20323,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (to give)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
             {
@@ -15690,9 +20425,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (to give)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
             {
@@ -15816,9 +20549,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (to give)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
             {
@@ -15878,9 +20609,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (to give)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
             {
@@ -15946,9 +20675,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (to give)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
           ],
@@ -15986,7 +20713,7 @@ const sections = {
                 ['reward', 'Give a reward'],
               ],
             },
-            { name: 'serial', label: 'Player', type: 'number', min: 0, value: '', optional: true },
+            { name: 'serial', label: 'Player', serial: true, optional: true },
             {
               name: 'orders',
               label: 'Orders counted',
@@ -16055,7 +20782,7 @@ const sections = {
                 ['reward', 'Give a shop reward'],
               ],
             },
-            { name: 'serial', label: 'Player', type: 'number', min: 0, value: '', optional: true },
+            { name: 'serial', label: 'Player', serial: true, optional: true },
             { name: 'amount', label: 'Silver', type: 'number', value: '', optional: true },
             {
               name: 'points',
@@ -16130,7 +20857,7 @@ const sections = {
                 ['empty', 'Take out all it holds'],
               ],
             },
-            { name: 'serial', label: 'Aquarium', type: 'number', min: 1, value: '' },
+            { name: 'serial', label: 'Aquarium', serial: true },
             {
               name: 'days',
               label: 'Vacation days',
@@ -16198,7 +20925,7 @@ const sections = {
                 ['0', 'Felucca'],
               ],
             },
-            { name: 'serial', label: 'Player', type: 'number', min: 0, value: '', optional: true },
+            { name: 'serial', label: 'Player', serial: true, optional: true },
             {
               name: 'fragments',
               label: 'Fragments laid there',
@@ -16277,9 +21004,7 @@ const sections = {
             {
               name: 'serial',
               label: 'Player (to give)',
-              type: 'number',
-              min: 0,
-              value: '',
+              serial: true,
               optional: true,
             },
             {
@@ -16550,7 +21275,7 @@ const sections = {
                 ['2019', 'The 2019 token'],
               ],
             },
-            { name: 'serial', label: 'Player', type: 'number', min: 0, value: '' },
+            { name: 'serial', label: 'Player', serial: true },
           ],
           'Give',
           (values) =>
@@ -16581,7 +21306,7 @@ const sections = {
                 ['21', 'The 21st'],
               ],
             },
-            { name: 'serial', label: 'Player', type: 'number', min: 0, value: '' },
+            { name: 'serial', label: 'Player', serial: true },
           ],
           'Give',
           (values) =>
@@ -16594,7 +21319,7 @@ const sections = {
           'Books of lore',
           "From Endless Journey (Publishes 109 to 111): the pages of lore of a story, which go into a Book of Lore and are read a page at a time; the game masters' events gave them, so staff do here. Give a player a story's pages, one or all, or a book.",
           [
-            { name: 'serial', label: 'Player', type: 'number', min: 0, value: '' },
+            { name: 'serial', label: 'Player', serial: true },
             {
               name: 'page',
               label: 'Page (none for every page)',
@@ -16626,7 +21351,7 @@ const sections = {
         heritageItems: tool(
           'Heritage items',
           "From Mondain's Legacy: the Heritage Token (the 10th and 15th anniversaries' gifts), used from the pack to choose one of the sixty-seven heritage items: the 7th and 8th anniversaries' arms and treasures, the Talismans of the Fey, the Quiver of Infinity, the Ossian Grimoire and the house decorations (the heritage-items script). Give a player a token now.",
-          [{ name: 'serial', label: 'Player', type: 'number', min: 0, value: '' }],
+          [{ name: 'serial', label: 'Player', serial: true }],
           'Give a token',
           (values) => act('/api/world/heritage-items', { serial: values.serial }),
         ),
@@ -16649,7 +21374,7 @@ const sections = {
         mannequins: tool(
           'Mannequins',
           "From High Seas: the mannequins house owners place from their deeds and dress on the paperdoll. Redeed one by its serial: it goes, as its deed, into its house's moving crate with what it wore.",
-          [{ name: 'serial', label: 'Mannequin serial', type: 'number', min: 1, value: '' }],
+          [{ name: 'serial', label: 'Mannequin serial', serial: true }],
           'Redeed',
           (values) =>
             act(
@@ -16755,9 +21480,7 @@ const sections = {
             {
               name: 'vendor',
               label: 'Vendor serial',
-              type: 'number',
-              min: 1,
-              value: '',
+              serial: true,
             },
           ],
           'Lift the scrutiny',
@@ -16841,49 +21564,32 @@ const sections = {
           'Clear',
           (values) =>
             act('/api/world/clear', values, {
-              title: 'Clear this area?',
-              text: `Every creature and loose item within ${values.range} tiles of ${values.x}, ${values.y} is removed, but for players' pets, hirelings and vendors and anything of a house.`,
+              title: `Clear this area of ${facetName(values.map)}?`,
+              text: `Every creature and loose item within ${values.range} tiles of ${values.x}, ${values.y} on ${facetName(values.map)} is removed, but for players' pets, hirelings and vendors and anything of a house.`,
               ok: 'Clear area',
             }),
+          'Clearing…',
         ),
       };
+      // Designs: stamped at the spot picked on the map, or captured from it to a corner typed.
+      const designs = designsPart('world');
+      forms.design = el(
+        'div',
+        { class: 'tool' },
+        el('h3', null, 'Stamp a design'),
+        el(
+          'p',
+          { class: 'muted' },
+          'A piece of the world captured once and laid down whole elsewhere. Inside the staff tool, Decorate shows each as a picture and stamps where you click.',
+        ),
+        designs,
+      );
+      forms.design.inputs = designs.inputs;
       parts.toolForms = forms;
       // The spawner editor, with every choice, and the spawner at the spot picked.
       forms.spawner.append(spawnerToolExtras(forms.spawner));
-      // High Seas' account and town systems say how they stand under their help, and the vendor search its results.
-      for (const key of [
-        'arenas',
-        'fireCasino',
-        'huntmaster',
-        'doomTreasures',
-        'honesty',
-        'ritual',
-        'bulkOrders',
-        'seasonalEvents',
-        'kotlCity',
-        'sorcerersDungeon',
-        'artisanFestival',
-        'treasuresOfKhaldun',
-        'astronomy',
-        'krampusEncounter',
-        'forsakenFoes',
-        'aquariums',
-        'jollyRoger',
-        'risingTide',
-        'townCryer',
-        'britainCommons',
-        'accountVaults',
-        'seaMarket',
-        'holidayGifts',
-        'anniversaryGifts',
-        'heritageItems',
-        'booksOfLore',
-        'characterStatues',
-        'mannequins',
-        'dishBestServedCold',
-      ])
-        forms[key].append(el('p', { class: 'status' }));
-      forms.vendorSearch.append(el('p', { class: 'results' }), el('p', { class: 'status' }));
+      // Each tool says how its system stands on its own status line (tool() makes it); the vendor search its results too.
+      forms.vendorSearch.append(el('p', { class: 'results' }));
       // The outline on the map follows what is typed.
       for (const form of Object.values(forms)) form.addEventListener('input', drawMap);
       // World is in parts, each at an address of its own: the map with what is done at a spot,
@@ -16891,11 +21597,17 @@ const sections = {
       const page = WORLD_PAGES.some(([key]) => key === state.worldPage) ? state.worldPage : 'map';
       state.worldPage = page;
       const slot = el('div', { class: 'grow3' });
-      const search = searchBox('Find in this list', state.worldSearch, (text) => {
-        state.worldSearch = text;
-        state.spawnerShown = 50;
-        redraw();
-      });
+      // Each list has its own search: what was typed to find a guild is not a filter on the houses.
+      const search = searchBox(
+        'Find in this list',
+        state.worldSearches[state.worldList] ?? '',
+        (text) => {
+          state.worldSearches[state.worldList] = text;
+          state.worldShown = 50;
+          redraw();
+        },
+      );
+      parts.worldSearch = search;
       // What the page says under its title: what this part is for.
       $('lede').textContent = WORLD_LEDES[page];
       root.append(
@@ -16958,38 +21670,43 @@ const sections = {
         )
         .catch(() => undefined);
     },
+    // Only what the open part shows is asked for: the world itself for the map and the systems (the
+    // systems' reports only for the part that lists them), and each other part its own list.
     fetch: async (api) => {
+      const page = state.worldPage;
+      const wanted = (part, path, none) =>
+        page === part ? api(path).catch(otherwise(none, 403, 404)) : null;
       const [world, guilds, instances, encounters, schedule, currencies] = await Promise.all([
-        // The systems' reports only on the part that lists them; an answer up to five seconds old will do.
-        api(
-          `/api/world?map=${state.mapId}${state.worldPage === 'systems' ? '' : '&systems=0'}&kept=1`,
-        ),
-        api('/api/guilds').catch(otherwise({ system: null, guilds: [], alliances: [] }, 403, 404)),
-        api('/api/instances').catch(otherwise({ available: false, kinds: [], open: [] }, 403, 404)),
-        api('/api/encounters').catch(
-          otherwise({ available: false, encounters: [], fights: [] }, 403, 404),
-        ),
-        api('/api/schedule').catch(
-          otherwise({ available: false, jobs: [], seasons: [] }, 403, 404),
-        ),
-        api('/api/currencies').catch(
-          otherwise({ available: false, currencies: [], unlocks: [], shops: [] }, 403, 404),
-        ),
+        // An answer up to five seconds old will do.
+        page === 'map' || page === 'systems' || !state.world
+          ? api(`/api/world?map=${state.mapId}${page === 'systems' ? '' : '&systems=0'}&kept=1`)
+          : state.world,
+        wanted('guilds', '/api/guilds', { system: null, guilds: [], alliances: [] }),
+        wanted('instances', '/api/instances', { available: false, kinds: [], open: [] }),
+        wanted('instances', '/api/encounters', { available: false, encounters: [], fights: [] }),
+        wanted('schedule', '/api/schedule', { available: false, jobs: [], seasons: [] }),
+        wanted('currencies', '/api/currencies', {
+          available: false,
+          currencies: [],
+          unlocks: [],
+          shops: [],
+        }),
       ]);
-      return { world, guilds, instances, encounters, schedule, currencies };
+      return { page, world, guilds, instances, encounters, schedule, currencies };
     },
-    draw({ world, guilds, instances, encounters, schedule, currencies }) {
+    draw({ page: fetchedFor, world, guilds, instances, encounters, schedule, currencies }) {
+      // An answer for a part no longer open is left: the part now open asks for its own.
+      if (fetchedFor !== state.worldPage) return;
       state.world = world;
+      sayToolMaps();
       // How far the world's spawns have been raised, said under their tool.
-      const said = parts.toolForms?.worldSpawns?.querySelector('p.muted');
-      if (said && world.worldSpawns)
-        said.textContent = `The game's spawners, for every map the world has and the expansions its era includes: ${world.worldSpawns.raised} of ${world.worldSpawns.open} points raised (${world.worldSpawns.points} in all). Points already raised are left as they are, so after moving to a later era this adds what the era brings.`;
+      const said = parts.toolForms?.worldSpawns?.querySelector('p.status');
       // How the champion spawns and the factions stand, said under their tools.
-      const champions = parts.toolForms?.champions?.querySelector('p.muted');
+      const champions = parts.toolForms?.champions?.querySelector('p.status');
       if (champions && world.champions)
         champions.textContent =
           world.champions.length === 0
-            ? 'The champion spawns, with their altars and idols, for the maps the world has and its era. None is raised yet.'
+            ? 'None is raised yet.'
             : `${world.champions.length} raised, ${world.champions.filter((one) => one.active).length} running: ${
                 world.champions
                   .filter((one) => one.active)
@@ -16997,7 +21714,7 @@ const sections = {
                   .join(', ') || 'none'
               }.`;
       // The kinds of spawn the era has, each with its champion and the era it came with, its artifacts, and the skills of its scrolls.
-      if (champions && world.championTypes?.length) {
+      if (champions && world.champions && world.championTypes?.length) {
         const eraName = { sa: 'Stygian Abyss', tol: 'Time of Legends' };
         champions.append(
           el('br'),
@@ -17025,41 +21742,48 @@ const sections = {
             `The Primeval Lich's lever puzzle stands${world.lichPuzzle.solvedBy ? `, solved by ${world.lichPuzzle.solvedBy}` : ', unsolved'}.`,
           );
       }
-      const factions = parts.toolForms?.factions?.querySelector('p.muted');
+      const factions = parts.toolForms?.factions?.querySelector('p.status');
       if (factions && world.factions)
         factions.textContent = world.factions.ended
           ? 'There are no factions from High Seas on: Publish 86 ended them, and Vice vs Virtue, which took their place, is not built yet.'
           : !world.factions.raised
-            ? 'The factions on Felucca, not raised yet.'
+            ? 'Not raised yet.'
             : `${world.factions.factions.map((one) => `${one.name}: ${one.members} members, ${one.treasury} silver`).join('; ')}. Towns: ${world.factions.towns.map((one) => `${one.name} ${one.owner ?? 'neutral'}`).join(', ')}.`;
-      const decoration = parts.toolForms?.decoration?.querySelector('p.muted');
+      const decoration = parts.toolForms?.decoration?.querySelector('p.status');
       if (decoration && world.decoration)
-        decoration.textContent = `The game's decoration, for every map the world has and the expansions its era includes: ${world.decoration.placed} things placed, of ${world.decoration.open} for this world (${world.decoration.pieces} in all). What already stands is left, so after moving to a later era this adds what the era brings.`;
-      const questsSaid = parts.toolForms?.quests?.querySelector('p.muted');
+        decoration.textContent = `${world.decoration.placed} things placed, of ${world.decoration.open} for this world (${world.decoration.pieces} in all).`;
+      const questsSaid = parts.toolForms?.quests?.querySelector('p.status');
       if (questsSaid && world.quests) {
         const on = world.quests.players.length;
-        questsSaid.textContent = `The people and fittings of the quests that the decoration does not place. Uzeraan's Turmoil: ${world.haven?.raised ? 'placed' : 'not placed'}; Dark Tides: ${world.darkTides?.raised ? 'placed' : 'not placed'}${world.haochi ? `; Haochi's Trials: ${world.haochi.raised ? 'placed' : 'not placed'} (${world.haochi.people} of its people stand)` : ''}${world.emino ? `; Emino's Undertaking: ${world.emino.raised ? 'placed' : 'not placed'} (${world.emino.people} of its people stand)` : ''}${world.humility ? `; the Cloak of Humility: ${world.humility.raised ? 'placed' : 'not placed'} (${world.humility.people} of its people stand${world.humility.on.length > 0 ? `; on its last step: ${world.humility.on.map((p) => p.name).join(', ')}` : ''})` : ''}. ${on === 0 ? 'Nobody in the game is on a quest.' : `On a quest now: ${world.quests.players.map((p) => `${p.name} (${p.quest})`).join(', ')}.`}${mlQuestsSaid(world.mlQuests)}${newHavenSaid(world.newHaven)}${heritageSaid(world.heritage)}`;
+        questsSaid.textContent = `Uzeraan's Turmoil: ${world.haven?.raised ? 'placed' : 'not placed'}; Dark Tides: ${world.darkTides?.raised ? 'placed' : 'not placed'}${world.haochi ? `; Haochi's Trials: ${world.haochi.raised ? 'placed' : 'not placed'} (${world.haochi.people} of its people stand)` : ''}${world.emino ? `; Emino's Undertaking: ${world.emino.raised ? 'placed' : 'not placed'} (${world.emino.people} of its people stand)` : ''}${world.humility ? `; the Cloak of Humility: ${world.humility.raised ? 'placed' : 'not placed'} (${world.humility.people} of its people stand${world.humility.on.length > 0 ? `; on its last step: ${world.humility.on.map((p) => p.name).join(', ')}` : ''})` : ''}. ${on === 0 ? 'Nobody in the game is on a quest.' : `On a quest now: ${world.quests.players.map((p) => `${p.name} (${p.quest})`).join(', ')}.`}${mlQuestsSaid(world.mlQuests)}${newHavenSaid(world.newHaven)}${heritageSaid(world.heritage)}`;
       }
-      const doom = parts.toolForms?.doom?.querySelector('p.muted');
+      const doom = parts.toolForms?.doom?.querySelector('p.status');
       // The criers' news, each piece by its number, and the camps standing.
-      const news = parts.toolForms?.news?.querySelector('p.muted');
+      const news = parts.toolForms?.news?.querySelector('p.status');
       if (news && world.news)
         news.textContent =
           world.news.length === 0
-            ? 'The criers have no news. Lines are split at each |.'
-            : `${world.news.map((one) => `#${one.id}${one.town ? ` (${one.town})` : ''}: ${one.lines.join(' / ')}, until ${new Date(one.expires).toLocaleString()}`).join('; ')}. Lines are split at each |.`;
-      if (said && world.camps)
-        said.textContent += ` ${world.camps.length} camps standing, ${world.camps.filter((one) => one.prisoner).length} with a prisoner still in chains.`;
-      // The dungeons' treasure chests, and the fields' crops, which are listed with the spawners.
-      if (said && world.treasureChests)
-        said.textContent += ` ${world.treasureChests.standing} treasure chests standing at ${world.treasureChests.points} points, ${world.treasureChests.opened} of them opened and going.`;
+            ? 'The criers have no news.'
+            : `${world.news.map((one) => `#${one.id}${one.town ? ` (${one.town})` : ''}: ${one.lines.join(' / ')}, until ${new Date(one.expires).toLocaleString()}`).join('; ')}.`;
+      // With the world's spawns: the camps, the dungeons' treasure chests, and the fields' crops, which are listed with the spawners.
       const fields = (world.itemSpawners ?? []).filter((one) =>
         String(one.id).startsWith('crops:'),
       );
-      if (said && fields.length > 0)
-        said.textContent += ` ${fields.length} fields of crops, ${fields.reduce((sum, one) => sum + one.standing, 0)} plants growing.`;
+      if (said)
+        said.textContent = [
+          world.worldSpawns &&
+            `${world.worldSpawns.raised} of ${world.worldSpawns.open} points raised (${world.worldSpawns.points} in all).`,
+          world.camps &&
+            `${world.camps.length} camps standing, ${world.camps.filter((one) => one.prisoner).length} with a prisoner still in chains.`,
+          world.treasureChests &&
+            `${world.treasureChests.standing} treasure chests standing at ${world.treasureChests.points} points, ${world.treasureChests.opened} of them opened and going.`,
+          fields.length > 0 &&
+            `${fields.length} fields of crops, ${fields.reduce((sum, one) => sum + one.standing, 0)} plants growing.`,
+        ]
+          .filter(Boolean)
+          .join(' ');
       // The player vendors, each by its number.
-      const vendors = parts.toolForms?.vendors?.querySelector('p.muted');
+      const vendors = parts.toolForms?.vendors?.querySelector('p.status');
       if (vendors && world.playerVendors)
         vendors.textContent =
           world.playerVendors.length === 0
@@ -17070,8 +21794,8 @@ const sections = {
                     `#${one.id} ${one.name} (${one.kind === 'vendor' ? `${one.shop}, ${one.goods} goods, ${one.held} gold held${one.rented ? ', rented' : ''}${one.commission ? ', on commission' : ''}${one.unpaidSince ? `, unpaid since ${new Date(one.unpaidSince).toLocaleString()} (it leaves an hour after)` : ''}` : (one.title ?? 'no title')}), ${one.ownerName ?? one.owner}'s, at ${one.x}, ${one.y}`,
                 )
                 .join('; ');
-      const tokuno = parts.toolForms?.tokuno?.querySelector('p.muted');
-      const treasure = parts.toolForms?.treasure?.querySelector('p.muted');
+      const tokuno = parts.toolForms?.tokuno?.querySelector('p.status');
+      const treasure = parts.toolForms?.treasure?.querySelector('p.status');
       if (treasure && world.treasureMaps) {
         const t = world.treasureMaps;
         treasure.textContent = `${t.forgotten ? "Publish 105's treasure hunting (Endless Journey): five levels, Stash to Trove, each map leading to a profession's treasure, its chest of a quality by Cartography, trapped for Remove Trap to take apart." : t.revamped ? "Publish 67's treasure hunting (Stygian Abyss): maps for every facet open, to spots chosen afresh." : 'Treasure hunting before Stygian Abyss: maps for Felucca and Trammel, to the fixed spots.'} Levels: ${(t.levels ?? []).join(', ')}. Maps are for: ${t.facets
@@ -17085,7 +21809,7 @@ const sections = {
         const t = world.tokunoTreasures;
         tokuno.textContent = `Tokuno's creatures ${t.drops ? 'give' : 'do not give'} treasures (the treasures-of-tokuno script's setting). Ihara Soko ${t.ihara ? 'stands in Zento' : 'is not in the world: he comes with the world spawns'}; his blockers are ${t.placed ? `placed (${t.blockers})` : 'not placed'}. ${t.players.length === 0 ? 'Nobody in the game has points or treasures handed in.' : t.players.map((p) => `${p.name}: ${p.points} points, ${p.turnIns} handed in`).join('; ')}.`;
       }
-      const stealablesSaid = parts.toolForms?.stealables?.querySelector('p.muted');
+      const stealablesSaid = parts.toolForms?.stealables?.querySelector('p.status');
       if (stealablesSaid && world.stealableArtifacts)
         stealablesSaid.textContent =
           world.stealableArtifacts
@@ -17101,7 +21825,7 @@ const sections = {
         doom.textContent = [
           world.doom.raised
             ? `Raised: the Gauntlet's room ${world.doom.room} is being fought, ${world.doom.bosses} of its bosses standing; ${stealables.filter((one) => one.standing).length} of its ${stealables.length} stealables stand.`
-            : 'Doom on Malas, from Age of Shadows. Not raised yet.',
+            : 'Not raised yet.',
           rework?.active
             ? `Publish 96's rework: ${
                 Object.entries(rework.given)
@@ -17114,7 +21838,7 @@ const sections = {
           .join(' ');
       }
       // Stygian Abyss's instanced lairs: a line for each, and how each of its copies stands.
-      const lairsSaid = parts.toolForms?.saPeerless?.querySelector('p.muted');
+      const lairsSaid = parts.toolForms?.saPeerless?.querySelector('p.status');
       if (lairsSaid && world.saPeerless) {
         const raisedLairs = world.saPeerless.filter((one) => one.raised);
         const copyLine = (copy) =>
@@ -17124,7 +21848,7 @@ const sections = {
             'span',
             null,
             raisedLairs.length === 0
-              ? "Stygian Abyss's instanced lairs, on Ter Mur. Not raised yet."
+              ? 'Not raised yet.'
               : `${raisedLairs.length} of ${world.saPeerless.length} lairs raised.`,
           ),
           ...raisedLairs.map((one) =>
@@ -17137,7 +21861,7 @@ const sections = {
         );
       }
       // The peerless altars: a line for each, how its encounter stands.
-      const peerlessSaid = parts.toolForms?.peerless?.querySelector('p.muted');
+      const peerlessSaid = parts.toolForms?.peerless?.querySelector('p.status');
       if (peerlessSaid && world.peerless) {
         const raisedOnes = world.peerless.filter((one) => one.raised);
         peerlessSaid.replaceChildren(
@@ -17145,7 +21869,7 @@ const sections = {
             'span',
             null,
             raisedOnes.length === 0
-              ? "Mondain's Legacy's six dungeon masters and their altars. Not raised yet."
+              ? 'Not raised yet.'
               : `${raisedOnes.length} of ${world.peerless.length} altars raised.`,
           ),
           ...raisedOnes.map((one) =>
@@ -17166,7 +21890,7 @@ const sections = {
         );
       }
       // The Community Collections: each on each facet, its tier and points.
-      const collectionsSaid = parts.toolForms?.collections?.querySelector('p.muted');
+      const collectionsSaid = parts.toolForms?.collections?.querySelector('p.status');
       if (collectionsSaid) {
         const c = world.collections;
         const facet = ['Felucca', 'Trammel'];
@@ -17181,7 +21905,7 @@ const sections = {
       }
       // Mondain's Legacy's dungeons: each open or shut, and its ways in.
       // The loyalty cities: their governments and elections.
-      const citiesSaid = parts.toolForms?.cityLoyalty?.querySelector('p.muted');
+      const citiesSaid = parts.toolForms?.cityLoyalty?.querySelector('p.status');
       if (citiesSaid) {
         const c = world.cityLoyalty;
         if (!c) citiesSaid.textContent = 'City Loyalty comes with High Seas.';
@@ -17202,7 +21926,7 @@ const sections = {
           );
       }
       // Clean Up Britannia: its officers, barrels waiting and stewards.
-      const cleanupSaid = parts.toolForms?.cleanup?.querySelector('p.muted');
+      const cleanupSaid = parts.toolForms?.cleanup?.querySelector('p.status');
       if (cleanupSaid) {
         const c = world.cleanup;
         if (!c) cleanupSaid.textContent = 'Clean Up Britannia comes with High Seas.';
@@ -17227,7 +21951,7 @@ const sections = {
           }`;
       }
       // Vice vs Virtue: its battle, members and Silver Traders.
-      const vvvSaid = parts.toolForms?.vvv?.querySelector('p.muted');
+      const vvvSaid = parts.toolForms?.vvv?.querySelector('p.status');
       if (vvvSaid) {
         const v = world.vvv;
         if (!v)
@@ -17250,7 +21974,7 @@ const sections = {
         }
       }
       // New Magincia: the lottery's plots and the bazaar's stalls.
-      const maginciaSaid = parts.toolForms?.magincia?.querySelector('p.muted');
+      const maginciaSaid = parts.toolForms?.magincia?.querySelector('p.status');
       if (maginciaSaid) {
         const m = world.newMagincia;
         if (!m) maginciaSaid.textContent = 'New Magincia comes with High Seas.';
@@ -17290,7 +22014,7 @@ const sections = {
         }
       }
       // Ter Mur's places: the shrine, the tomb and the mini-champions, each placed or not, and how each stands.
-      const terMurSaid = parts.toolForms?.terMur?.querySelector('p.muted');
+      const terMurSaid = parts.toolForms?.terMur?.querySelector('p.status');
       if (terMurSaid) {
         const t = world.terMur;
         if (!t) terMurSaid.textContent = "Ter Mur's places come with Stygian Abyss.";
@@ -17358,7 +22082,7 @@ const sections = {
         }
       }
       // Time of Legends' Shadowguard: each instance in use, and the queue.
-      const shadowguard = parts.toolForms?.shadowguard?.querySelector('p.muted');
+      const shadowguard = parts.toolForms?.shadowguard?.querySelector('p.status');
       if (shadowguard) {
         const v = world.shadowguard;
         const busy = v ? v.instances.filter((one) => one.encounter) : [];
@@ -17368,7 +22092,7 @@ const sections = {
           ? 'Shadowguard is from Time of Legends (or the shadowguard script is switched off).'
           : `${v.raised ? 'Raised.' : 'Not raised yet.'} ${busy.length === 0 ? 'No encounter under way.' : `${busy.map(line).join('. ')}.`} ${v.queue.length === 0 ? 'Nobody queued.' : `Queued: ${v.queue.map((one) => `${one.leader} (${one.type}${one.held ? `, instance ${one.held} held for them` : ''})`).join(', ')}.`} Bested ${v.bested}, failed ${v.expired}, artifacts given ${v.artifacts}.`;
       }
-      const eodon = parts.toolForms?.eodon?.querySelector('p.muted');
+      const eodon = parts.toolForms?.eodon?.querySelector('p.status');
       if (eodon) {
         const v = world.eodon;
         eodon.textContent = !v
@@ -17389,7 +22113,7 @@ const sections = {
                 : ''
             }`;
       }
-      const valleyOfOne = parts.toolForms?.valleyOfOne?.querySelector('p.muted');
+      const valleyOfOne = parts.toolForms?.valleyOfOne?.querySelector('p.status');
       if (valleyOfOne) {
         const v = world.valleyOfOne;
         const tribes = world.eodonTribes;
@@ -17398,7 +22122,7 @@ const sections = {
           ? 'The Valley of One is from Time of Legends (or the valley-of-one script is switched off).'
           : `Nests: ${v.nests.placed} of ${v.nests.wanted} laid (${v.nests.busy} fought over, ${v.nests.resting} resting). Enclosures: ${v.enclosures.placed} of ${v.enclosures.wanted}; ${v.cubs.freed} cub${v.cubs.freed === 1 ? '' : 's'} on the way home. The lava ${v.lava.stage > 0 ? `flows (stage ${v.lava.stage})` : 'rests'}. Rescued so far: ${v.rescued.hatchlings} hatchlings, ${v.rescued.cubs} cubs, ${v.rescued.lavaRocks} lava rocks.${tribes ? ` Tribesmen in the world: ${tribes.tribes.map((one) => `${one} ${tribes.people[one].warriors + tribes.people[one].shamans + tribes.people[one].chieftains}`).join(', ')}.` : ''}${foe ? ` Hawkwind's foe of the day: ${foe.foe}, for ${Math.ceil(foe.secondsLeft / 3600)} more hours.` : ''}`;
       }
-      const myrmidexThreat = parts.toolForms?.myrmidexThreat?.querySelector('p.muted');
+      const myrmidexThreat = parts.toolForms?.myrmidexThreat?.querySelector('p.status');
       if (myrmidexThreat) {
         const v = world.myrmidexThreat;
         const waves = (list) =>
@@ -17409,7 +22133,7 @@ const sections = {
           ? 'The Myrmidex Threat is from Time of Legends (or the myrmidex-threat script is switched off).'
           : `${v.placed ? 'Laid' : 'Not laid'}. Pledged in the game: ${v.pledged.eodonians} to the Eodonians, ${v.pledged.myrmidex} to the Myrmidex. The pits: the battle ${v.battle.active ? 'on' : 'off'}, ${v.battle.players} player${v.battle.players === 1 ? '' : 's'} in them; the Myrmidex ${waves(v.battle.waves.myrmidex)}, the Eodonians ${waves(v.battle.waves.eodonians)}; victories ${v.battle.victories.myrmidex} to the Myrmidex, ${v.battle.victories.eodonians} to the Eodonians. The antechamber: ${v.chambers.lit} of ${v.chambers.of} chambers lit, Zipactriotl ${v.chambers.awake ? `awake (${v.chambers.zipactriotl} hit points), ${v.chambers.generators.standing} generators standing` : 'asleep'}${v.chambers.darkIn !== null ? `, dark in ${Math.ceil(v.chambers.darkIn / 60)} minutes` : ''}. The Queen ${v.queen.alive ? 'stands' : 'is fallen'}. Myrmidex hills: ${v.hills.map((one) => `${one.village} ${one.standing}`).join(', ')}.`;
       }
-      const rewardAddons = parts.toolForms?.rewardAddons?.querySelector('p.muted');
+      const rewardAddons = parts.toolForms?.rewardAddons?.querySelector('p.status');
       if (rewardAddons) {
         const v = world.rewardAddons;
         rewardAddons.textContent = !v
@@ -17423,7 +22147,7 @@ const sections = {
                 )
                 .join('; ')}. ${v.braziers} brazier${v.braziers === 1 ? '' : 's'} burn.`;
       }
-      const auctionSafes = parts.toolForms?.auctionSafes?.querySelector('p.muted');
+      const auctionSafes = parts.toolForms?.auctionSafes?.querySelector('p.status');
       if (auctionSafes) {
         const list = world.auctionSafes?.safes;
         auctionSafes.textContent = !list
@@ -17444,7 +22168,7 @@ const sections = {
                 })
                 .join(' ');
       }
-      const contestHouses = parts.toolForms?.contestHouses?.querySelector('p.muted');
+      const contestHouses = parts.toolForms?.contestHouses?.querySelector('p.status');
       if (contestHouses) {
         const designs = world.contestHouses?.designs;
         const sites = world.houseCollapse?.sites ?? [];
@@ -17459,7 +22183,7 @@ const sections = {
                 : ''
             }; ${designs.reduce((sum, one) => sum + one.standing, 0)} stand. ${sites.length === 0 ? 'No fallen house is fenced or has barrels.' : sites.map((one) => `Site ${one.id}, ${one.name} at ${one.x}, ${one.y} (${facetName(one.map)}): ${one.fencedUntil ? `fenced until ${new Date(one.fencedUntil).toLocaleString()}` : 'open'}, ${one.barrels} barrel${one.barrels === 1 ? '' : 's'} (${one.packed} packed, ${one.deleted} deleted).`).join(' ')}`;
       }
-      const npcShips = parts.toolForms?.npcShips?.querySelector('p.muted');
+      const npcShips = parts.toolForms?.npcShips?.querySelector('p.status');
       if (npcShips) {
         const n = world.npcShips;
         npcShips.textContent = !n
@@ -17828,7 +22552,7 @@ const sections = {
             : `${v.goods} goods on ${v.vendors} vendors. ${v.maps.length === 0 ? 'No vendor maps out.' : `Vendor maps out: ${v.maps.map((m) => `${m.holderName ?? 'nobody'}'s to ${m.vendorName}${m.forSale ? '' : ' (sold)'}`).join(', ')}.`}`,
         );
       }
-      const mlDungeons = parts.toolForms?.mlDungeons?.querySelector('p.muted');
+      const mlDungeons = parts.toolForms?.mlDungeons?.querySelector('p.status');
       if (mlDungeons) {
         const d = world.mlDungeons;
         mlDungeons.textContent = !d
@@ -17849,8 +22573,8 @@ const sections = {
         npcShips: world.npcShips?.ships ?? [],
         corpses: world.corpses,
         towns: world.towns,
-        guilds: guilds.guilds,
-        guildSystem: guilds.system,
+        guilds: guilds?.guilds ?? [],
+        guildSystem: guilds?.system ?? null,
         instances,
         encounters,
         schedule,
@@ -17858,18 +22582,21 @@ const sections = {
       };
       drawMap();
       const page = state.worldPage;
+      // How many each part holds, as last seen there: only the open part's list is asked for.
+      if (state.worldCounts?.session !== worldSession())
+        state.worldCounts = { session: worldSession() };
+      const counts = state.worldCounts;
+      if (guilds) counts.guilds = data.guilds.length;
+      if (instances && encounters)
+        counts.instances = instances.open.length + encounters.fights.length;
+      if (schedule) counts.schedule = schedule.jobs.length;
+      if (currencies) counts.currencies = currencies.currencies.length;
       // The parts of World, each with how many it holds.
       parts.worldNav.replaceChildren(
         tabs(
           'Parts of the world',
           WORLD_PAGES.map(([key, label]) => {
-            const count = {
-              systems: Object.keys(SYSTEM_TOOL_GROUPS).length,
-              guilds: data.guilds.length,
-              instances: data.instances.open.length + data.encounters.fights.length,
-              schedule: data.schedule.jobs.length,
-              currencies: data.currencies.currencies.length,
-            }[key];
+            const count = key === 'systems' ? Object.keys(SYSTEM_TOOL_GROUPS).length : counts[key];
             return [key, count === undefined ? label : `${label} ${count}`];
           }),
           page,
@@ -17884,28 +22611,49 @@ const sections = {
       // the two, and elsewhere the one the part is.
       const listsHere = {
         map: [
-          ['spawners', `Spawners ${data.spawners.length}`],
+          ['spawners', 'Spawners in view'],
           ['houses', `Houses ${data.houses.length}`],
           ['ships', `Ships ${data.ships.length}`],
           ['corpses', `Corpses of players ${data.corpses.length}`],
           ['towns', `Towns ${data.towns.length}`],
         ],
         instances: [
-          ['instances', `Instances ${data.instances.open.length}`],
-          ['encounters', `Encounters ${data.encounters.fights.length}`],
+          ['instances', `Instances ${data.instances?.open.length ?? 0}`],
+          ['encounters', `Encounters ${data.encounters?.fights.length ?? 0}`],
         ],
       }[page] ?? [[page, WORLD_PAGES.find(([key]) => key === page)[1]]];
       if (!listsHere.some(([key]) => key === state.worldList)) state.worldList = listsHere[0][0];
       const which = state.worldList;
-      const text = state.worldSearch;
+      const text = state.worldSearches[which] ?? '';
+      // The search box says what was typed for the list shown, unless it is being typed in.
+      if (parts.worldSearch && document.activeElement !== parts.worldSearch)
+        parts.worldSearch.value = text;
       const has = (...words) => !text || words.join(' ').toLowerCase().includes(text);
       const listed = which === 'spawners' ? spawnersListed(data.spawners, has) : null;
+      // Houses and ships are listed fifty at a time, with a way to show more.
+      const paged = (rows) => {
+        const shown = rows.slice(0, state.worldShown);
+        const more =
+          rows.length > shown.length
+            ? el(
+                'p',
+                { class: 'muted list-more' },
+                `Showing ${shown.length.toLocaleString()} of ${rows.length.toLocaleString()}. `,
+                button(`Show ${Math.min(50, rows.length - shown.length)} more`, () => {
+                  state.worldShown += 50;
+                  redraw();
+                }),
+              )
+            : '';
+        return [shown, more];
+      };
       if (changed('tabs', [page, which, ...listsHere.map(([, label]) => label)])) {
         parts.listTabs.replaceChildren(
           listsHere.length === 1
             ? el('h2', null, listsHere[0][1])
             : tabs('What is listed', listsHere, which, (key) => {
                 state.worldList = key;
+                state.worldShown = 50;
                 redraw();
               }),
         );
@@ -17914,8 +22662,9 @@ const sections = {
         !changed('list', [
           which,
           text,
+          state.worldShown,
           which === 'spawners'
-            ? [state.spawnerScope, listed]
+            ? listed
             : which === 'instances'
               ? data.instances
               : which === 'encounters'
@@ -18230,22 +22979,19 @@ const sections = {
           el(
             'div',
             { class: 'spawner-list' },
-            chips(
-              'Which spawners',
-              [
-                ['view', `In view ${listed.counts[0].toLocaleString()}`],
-                [
-                  'map',
-                  `On ${shownMap()?.name ?? 'this map'} ${listed.counts[1].toLocaleString()}`,
-                ],
-                ['all', `Everywhere ${listed.counts[2].toLocaleString()}`],
-              ],
-              state.spawnerScope,
-              (scope) => {
-                state.spawnerScope = scope;
-                state.spawnerShown = 50;
-                redraw();
-              },
+            el(
+              'p',
+              { class: 'row spawner-list-head' },
+              el(
+                'span',
+                { class: 'grow muted' },
+                listed.found > listed.rows.length
+                  ? `The first ${listed.rows.length} of ${listed.found.toLocaleString()} in the map's view${text ? ' that match' : ''}. Zoom in for fewer, or see them all on the Spawners page.`
+                  : text
+                    ? `In the map's view, ${plural(listed.found, 'spawner matches', 'spawners match')} "${text}".`
+                    : `${plural(listed.found, 'spawner', 'spawners')} in the map's view, of ${data.spawners.length.toLocaleString()} in the world.`,
+              ),
+              button('All spawners →', allSpawnersInView, 'link'),
             ),
             table(
               ['Spawner', 'Keeps alive', 'Position', 'Range', 'Respawn', ''],
@@ -18291,192 +23037,197 @@ const sections = {
               data.spawners.length === 0
                 ? 'There are no spawners yet.'
                 : text
-                  ? 'No spawner matches that.'
-                  : state.spawnerScope === 'view'
-                    ? 'No spawner in view: move or zoom the map, or list those on the whole map.'
-                    : `No spawner on ${shownMap()?.name ?? 'this map'}.`,
+                  ? 'No spawner in view matches that.'
+                  : 'No spawner in view: move or zoom the map, or see them all on the Spawners page.',
             ),
-            listed.found > listed.rows.length
-              ? el(
-                  'p',
-                  { class: 'muted' },
-                  `Showing ${listed.rows.length.toLocaleString()} of ${listed.found.toLocaleString()}. `,
-                  button(`Show ${Math.min(50, listed.found - listed.rows.length)} more`, () => {
-                    state.spawnerShown += 50;
-                    redraw();
-                  }),
-                )
-              : '',
           ),
           'Removing a spawner removes its creatures with it.',
         ],
-        ships: () => [
-          table(
-            ['Ship', 'Owner', 'Condition', 'Aboard', 'Position', ''],
-            data.ships
-              .filter((s) => has(s.name ?? '', s.kind, s.ownerName ?? ''))
-              .map((s) =>
-                el(
-                  'tr',
-                  null,
+        ships: () => {
+          const [shown, more] = paged(
+            data.ships.filter((s) => has(s.name ?? '', s.kind, s.ownerName ?? '')),
+          );
+          return [
+            el(
+              'div',
+              null,
+              table(
+                ['Ship', 'Owner', 'Condition', 'Aboard', 'Position', ''],
+                shown.map((s) =>
                   el(
-                    'td',
+                    'tr',
                     null,
-                    el('strong', null, s.name ? `the ${s.name}` : s.kind),
-                    s.name ? el('div', { class: 'muted' }, s.kind) : '',
-                  ),
-                  el(
-                    'td',
-                    null,
-                    s.ownerName ?? 'nobody',
-                    s.npc ? tag(s.npc === 'pirate' ? 'pirate captain' : 'merchant captain') : '',
-                    (() => {
-                      // A pirate's or a merchant's: its bounty, its crew, whom it fights, when it sinks (the npc-ships script).
-                      const n = data.npcShips.find((one) => one.serial === s.serial);
-                      if (!n) return '';
-                      const said = [
-                        n.bounty !== null ? `bounty ${n.bounty.toLocaleString()} gold` : '',
-                        `${n.crew} crew`,
-                        n.fighting ? `fighting ${n.fighting}` : '',
-                        n.captain?.captive ? 'its captain taken' : '',
-                        n.sinksAt ? shipSinkingWords(n) : '',
-                      ].filter(Boolean);
-                      return el('div', { class: 'muted' }, said.join(', '));
-                    })(),
-                  ),
-                  el(
-                    'td',
-                    null,
-                    s.hits === null
-                      ? 'No hit points before High Seas'
-                      : `${s.damage} (${s.hits.toLocaleString()} / ${s.hitsMax.toLocaleString()})`,
-                    s.scuttled ? tag('scuttled', true) : '',
-                    s.abandoned ? tag('abandoned', true) : '',
-                    (s.cannons ?? []).length > 0
-                      ? el(
-                          'div',
-                          { class: 'muted' },
-                          `${s.cannons.length} cannon${s.cannons.length === 1 ? '' : 's'}, ${s.cannons.filter((c) => c.ready).length} ready`,
-                        )
-                      : '',
-                    s.course
-                      ? el(
-                          'div',
-                          { class: 'muted' },
-                          s.course.nav >= 0
-                            ? `on its course: nav point ${s.course.nav + 1} of ${s.course.points.length}`
-                            : `a course of ${s.course.points.length} nav points`,
-                        )
-                      : '',
-                  ),
-                  el(
-                    'td',
-                    null,
-                    s.piloted ? `piloted by ${s.piloted}` : '',
-                    s.aboard.length > 0 ? el('div', { class: 'muted' }, s.aboard.join(', ')) : '',
-                    s.hold > 0 ? el('div', { class: 'muted' }, `${s.hold} things in the hold`) : '',
-                  ),
-                  el(
-                    'td',
-                    null,
-                    mapLink(s.x, s.y, s.map),
-                    el('div', { class: 'muted' }, `facing ${s.facing}`),
-                  ),
-                  el(
-                    'td',
-                    { class: 'act' },
-                    propsButton(s.serial),
-                    s.hits !== null && s.hits < s.hitsMax
-                      ? button('Repair', () =>
-                          act('/api/world/ships', { serial: s.serial, action: 'repair' }),
-                        )
-                      : '',
-                    s.hits !== null ? button('Hit points', () => setShipHits(s)) : '',
-                    s.sort === 'galleon' && s.hits !== null
-                      ? button('Cannons', () => shipCannons(s))
-                      : '',
-                    s.moving || s.piloted
-                      ? button('Stop', () =>
-                          act('/api/world/ships', { serial: s.serial, action: 'stop' }),
-                        )
-                      : '',
-                    s.npc
-                      ? ''
-                      : button('Dry dock', () =>
+                    el(
+                      'td',
+                      null,
+                      el('strong', null, s.name ? `the ${s.name}` : s.kind),
+                      s.name ? el('div', { class: 'muted' }, s.kind) : '',
+                    ),
+                    el(
+                      'td',
+                      null,
+                      s.ownerName ?? 'nobody',
+                      s.npc ? tag(s.npc === 'pirate' ? 'pirate captain' : 'merchant captain') : '',
+                      (() => {
+                        // A pirate's or a merchant's: its bounty, its crew, whom it fights, when it sinks (the npc-ships script).
+                        const n = data.npcShips.find((one) => one.serial === s.serial);
+                        if (!n) return '';
+                        const said = [
+                          n.bounty !== null ? `bounty ${n.bounty.toLocaleString()} gold` : '',
+                          `${n.crew} crew`,
+                          n.fighting ? `fighting ${n.fighting}` : '',
+                          n.captain?.captive ? 'its captain taken' : '',
+                          n.sinksAt ? shipSinkingWords(n) : '',
+                        ].filter(Boolean);
+                        return el('div', { class: 'muted' }, said.join(', '));
+                      })(),
+                    ),
+                    el(
+                      'td',
+                      null,
+                      s.hits === null
+                        ? 'No hit points before High Seas'
+                        : `${s.damage} (${s.hits.toLocaleString()} / ${s.hitsMax.toLocaleString()})`,
+                      s.scuttled ? tag('scuttled', true) : '',
+                      s.abandoned ? tag('abandoned', true) : '',
+                      (s.cannons ?? []).length > 0
+                        ? el(
+                            'div',
+                            { class: 'muted' },
+                            `${s.cannons.length} cannon${s.cannons.length === 1 ? '' : 's'}, ${s.cannons.filter((c) => c.ready).length} ready`,
+                          )
+                        : '',
+                      s.course
+                        ? el(
+                            'div',
+                            { class: 'muted' },
+                            s.course.nav >= 0
+                              ? `on its course: nav point ${s.course.nav + 1} of ${s.course.points.length}`
+                              : `a course of ${s.course.points.length} nav points`,
+                          )
+                        : '',
+                    ),
+                    el(
+                      'td',
+                      null,
+                      s.piloted ? `piloted by ${s.piloted}` : '',
+                      s.aboard.length > 0 ? el('div', { class: 'muted' }, s.aboard.join(', ')) : '',
+                      s.hold > 0
+                        ? el('div', { class: 'muted' }, `${s.hold} things in the hold`)
+                        : '',
+                    ),
+                    el(
+                      'td',
+                      null,
+                      mapLink(s.x, s.y, s.map),
+                      el('div', { class: 'muted' }, `facing ${s.facing}`),
+                    ),
+                    el(
+                      'td',
+                      { class: 'act' },
+                      propsButton(s.serial),
+                      s.hits !== null && s.hits < s.hitsMax
+                        ? button('Repair', () =>
+                            act('/api/world/ships', { serial: s.serial, action: 'repair' }),
+                          )
+                        : '',
+                      s.hits !== null ? button('Hit points', () => setShipHits(s)) : '',
+                      s.sort === 'galleon' && s.hits !== null
+                        ? button('Cannons', () => shipCannons(s))
+                        : '',
+                      s.moving || s.piloted
+                        ? button('Stop', () =>
+                            act('/api/world/ships', { serial: s.serial, action: 'stop' }),
+                          )
+                        : '',
+                      s.npc
+                        ? ''
+                        : button('Dry dock', () =>
+                            act(
+                              '/api/world/ships',
+                              { serial: s.serial, action: 'dock' },
+                              {
+                                title: `Dry dock ${s.name ? `the ${s.name}` : s.kind}?`,
+                                text:
+                                  s.sort === 'rowboat'
+                                    ? 'A rowboat dry docked is gone.'
+                                    : "It goes into its owner's pack, who must be in the game; what its hold held goes to their bank.",
+                                ok: 'Dry dock',
+                              },
+                            ),
+                          ),
+                      button(
+                        'Sink',
+                        () =>
                           act(
                             '/api/world/ships',
-                            { serial: s.serial, action: 'dock' },
+                            { serial: s.serial, action: 'sink' },
                             {
-                              title: `Dry dock ${s.name ? `the ${s.name}` : s.kind}?`,
-                              text:
-                                s.sort === 'rowboat'
-                                  ? 'A rowboat dry docked is gone.'
-                                  : "It goes into its owner's pack, who must be in the game; what its hold held goes to their bank.",
-                              ok: 'Dry dock',
+                              title: `Sink ${s.name ? `the ${s.name}` : s.kind}?`,
+                              text: 'It is gone for good, with its fittings and what its hold held.',
+                              ok: 'Sink',
                             },
                           ),
-                        ),
-                    button(
-                      'Sink',
-                      () =>
-                        act(
-                          '/api/world/ships',
-                          { serial: s.serial, action: 'sink' },
-                          {
-                            title: `Sink ${s.name ? `the ${s.name}` : s.kind}?`,
-                            text: 'It is gone for good, with its fittings and what its hold held.',
-                            ok: 'Sink',
-                          },
-                        ),
-                      'danger',
+                        'danger',
+                      ),
                     ),
                   ),
                 ),
+                data.ships.length === 0
+                  ? 'There are no ships on the water.'
+                  : 'No ship matches that.',
               ),
-            data.ships.length === 0 ? 'There are no ships on the water.' : 'No ship matches that.',
-          ),
-          'Players put ships on the water from their deeds. From High Seas ships have hit points, and galleons their own security and cannons on their weapon pads.',
-        ],
-        houses: () => [
-          table(
-            ['House', 'Owner', 'Position', ''],
-            data.houses
-              .filter((h) => has(h.name, h.owner))
-              .map((h) =>
-                el(
-                  'tr',
-                  null,
-                  el('td', null, el('strong', null, h.name)),
-                  el('td', null, h.owner),
-                  el('td', null, mapLink(h.x, h.y, h.map)),
+              more,
+            ),
+            'Players put ships on the water from their deeds. From High Seas ships have hit points, and galleons their own security and cannons on their weapon pads.',
+          ];
+        },
+        houses: () => {
+          const [shown, more] = paged(data.houses.filter((h) => has(h.name, h.owner)));
+          return [
+            el(
+              'div',
+              null,
+              table(
+                ['House', 'Owner', 'Position', ''],
+                shown.map((h) =>
                   el(
-                    'td',
-                    { class: 'act' },
-                    propsButton(h.serial),
-                    button('Change owner', () => newOwner(h)),
-                    button(
-                      'Demolish',
-                      () =>
-                        act(
-                          '/api/houses/demolish',
-                          { serial: h.serial },
-                          {
-                            title: `Demolish "${h.name}"?`,
-                            text: 'What is locked down or secure in it is left loose, its add-ons become deeds and its moving crate is left below its sign. Nothing is given back. A house with contract vendors, an auction running or a guildstone is refused.',
-                            ok: 'Demolish',
-                          },
-                        ),
-                      'danger',
+                    'tr',
+                    null,
+                    el('td', null, el('strong', null, h.name)),
+                    el('td', null, h.owner),
+                    el('td', null, mapLink(h.x, h.y, h.map)),
+                    el(
+                      'td',
+                      { class: 'act' },
+                      propsButton(h.serial),
+                      button('Change owner', () => newOwner(h)),
+                      button(
+                        'Demolish',
+                        () =>
+                          act(
+                            '/api/houses/demolish',
+                            { serial: h.serial },
+                            {
+                              title: `Demolish "${h.name}"?`,
+                              text: 'What is locked down or secure in it is left loose, its add-ons become deeds and its moving crate is left below its sign. Nothing is given back. A house with contract vendors, an auction running or a guildstone is refused.',
+                              ok: 'Demolish',
+                            },
+                          ),
+                        'danger',
+                      ),
                     ),
                   ),
                 ),
+                data.houses.length === 0
+                  ? 'There are no houses. Staff build them in the game with [house.'
+                  : 'No house matches that.',
               ),
-            data.houses.length === 0
-              ? 'There are no houses. Staff build them in the game with [house.'
-              : 'No house matches that.',
-          ),
-          'Staff build houses in the game with [house.',
-        ],
+              more,
+            ),
+            'Staff build houses in the game with [house.',
+          ];
+        },
         towns: () => [
           table(
             ['Town', 'Guards', 'Centre'],
@@ -18704,6 +23455,7 @@ const sections = {
           { class: 'row' },
           !data.mayChange && tag('of your rank or higher: not to be changed', 'warn'),
           spot && button('Go there', () => goToSpot(spot.x, spot.y, spot.map)),
+          spot && button('Show on map', () => showOnMap(spot.x, spot.y, spot.map, true)),
           data.is === 'player' &&
             data.mayChange &&
             button('Bring here', () => bringHere(data.serial)),
@@ -18887,18 +23639,35 @@ const sections = {
             },
             'seg',
           ),
-          scriptsOn
-            ? button('Reload scripts', () => {
-                // Reading every script again takes a while: said until it is done.
-                notice('Reading the scripts again…', false, true);
-                return act('/api/scripts/reload', {});
-              })
-            : state.contentView === 'data'
-              ? button('Reload content from disk', () => {
-                  notice('Reading the content from disk again…', false, true);
-                  return act('/api/content/reload', {});
-                })
-              : '',
+          // Reloading needs its power: anyone else looks.
+          !can('power:scripts.manage')
+            ? ''
+            : scriptsOn
+              ? button('Reload scripts', () =>
+                  // Reading every script again takes a while: said, and the button busy, until it is done.
+                  withScriptsReread(
+                    '/api/scripts/reload',
+                    {},
+                    {
+                      title: 'Reload the scripts?',
+                      text: 'Every script is read again from disk, and what changed in them takes hold at once.',
+                      ok: 'Reload scripts',
+                      saying: 'Reading the scripts again…',
+                    },
+                  ),
+                )
+              : state.contentView === 'data'
+                ? button('Reload content from disk', async () => {
+                    const sure = await ask({
+                      title: 'Reload the content from disk?',
+                      text: 'The creatures, weapons and armour are read again from the content folder. Creatures already in the world, those in game runs under way among them, take up the new numbers at once; nothing is interrupted.',
+                      ok: 'Reload content',
+                    });
+                    if (!sure) return false;
+                    notice('Reading the content from disk again…', false, true);
+                    return act('/api/content/reload', {});
+                  })
+                : '',
         ),
         // Things made on the panel as JSON, of every kind: effects, encounters, a script's own.
         (parts.madeView = el('div', { hidden: state.contentView !== 'made' })),
@@ -19357,7 +24126,7 @@ const sections = {
                 })),
         );
 
-        const admin = state.role === 'admin';
+        const admin = can('power:scripts.manage');
         const say = (value) =>
           typeof value === 'boolean' ? (value ? 'on' : 'off') : String(value);
         const settingRow = (it, st) => {
@@ -19407,7 +24176,8 @@ const sections = {
               : '';
           return el(
             'div',
-            { class: `setting ${st.type}${st.changed ? ' changed' : ''}` },
+            // Kept by its key as the pane is redrawn, so the field being typed into stays as it is.
+            { class: `setting ${st.type}${st.changed ? ' changed' : ''}`, 'data-key': id },
             el('label', { for: id }, st.label, st.changed && tag('changed', 'warn')),
             el(
               'div',
@@ -19521,22 +24291,35 @@ const sections = {
             setTimeout(() => refresh(true));
           }
           it = { ...it, settings: mine ?? [] };
+          // Switching a script on or off reads every script again, as a reload does.
           const switchOff = () =>
-            act(
+            withScriptsReread(
               '/api/scripts/switch',
               { ref: it.ref, on: false },
               {
                 title: `Switch off the ${it.kind.toLowerCase()} ${it.name}?`,
-                text: it.game
-                  ? "This is one of the game's own scripts. With it off, what it does stops for everyone until it is switched on again."
-                  : "What it does stops until it is switched on again. If it stood in for one of the game's own, the game's comes back.",
+                text: `${
+                  it.game
+                    ? "This is one of the game's own scripts. With it off, what it does stops for everyone until it is switched on again."
+                    : "What it does stops until it is switched on again. If it stood in for one of the game's own, the game's comes back."
+                } The scripts are read again to do it.`,
                 ok: 'Switch off',
+                saying: `Switching off ${it.name} and reading the scripts again…`,
               },
             );
           const known = facts(it).filter(([, values]) => values.length > 0);
           const altered = it.settings.filter((st) => st.changed);
           // What has been changed comes first; a long list is folded to those and a few more until asked for.
-          const ordered = [...altered, ...it.settings.filter((st) => !st.changed)];
+          // The order is set as a script is opened and kept while it is: a setting saved does not jump to the top
+          // under the pointer, nor take the place of the field being typed into next.
+          const firstOrder = [...altered, ...it.settings.filter((st) => !st.changed)];
+          if (state.scriptSettingOrder?.script !== it.script)
+            state.scriptSettingOrder = { script: it.script, keys: firstOrder.map((st) => st.key) };
+          const place = (st) => {
+            const at = state.scriptSettingOrder.keys.indexOf(st.key);
+            return at === -1 ? Number.MAX_SAFE_INTEGER : at;
+          };
+          const ordered = [...it.settings].sort((a, b) => place(a) - place(b));
           const shown =
             ordered.length > 6 && !state.scriptAllSettings
               ? ordered.slice(0, Math.max(4, altered.length))
@@ -19545,13 +24328,14 @@ const sections = {
           const era = scripts.era?.name ?? 'this era';
           // Mixing an era's script into another is offered, and warned about: rules of different eras were not made to go together.
           const mixIn = () =>
-            act(
+            withScriptsReread(
               '/api/scripts/switch',
               { ref: it.ref, on: true },
               {
                 title: `Mix in the ${it.kind.toLowerCase()} ${it.name}?`,
-                text: `It is written for use ${it.eras}, and the world is in ${era}. Mixed in, it is used beside this era's scripts, and takes the place of any script of its name. Rules from different eras were not made to go together, so try it before players meet it. Switching it off again takes it out.`,
+                text: `It is written for use ${it.eras}, and the world is in ${era}. Mixed in, it is used beside this era's scripts, and takes the place of any script of its name. Rules from different eras were not made to go together, so try it before players meet it. Switching it off again takes it out. The scripts are read again to do it.`,
                 ok: 'Mix it in',
+                saying: `Mixing in ${it.name} and reading the scripts again…`,
               },
             );
           const switchLabel = it.otherEra
@@ -19565,7 +24349,16 @@ const sections = {
             it.otherEra
               ? mixIn()
               : it.off
-                ? act('/api/scripts/switch', { ref: it.ref, on: true })
+                ? withScriptsReread(
+                    '/api/scripts/switch',
+                    { ref: it.ref, on: true },
+                    {
+                      title: `Switch on the ${it.kind.toLowerCase()} ${it.name}?`,
+                      text: 'What it does starts at once. The scripts are read again to do it.',
+                      ok: 'Switch on',
+                      saying: `Switching on ${it.name} and reading the scripts again…`,
+                    },
+                  )
                 : switchOff();
           // What one from another era says of itself is a whole sentence already; a system's own line is put as what it does.
           const sentence = it.otherEra
@@ -19623,7 +24416,8 @@ const sections = {
                       : it.off
                         ? 'Switch this script on'
                         : 'Switch this script off',
-                    onclick: onSwitch,
+                    // Busy until the scripts have been read again: a second press does nothing meanwhile.
+                    onclick: (event) => void whileBusy(event.currentTarget, onSwitch),
                   }),
                 ),
             ),
@@ -19725,7 +24519,7 @@ const sections = {
             !it.off &&
               it.settings.length > 0 &&
               !admin &&
-              el('p', { class: 'muted' }, 'Settings are changed by admins.'),
+              el('p', { class: 'muted' }, 'Your access level may not change settings.'),
           ].filter(Boolean);
         };
         parts.scriptDetail.replaceChildren(
@@ -19778,6 +24572,7 @@ const sections = {
           which,
           (key) => {
             state.contentTab = key;
+            showAddress({ replace: true });
             redraw();
           },
         ),
@@ -20016,7 +24811,11 @@ const sections = {
         (parts.page = el('div', { class: 'stack' })),
       );
     },
-    fetch: (api) => api('/api/onboarding'),
+    // The levels for its Staff and safety page, which gives them.
+    fetch: async (read, fresh) => ({
+      ...(await read('/api/onboarding')),
+      levels: await readLevels(read, fresh),
+    }),
     draw(data) {
       state.onboarding = data;
       const names = [...data.steps.map((key) => ONBOARDING_PAGES[key][0]), 'Finish'];
@@ -20170,7 +24969,7 @@ const sections = {
               el(
                 'p',
                 { class: 'pad muted' },
-                "An admin of the login service manages what every shard shares (accounts, bans, the firewall, the API's keys) and is an admin on every shard. Game masters and a shard's own admins are given their roles on that shard's Accounts page.",
+                "An admin of the login service manages what every shard shares (accounts, bans, the firewall, the API's keys) and is an admin on every shard. A shard's own staff are given their access levels on that shard's Accounts page.",
               ),
               (parts.admins = el('div')),
               el(
@@ -20181,8 +24980,13 @@ const sections = {
                     event.preventDefault();
                     const account = adding.value.trim();
                     if (!account) return;
-                    act('/api/service/admins', { account, admin: true }).then(
-                      (done) => done && (adding.value = ''),
+                    // Asked first, naming the account and what it gives them; busy while it is sent.
+                    void whileBusy(event.currentTarget.querySelector('[type="submit"]'), () =>
+                      act(
+                        '/api/service/admins',
+                        { account, admin: true },
+                        makeAdminQuestion(account),
+                      ).then((done) => done && (adding.value = '')),
                     );
                   },
                 },
@@ -20299,7 +25103,10 @@ const sections = {
                   id,
                   type: spec.type === 'number' ? 'number' : 'text',
                   value: value ?? '',
-                  min: spec.type === 'number' ? 0 : undefined,
+                  // A number is a whole one, never left empty: the form will not send it otherwise.
+                  min: spec.type === 'number' ? (spec.min ?? 0) : undefined,
+                  step: spec.type === 'number' ? 1 : undefined,
+                  required: spec.type === 'number',
                 });
           inputs.set(spec.key, input);
           return el(
@@ -20322,7 +25129,7 @@ const sections = {
         const read = (spec) => {
           const input = inputs.get(spec.key);
           if (spec.type === 'boolean') return input.checked;
-          if (spec.type === 'number') return Number(input.value);
+          if (spec.type === 'number') return numberOf(input);
           return input.value.trim();
         };
         parts.settings.replaceChildren(
@@ -20330,14 +25137,17 @@ const sections = {
             'form',
             {
               class: 'settings',
-              onsubmit: async (event) => {
+              onsubmit: (event) => {
                 event.preventDefault();
-                const now = (await api('/api/service')).values;
-                const changes = {};
-                for (const spec of overview.settings)
-                  if (read(spec) !== now[spec.key]) changes[spec.key] = read(spec);
-                if (Object.keys(changes).length === 0) return notice('Nothing was changed.');
-                act('/api/service/settings', { changes });
+                // Busy while it saves: Enter pressed twice saves once.
+                void whileBusy(event.currentTarget.querySelector('[type="submit"]'), async () => {
+                  const now = (await api('/api/service')).values;
+                  const changes = {};
+                  for (const spec of overview.settings)
+                    if (read(spec) !== now[spec.key]) changes[spec.key] = read(spec);
+                  if (Object.keys(changes).length === 0) return notice('Nothing was changed.');
+                  await act('/api/service/settings', { changes });
+                });
               },
             },
             ...rows,
@@ -20458,6 +25268,9 @@ const sections = {
             value: value ?? '',
             min: spec.min,
             max: spec.max,
+            // Checked before saving: a whole number, and given unless the setting may be left unset.
+            step: spec.type === 'number' ? 1 : undefined,
+            required: spec.type === 'number' && !spec.optional,
             maxlength: 260,
           });
         inputs.set(spec.key, input);
@@ -20490,7 +25303,7 @@ const sections = {
       const read = (spec) => {
         const input = inputs.get(spec.key);
         if (spec.type === 'boolean') return input.checked;
-        if (spec.type === 'number') return input.value === '' ? null : Number(input.value);
+        if (spec.type === 'number') return numberOf(input);
         return input.value.trim() === '' && spec.optional ? null : input.value.trim();
       };
       const groups = [...new Set(settings.map((s) => s.section))];
@@ -20524,7 +25337,10 @@ const sections = {
               for (const spec of settings)
                 if (read(spec) !== values[spec.key]) changes[spec.key] = read(spec);
               if (Object.keys(changes).length === 0) return notice('Nothing was changed.');
-              act('/api/settings/update', { changes });
+              // Busy while it saves: Enter pressed twice saves once.
+              void whileBusy(event.currentTarget.querySelector('[type="submit"]'), () =>
+                act('/api/settings/update', { changes }),
+              );
             },
           },
           eraCard(era),
@@ -20636,6 +25452,7 @@ const sections = {
           state.logView,
           (key) => {
             state.logView = key;
+            showAddress();
             refresh(true);
           },
           'seg',
@@ -20662,6 +25479,7 @@ const sections = {
             state.logLevel,
             (key) => {
               state.logLevel = key;
+              showAddress();
               redraw();
             },
           ),
@@ -20814,52 +25632,49 @@ const sections = {
       parts.perfNote.textContent = s.enabled
         ? `Measuring since ${when(data.startedAt)}. Slow: a call of ${s.slowCallMs} ms of its own, a tick of ${s.slowTickMs} ms, the server held ${s.stallMs} ms. Each is written in the log as a warning.`
         : 'Measuring is off: nothing is counted and nothing is logged.';
-      const admin = state.role === 'admin';
+      const admin = can('power:performance.manage');
       parts.perfTools.replaceChildren(
-        admin &&
-          button('Settings…', async () => {
-            const answer = await ask({
-              title: 'Measuring',
-              text: 'Work that takes longer than these is slow: written in the log as a warning, and announced as an event.',
-              fields: [
-                {
-                  name: 'enabled',
-                  label: 'Measure',
-                  value: s.enabled ? 'yes' : 'no',
-                  options: [
-                    { value: 'yes', label: 'Yes' },
-                    { value: 'no', label: 'No' },
-                  ],
-                },
-                {
-                  name: 'slowCallMs',
-                  label: 'A slow call, in ms of its own time',
-                  type: 'number',
-                  value: s.slowCallMs,
-                },
-                {
-                  name: 'slowTickMs',
-                  label: 'A slow tick, in ms',
-                  type: 'number',
-                  value: s.slowTickMs,
-                },
-                {
-                  name: 'stallMs',
-                  label: 'The server held, in ms',
-                  type: 'number',
-                  value: s.stallMs,
-                },
-              ],
-              ok: 'Save',
-            });
-            if (answer)
-              await act('/api/performance/settings', {
-                enabled: answer.enabled === 'yes',
-                slowCallMs: Number(answer.slowCallMs),
-                slowTickMs: Number(answer.slowTickMs),
-                stallMs: Number(answer.stallMs),
+        admin
+          ? button('Settings…', async () => {
+              const answer = await ask({
+                title: 'Measuring',
+                text: 'Work that takes longer than these is slow: written in the log as a warning, and announced as an event.',
+                fields: [
+                  {
+                    name: 'enabled',
+                    label: 'Measure',
+                    value: s.enabled ? 'yes' : 'no',
+                    options: [
+                      { value: 'yes', label: 'Yes' },
+                      { value: 'no', label: 'No' },
+                    ],
+                  },
+                  // Each within the server's limits, checked before it is sent; none may be left empty.
+                  ...[
+                    ['slowCallMs', 'A slow call, in ms of its own time'],
+                    ['slowTickMs', 'A slow tick, in ms'],
+                    ['stallMs', 'The server held, in ms'],
+                  ].map(([name, label]) => ({
+                    name,
+                    label: `${label} (${data.limits[name][0]} to ${data.limits[name][1].toLocaleString()})`,
+                    type: 'number',
+                    min: data.limits[name][0],
+                    max: data.limits[name][1],
+                    value: s[name],
+                  })),
+                ],
+                ok: 'Save',
               });
-          }),
+              // The dialog will not close with a field empty or out of its limits, so each is a number here.
+              if (answer)
+                await act('/api/performance/settings', {
+                  enabled: answer.enabled === 'yes',
+                  slowCallMs: numberOf({ value: answer.slowCallMs }),
+                  slowTickMs: numberOf({ value: answer.slowTickMs }),
+                  stallMs: numberOf({ value: answer.stallMs }),
+                });
+            })
+          : '',
         ' ',
         button('Forget the totals', () =>
           act(
@@ -20885,6 +25700,7 @@ const sections = {
           span,
           (key) => {
             state.perfSpan = key;
+            showAddress();
             redraw();
           },
           'seg',
@@ -21056,12 +25872,21 @@ const sections = {
                       title: 'Record a CPU profile',
                       text: 'The server is a little slower while it records. Record while what is slow is happening.',
                       fields: [
-                        { name: 'seconds', label: 'Seconds, 5 to 120', type: 'number', value: 30 },
+                        {
+                          name: 'seconds',
+                          label: 'Seconds, 5 to 120',
+                          type: 'number',
+                          min: 5,
+                          max: 120,
+                          value: 30,
+                        },
                       ],
                       ok: 'Record',
                     });
                     if (answer)
-                      await act('/api/performance/record', { seconds: Number(answer.seconds) });
+                      await act('/api/performance/record', {
+                        seconds: numberOf({ value: answer.seconds }),
+                      });
                   },
                   '',
                 )
@@ -21495,7 +26320,7 @@ const sections = {
         });
       const change = (what) => () => act('/api/items/change', { serial: deco.thing, ...what() });
       parts.lock = thing(
-        'Lock in place',
+        'Fix in place',
         change(() => ({ fixed: !state.lastData?.item?.fixed })),
       );
 
@@ -21557,9 +26382,9 @@ const sections = {
                 'div',
                 { class: 'row deco-line' },
                 check(
-                  'Fix it in place as scenery',
+                  'Fixed in place',
                   'fixed',
-                  'Scenery cannot be picked up by players and never decays.',
+                  'Players cannot pick up what is fixed in place, and it never decays.',
                 ),
                 check(
                   'Keep placing until I press Escape',
@@ -21586,6 +26411,16 @@ const sections = {
                 button('Fill an area', fillByClicks),
                 parts.undo,
               ),
+            ),
+            card(
+              { class: 'pad' },
+              el('h2', null, 'Designs'),
+              el(
+                'p',
+                { class: 'muted' },
+                'Capture what you have built, then stamp it down whole wherever you click. Any recent stamp can be taken back.',
+              ),
+              designsPart('decorate'),
             ),
             card(
               { class: 'pad' },
@@ -21707,11 +26542,11 @@ const sections = {
       const lying = item?.place?.kind === 'world';
       parts.thing.textContent = !item
         ? 'Nothing picked. Place something, or pick something in the game.'
-        : `${item.name ? item.name[0].toUpperCase() + item.name.slice(1) : 'Item'} ${hex(item.itemId)}${lying ? ` at ${item.place.x}, ${item.place.y}, height ${item.place.z}` : ', not lying on the ground'}${item.hue > 0 ? `, hue ${item.hue}` : ''}, ${item.fixed ? 'scenery' : 'loose'}.`;
+        : `${item.name ? item.name[0].toUpperCase() + item.name.slice(1) : 'Item'} ${hex(item.itemId)}${lying ? ` at ${item.place.x}, ${item.place.y}, height ${item.place.z}` : ', not lying on the ground'}${item.hue > 0 ? `, hue ${item.hue}` : ''}, ${item.fixed ? 'fixed in place' : 'loose'}.`;
       drawFit(parts.thingPicture, item ? pictureOf(item.itemId, item.hue, () => redraw()) : null);
       // Only what lies on the ground can be nudged and changed.
       for (const made of parts.thingButtons) made.disabled = !lying;
-      parts.lock.textContent = item?.fixed ? 'Make it loose' : 'Lock in place';
+      parts.lock.textContent = item?.fixed ? 'Make it loose' : 'Fix in place';
       drawDecorate();
     },
   },
@@ -21726,6 +26561,12 @@ const sections = {
           { class: 'split' },
           card(
             { class: 'grow3' },
+            el(
+              'div',
+              { class: 'card-head' },
+              el('h2', null, 'On disk'),
+              button('Back up now', () => act('/api/backup', {}), 'small'),
+            ),
             (parts.list = el('div')),
             (parts.foot = el('p', { class: 'card-foot' })),
           ),
@@ -21736,7 +26577,11 @@ const sections = {
               'ol',
               null,
               el('li', null, 'Choose "Start from this" beside the backup.'),
-              el('li', null, 'Restart the server: it starts from that backup.'),
+              (parts.restartStep = el(
+                'li',
+                null,
+                'Restart the server: it starts from that backup.',
+              )),
             ),
             el(
               'p',
@@ -21744,15 +26589,65 @@ const sections = {
               'The world as it is when the server stops is kept as a backup of its own first, so going back can be undone too. Nothing is changed while the server runs.',
             ),
             el('h2', null, 'Going back to a minute'),
-            (parts.minute = el('div')),
+            (parts.minuteNote = el('p', { class: 'muted' })),
+            // Made once: the page is redrawn as the journal grows, and a minute being chosen must stay chosen.
+            (parts.minuteBar = el(
+              'div',
+              { class: 'look-back-bar', hidden: true },
+              (parts.minuteInput = el('input', {
+                type: 'datetime-local',
+                'aria-label': 'The minute to start from',
+                oninput: () => (parts.minuteTouched = true),
+              })),
+              button(
+                'Start from this minute',
+                () => {
+                  const chosen = parts.minuteInput.value;
+                  if (!chosen) return;
+                  return act(
+                    '/api/backups/restore',
+                    { at: new Date(chosen).toISOString() },
+                    {
+                      title: 'Start the world from this minute?',
+                      text: `The next time the server starts, the world is as it was at ${chosen.replace('T', ' ')}. Everything since is set aside: the world as it is then is kept as a backup first, so this can be undone the same way. Nothing changes until the server is restarted.`,
+                      ok: 'Start from this minute',
+                    },
+                  );
+                },
+                'small',
+              ),
+            )),
+            el('h2', null, 'One player’s loss'),
+            el(
+              'p',
+              { class: 'muted' },
+              'To give back what one character lost, use Look back on their character page (under Belongings): it shows what they had at a minute and makes the missing things anew, with nobody else’s world going back.',
+            ),
           ),
         ),
       );
+      parts.minuteTouched = false;
     },
     fetch: (api) => api('/api/backups'),
-    draw({ folder, everyMinutes, keep, backups, restoreAtStart, restoredFrom, journal }) {
+    draw({
+      folder,
+      everyMinutes,
+      keep,
+      backups,
+      restoreAtStart,
+      restoredFrom,
+      journal,
+      restartFrom,
+    }) {
       $('lede').textContent =
         `Copies of the world, kept in ${folder}. The schedule and how many are kept are set under Saving in Settings.`;
+      // Where the restart a restore waits for is done.
+      parts.restartStep.textContent =
+        restartFrom === 'panel'
+          ? 'Restart the server with Restart now, shown beside the list once a start is chosen: it starts from that backup.'
+          : restartFrom === 'service'
+            ? 'Restart the shard from the Login service page (Restart beside it): it starts from that backup.'
+            : 'Restart the server wherever it was started (its service or command line): it starts from that backup.';
       const newest = backups.reduce(
         (latest, b) =>
           latest === null || new Date(b.modified) > new Date(latest.modified) ? b : latest,
@@ -21779,66 +26674,22 @@ const sections = {
           ],
         ]),
       );
-      const admin = state.role === 'admin';
-      // Any minute the change journal reaches: the backup before it, carried forward.
-      const minute = el('input', {
-        type: 'datetime-local',
-        'aria-label': 'The minute to start from',
-        ...(journal?.reach
-          ? {
-              // The first whole minute in reach: one before it would find nothing.
-              min: localMinute(new Date(Date.parse(journal.reach.from) + 59_999)),
-              max: localMinute(new Date(journal.reach.to)),
-              value: localMinute(new Date(journal.reach.to)),
-            }
-          : {}),
-      });
-      parts.minute.replaceChildren(
-        ...(!journal
-          ? [
-              el(
-                'p',
-                { class: 'muted' },
-                'The change journal is off. Set Keep changes for (hours) under Saving in Settings to start the world from any minute in that time.',
-              ),
-            ]
-          : !journal.reach
-            ? [
-                el(
-                  'p',
-                  { class: 'muted' },
-                  `Changes are kept for ${journal.hours} hours. The world can be started from a minute once a backup has been made to carry forward from.`,
-                ),
-              ]
-            : [
-                el(
-                  'p',
-                  { class: 'muted' },
-                  `Any minute from ${when(journal.reach.from)} to ${when(journal.reach.to)}: the backup made before it, carried forward by the changes kept. Like a backup, it is done at the next start.`,
-                ),
-                admin &&
-                  el(
-                    'div',
-                    { class: 'look-back-bar' },
-                    minute,
-                    button(
-                      'Start from this minute',
-                      () =>
-                        minute.value &&
-                        act(
-                          '/api/backups/restore',
-                          { at: new Date(minute.value).toISOString() },
-                          {
-                            title: 'Start the world from this minute?',
-                            text: `The next time the server starts, the world is as it was at ${minute.value.replace('T', ' ')}. Everything since is set aside: the world as it is then is kept as a backup first, so this can be undone the same way. Nothing changes until the server is restarted.`,
-                            ok: 'Start from this minute',
-                          },
-                        ),
-                      'small',
-                    ),
-                  ),
-              ]),
-      );
+      const admin = can('power:backups.restore');
+      // Any minute the change journal reaches: the backup before it, carried forward. The picker's limits follow the
+      // journal; the minute in it is left as chosen, and starts at the newest until someone chooses.
+      parts.minuteNote.textContent = !journal
+        ? 'The change journal is off. Set Keep changes for (hours) under Saving in Settings to start the world from any minute in that time.'
+        : !journal.reach
+          ? `Changes are kept for ${journal.hours} hours. The world can be started from a minute once a backup has been made to carry forward from.`
+          : `Any minute from ${when(journal.reach.from)} to ${when(journal.reach.to)}: the backup made before it, carried forward by the changes kept. Like a backup, it is done at the next start, when the server is restarted (Restart on the login service's page, or by whoever runs it).`;
+      parts.minuteBar.hidden = !(admin && journal?.reach);
+      if (journal?.reach) {
+        const input = parts.minuteInput;
+        // The first whole minute in reach: one before it would find nothing.
+        input.min = localMinute(new Date(Date.parse(journal.reach.from) + 59_999));
+        input.max = localMinute(new Date(journal.reach.to));
+        if (!parts.minuteTouched || !input.value) input.value = input.max;
+      }
       const startFrom = (b) =>
         act(
           '/api/backups/restore',
@@ -21859,6 +26710,22 @@ const sections = {
                 restoreAtStart.moment
                   ? `The world will start as it was at ${when(restoreAtStart.moment.at)} the next time the server starts (${restoreAtStart.backup}, carried forward), as ${restoreAtStart.by} asked. `
                   : `The world will start from ${restoreAtStart.backup} the next time the server starts, as ${restoreAtStart.by} asked. `,
+                can('power:server.restart') &&
+                  restartFrom === 'panel' &&
+                  button(
+                    'Restart now',
+                    async () => {
+                      const sure = await ask({
+                        title: 'Restart the server now?',
+                        text: 'The world is saved and the server restarts from the start chosen. Everyone in the game is disconnected and can log in again in a minute or so.',
+                        ok: 'Restart now',
+                        danger: true,
+                      });
+                      if (sure) await onboardingRestart();
+                    },
+                    'small',
+                  ),
+                ' ',
                 admin &&
                   button(
                     'Take it back',
@@ -21973,7 +26840,7 @@ const spawnersPage = {
   /** Spawners by state for the filter (state aside), asked for now and then. */
   counts: null,
   bulk: { action: 'off', preview: null, previewKey: '', asked: null },
-  file: { name: '', parsed: null, dryRun: null, asked: null },
+  file: { name: '', parsed: null, dryRun: null, asked: null, groupClash: '' },
 };
 
 /** The filter as the server takes it: the map's view as a spot and a range around it. */
@@ -22213,7 +27080,16 @@ function spChoice(label, options, chosen, onPick) {
       ),
     );
   draw();
-  return { node: holder, value: () => chosen };
+  return {
+    node: holder,
+    value: () => chosen,
+    /** Chooses one as if it were clicked. */
+    set: (value) => {
+      chosen = value;
+      draw();
+      onPick(value);
+    },
+  };
 }
 
 /**
@@ -22288,6 +27164,62 @@ function spCloseWhenAsked({ dialog, cancel }, snapshot) {
     event.preventDefault();
     void leave();
   });
+}
+
+/**
+ * A spot in the game for a spawner, from inside a dialog: where your character stands (`feet`), or
+ * where you click (the words say what to click). What goes wrong is said by `say`, as the dialog's
+ * own words, since a dialog covers the page's notices. Null when there is none.
+ */
+async function spGameSpot(how, say) {
+  try {
+    if (how === 'feet') {
+      const you = await api('/api/staff/you');
+      if (!you.online) {
+        say('Log a character of this account in to the game first: it is where they stand.');
+        return null;
+      }
+      say('');
+      return you;
+    }
+    say(`${how} Escape in the game cancels.`);
+    const { picked } = await api('/api/staff/target', {});
+    if (!picked || picked.x === undefined) {
+      say('That is not somewhere in the world. Click the ground, or something on it.');
+      return null;
+    }
+    say('');
+    return picked;
+  } catch (problem) {
+    if (problem instanceof SignedOut) {
+      void showSignIn();
+      return null;
+    }
+    say(problem.status === 499 ? 'Nothing was picked.' : problem.message);
+    return null;
+  }
+}
+
+/** Two corners clicked in the game, on one map, as a rectangle (west to east, north to south). */
+async function spGameCorners(say) {
+  const first = await spGameSpot('Click one corner of the area, in the game.', say);
+  if (!first) return null;
+  const second = await spGameSpot('Now click the opposite corner, in the game.', say);
+  if (!second) return null;
+  if (first.map !== second.map) {
+    say('Click both corners on the same map.');
+    return null;
+  }
+  return {
+    map: first.map,
+    z: first.z,
+    rect: {
+      x1: Math.min(first.x, second.x),
+      y1: Math.min(first.y, second.y),
+      x2: Math.max(first.x, second.x),
+      y2: Math.max(first.y, second.y),
+    },
+  };
 }
 
 /** Words to suggest in the editors: creature kinds, seasons, spawn groups. */
@@ -22664,6 +27596,8 @@ function spRowsTable(columns, values, { addLabel, blank, rowWord, what }) {
   renumber();
   return {
     node,
+    /** Adds a row of these values, as Add does with its blank. */
+    add: (value) => add(value),
     count: () => rows.length,
     read: () =>
       rows.map((row) =>
@@ -22701,6 +27635,9 @@ const spPart = (legend, help, ...children) =>
  * saying what is known: its map, spot, kind, count, range and respawn time). Resolves with the
  * server's answer when it was saved, and null when it was not.
  */
+/** The spawners whose editor is open, by id. */
+const spawnersEdited = new Set();
+
 async function openSpawnerEditor(spawner, start = {}) {
   let record = spawner;
   if (typeof spawner?.id === 'number')
@@ -22710,10 +27647,13 @@ async function openSpawnerEditor(spawner, start = {}) {
     map: start.map ?? state.mapId,
     x: start.x ?? state.pick?.x ?? '',
     y: start.y ?? state.pick?.y ?? '',
+    z: start.z,
     kind: start.kind ?? '',
     count: start.count ?? 5,
     range: start.range ?? 8,
     respawnSeconds: start.respawnSeconds ?? 60,
+    // What else is known of a new one: its entries, a group or rectangles, from where it was begun.
+    ...(start.spec ? { spec: start.spec } : {}),
   };
   const spec = r.spec ?? {};
   const hints = await spawnerSuggestions();
@@ -22731,11 +27671,17 @@ async function openSpawnerEditor(spawner, start = {}) {
       ]
         .filter(Boolean)
         .join(' ');
+  // One editor for a spawner at a time: a second Edit (a double click, or another list's) does nothing while it is open.
+  if (!fresh && spawnersEdited.has(r.id)) return false;
   const shell = spDialog(
     fresh ? 'Add a spawner' : `Edit spawner ${r.id}${spec.name ? `: ${spec.name}` : ''}`,
     where,
     fresh ? 'Add spawner' : 'Save',
   );
+  if (!fresh) {
+    spawnersEdited.add(r.id);
+    shell.dialog.addEventListener('close', () => spawnersEdited.delete(r.id));
+  }
 
   // Name and notes.
   const name = spText(spec.name, { most: 80, placeholder: 'Britain graveyard' });
@@ -22900,6 +27846,54 @@ async function openSpawnerEditor(spawner, start = {}) {
     rectsPart.hidden = value !== 'rects';
     for (const input of rectsPart.querySelectorAll('input')) input.disabled = value !== 'rects';
   };
+  // Its spot and its rectangles' corners from the game: where you stand, or where you click.
+  const gameSays = el('p', { class: 'muted sp-help', 'aria-live': 'polite' });
+  const sayInGame = (words) => (gameSays.textContent = words ?? '');
+  const putAt = (spot) => {
+    if (!maps.some((one) => one.id === spot.map)) {
+      sayInGame(`That is on a map the world has not open (${spot.map}).`);
+      return false;
+    }
+    mapPick.value = String(spot.map);
+    x.value = String(spot.x);
+    y.value = String(spot.y);
+    z.value = spot.z === undefined ? '' : String(spot.z);
+    sayInGame(
+      `Put at ${spot.x}, ${spot.y}${spot.z === undefined ? '' : `, ${spot.z}`} on ${facetName(spot.map)}.`,
+    );
+    return true;
+  };
+  const gameSpot = el(
+    'div',
+    { class: 'sp-table-foot sp-game' },
+    clicker('At my feet', 'Where your character stands in the game, its height too.', async () => {
+      const spot = await spGameSpot('feet', sayInGame);
+      if (spot) putAt(spot);
+    }),
+    clicker('Where I click', 'Click the ground in the game.', async () => {
+      const spot = await spGameSpot('Click where the spawner stands, in the game.', sayInGame);
+      if (spot) putAt(spot);
+    }),
+  );
+  const gameCorners = clicker(
+    'Pick two corners in the game',
+    'Click one corner of the area in the game, then the opposite one: a rectangle is added.',
+    async () => {
+      const picked = await spGameCorners(sayInGame);
+      if (!picked) return;
+      if (picked.map !== Number(mapPick.value)) {
+        sayInGame(
+          `Those corners are on ${facetName(picked.map)}, the spawner on ${facetName(Number(mapPick.value))}: put the spawner there first.`,
+        );
+        return;
+      }
+      if (area.value() !== 'rects') area.set('rects');
+      rects.add(picked.rect);
+      sayInGame(
+        `Added the rectangle ${picked.rect.x1}, ${picked.rect.y1} to ${picked.rect.x2}, ${picked.rect.y2}.`,
+      );
+    },
+  );
   const zMin = spNum(spec.zMin, { min: -128, max: 127, placeholder: 'any' });
   const zMax = spNum(spec.zMax, { min: -128, max: 127, placeholder: 'any' });
   const surface = el(
@@ -23051,8 +28045,11 @@ async function openSpawnerEditor(spawner, start = {}) {
         spField('Z', z),
         spField('Range (tiles)', range, 'Around its spot'),
       ),
+      gameSpot,
       area.node,
       rectsPart,
+      el('div', { class: 'sp-table-foot sp-game' }, gameCorners),
+      gameSays,
       el(
         'div',
         { class: 'fields' },
@@ -23192,7 +28189,7 @@ async function openSpawnerEditor(spawner, start = {}) {
     });
     const hasSpec = Object.keys(made).length > 0;
     if (hasSpec) body.spec = made;
-    else if (r.spec) body.spec = null;
+    else if (r.spec && !fresh) body.spec = null;
     return body;
   };
 
@@ -23590,6 +28587,10 @@ const SPAWNER_BULK = [
   ['swap', 'Swap one kind for another', 'swap'],
   ['tag', 'Add a tag', 'word'],
   ['untag', 'Take a tag off', 'word'],
+  ['group', 'Use a spawn group', 'group'],
+  ['set-count', 'Set how many they keep alive', 'count'],
+  ['set-range', 'Set their range', 'range'],
+  ['move', 'Move them', 'move'],
   ['delete', 'Remove them, and what they made', null],
 ];
 
@@ -23614,6 +28615,45 @@ function spawnerBulkPane() {
   const wordField = spField('Tag', word, null, true);
   const fromField = spField('From', from, null, true);
   const toField = spField('To', to, null, true);
+  // A spawn group by name, or none: their own entries again.
+  const groupPick = el(
+    'select',
+    { 'aria-label': 'Spawn group' },
+    el('option', { value: '' }, 'None: their own entries'),
+  );
+  api('/api/spawn-groups')
+    .then(({ groups }) =>
+      groupPick.append(
+        ...(groups ?? []).map((one) =>
+          el('option', { value: one.name }, `${one.name} (${spGroupMakes(one)})`),
+        ),
+      ),
+    )
+    .catch(() => undefined);
+  const groupField = spField(
+    'Spawn group',
+    groupPick,
+    'What they make becomes the group’s; their own entries are kept, not made',
+    true,
+  );
+  const keepAlive = spNum(5, { min: 1, max: 200 });
+  const keepField = spField('Keep alive', keepAlive, 'The most out at once, each');
+  const reach = spNum(8, { min: 0, max: 300 });
+  const reachField = spField('Range (tiles)', reach, 'Around each one’s spot');
+  const dx = spNum(0, { min: -10000, max: 10000, label: 'Tiles east' });
+  const dy = spNum(0, { min: -10000, max: 10000, label: 'Tiles south' });
+  const mapsOpen = state.status?.maps?.length ? state.status.maps : [{ id: 0, name: 'Felucca' }];
+  const toMap = el(
+    'select',
+    { 'aria-label': 'To the map' },
+    el('option', { value: '' }, 'Their own'),
+    ...mapsOpen.map((one) => el('option', { value: String(one.id) }, one.name)),
+  );
+  const moveFields = [
+    spField('East (tiles)', dx, 'West is less than 0'),
+    spField('South (tiles)', dy, 'North is less than 0'),
+    spField('To the map', toMap, 'Their rectangles go with them; their height is kept'),
+  ];
   const forget = () => {
     bulk.preview = null;
     parts.spBulkResult.replaceChildren();
@@ -23625,16 +28665,31 @@ function spawnerBulkPane() {
     wordField.hidden = asks !== 'word';
     fromField.hidden = asks !== 'swap';
     toField.hidden = asks !== 'swap';
+    groupField.hidden = asks !== 'group';
+    keepField.hidden = asks !== 'count';
+    reachField.hidden = asks !== 'range';
+    for (const field of moveFields) field.hidden = asks !== 'move';
     forget();
   };
   action.addEventListener('change', showValue);
-  for (const input of [factor, word, from, to]) input.addEventListener('input', forget);
+  for (const input of [factor, word, from, to, keepAlive, reach, dx, dy])
+    input.addEventListener('input', forget);
+  for (const input of [groupPick, toMap]) input.addEventListener('change', forget);
   const valueOf = () => {
     const asks = SPAWNER_BULK.find(([value]) => value === action.value)[2];
     if (asks === 'factor') return spTypedNumber(factor);
     if (asks === 'word') return word.value.trim();
     if (asks === 'swap')
       return { from: from.value.trim().toLowerCase(), to: to.value.trim().toLowerCase() };
+    if (asks === 'group') return groupPick.value;
+    if (asks === 'count') return spTypedNumber(keepAlive);
+    if (asks === 'range') return spTypedNumber(reach);
+    if (asks === 'move')
+      return spSaid({
+        dx: spTypedNumber(dx) ?? 0,
+        dy: spTypedNumber(dy) ?? 0,
+        map: toMap.value === '' ? undefined : Number(toMap.value),
+      });
     return undefined;
   };
   const words = () => SPAWNER_BULK.find(([value]) => value === action.value)[1];
@@ -23718,6 +28773,10 @@ function spawnerBulkPane() {
         wordField,
         fromField,
         toField,
+        groupField,
+        keepField,
+        reachField,
+        ...moveFields,
         el('button', { type: 'submit' }, 'Preview'),
       ),
     ),
@@ -23751,6 +28810,7 @@ function spawnerFilesPane() {
   };
   const asked = () => {
     const body = { file: file.parsed };
+    if (file.groupClash) body.groupClash = file.groupClash;
     if (removeMissing.firstChild.checked) {
       const missing = spSaid({ source: spTypedWords(removeSource), tag: spTypedWords(removeTag) });
       if (Object.keys(missing).length === 0) return null;
@@ -23769,7 +28829,85 @@ function spawnerFilesPane() {
       file.dryRun = answer;
       file.asked = body;
       const problems = answer.problems ?? [];
-      const doing = count(answer.added) + count(answer.changed) + count(answer.removed);
+      const groups = answer.groups ?? {};
+      const clashes = groups.clashes ?? [];
+      const groupsDoing =
+        count(groups.made) + (file.groupClash === 'replace' ? count(groups.replaced) : 0);
+      const doing =
+        count(answer.added) + count(answer.changed) + count(answer.removed) + groupsDoing;
+      // Groups the file brings: made, the same, and those that differ, with the choice to keep or replace them.
+      const choice = (value, words) =>
+        el(
+          'label',
+          { class: 'check' },
+          el('input', {
+            type: 'radio',
+            name: 'sp-group-clash',
+            value,
+            checked: file.groupClash === value,
+            onchange: () => {
+              file.groupClash = value;
+              void check();
+            },
+          }),
+          el('span', null, words),
+        );
+      const groupLines = [
+        ...(groups.made ?? []).map((name) => [name, tag('Made', 'good'), '']),
+        ...(groups.same ?? []).map((name) => [name, tag('The same here', 'muted'), '']),
+        ...clashes.map((one) => [
+          one.name,
+          file.groupClash === 'replace'
+            ? tag('Replaced', 'warn')
+            : file.groupClash === 'keep'
+              ? tag('This shard’s kept', 'info')
+              : tag('Differs', 'bad'),
+          `Here: ${spGroupMakes(one.here)}. In the file: ${spGroupMakes(one.file)}.`,
+        ]),
+      ];
+      const groupsPart =
+        groupLines.length > 0
+          ? el(
+              'div',
+              null,
+              el('h4', { class: 'sp-pad' }, 'Spawn groups the file brings'),
+              table(
+                ['Group', 'What', 'Makes'],
+                groupLines.map(([name, what, makes]) =>
+                  el(
+                    'tr',
+                    { 'data-key': name },
+                    el('td', null, el('strong', null, name)),
+                    el('td', null, what),
+                    el('td', { class: 'detail' }, makes),
+                  ),
+                ),
+                '',
+              ),
+              clashes.length > 0
+                ? el(
+                    'div',
+                    { class: 'sp-pad' },
+                    el(
+                      'p',
+                      { class: file.groupClash ? 'muted' : 'error' },
+                      `${plural(clashes.length, 'group differs', 'groups differ')} from this shard’s. Choose which to keep before importing: the spawners of this shard using ${clashes.length === 1 ? 'it' : 'them'} follow.`,
+                    ),
+                    el(
+                      'div',
+                      {
+                        class: 'sp-group-choice',
+                        role: 'radiogroup',
+                        'aria-label': 'Groups that differ',
+                      },
+                      choice('keep', 'Keep this shard’s'),
+                      choice('replace', 'Replace with the file’s'),
+                    ),
+                  )
+                : '',
+            )
+          : '';
+      const blocked = clashes.length > 0 && !file.groupClash;
       result.replaceChildren(
         el(
           'div',
@@ -23777,9 +28915,20 @@ function spawnerFilesPane() {
           el('h3', null, `What importing ${file.name} would do`),
           el('span', { class: 'grow' }),
           doing > 0
-            ? button('Import', () => run(), count(answer.removed) > 0 ? 'destroy' : '')
+            ? button(
+                'Import',
+                () =>
+                  blocked
+                    ? notice(
+                        'Choose whether to keep this shard’s groups or replace them first.',
+                        true,
+                      )
+                    : run(),
+                count(answer.removed) > 0 ? 'destroy' : '',
+              )
             : '',
         ),
+        groupsPart,
         el(
           'dl',
           { class: 'stats sp-stats' },
@@ -23858,6 +29007,7 @@ function spawnerFilesPane() {
   chooser.addEventListener('change', async () => {
     forget();
     file.parsed = null;
+    file.groupClash = '';
     const chosen = chooser.files?.[0];
     if (!chosen) return;
     file.name = chosen.name;
@@ -23881,7 +29031,9 @@ function spawnerFilesPane() {
         made,
         `spawners-${state.status?.serverName?.replace(/[^a-z0-9]+/gi, '-').toLowerCase() || 'shard'}-${day}.json`,
       );
-      notice(`Exported ${plural(made.spawners?.length ?? 0, 'spawner', 'spawners')}.`);
+      notice(
+        `Exported ${plural(made.spawners?.length ?? 0, 'spawner', 'spawners')}${made.groups?.length ? `, with the ${plural(made.groups.length, 'spawn group', 'spawn groups')} they use` : ''}.`,
+      );
     } catch (problem) {
       if (problem instanceof SignedOut) return showSignIn();
       notice(problem.message, true);
@@ -23900,7 +29052,7 @@ function spawnerFilesPane() {
       el(
         'p',
         { class: 'muted' },
-        'A spawner is matched by its file name: one the shard has is changed, one it has not is added, so importing the same file twice changes nothing. Checking shows what it would do; nothing changes until you import.',
+        'A spawner is matched by its file name: one the shard has is changed, one it has not is added, so importing the same file twice changes nothing. The spawn groups the file brings are made where the shard has none of that name; one that differs from the shard’s is kept or replaced, as you choose. Checking shows what it would do; nothing changes until you import.',
       ),
       el(
         'form',
@@ -23917,6 +29069,50 @@ function spawnerFilesPane() {
       ),
     ),
     result,
+  );
+}
+
+/**
+ * Empties a spawner and has it fill again. What it has out goes with it, creatures players may be
+ * fighting among them, so that is asked first whenever something of it is alive or lying out.
+ */
+function respawnSpawner(s) {
+  const alive = s.status?.alive ?? 0;
+  const items = s.status?.items ?? 0;
+  const out = [
+    alive > 0 && `${plural(alive, 'creature', 'creatures')} alive`,
+    items > 0 && plural(items, 'item', 'items'),
+  ].filter(Boolean);
+  return act(
+    '/api/spawners/respawn',
+    { id: s.id },
+    out.length === 0
+      ? undefined
+      : {
+          title: `Respawn ${s.spec?.name || `spawner ${s.id}`}?`,
+          text: `${out.join(' and ')} will go, even one players are fighting, and it fills again at once with fresh ones.`,
+          ok: 'Respawn',
+        },
+  );
+}
+
+/**
+ * Turns a spawner off (kept, making nothing; what it had out is taken away, so that is asked first)
+ * or on again, keeping the rest of its spec.
+ */
+function toggleSpawner(s) {
+  const { off, ...rest } = s.spec ?? {};
+  const out = (s.status?.alive ?? 0) + (s.status?.items ?? 0);
+  return act(
+    '/api/spawners/update',
+    { id: s.id, spec: off ? rest : { ...rest, off: true } },
+    off || out === 0
+      ? undefined
+      : {
+          title: `Turn off ${s.spec?.name || `spawner ${s.id}`}?`,
+          text: `It is kept but makes nothing, and the ${plural(out, 'one', 'ones')} it has out go, even one players are fighting. Turn it on again to have it fill.`,
+          ok: 'Turn off',
+        },
   );
 }
 
@@ -23975,7 +29171,7 @@ function spawnerRow(s) {
     ),
     el(
       'td',
-      null,
+      { class: 'sp-now' },
       el('span', { class: `tag ${kind} sp-state` }, words),
       el('div', { class: 'muted small' }, lines.join(', ')),
       status.problem ? el('div', { class: 'sp-problem small' }, status.problem) : '',
@@ -23984,9 +29180,13 @@ function spawnerRow(s) {
     el(
       'td',
       { class: 'act' },
+      // Busy while its editor is open: a double click opens one.
       button('Edit', () => openSpawnerEditor(s)),
-      button('Respawn', () => act('/api/spawners/respawn', { id: s.id })),
       button('Go there', () => goToSpot(s.x, s.y, s.map)),
+      button(spec.off ? 'Turn on' : 'Turn off', () => toggleSpawner(s)),
+      button('Respawn', () => respawnSpawner(s)),
+      // Delete stands apart from the everyday buttons, last.
+      el('span', { class: 'act-gap', 'aria-hidden': 'true' }),
       button(
         'Delete',
         () =>
@@ -24038,6 +29238,54 @@ function drawSpawnerCounts(byState) {
         ([value, words, kind]) => chip(value, words, kind, byState?.[value]),
       ),
     ),
+  );
+}
+
+/**
+ * The tags spawners have, the named sets, each with how many have it: one pressed is the filter, so
+ * the list, Change many and export all work on that set. Pressed again, the filter is cleared.
+ */
+function drawSpawnerTags(tags) {
+  const chosen = spawnersPage.filter.tag.toLowerCase();
+  if (!changed('spTags', [tags, chosen])) return;
+  const pick = (value) => {
+    spawnersPage.filter.tag = value;
+    spawnersPage.offset = 0;
+    const input = parts.spTagField?.querySelector('input');
+    if (input) input.value = value;
+    void refresh(true);
+  };
+  parts.spTags.replaceChildren(
+    ...(tags.length === 0
+      ? [
+          el(
+            'p',
+            { class: 'muted small' },
+            'No spawner has a tag yet. Tags name sets of spawners to find and change together: add them in the editor, or to many at once.',
+          ),
+        ]
+      : [
+          el(
+            'div',
+            { class: 'chips', role: 'group', 'aria-label': 'Spawners by tag' },
+            el('span', { class: 'muted small' }, 'Tags'),
+            ...tags.map((one) => {
+              const on = one.tag.toLowerCase() === chosen;
+              return el(
+                'button',
+                {
+                  type: 'button',
+                  class: 'chip',
+                  'aria-pressed': String(on),
+                  title: on ? 'Show every tag again' : `Only the spawners tagged ${one.tag}`,
+                  onclick: () => pick(on ? '' : one.tag),
+                },
+                `${one.tag} `,
+                el('strong', null, one.count.toLocaleString()),
+              );
+            }),
+          ),
+        ]),
   );
 }
 
@@ -24298,10 +29546,92 @@ function gameWork(work, system) {
   );
 }
 
-/** A game's card on the Games page. */
+/**
+ * What of a game's card changes as its runs go on: the runs table, who waits for a field, its server
+ * time and the season's standings. Redrawn alone while the rest of the card stays as it was.
+ */
+function gameLive(entry) {
+  const game = entry.game;
+  const [one] = game.run;
+  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+  const runs = table(
+    ['Field', 'On it', 'Time', 'Under way', 'Watching', ''],
+    game.runs.map((run) =>
+      el(
+        'tr',
+        { 'data-key': `run-${run.field}` },
+        el('td', null, String(run.field)),
+        el(
+          'td',
+          null,
+          ...run.holders.flatMap((h, i) => [
+            i > 0 ? ', ' : '',
+            button(h.name, () => openCharacter(h.serial), 'link'),
+            h.offline ? el('span', { class: 'muted' }, ' (out of the game)') : '',
+          ]),
+        ),
+        el('td', null, run.left === null ? `for ${clock(run.seconds)}` : `${clock(run.left)} left`),
+        el(
+          'td',
+          null,
+          ...Object.values(run.parts ?? {})
+            .map((part) => part.line)
+            .filter(Boolean)
+            .flatMap((line, i) => [i > 0 ? el('br') : '', line]),
+        ),
+        el('td', null, String(run.watchers)),
+        el(
+          'td',
+          { class: 'actions' },
+          gameHas(entry, 'end') &&
+            button(
+              `End the ${one}`,
+              () => gameAct(entry, 'end', { field: run.field }),
+              'quiet small',
+            ),
+        ),
+      ),
+    ),
+    `No ${one} is under way.`,
+  );
+  const waiting = [
+    game.line.length > 0 &&
+      `In line for a field: ${game.line.map((who) => who.name ?? `#${who.serial}`).join(', ')}.`,
+    ...game.held.map(
+      (held) => `Field ${held.field} is held for ${held.name ?? `#${held.serial}`} to begin on.`,
+    ),
+  ].filter(Boolean);
+  const season = game.season
+    ? el(
+        'div',
+        null,
+        el('h3', null, `The season: ${game.season.name}`),
+        el(
+          'p',
+          { class: 'muted' },
+          game.season.top.length === 0
+            ? `Nobody has any points yet (${game.season.points}). It ends in ${duration(Math.max(0, Math.round(game.season.endsAt - Date.now() / 1000)))}.`
+            : `${game.season.top.map((t) => `${t.place}. ${t.name} (${t.points.toLocaleString()})`).join(', ')}. Points are ${game.season.points}; it ends in ${duration(Math.max(0, Math.round(game.season.endsAt - Date.now() / 1000)))}.`,
+        ),
+        gameHas(entry, 'settle-season') &&
+          el(
+            'div',
+            { class: 'row' },
+            button('Settle the season now', () => gameAct(entry, 'settle-season')),
+          ),
+      )
+    : null;
+  return {
+    runs: [runs, waiting.length > 0 && el('p', null, waiting.join(' '))],
+    after: [gameWork(game.work, entry.system), season],
+  };
+}
+
+/** A game's card on the Games page: what changes during a run is in its two live parts (see gameLive). */
 function gameCard(entry) {
   const game = entry.game;
   const [one, many] = game.run;
+  const live = gameLive(entry);
   const head = el(
     'div',
     { class: 'card-head' },
@@ -24340,47 +29670,6 @@ function gameCard(entry) {
         () => readGameLayouts(entry),
       ),
   );
-  const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
-  const runs = table(
-    ['Field', 'On it', 'Time', 'Under way', 'Watching', ''],
-    game.runs.map((run) =>
-      el(
-        'tr',
-        null,
-        el('td', null, String(run.field)),
-        el(
-          'td',
-          null,
-          ...run.holders.flatMap((h, i) => [
-            i > 0 ? ', ' : '',
-            button(h.name, () => openCharacter(h.serial), 'link'),
-            h.offline ? el('span', { class: 'muted' }, ' (out of the game)') : '',
-          ]),
-        ),
-        el('td', null, run.left === null ? `for ${clock(run.seconds)}` : `${clock(run.left)} left`),
-        el(
-          'td',
-          null,
-          ...Object.values(run.parts ?? {})
-            .map((part) => part.line)
-            .filter(Boolean)
-            .flatMap((line, i) => [i > 0 ? el('br') : '', line]),
-        ),
-        el('td', null, String(run.watchers)),
-        el(
-          'td',
-          { class: 'actions' },
-          gameHas(entry, 'end') &&
-            button(
-              `End the ${one}`,
-              () => gameAct(entry, 'end', { field: run.field }),
-              'quiet small',
-            ),
-        ),
-      ),
-    ),
-    `No ${one} is under way.`,
-  );
   // What the game keeps for each account (the library's progression and achievements): its
   // currency, shop and unlocks are the shard's, seen and changed on World's Currencies page.
   const kept = game.about?.progression;
@@ -24405,33 +29694,6 @@ function gameCard(entry) {
       kept &&
         button('Open on the Currencies page', () => openWorldPage('currencies'), 'quiet small'),
     );
-  const waiting = [
-    game.line.length > 0 &&
-      `In line for a field: ${game.line.map((who) => who.name ?? `#${who.serial}`).join(', ')}.`,
-    ...game.held.map(
-      (held) => `Field ${held.field} is held for ${held.name ?? `#${held.serial}`} to begin on.`,
-    ),
-  ].filter(Boolean);
-  const season = game.season
-    ? el(
-        'div',
-        null,
-        el('h3', null, `The season: ${game.season.name}`),
-        el(
-          'p',
-          { class: 'muted' },
-          game.season.top.length === 0
-            ? `Nobody has any points yet (${game.season.points}). It ends in ${duration(Math.max(0, Math.round(game.season.endsAt - Date.now() / 1000)))}.`
-            : `${game.season.top.map((t) => `${t.place}. ${t.name} (${t.points.toLocaleString()})`).join(', ')}. Points are ${game.season.points}; it ends in ${duration(Math.max(0, Math.round(game.season.endsAt - Date.now() / 1000)))}.`,
-        ),
-        gameHas(entry, 'settle-season') &&
-          el(
-            'div',
-            { class: 'row' },
-            button('Settle the season now', () => gameAct(entry, 'settle-season')),
-          ),
-      )
-    : null;
   let events = null;
   if (game.events) {
     const listed = [...game.events.on, ...game.events.coming];
@@ -24472,15 +29734,14 @@ function gameCard(entry) {
     );
   }
   return card(
-    { class: 'game-card' },
+    { class: 'game-card', 'data-key': `game-${entry.system}` },
     head,
     controls,
     keeps,
     groundFindings(entry.system),
     groundSearchFindings(entry.system),
     layoutFindings(entry),
-    runs,
-    waiting.length > 0 && el('p', null, waiting.join(' ')),
+    el('div', { class: 'game-live-runs' }, ...live.runs),
     el(
       'p',
       { class: 'card-foot' },
@@ -24495,10 +29756,43 @@ function gameCard(entry) {
         .filter(Boolean)
         .join(' '),
     ),
-    gameWork(game.work, entry.system),
-    season,
+    el('div', { class: 'game-live-after' }, ...live.after),
     events,
   );
+}
+
+/** Each game's card as last drawn, with what it was drawn from but for its live parts. */
+const gameCards = new Map();
+
+/**
+ * A game's card for this refresh: the one already on the page with only its live parts redrawn,
+ * while nothing else of it has changed; else drawn afresh.
+ */
+function gameCardNow(entry) {
+  const { runs, work, line, held, season, ...still } = entry.game;
+  const shape = JSON.stringify([
+    state.shard,
+    { ...entry, game: still },
+    gameGround.get(groundKey(entry.system)) ?? null,
+    gameSearch.get(groundKey(entry.system)) ?? null,
+    gameLayouts.get(groundKey(entry.system)) ?? null,
+    // Whether there is a season, and that it can be settled, is the card's; its standings are live.
+    season ? season.name : null,
+  ]);
+  const known = gameCards.get(entry.system);
+  if (known?.shape === shape && known.card.isConnected) {
+    const live = gameLive(entry);
+    known.card
+      .querySelector(':scope > .game-live-runs')
+      .replaceChildren(...live.runs.filter(Boolean));
+    known.card
+      .querySelector(':scope > .game-live-after')
+      .replaceChildren(...live.after.filter(Boolean));
+    return known.card;
+  }
+  const drawn = gameCard(entry);
+  gameCards.set(entry.system, { shape, card: drawn });
+  return drawn;
 }
 
 sections.games = {
@@ -24538,8 +29832,74 @@ sections.games = {
               ),
             ),
           ]
-        : shown.map(gameCard)),
+        : shown.map(gameCardNow)),
     );
+    // A card drawn afresh may have been laid over the one already there: that one is what is kept.
+    for (const one of shown) {
+      const known = gameCards.get(one.system);
+      const onPage = parts.games.querySelector(
+        `:scope > [data-key="${CSS.escape(`game-${one.system}`)}"]`,
+      );
+      if (known && onPage) known.card = onPage;
+    }
+  },
+};
+
+sections.helpPages = {
+  title: 'Help pages',
+  lede: "The help menu's page queue, worked as staff work it in the game with [pages; every page that has left it, and the figures.",
+  enter(root) {
+    root.append(
+      el(
+        'div',
+        { class: 'card-head tabbed hp-tabs' },
+        tabs('Part', HELP_TABS, helpPage.tab, async (tab) => {
+          // Responses being edited are not lost by a tab: asked first.
+          if (!(await leavePredefined())) return redraw();
+          helpPage.tab = tab;
+          helpPage.selected = null;
+          void go('helpPages');
+        }),
+      ),
+      (parts.hpBody = el('div', { class: 'stack' })),
+    );
+  },
+  fetch: async (api) => {
+    // Null where no script offers the help menu.
+    const queue = await api('/api/pages').catch(otherwise(null, 403, 404, 409));
+    const tab = helpPage.tab;
+    return {
+      queue,
+      history:
+        queue && tab === 'history'
+          ? await api(`/api/pages/history?${historyQuery()}`).catch(otherwise(null, 409))
+          : null,
+      figures:
+        queue && tab === 'figures'
+          ? await api(`/api/pages/stats?days=${helpPage.days}`).catch(otherwise(null, 409))
+          : null,
+      // The page open in the queue, gone from it: what became of it, from the history.
+      left:
+        queue &&
+        tab === 'queue' &&
+        helpPage.selected !== null &&
+        !queue.pages.some((page) => page.id === helpPage.selected)
+          ? ((
+              await api(`/api/pages/history?id=${helpPage.selected}&limit=1`).catch(
+                otherwise(null, 400, 409),
+              )
+            )?.pages?.[0] ?? null)
+          : null,
+    };
+  },
+  draw({ queue, history, figures, left }) {
+    state.predefined = queue?.predefined ?? [];
+    if (helpPage.tab === 'history') drawHelpHistory(queue, history);
+    else if (helpPage.tab === 'figures') drawHelpFigures(queue, figures);
+    else if (helpPage.tab === 'responses') drawHelpResponses(queue);
+    else drawHelpQueue(queue, left);
+    // The page open and the search are kept in the address, to come back to or share.
+    showAddress({ replace: true });
   },
 };
 
@@ -24635,7 +29995,7 @@ sections.spawners = {
     parts.spPanes = {
       list: card(
         null,
-        (parts.spList = el('div')),
+        (parts.spList = el('div', { class: 'sp-list' })),
         (parts.spFoot = el('div', { class: 'card-foot sp-pager' })),
       ),
       bulk: card(
@@ -24685,12 +30045,13 @@ sections.spawners = {
             { class: 'fields' },
             spField('Where', where, null, true),
             box('source', 'Source', 'staff, world…', 'sp-sources'),
-            box('tag', 'Tag', 'any'),
+            (parts.spTagField = box('tag', 'Tag', 'any')),
             spField('State', stateBox),
             box('kind', 'Kind', 'any', 'sp-filter-kinds'),
             spField('Words', words, null, true),
           ),
           (parts.spCounts = el('div', { class: 'sp-counts' })),
+          (parts.spTags = el('div', { class: 'sp-tags' })),
           legend,
         ),
       )),
@@ -24733,10 +30094,14 @@ sections.spawners = {
       total: listed.total,
       spawners: listed.spawners,
       counts: await spawnerStateCounts(api, listed, { ...filter, state: '' }),
+      // The tags, the named sets: each with how many have it.
+      tags: (await api('/api/spawners/tags').catch(() => ({ tags: [] }))).tags ?? [],
     };
   },
   draw(data) {
     const page = spawnersPage;
+    // The filter is kept in the address, so a filtered list can be reloaded, bookmarked and shared.
+    showAddress({ replace: true });
     parts.spTabs.replaceChildren(
       tabs('Parts of the spawners page', SPAWNER_TABS, page.tab, openSpawnersTab),
     );
@@ -24761,6 +30126,7 @@ sections.spawners = {
       drawMap();
     }
     drawSpawnerCounts(data.counts.byState);
+    drawSpawnerTags(data.tags ?? []);
     const matched = plural(data.total, 'spawner', 'spawners');
     if (page.tab === 'bulk') {
       parts.spBulkSays.textContent = `Over the ${matched} the filter above matches. Preview first: nothing changes until you apply it.`;
@@ -24779,7 +30145,7 @@ sections.spawners = {
       return;
     }
     if (page.tab === 'files') {
-      parts.spExportSays.textContent = `Downloads the ${matched} the filter above matches as a file: to keep, to put under version control, or to import on another shard.`;
+      parts.spExportSays.textContent = `Downloads the ${matched} the filter above matches as a file, with the spawn groups they use: to keep, to put under version control, or to import on another shard.`;
       return;
     }
     if (!changed('spList', [data.spawners, data.total, page.offset])) return;
@@ -24837,25 +30203,69 @@ sections.spawners = {
 
 // ---- the spawner tools on World's map -----------------------------------------------------------
 
-/** Under World's Add a spawner: the editor with every choice, and the spawner at the spot picked, to edit. */
+/** The height of the spot picked, where it came from the game and is still the one in the form. */
+const pickedZ = (x, y) =>
+  state.pick && state.pick.x === x && state.pick.y === y ? state.pick.z : undefined;
+
+/** Under World's Add a spawner: the spot from the game, the editor with every choice, and the spawner at the spot picked, to edit. */
 function spawnerToolExtras(form) {
   const line = el('div', { class: 'sp-tool-extras' });
-  const more = button('More choices…', () => {
-    const value = (name) => form.inputs[name]?.value;
-    const n = (name) =>
-      value(name) === '' || value(name) === undefined ? undefined : Number(value(name));
-    return openSpawnerEditor(null, {
-      map: state.mapId,
-      x: n('x'),
-      y: n('y'),
-      kind: value('kind')?.trim() || undefined,
-      count: n('count'),
-      range: n('range'),
-      respawnSeconds: n('respawnSeconds'),
-    });
+  const value = (name) => form.inputs[name]?.value;
+  const n = (name) =>
+    value(name) === '' || value(name) === undefined ? undefined : Number(value(name));
+  /** What the form says, for the editor to start from. */
+  const begun = (more = {}) => ({
+    map: state.mapId,
+    x: n('x'),
+    y: n('y'),
+    ...(pickedZ(n('x'), n('y')) === undefined ? {} : { z: pickedZ(n('x'), n('y')) }),
+    kind: value('kind')?.trim() || undefined,
+    count: n('count'),
+    range: n('range'),
+    respawnSeconds: n('respawnSeconds'),
+    ...more,
   });
+  const more = button('More choices…', () => openSpawnerEditor(null, begun()));
+  /** A spot from the game becomes the spot picked: its map shown, the form's x and y filled. */
+  const pickFromGame = async (spot) => {
+    if (!spot) return;
+    if (spot.map !== state.mapId) {
+      if (!state.status?.maps?.some((one) => one.id === spot.map))
+        return notice(`That is on a map the world has not open (${spot.map}).`, true);
+      await pickFacet(spot.map);
+    }
+    state.pick = { x: spot.x, y: spot.y, ...(spot.z === undefined ? {} : { z: spot.z }) };
+    showPick();
+  };
+  const feet = button(
+    'At my feet',
+    async () => {
+      const you = await whereIAm();
+      if (you) await pickFromGame(you);
+    },
+    'quiet',
+  );
+  const click = clicker('Where I click', 'Click the ground in the game.', async () =>
+    pickFromGame(await pickSpot('put the spawner')),
+  );
+  const corners = clicker(
+    'An area by two clicks…',
+    'Click two opposite corners in the game: the editor opens with the spawner in the middle of that rectangle.',
+    async () => {
+      const picked = await spGameCorners((words) => words && notice(words, false, true));
+      if (!picked) return;
+      $('notice').hidden = true;
+      const { rect } = picked;
+      const middle = {
+        x: Math.round((rect.x1 + rect.x2) / 2),
+        y: Math.round((rect.y1 + rect.y2) / 2),
+      };
+      await pickFromGame({ map: picked.map, ...middle });
+      return openSpawnerEditor(null, begun({ ...middle, spec: { rects: [rect] } }));
+    },
+  );
   const here = el('p', { class: 'muted sp-here', 'aria-live': 'polite' });
-  line.append(more, here);
+  line.append(feet, click, corners, more, here);
   parts.spHere = here;
   spawnerPickLine();
   return line;
@@ -24886,48 +30296,56 @@ function spawnerPickLine() {
  * first that is the way back. An era still being built may be chosen, with
  * what that means said first.
  */
+/**
+ * What is asked before the world moves to another era, wherever that is done (the Settings page's era
+ * card, the first setup's Shard page): what is kept first, what it changes, and what is lost on the way.
+ * `eraData` is the settings' `era` (the world's era, the eras, whether it has been played in).
+ */
+function eraMoveQuestion({ era, eras, played }, to) {
+  const later = (key) =>
+    key != null &&
+    eras.findIndex((it) => it.key === key) > eras.findIndex((it) => it.key === era.key);
+  return {
+    title: `Move the world to ${to.name}?`,
+    text: [
+      'The world is saved and a backup kept first, which is never pruned: starting from it under Backups is the way back.',
+      `Then the scripts are read again for ${to.name}, and players who log in next are shown its content.`,
+      played
+        ? 'A world moves forward only, so nothing but that backup undoes this.'
+        : 'Nobody has played in this world yet, so it may be set to any era that is built or being built.',
+      to.state === 'in development' ? to.about : '',
+      to.client
+        ? `Players need a client from ${to.client} to be shown all of ${to.name}'s content.`
+        : '',
+      // What the world loses on the way, era by era (High Seas: the factions end).
+      ...eras
+        .filter(
+          (it) =>
+            it.ends &&
+            later(it.key) &&
+            eras.findIndex((one) => one.key === it.key) <=
+              eras.findIndex((one) => one.key === to.key),
+        )
+        .map((it) => `${it.name}: ${it.ends}`),
+      to.clientData
+        ? `${to.name} has client data of its own (${to.clientData}): restart the server afterwards to read the maps from it.`
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    ok: `Move to ${to.name}`,
+  };
+}
+
 function eraCard({ era, eras, played, history, clientData, maps = [], startCities = [] }) {
-  const admin = state.role === 'admin';
+  const admin = can('power:era.change');
   const STATE_TONE = { built: '', 'in development': 'warn', planned: 'muted' };
   /** Whether an era is later than the world's. */
   const later = (key) =>
     key != null &&
     eras.findIndex((it) => it.key === key) > eras.findIndex((it) => it.key === era.key);
   const move = (to) =>
-    act(
-      '/api/era/change',
-      { era: to.key },
-      {
-        title: `Move the world to ${to.name}?`,
-        text: [
-          'The world is saved and a backup kept first, which is never pruned: starting from it under Backups is the way back.',
-          `Then the scripts are read again for ${to.name}, and players who log in next are shown its content.`,
-          played
-            ? 'A world moves forward only, so nothing but that backup undoes this.'
-            : 'Nobody has played in this world yet, so it may be set to any era that is built or being built.',
-          to.state === 'in development' ? to.about : '',
-          to.client
-            ? `Players need a client from ${to.client} to be shown all of ${to.name}'s content.`
-            : '',
-          // What the world loses on the way, era by era (High Seas: the factions end).
-          ...eras
-            .filter(
-              (it) =>
-                it.ends &&
-                later(it.key) &&
-                eras.findIndex((one) => one.key === it.key) <=
-                  eras.findIndex((one) => one.key === to.key),
-            )
-            .map((it) => `${it.name}: ${it.ends}`),
-          to.clientData
-            ? `${to.name} has client data of its own (${to.clientData}): restart the server afterwards to read the maps from it.`
-            : '',
-        ]
-          .filter(Boolean)
-          .join(' '),
-        ok: `Move to ${to.name}`,
-      },
-    );
+    act('/api/era/change', { era: to.key }, eraMoveQuestion({ era, eras, played }, to));
   return card(
     { id: 'group-era', class: 'pad era-card' },
     el('h2', null, 'Era'),
@@ -25008,7 +30426,7 @@ function eraCard({ era, eras, played, history, clientData, maps = [], startCitie
         ? 'A world moves forward only. Going back is starting from the backup kept when it moved, under Backups.'
         : 'Nobody has played in this world yet, so it may be set to any era that is built or being built; once it has been played in, it moves forward only.',
     ),
-    !admin && el('p', { class: 'muted' }, 'The era is changed by admins.'),
+    !admin && el('p', { class: 'muted' }, 'Your access level may not change the era.'),
     history.length > 0 && el('h3', null, 'Moves'),
     history.length > 0 &&
       el(
@@ -25037,8 +30455,8 @@ function eraCard({ era, eras, played, history, clientData, maps = [], startCitie
 
 function openCharacter(serial) {
   // From one character to another (whoever they are fighting), the way back stays where it was.
-  if (state.section !== 'character')
-    state.cameFrom = state.section in BACK ? state.section : 'accounts';
+  if (state.section !== 'character' && state.section in BACK) state.cameFrom = state.section;
+  if (state.character !== serial) state.itemFilter = '';
   state.character = serial;
   state.characterSystem = null;
   return go('character');
@@ -25072,6 +30490,11 @@ for (const group of document.querySelectorAll('#nav .nav-group')) {
     const opening = top.getAttribute('aria-expanded') !== 'true';
     closeNavMenus();
     top.setAttribute('aria-expanded', String(opening));
+    // Near the right edge (the last groups on a phone), the menu opens leftwards to stay on screen.
+    const menu = group.querySelector('.nav-menu');
+    menu.classList.remove('from-right');
+    if (opening && menu.getBoundingClientRect().right > document.documentElement.clientWidth - 8)
+      menu.classList.add('from-right');
     if (opening) group.querySelector('[data-section]:not([hidden])')?.focus();
   });
   // Up and down move through the menu; Escape closes it and goes back to its group.
@@ -25107,7 +30530,7 @@ async function go(name) {
   $('title').textContent = section.title;
   $('lede').textContent = section.lede ?? '';
   // A character is shown under the page it was reached from; the service's setup under its page.
-  const marked = name === 'character' ? state.cameFrom : name === 'serviceSetup' ? 'service' : name;
+  const marked = name === 'character' ? backPage() : name === 'serviceSetup' ? 'service' : name;
   for (const item of document.querySelectorAll('#nav [data-section]')) {
     if (item.dataset.section === marked) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -25145,15 +30568,18 @@ async function go(name) {
 //
 // The Help button beside a page's title opens where the Guidebook explains that page: the page of
 // its own where there is one, otherwise its part of "The admin panel". A test checks each heading
-// is there, so renaming one in the Guidebook means changing it here too.
+// is there, so renaming one in the Guidebook means changing it here too. It opens on uojs.dev,
+// where the Guidebook is kept up to date.
 
 const GUIDEBOOK = 'https://uojs.dev/docs/';
 const HELP_PAGES = {
   overview: 'running/admin-panel#overview',
   ingame: 'running/admin-panel#in-game',
   players: 'running/admin-panel#players',
+  helpPages: 'running/help-pages#the-help-pages-page',
   character: 'running/admin-panel#players',
   accounts: 'running/accounts#the-accounts-page',
+  levels: 'running/staff-roles#access-levels',
   world: 'running/world',
   spawners: 'running/spawners#the-spawners-page',
   games: 'running/admin-panel#games',
@@ -25181,6 +30607,7 @@ const HELP_PAGES = {
 /** The words a page goes by in its address, where they are not its name in the code. */
 const PAGE_WORDS = {
   ingame: 'in-game',
+  helpPages: 'help-pages',
   content: 'scripts',
   props: 'properties',
   service: 'login-service',
@@ -25213,6 +30640,15 @@ function scriptWords(id, kind) {
   return `${SCRIPT_KIND_WORDS[kind] ?? 'scripts'}/${words}`;
 }
 
+/** The Logs page's part as its address says it: the admin activity, or the server log's warnings or errors. */
+const LOG_PART_WORDS = { activity: 'activity', warn: 'warnings', error: 'errors' };
+function logsPart() {
+  if (state.logView === 'activity') return 'activity';
+  return LOG_PART_WORDS[state.logLevel] ?? null;
+}
+/** Performance's span as its address says it, where it is not the last minute. */
+const PERF_SPAN_WORDS = { tenMinutes: 'ten-minutes', sinceStart: 'since-start' };
+
 /** The address of the page being shown. */
 function addressOf() {
   const page = [PAGE_WORDS[state.section] ?? state.section];
@@ -25224,16 +30660,70 @@ function addressOf() {
   // The script open on the Scripts page, as its kind and name.
   if (state.section === 'content' && state.contentView === 'scripts' && state.scriptAddress)
     page.push(...state.scriptAddress.split('/'));
+  // The Scripts page's other views: its data, by kind, and what is made on the panel, by kind.
+  if (state.section === 'content' && state.contentView === 'data')
+    page.push(
+      'data',
+      ...(state.contentTab && state.contentTab !== 'creatures' ? [state.contentTab] : []),
+    );
+  if (state.section === 'content' && state.contentView === 'made')
+    page.push('made', ...(made.kind ? [made.kind] : []));
+  // The Windows page's view: its windows stand alone.
+  if (state.section === 'windows' && win.view !== 'windows') page.push(win.view);
   // World's part, and the system opened among its systems.
   if (state.section === 'world' && state.worldPage && state.worldPage !== 'map') {
     page.push(state.worldPage);
     if (state.worldPage === 'systems' && state.worldSystem) page.push(state.worldSystem);
   }
+  // Whose properties are shown, by serial as the page shows it (0x…).
+  if (state.section === 'props' && propsPage.serial) page.push(hex(propsPage.serial));
   // The Spawners page's part: its list stands alone.
   if (state.section === 'spawners' && spawnersPage.tab !== 'list') page.push(spawnersPage.tab);
-  const ofService = state.section === 'service' || state.section === 'serviceSetup';
+  // The Help pages page's part: its queue stands alone.
+  if (state.section === 'helpPages' && helpPage.tab !== 'queue') page.push(helpPage.tab);
+  // Which log, and which of the server log's entries: everything in it stands alone.
+  if (state.section === 'logs') {
+    const part = logsPart();
+    if (part) page.push(part);
+  }
+  // The span Performance shows: the last minute stands alone.
+  if (state.section === 'performance' && PERF_SPAN_WORDS[state.perfSpan ?? 'minute'])
+    page.push(PERF_SPAN_WORDS[state.perfSpan]);
+  const ofService = ofServicePage(state.section);
   const shard = state.service && state.shard && !ofService ? [state.shard.toLowerCase()] : [];
-  return `/${[...shard, ...page].map(encodeURIComponent).join('/')}`;
+  const query = addressQuery().toString();
+  return `/${[...shard, ...page].map(encodeURIComponent).join('/')}${query ? `?${query}` : ''}`;
+}
+
+/** The part of a page's address after "?": how it is narrowed (the Spawners page's filter), where that is not as it starts. */
+function addressQuery() {
+  const query = new URLSearchParams();
+  if (state.section === 'spawners' && spawnersPage.tab !== 'groups')
+    for (const [key, value] of Object.entries(spawnersPage.filter))
+      if (value && !(key === 'where' && value === 'all')) query.set(key, value);
+  // The Accounts page's search (or the one account opened by name), filter and how far down.
+  if (state.section === 'accounts') {
+    if (state.accountSearch) query.set(state.accountExact ? 'account' : 'q', state.accountSearch);
+    if (state.accountFilter && state.accountFilter !== 'all')
+      query.set('filter', state.accountFilter);
+    if (state.accountOffset > 0) query.set('from', String(state.accountOffset));
+  }
+  // The level whose permissions the Access levels page shows.
+  if (state.section === 'levels' && levelsPage.chosen) query.set('level', levelsPage.chosen);
+  // The Help pages page's open page, the queue's filters, and the history's search.
+  if (state.section === 'helpPages') {
+    if (helpPage.selected !== null) query.set('page', String(helpPage.selected));
+    if (helpPage.tab === 'queue') {
+      if (helpPage.kind) query.set('kind', helpPage.kind);
+      if (helpPage.whose !== 'all') query.set('whose', helpPage.whose);
+    }
+    if (helpPage.tab === 'history') {
+      for (const [key, value] of Object.entries(helpPage.searched))
+        if (value) query.set(key, value);
+      if (helpPage.offset > 0) query.set('from', String(helpPage.offset));
+    }
+  }
+  return query;
 }
 
 /** The page an address asks for, or null where it asks for none. */
@@ -25247,11 +30737,23 @@ function readAddress() {
   return {
     name,
     serial: words[1] && Number.isInteger(number) ? number : null,
-    script: name === 'content' && words[2] ? `${words[1]}/${words[2]}` : null,
+    // The Scripts page's views other than its scripts (/scripts/data/weapons, /scripts/made/encounter), else a script.
+    contentView:
+      name === 'content' && (words[1] === 'data' || words[1] === 'made') ? words[1] : 'scripts',
+    contentPart: name === 'content' ? (words[2] ?? null) : null,
+    script:
+      name === 'content' && words[2] && words[1] !== 'data' && words[1] !== 'made'
+        ? `${words[1]}/${words[2]}`
+        : null,
+    windowsView: name === 'windows' ? (words[1] ?? 'windows') : null,
+    query: new URLSearchParams(location.search),
     system: name === 'character' && words[2] ? words[2] : null,
     worldPage: name === 'world' ? (words[1] ?? 'map') : null,
     worldSystem: name === 'world' && words[1] === 'systems' ? (words[2] ?? null) : null,
     spawnersTab: name === 'spawners' ? (words[1] ?? 'list') : null,
+    helpTab: name === 'helpPages' ? (words[1] ?? 'queue') : null,
+    logsPart: name === 'logs' ? (words[1] ?? null) : null,
+    perfSpan: name === 'performance' ? (words[1] ?? null) : null,
     shard,
   };
 }
@@ -25263,12 +30765,16 @@ let addressRead = false;
 /** Whether a page has been shown yet: the first takes the place of the address it was opened at. */
 let addressShown = false;
 
-function showAddress() {
+/**
+ * Puts the page's address in the browser's. `replace` is for narrowing within a page (a filter, a
+ * tab of a view): the address follows, but Back goes to the page before, not through every change.
+ */
+function showAddress({ replace = false } = {}) {
   const address = addressOf();
   const first = !addressShown;
   addressShown = true;
-  if (location.pathname === address) return;
-  if (fromHistory || first) history.replaceState(null, '', address);
+  if (location.pathname + location.search === address) return;
+  if (fromHistory || first || replace) history.replaceState(null, '', address);
   else history.pushState(null, '', address);
 }
 
@@ -25280,21 +30786,106 @@ function takeAddress(wanted) {
     state.character = wanted.serial;
     state.characterSystem = wanted.system;
   }
+  if (wanted.name === 'props') propsFromAddress(wanted.serial);
   if (wanted.name === 'world') {
     state.worldPage = WORLD_PAGES.some(([key]) => key === wanted.worldPage)
       ? wanted.worldPage
       : 'map';
     state.worldSystem = wanted.worldSystem;
   }
-  if (wanted.name === 'spawners')
+  if (wanted.name === 'spawners') {
     spawnersPage.tab = SPAWNER_TABS.some(([key]) => key === wanted.spawnersTab)
       ? wanted.spawnersTab
       : 'list';
+    // The filter the address says, each part as the filter's own fields take it.
+    const said = wanted.query ?? new URLSearchParams();
+    const filter = { where: 'all', source: '', tag: '', state: '', kind: '', text: '' };
+    for (const key of Object.keys(filter)) {
+      const value = said.get(key)?.trim().slice(0, 100);
+      if (value) filter[key] = value;
+    }
+    if (!/^(all|view|\d+)$/.test(filter.where)) filter.where = 'all';
+    if (filter.state && !SPAWNER_STATES.some(([value]) => value === filter.state))
+      filter.state = '';
+    if (JSON.stringify(filter) !== JSON.stringify(spawnersPage.filter)) {
+      spawnersPage.filter = filter;
+      spawnersPage.offset = 0;
+    }
+  }
+  if (wanted.name === 'windows')
+    win.view = WINDOW_VIEWS.some(([key]) => key === wanted.windowsView)
+      ? wanted.windowsView
+      : 'windows';
+  if (wanted.name === 'helpPages') {
+    helpPage.tab = HELP_TABS.some(([key]) => key === wanted.helpTab) ? wanted.helpTab : 'queue';
+    const said = wanted.query ?? new URLSearchParams();
+    const whole = (key) => {
+      const n = Number(said.get(key));
+      return Number.isInteger(n) && n > 0 ? n : null;
+    };
+    helpPage.selected = whole('page');
+    helpPage.kind = PAGE_KINDS[said.get('kind')] ? said.get('kind') : '';
+    helpPage.whose = ['mine', 'unassigned'].includes(said.get('whose')) ? said.get('whose') : 'all';
+    // The history's search as the address has it, in the form and as searched.
+    const query = {};
+    for (const key of Object.keys(helpPage.query))
+      query[key] = (said.get(key) ?? '').trim().slice(0, 80);
+    if (!PAGE_KINDS[query.kind]) query.kind = '';
+    if (!PAGE_OUTCOMES[query.outcome]) query.outcome = '';
+    helpPage.query = query;
+    helpPage.searched = { ...query };
+    helpPage.offset = whole('from') ?? 0;
+  }
+  if (wanted.name === 'accounts') {
+    const said = wanted.query ?? new URLSearchParams();
+    const exact = said.get('account')?.trim().slice(0, 30);
+    state.accountExact = Boolean(exact);
+    state.accountSearch = (exact || said.get('q')?.trim().slice(0, 80) || '').toLowerCase();
+    state.accountFilter = ['online', 'staff', 'banned'].includes(said.get('filter'))
+      ? said.get('filter')
+      : 'all';
+    const from = Number(said.get('from'));
+    state.accountOffset = Number.isInteger(from) && from > 0 ? from : 0;
+  }
+  if (wanted.name === 'levels') {
+    const said = (wanted.query ?? new URLSearchParams()).get('level')?.trim().slice(0, 40) ?? '';
+    // Checked against the levels once they have been read (drawLevels).
+    if (said !== levelsPage.chosen) {
+      levelsPage.chosen = said;
+      levelsPage.draft = null;
+    }
+  }
+  if (wanted.name === 'logs') {
+    state.logView = wanted.logsPart === 'activity' ? 'activity' : 'server';
+    // A word it does not know is the whole server log.
+    state.logLevel =
+      Object.entries(LOG_PART_WORDS).find(
+        ([key, word]) => key !== 'activity' && word === wanted.logsPart,
+      )?.[0] ?? (wanted.logsPart === 'activity' ? state.logLevel : 'all');
+  }
+  if (wanted.name === 'performance')
+    state.perfSpan =
+      Object.entries(PERF_SPAN_WORDS).find(([, word]) => word === wanted.perfSpan)?.[0] ?? 'minute';
   if (wanted.name === 'content') {
-    // The Scripts page itself, or a script on it: shown when the page has its list.
-    state.contentView = 'scripts';
+    // The Scripts page itself, or a script on it: shown when the page has its list. Or its data, or what is made on the panel.
+    state.contentView = wanted.contentView ?? 'scripts';
     state.scriptWanted = wanted.script;
     state.scriptAddress = wanted.script;
+    if (state.contentView === 'data')
+      state.contentTab = ['weapons', 'armour', 'crafts'].includes(wanted.contentPart)
+        ? wanted.contentPart
+        : 'creatures';
+    // A kind of made definition is checked against the kinds once they have been read (loadMade).
+    // A draft with changes in it is not put aside unasked: its kind stays, and the address follows it.
+    if (
+      state.contentView === 'made' &&
+      wanted.contentPart &&
+      wanted.contentPart !== made.kind &&
+      (!made.draft || JSON.stringify(made.draft) === made.base)
+    ) {
+      made.kind = wanted.contentPart;
+      made.draft = null;
+    }
   }
   state.section = wanted.name;
   return true;
@@ -25321,7 +30912,10 @@ window.addEventListener('popstate', () => {
     void start().finally(() => (fromHistory = false));
     return;
   }
-  if (!takeAddress(wanted) || !offered(wanted.name)) {
+  // A page this role may not use (or that is not there) is not shown: the address goes back to the
+  // page that still is, so it never says one thing while the panel shows another.
+  if (!sections[wanted.name] || !offered(wanted.name) || !takeAddress(wanted)) {
+    history.replaceState(null, '', addressOf());
     fromHistory = false;
     return;
   }
@@ -25341,10 +30935,12 @@ $('ov-search').addEventListener('input', () => {
 function drawChrome() {
   const s = state.status;
   // The login service's own pages are its, not the shard the switcher has chosen.
-  const ofService =
-    state.service !== null && (state.section === 'service' || state.section === 'serviceSetup');
+  const ofService = ofServicePage(state.section);
   const name = ofService ? 'Login service' : s.serverName;
   document.title = `${name} admin`;
+  drawPagesWaiting(s, ofService);
+  drawPagesLink();
+  drawSetupNote();
   $('shard-name').textContent = name;
   $('shard-name').hidden = !ofService && state.service !== null && state.service.shards.length > 0;
   $('shard-mark').textContent = name.trim().charAt(0) || 'S';
@@ -25404,6 +31000,7 @@ function refreshContext() {
     logs: [state.logView],
     decorate: [deco.thing],
     spawners: [state.mapId, spawnersPage.tab, spawnersPage.offset, spawnersPage.filter],
+    helpPages: [helpPage.tab, helpPage.offset, helpPage.days, historyQuery().toString()],
   }[name];
   return JSON.stringify([worldSession(), state.shard, name, selection]);
 }
@@ -25436,9 +31033,11 @@ async function refresh(redraw = false) {
             map: { drawable: false },
           }
         : read('/api/status');
-    const [shown, data] = await Promise.all([status, sections[name].fetch(read)]);
+    // `redraw` tells a page that something was just done, or asked anew: what it reads only now and
+    // then (the Accounts list, a character's slower parts) is read again at once.
+    const [shown, data] = await Promise.all([status, sections[name].fetch(read, redraw)]);
     if (!current()) return;
-    if (name === 'character' && !data) return go(state.cameFrom);
+    if (name === 'character' && !data) return go(backPage());
     state.status = shown;
     // The maps open may change with the era: the picker follows, and a map gone is left for Felucca.
     const shownBefore = state.mapId;
@@ -25495,7 +31094,7 @@ function chooseShard(service) {
       el(
         'option',
         { value: shard.name, selected: shard.name === state.shard },
-        `${shard.name}${shard.role === 'gm' && !service.admin ? ' (game master)' : ''}`,
+        `${shard.name}${shard.levelName && !service.admin ? ` (${shard.levelName})` : ''}`,
       ),
     ),
   );
@@ -25506,7 +31105,7 @@ $('shard-switch').addEventListener('change', () => {
   localStorage.setItem('uojs.shard', state.shard);
   // A character is one shard's: on another the page they were reached from is shown.
   if (state.section === 'character') {
-    state.section = state.cameFrom;
+    state.section = backPage();
     state.character = 0;
   }
   // Another shard's world: its map is drawn afresh, and every page asked again.
@@ -25522,6 +31121,7 @@ async function start() {
   const current = () => generation === panelGeneration;
   clearInterval(state.timer);
   clearInterval(state.shardTimer);
+  clearInterval(state.mapTimer);
   activeRefresh?.controller.abort();
   resetWorldSession();
   $('panel').inert = true;
@@ -25557,6 +31157,9 @@ async function start() {
     Object.assign(state, {
       me: session.account,
       role: session.role ?? 'admin',
+      level: session.level ?? null,
+      // Null, or nothing said by an older server: every permission.
+      permissions: Array.isArray(session.permissions) ? session.permissions : null,
       areas: session.areas ?? null,
     });
   } catch {
@@ -25568,6 +31171,9 @@ async function start() {
     state.world = { spawners: [], houses: [], ships: [], creatures: [] };
     state.pick = null;
     $('picked').hidden = true;
+    $('map-pick').hidden = true;
+    Object.assign(mapLive, { picked: null, chosen: null, you: null, players: null });
+    setMapFollow(false);
     state.mapImage = null;
     mapChunks.clear();
     propsPage.serial = 0;
@@ -25589,12 +31195,17 @@ async function start() {
     if (!current()) return;
   }
   $('me').textContent = `Signed in as ${state.me}${
-    state.service?.admin ? ', login service admin' : state.role === 'gm' ? ', game master' : ''
+    state.service?.admin
+      ? ', login service admin'
+      : state.level?.name
+        ? `, ${state.level.name}`
+        : ''
   }`;
   $('me-name').textContent = state.me;
   $('me-mark').textContent = String(state.me ?? '').slice(0, 1);
   $('signin').hidden = true;
   // Only what this role can use is on offer; the server refuses the rest whatever the page shows.
+  placeApiNav();
   for (const item of document.querySelectorAll('#nav [data-section]'))
     item.hidden = !offered(item.dataset.section);
   fitNavGroups();
@@ -25610,10 +31221,16 @@ async function start() {
   ) {
     const setup = await api('/api/service/onboarding').catch(() => null);
     if (!current()) return;
-    if (setup && !setup.state.done) {
+    state.setupWaiting.service = !!setup && !setup.state.done;
+    if (
+      setup &&
+      !setup.state.done &&
+      (state.section === 'serviceSetup' || setupFirstTime('service'))
+    ) {
       const next = setup.steps.findIndex((key) => !setup.state.steps[key]);
       state.onboardStep = next < 0 ? setup.steps.length : next;
       state.onboardDrawn = null;
+      setupReturnTo(state.section);
       state.section = 'serviceSetup';
     }
   }
@@ -25625,11 +31242,18 @@ async function start() {
   ) {
     const setup = await api('/api/onboarding').catch(() => null);
     if (!current()) return;
-    if (setup && !setup.state.done) {
+    state.setupWaiting.shard = !!setup && !setup.state.done;
+    // Shown first once a session; after that a line on every page offers to carry on with it.
+    if (
+      setup &&
+      !setup.state.done &&
+      (state.section === 'onboarding' || setupFirstTime(state.shard ?? ''))
+    ) {
       // At the first page not done yet, or the last.
       const next = setup.steps.findIndex((key) => !setup.state.steps[key]);
       state.onboardStep = next < 0 ? setup.steps.length : next;
       state.onboardDrawn = null;
+      setupReturnTo(state.section);
       state.section = 'onboarding';
     }
   }
@@ -25643,6 +31267,8 @@ async function start() {
   $('panel').inert = false;
   void loadMap().catch(() => undefined);
   state.timer = setInterval(() => refresh(false), REFRESH_MS);
+  // The map's own patch, while it is being looked at.
+  state.mapTimer = setInterval(() => void watchMap(), REFRESH_MS);
   // On the login service's panel, the shards come and go: the switcher follows them.
   if (state.service) {
     let checkingShards = false;
@@ -25657,8 +31283,10 @@ async function start() {
         shardListStale = false;
         drawRefreshNote();
         if (!session.service) return;
-        const had = JSON.stringify(state.service.shards.map((s) => [s.name, s.role]));
-        const now = JSON.stringify(session.service.shards.map((s) => [s.name, s.role]));
+        const had = JSON.stringify(state.service.shards.map((s) => [s.name, s.role, s.levelName]));
+        const now = JSON.stringify(
+          session.service.shards.map((s) => [s.name, s.role, s.levelName]),
+        );
         // While a shard restarts it leaves the list for a while: the page waits for it instead.
         if (had !== now && !state.restarting) {
           const was = state.shard;

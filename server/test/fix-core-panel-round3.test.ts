@@ -7,6 +7,7 @@ import { containerGump } from '../src/world/item-traits.ts';
 import DISSECTION from '../scripts/game/creatures/monsters/slimes-and-worms/plague-beast-dissection.ts';
 import REVENANTS from '../scripts/game/features/treasures-of-khaldun/revenants.ts';
 import { scene, type Scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 const CLIENT = 'D:/Games/Electronic Arts/Ultima Online Classic';
 
@@ -47,7 +48,7 @@ describe('the admin API, third pass', () => {
         config: { uoDataDir: null, eraDataDirs: undefined },
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

@@ -183,7 +183,7 @@ describe("the login service's panel and API cover every shard", () => {
       shard: 'Alpha',
     });
     assert.equal(lowered.status, 400);
-    assert.match(String((await json(lowered))['error']), /cannot lower your own role/);
+    assert.match(String((await json(lowered))['error']), /cannot lower your own level/);
     assert.equal(alpha.ctx.roles.roleOf('owner'), 'admin');
   });
 

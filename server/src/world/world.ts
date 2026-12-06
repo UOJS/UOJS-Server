@@ -214,6 +214,8 @@ export class World {
     | undefined;
   /** Set by the server: takes a character who lingers after their connection closed out of the world at once. */
   departNow: ((mobile: Mobile) => void) | undefined;
+  /** Whether a staff member's access level has a permission ("command:go"): set by the server, which keeps the levels. */
+  staffMay: ((mobile: Mobile, permission: string) => boolean) | undefined;
   /**
    * Set by the script system: how light the world is for someone, and how
    * far they see in the dark of their own (0 full day, higher darker, to

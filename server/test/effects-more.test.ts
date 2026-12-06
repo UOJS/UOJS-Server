@@ -27,6 +27,7 @@ import {
   words,
 } from '../scripts/game/_fx/index.ts';
 import { scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * The effects engine past what Vita-Nex's has: warnings before a strike,
@@ -233,7 +234,7 @@ describe('the effects system: made, placed, stopped', () => {
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import {
   AccountStore,
   LoginRejectReason,
+  bannedNow,
   characterSlots,
   type AccountRecord,
   type AuthResult,
@@ -31,6 +32,23 @@ const keyed = new WeakSet<Connection>();
  */
 function loginName(reader: PacketReader): string {
   return reader.ascii(30).replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
+}
+
+/**
+ * What a refused login is told as: the account, address and reason, and for a banned account until
+ * when (null for good) and why. The client's refusal itself carries only the reason, a number: it
+ * has no room for words, so a timed ban's end is told to outside listeners (the event), and to the
+ * player as they are banned.
+ */
+function refusal(conn: Connection, username: string, reason: number): Record<string, unknown> {
+  const told: Record<string, unknown> = {
+    account: username,
+    address: plainAddress(conn.remoteAddress),
+    reason,
+  };
+  if (reason !== LoginRejectReason.blocked) return told;
+  const ban = conn.ctx.accounts.get(username)?.ban;
+  return { ...told, until: ban?.until ?? null, ...(ban?.reason ? { banReason: ban.reason } : {}) };
 }
 
 function reject(conn: Connection, reason: number): void {
@@ -165,11 +183,7 @@ async function accountLogin(conn: Connection, reader: PacketReader): Promise<voi
   if (conn.isClosed) return;
   if (!result.ok) {
     ctx.log.info(`${conn} login refused for "${username}" (reason ${result.reason})`);
-    ctx.world.events.emit('account.login.refused', {
-      account: username,
-      address: plainAddress(conn.remoteAddress),
-      reason: result.reason,
-    });
+    ctx.world.events.emit('account.login.refused', refusal(conn, username, result.reason));
     reject(conn, result.reason);
     return;
   }
@@ -252,7 +266,7 @@ async function gameLogin(conn: Connection, reader: PacketReader): Promise<void> 
       // A delayed redemption must not overwrite a newer ban, deletion or password.
       result =
         local &&
-        !local.banned &&
+        !bannedNow(local, ctx.accounts.now()) &&
         local.accountId === answer.account.accountId &&
         local.hash === answer.account.hash &&
         local.salt === answer.account.salt
@@ -284,11 +298,7 @@ async function gameLogin(conn: Connection, reader: PacketReader): Promise<void> 
   // Gone while its key and password were being checked: it takes no session, and puts nobody out of theirs.
   if (conn.isClosed) return;
   if (!result.ok) {
-    ctx.world.events.emit('account.login.refused', {
-      account: username,
-      address: plainAddress(conn.remoteAddress),
-      reason: result.reason,
-    });
+    ctx.world.events.emit('account.login.refused', refusal(conn, username, result.reason));
     reject(conn, result.reason);
     return;
   }

@@ -45,11 +45,13 @@ export interface JoinRequest {
   endpoints: Endpoints;
 }
 
-/** A staff role on a shard. */
+/** A staff role on a shard: the key of the access level held ("gm", "admin", "owner", or one the shard made). */
 export interface ShardRole {
   accountId?: string;
   account: string;
-  role: 'gm' | 'admin';
+  role: string;
+  /** The level's name, for the service's panel to show; a shard from before access levels sends none. */
+  levelName?: string;
 }
 
 /** What a shard's panel and API can read and do, and which actions want the protected scope. */

@@ -858,7 +858,8 @@ export default system(
     // ---- who may do what ----------------------------------------------------------------------
 
     const isStaff = (who: Being): boolean => who.staffRank >= 1;
-    const isAdmin = (who: Being): boolean => who.staffRank >= 2;
+    // The greeting every player sees on logging in is the shard's: staff whose level may change its settings.
+    const isAdmin = (who: Being): boolean => who.may('change:settings');
     const governs = (who: Being, city: CityKey): boolean =>
       loyalty()?.governorOf(city) === who.serial;
     /** The city someone governs, if any. */

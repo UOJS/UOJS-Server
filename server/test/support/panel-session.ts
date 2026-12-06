@@ -1,4 +1,4 @@
-import type { AdminServer } from '../../src/admin/admin-server.ts';
+import { sessionKeyOf, type AdminServer } from '../../src/admin/admin-server.ts';
 
 /**
  * Signing in to the panel counts as giving the password for a quarter of an
@@ -9,7 +9,8 @@ export const lapseConfirmation = (admin: AdminServer | undefined, cookie: string
   const token = cookie.split('=')[1] ?? '';
   const sessions = (admin as unknown as { sessions: Map<string, { confirmedUntil?: number }> })
     .sessions;
-  const session = sessions.get(token);
+  // Sessions are kept by a hash of their token.
+  const session = sessions.get(sessionKeyOf(token));
   if (!session) throw new Error('no such panel session');
   session.confirmedUntil = undefined;
 };

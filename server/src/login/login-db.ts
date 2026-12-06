@@ -162,7 +162,7 @@ export class LoginDatabase {
       ...(typeof row['security'] === 'string'
         ? (JSON.parse(row['security']) as Pick<
             AccountRecord,
-            'comments' | 'tags' | 'loginAddresses' | 'addressRestrictions'
+            'comments' | 'tags' | 'loginAddresses' | 'addressRestrictions' | 'ban'
           >)
         : {}),
     }));
@@ -234,14 +234,14 @@ export class LoginDatabase {
   }
 
   /** The service's own admins, who manage what every shard shares; undefined before there were any. */
-  admins(): { account: string; role: 'gm' | 'admin'; accountId?: string }[] | undefined {
+  admins(): { account: string; role: string; accountId?: string }[] | undefined {
     const kept = this.meta('admins');
     return kept
-      ? (JSON.parse(kept) as { account: string; role: 'gm' | 'admin'; accountId?: string }[])
+      ? (JSON.parse(kept) as { account: string; role: string; accountId?: string }[])
       : undefined;
   }
 
-  saveAdmins(admins: { account: string; role: 'gm' | 'admin'; accountId?: string }[]): void {
+  saveAdmins(admins: { account: string; role: string; accountId?: string }[]): void {
     this.putMeta.run('admins', JSON.stringify(admins));
   }
 

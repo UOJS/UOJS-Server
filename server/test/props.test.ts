@@ -7,6 +7,7 @@ import { answerGump } from '../src/world/interaction.ts';
 import type { Props } from '../scripts/game/props.ts';
 import type { PropsView } from '../scripts/game/_props-view.ts';
 import { scene, type Scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /** The last window a mobile was sent, as the client reads it, with its buttons by label and its boxes to type in. */
 function windowOf(s: Scene, who: Mobile) {
@@ -395,7 +396,7 @@ describe('the panel and the API', () => {
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'gm', levelOf: () => 1 },
+        roles: testRoles({}, undefined, 'gm'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

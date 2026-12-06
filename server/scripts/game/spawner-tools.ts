@@ -1,6 +1,7 @@
 import {
   SPAWNER_LIMITS,
   checkSpawnerSpec,
+  spawnersNear,
   system,
   type Being,
   type SpawnEntry,
@@ -30,8 +31,8 @@ import {
 } from './_ui/index.ts';
 
 /**
- * The staff's tools for spawners in the game, beside [spawner, [spawners,
- * [setspawner and [delspawner (staff.ts):
+ * The staff's tools for spawners in the game, beside [spawner, [spawners
+ * and [delspawner (staff.ts):
  *
  * - [spawneredit [id]: a spawner in a window of its own. Its name, where it
  *   is and what it is doing now across the top; down the side its pages:
@@ -41,7 +42,12 @@ import {
  *   Every change is checked as the panel's and the API's are, and refused
  *   with the reason where it will not do. Watch draws it again every few
  *   seconds. With no number, the nearest spawner within 12 tiles, or a
- *   cursor to click near one.
+ *   cursor to click where one places or near it. Save as a group makes a
+ *   spawn group of what it makes, and can have it use the group.
+ * - [spawngroup [name]: the spawn groups in a window, each opened to change
+ *   its entries as a spawner's are, its notes, or to delete it while unused.
+ * - [setspawner <id> key=value...: a spawner changed by words, its record and
+ *   the spec's plainer keys, each checked as the window's lines are.
  * - [spawnerfind <words>: the spawners whose name, notes, tags, kinds, group
  *   or source has the words, in a list to open or go to.
  * - [spawnergo <id>, [respawn <id | here>, [spawneron <id>, [spawneroff <id>.
@@ -55,6 +61,7 @@ import {
 /** A spawner in a window of its own, and lists of spawners: windows of their own. */
 const SPAWNER_WINDOW = windowKind(0x5320, import.meta.url, 'spawner');
 const SPAWNER_LIST_WINDOW = windowKind(0x5321, import.meta.url, 'spawner list');
+const SPAWN_GROUP_WINDOW = windowKind(0x5322, import.meta.url, 'spawn group');
 
 /** How near a spawner must be to be the one [spawneredit and [respawn here mean. */
 const NEAR = 12;
@@ -68,8 +75,6 @@ const SHOW_MOST = 10;
 const MARKS_ROUND = 28;
 /** The most spawners a list shows. */
 const LIST_MOST = 500;
-/** The rank that may change a spawner: a game master, as on the panel. */
-const GAME_MASTER = 1;
 
 /** The art of the marks: a column of fire where the spawner stands, sparkles round its area. */
 const MARK_SPAWNER = 0x3709;
@@ -134,6 +139,7 @@ export type SpawnerPress =
   | { add: true }
   | { remove: number }
   | { group: true }
+  | { saveGroup: true }
   | { corners: true }
   | { refresh: true }
   | { watch: true }
@@ -852,6 +858,32 @@ export function removeEntry(spawner: SpawnerRow, index: number): SpawnerChange {
 // ---- the window -----------------------------------------------------------------------------
 
 /** A spawner in a window, as a state shows it. */
+/** Lines of settings in a table: what each is, what it is now, and Set where it may be changed. */
+function settingsTable<P>(
+  fields: readonly SpawnerField[],
+  page: number,
+  may: boolean,
+  set: (key: string) => P,
+  turn: (page: number) => P,
+): Node<P> {
+  return dataTable<SpawnerField, P>({
+    columns: [{ title: 'Setting', width: 150 }, { title: 'Now' }, { width: 'fit' }],
+    rows: fields,
+    page,
+    stripes: true,
+    rowHeight: 22,
+    pager: { turn },
+    cells: (one) => [
+      text(one.label, { tone: 'label', crop: true, width: 'grow' }),
+      text(one.value, { crop: true, width: 'grow' }),
+      may &&
+        (one.ask !== undefined || one.choose !== undefined) &&
+        button<P>(set(one.key), { look: 'small', label: 'Set' }),
+    ],
+    empty: text('Nothing to show.', { tone: 'label' }),
+  });
+}
+
 export function spawnerSheet(view: SpawnerView, state: SpawnerEditState): Laid<SpawnerPress> {
   const s = view.spawner;
   const spec = s.spec ?? {};
@@ -909,22 +941,15 @@ export function spawnerSheet(view: SpawnerView, state: SpawnerEditState): Laid<S
   );
 
   const fieldTable = (fields: readonly SpawnerField[]): Node<SpawnerPress> =>
-    dataTable<SpawnerField, SpawnerPress>({
-      columns: [{ title: 'Setting', width: 150 }, { title: 'Now' }, { width: 'fit' }],
-      rows: fields,
-      page: state.table,
-      stripes: true,
-      rowHeight: 22,
-      pager: { turn: (table) => ({ table }) },
-      cells: (one) => [
-        text(one.label, { tone: 'label', crop: true, width: 'grow' }),
-        text(one.value, { crop: true, width: 'grow' }),
-        may &&
-          (one.ask !== undefined || one.choose !== undefined) &&
-          button<SpawnerPress>({ set: one.key }, { look: 'small', label: 'Set' }),
-      ],
-      empty: text('Nothing to show.', { tone: 'label' }),
-    });
+    settingsTable<SpawnerPress>(
+      fields,
+      state.table,
+      may,
+      (key) => ({ set: key }),
+      (table) => ({
+        table,
+      }),
+    );
 
   const content: Child<SpawnerPress>[] = [];
   if (state.page === 'make' && opened) {
@@ -962,6 +987,9 @@ export function spawnerSheet(view: SpawnerView, state: SpawnerEditState): Laid<S
             { group: true },
             { look: 'small', label: spec.group ? 'Group' : 'Use a group' },
           ),
+        may &&
+          !spec.group &&
+          button<SpawnerPress>({ saveGroup: true }, { look: 'small', label: 'Save as a group' }),
         may &&
           !spec.group &&
           button<SpawnerPress>({ add: true }, { look: 'small', label: 'Add an entry' }),
@@ -1033,7 +1061,7 @@ export function spawnerSheet(view: SpawnerView, state: SpawnerEditState): Laid<S
   const foot = text(
     may
       ? 'Set changes it: every change is checked before it is kept; what it makes, where and when remake what it has out, a name or tag does not.'
-      : 'Only a game master may change a spawner.',
+      : 'Your access level may not change spawners.',
     { tone: 'label', crop: true, width: 'grow' },
   );
 
@@ -1115,6 +1143,236 @@ export function spawnerListSheet(
   );
 }
 
+// ---- spawn groups ---------------------------------------------------------------------------
+
+/** A spawn group as its window shows it. */
+export interface SpawnGroupRow {
+  name: string;
+  notes?: string;
+  entries: readonly SpawnEntry[];
+  usedBy: number;
+}
+
+/** What [spawngroup shows: the list of groups, or one group opened (an entry of it opened). */
+export interface SpawnGroupState {
+  group?: string;
+  entry?: number;
+  table: number;
+}
+
+export type SpawnGroupPress =
+  | { open: string }
+  | { back: true }
+  | { make: true }
+  | { table: number }
+  | { entry: number }
+  | { up: true }
+  | { add: true }
+  | { remove: number }
+  | { set: string }
+  | { notes: true }
+  | { delete: true };
+
+/** A group's entries as a spawner's would be, so a group's lines are worked out and changed as a spawner's entries are. */
+export const groupAsSpawner = (group: Pick<SpawnGroupRow, 'entries'>): SpawnerRow => ({
+  id: 0,
+  kind: group.entries[0]?.kind ?? '',
+  count: 1,
+  map: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  range: 0,
+  respawnSeconds: 1,
+  spec: { entries: group.entries.map((one) => ({ ...one })) },
+});
+
+/** A group's lines for an entry opened: a spawner's entry's, its most said of each spawner using it. */
+export function groupEntryFields(group: SpawnGroupRow, entry: number): SpawnerField[] {
+  return fieldsOf(
+    { spawner: groupAsSpawner(group), where: '', mayChange: true },
+    'make',
+    entry,
+  ).map((one) =>
+    one.key.endsWith('.max')
+      ? {
+          ...one,
+          value: group.entries[entry]?.max === undefined ? "each spawner's count" : one.value,
+          ask: `a number from 0 to ${L.count}; blank for each spawner's count`,
+        }
+      : one,
+  );
+}
+
+/** Words for how many use a group. */
+const usedWords = (n: number): string =>
+  n === 0 ? 'No spawner uses it' : `${n} ${n === 1 ? 'spawner uses' : 'spawners use'} it`;
+
+/** The spawn groups, in a list to open, with a button to make one. */
+export function spawnGroupListSheet(
+  groups: readonly SpawnGroupRow[],
+  page: number,
+  may: boolean,
+): Laid<SpawnGroupPress> {
+  return window<SpawnGroupPress>(
+    {
+      title: 'Spawn groups',
+      width: 680,
+      height: 460,
+      kind: SPAWN_GROUP_WINDOW,
+      gap: 'm',
+      name: 'spawn groups',
+      header: row<SpawnGroupPress>(
+        { gap: 'l', align: 'center', width: 'grow', name: 'tools' },
+        text(
+          'A named list of what to make, by weight, that any number of spawners use: change the group, and each of them follows.',
+          { tone: 'label', crop: true, width: 'grow' },
+        ),
+        may && button<SpawnGroupPress>({ make: true }, { look: 'pick', label: 'New group' }),
+      ),
+      well: true,
+    },
+    dataTable<SpawnGroupRow, SpawnGroupPress>({
+      columns: [
+        { title: 'Group' },
+        { title: 'Makes' },
+        { title: 'Used by', width: 'fit' },
+        { width: 'fit' },
+      ],
+      rows: groups,
+      page,
+      stripes: true,
+      rowHeight: 22,
+      pager: { turn: (table) => ({ table }) },
+      cells: (one) => [
+        text(one.name, { crop: true, width: 'grow' }),
+        text(one.entries.map(entryName).join(', ') || 'nothing', {
+          tone: 'label',
+          crop: true,
+          width: 'grow',
+        }),
+        text(String(one.usedBy), { tone: 'label' }),
+        button<SpawnGroupPress>(
+          { open: one.name },
+          { look: 'small', label: may ? 'Change' : 'Open' },
+        ),
+      ],
+      empty: text('No spawn group yet.', { tone: 'label' }),
+    }),
+  );
+}
+
+/** One spawn group: its entries, each opened to be changed, its notes, and deleting it. */
+export function spawnGroupSheet(
+  group: SpawnGroupRow,
+  state: SpawnGroupState,
+  may: boolean,
+): Laid<SpawnGroupPress> {
+  const entries = group.entries;
+  const opened = state.entry === undefined ? undefined : entries[state.entry];
+  const content: Child<SpawnGroupPress>[] = [];
+  if (opened) {
+    content.push(
+      row<SpawnGroupPress>(
+        { gap: 'l', align: 'center', width: 'grow', name: 'entry' },
+        button<SpawnGroupPress>({ up: true }, { look: 'back', label: 'Up' }),
+        text(`Entry ${state.entry! + 1} of ${entries.length}: ${entryName(opened)}`, {
+          tone: 'heading',
+          crop: true,
+          width: 'grow',
+        }),
+        may &&
+          entries.length > 1 &&
+          button<SpawnGroupPress>({ remove: state.entry! }, { look: 'small', label: 'Remove' }),
+      ),
+      settingsTable<SpawnGroupPress>(
+        groupEntryFields(group as SpawnGroupRow, state.entry!),
+        state.table,
+        may,
+        (key) => ({ set: key }),
+        (table) => ({ table }),
+      ),
+    );
+  } else
+    content.push(
+      row<SpawnGroupPress>(
+        { gap: 'l', align: 'center', width: 'grow', name: 'entries' },
+        text('Picked by weight among those not yet at their most.', {
+          tone: 'label',
+          crop: true,
+          width: 'grow',
+        }),
+        may && button<SpawnGroupPress>({ add: true }, { look: 'small', label: 'Add an entry' }),
+      ),
+      dataTable<SpawnEntry, SpawnGroupPress>({
+        columns: [
+          { title: 'Kind' },
+          { title: 'Share', width: 'fit' },
+          { title: 'Most', width: 'fit' },
+          { title: 'Looks', width: 140 },
+          { width: 'fit' },
+        ],
+        rows: entries,
+        page: state.table,
+        stripes: true,
+        rowHeight: 22,
+        pager: { turn: (table) => ({ table }) },
+        cells: (one, i) => [
+          text(entryName(one), { tone: one.off ? 'label' : 'body', crop: true, width: 'grow' }),
+          text(shareOf(entries, one), { tone: 'label' }),
+          text(one.max === undefined ? 'its count' : String(one.max), { tone: 'label' }),
+          text(looksOf(one), { tone: 'label', crop: true, width: 'grow' }),
+          row<SpawnGroupPress>(
+            { gap: 'm', align: 'center' },
+            button<SpawnGroupPress>(
+              { entry: i },
+              { look: 'small', label: may ? 'Change' : 'Open' },
+            ),
+            may &&
+              entries.length > 1 &&
+              button<SpawnGroupPress>({ remove: i }, { look: 'small', label: 'Remove' }),
+          ),
+        ],
+        empty: text('It makes nothing.', { tone: 'label' }),
+      }),
+    );
+  return window<SpawnGroupPress>(
+    {
+      title: 'Spawn group',
+      width: 680,
+      height: 460,
+      kind: SPAWN_GROUP_WINDOW,
+      gap: 'm',
+      name: 'spawn group',
+      header: [
+        column<SpawnGroupPress>(
+          { gap: 'xs', width: 'grow', name: 'header' },
+          text(group.name, { size: 'big', tone: 'title', crop: true, width: 'grow' }),
+          text(`${usedWords(group.usedBy)} · ${group.notes ?? 'no notes'}`, {
+            tone: 'label',
+            crop: true,
+            width: 'grow',
+          }),
+        ),
+        row<SpawnGroupPress>(
+          { gap: 'l', align: 'center', width: 'grow', name: 'tools' },
+          button<SpawnGroupPress>({ back: true }, { look: 'back', label: 'All groups' }),
+          may && button<SpawnGroupPress>({ notes: true }, { look: 'pick', label: 'Notes' }),
+          may &&
+            button<SpawnGroupPress>({ delete: true }, { look: 'danger', label: 'Delete group' }),
+        ),
+      ],
+      footer: text(
+        may
+          ? 'Every change is checked before it is kept, and the spawners using it make their creatures again from it.'
+          : 'Only a game master may change a spawn group.',
+        { tone: 'label', crop: true, width: 'grow' },
+      ),
+    },
+    ...content,
+  );
+}
+
 // ---- the system -----------------------------------------------------------------------------
 
 interface Spawning {
@@ -1123,7 +1381,9 @@ interface Spawning {
 }
 interface Groups {
   entriesOf(name: string): readonly SpawnEntry[] | undefined;
-  list(): readonly { name: string; entries: readonly SpawnEntry[] }[];
+  list(): readonly SpawnGroupRow[];
+  save(name: string, notes: string | undefined, entries: unknown): string | undefined;
+  remove(name: string): string | undefined;
 }
 
 /** How far apart two spots are, as the game counts tiles: the greater of the two ways. */
@@ -1174,8 +1434,9 @@ export default system(
   ({ engine, command, use }) => {
     const spawning = (): Spawning | undefined => use<Spawning>('creatures');
     const groups = (): Groups | undefined => use<Groups>('spawn-groups');
-    const mayChange = (by: Being): boolean => by.isStaff && by.staffRank >= GAME_MASTER;
-    const NO_ACCESS = 'Only a game master may change a spawner.';
+    // As on the panel: staff whose access level may change the world.
+    const mayChange = (by: Being): boolean => by.isStaff && by.may('change:world');
+    const NO_ACCESS = 'Your access level may not change spawners.';
 
     const whereOf = (s: SpawnerRow): string => `${engine.mapName(s.map)} ${s.x}, ${s.y}, ${s.z}`;
     const nameOf = (s: SpawnerRow): string => s.spec?.name ?? `spawner ${s.id}`;
@@ -1266,6 +1527,13 @@ export default system(
         engine.later(SHOW_EVERY, mark);
       };
       mark();
+    }
+
+    /** Empties a spawner and fills it again, said to whoever asked and announced with who it was. */
+    function respawn(by: Being, id: number): void {
+      if (!spawning()?.respawn(id)) return by.tell('It could not be respawned.');
+      engine.announce('spawner.respawned', { id, by: by.name });
+      by.tell(`Spawner ${id} is being filled again.`);
     }
 
     const go = (by: Being, s: SpawnerRow): void => {
@@ -1404,7 +1672,7 @@ export default system(
           if ('group' in pressed) {
             const all = groups()?.list() ?? [];
             if (all.length === 0 && !spawner.spec?.group) {
-              by.tell('There are no spawn groups. They are made on the panel.');
+              by.tell('There are no spawn groups yet: Save as a group makes one, or [spawngroup.');
               return state;
             }
             const none = { name: '', entries: [] as readonly SpawnEntry[] };
@@ -1431,6 +1699,42 @@ export default system(
                       : 'It makes its own entries.',
                   );
                 window.show();
+              },
+            );
+            return undefined;
+          }
+          if ('saveGroup' in pressed) {
+            if (!mayChange(by)) {
+              by.tell(NO_ACCESS);
+              return state;
+            }
+            askThen(
+              by,
+              {
+                title: 'Save as a group',
+                text: 'Name the new spawn group made of what it makes now, as graveyard undead.',
+                value: spawner.spec?.name ?? '',
+                width: 380,
+              },
+              (typed) => {
+                const now = engine.spawner(state.id);
+                const name = typed?.trim();
+                if (!now || !name) return window.show();
+                const made = makeGroup(by, name, undefined, ownEntries(now));
+                if (!made) return window.show();
+                confirmThen(
+                  by,
+                  {
+                    title: 'Use the group',
+                    text: `Have this spawner use it? Change "${made}", and it follows.`,
+                  },
+                  (agreed) => {
+                    const at = engine.spawner(state.id);
+                    if (agreed && at && change(changeField(at, 'group', made)))
+                      by.tell(`It makes the group "${made}".`);
+                    window.show({ ...window.state, entry: undefined, table: 0 });
+                  },
+                );
               },
             );
             return undefined;
@@ -1482,11 +1786,7 @@ export default system(
           if ('tool' in pressed) {
             const tool = pressed.tool;
             if (tool === 'respawn') {
-              by.tell(
-                spawning()?.respawn(state.id)
-                  ? `Spawner ${state.id} is being filled again.`
-                  : 'It could not be respawned.',
-              );
+              respawn(by, state.id);
               return state;
             }
             if (tool === 'go') {
@@ -1585,6 +1885,365 @@ export default system(
       return spawner;
     }
 
+    // ---- spawn groups in the game ----
+
+    /** A group by name, without regard to case. */
+    const groupNamed = (name: string): SpawnGroupRow | undefined => {
+      const lower = name.trim().toLowerCase();
+      return groups()
+        ?.list()
+        .find((one) => one.name.toLowerCase() === lower);
+    };
+
+    /** Makes a new group: its name as kept, or nothing (told why) where it will not do. */
+    function makeGroup(
+      by: Being,
+      name: string,
+      notes: string | undefined,
+      entries: readonly SpawnEntry[],
+    ): string | undefined {
+      const service = groups();
+      if (!service) return void by.tell('No script on this shard keeps spawn groups.');
+      if (!mayChange(by)) return void by.tell(NO_GROUP_ACCESS);
+      const taken = groupNamed(name);
+      if (taken)
+        return void by.tell(`There is a spawn group "${taken.name}" already: choose another name.`);
+      const problem = service.save(name.trim(), notes, entries);
+      if (problem) return void by.tell(`Not made: ${problem}`);
+      by.tell(`The spawn group "${name.trim()}" was made.`);
+      return name.trim();
+    }
+
+    const NO_GROUP_ACCESS = 'Only a game master may change a spawn group.';
+
+    /** The spawn groups in a window: the list, or one opened to change. */
+    function editGroups(by: Being, open?: string): void {
+      live<SpawnGroupState, SpawnGroupPress>(by, {
+        state: { ...(open ? { group: open } : {}), table: 0 },
+        draw: (state) => {
+          if (!by.isStaff) return undefined;
+          const may = mayChange(by);
+          const group = state.group ? groupNamed(state.group) : undefined;
+          if (!group) return spawnGroupListSheet(groups()?.list() ?? [], state.table, may);
+          const entry =
+            state.entry !== undefined && group.entries[state.entry] ? state.entry : undefined;
+          return spawnGroupSheet(group, { ...state, entry }, may);
+        },
+        answer: (answer, state, window) => {
+          const pressed = answer.pressed;
+          const group = state.group ? groupNamed(state.group) : undefined;
+          /** Keeps a group's entries (or notes) as changed: true where it was kept, the reason told where not. */
+          const save = (
+            entries: readonly SpawnEntry[] | { problem: string },
+            notes = group?.notes,
+          ) => {
+            if (!group) return false;
+            if (!by.isStaff || !mayChange(by)) return (by.tell(NO_GROUP_ACCESS), false);
+            if ('problem' in entries) return (by.tell(`Not saved: ${entries.problem}`), false);
+            const problem = groups()?.save(group.name, notes, entries);
+            if (problem) return (by.tell(`Not saved: ${problem}`), false);
+            return true;
+          };
+          const entriesFrom = (made: SpawnerChange) =>
+            'problem' in made ? made : (made.spec.entries ?? []);
+          if ('table' in pressed) return { ...state, table: pressed.table };
+          if ('open' in pressed) return { group: pressed.open, table: 0 };
+          if ('back' in pressed) return { table: 0 };
+          if ('up' in pressed) return { ...state, entry: undefined, table: 0 };
+          if ('entry' in pressed) return { ...state, entry: pressed.entry, table: 0 };
+          if ('make' in pressed) {
+            if (!mayChange(by)) return (by.tell(NO_GROUP_ACCESS), state);
+            askThen(
+              by,
+              { title: 'New group', text: 'Name it, as graveyard undead.', value: '', width: 360 },
+              (name) => {
+                if (!name?.trim()) return window.show();
+                if (groupNamed(name)) {
+                  by.tell(
+                    `There is a spawn group "${groupNamed(name)!.name}" already: choose another name.`,
+                  );
+                  return window.show();
+                }
+                askThen(
+                  by,
+                  {
+                    title: 'Its first entry',
+                    text: "Type a creature's kind (zombie), or item and an item's kind or graphic (item 0x0eed).",
+                    value: '',
+                    width: 380,
+                  },
+                  (typed) => {
+                    const said = typed?.trim().toLowerCase();
+                    if (!said) return window.show();
+                    const item = /^item\s+/.test(said);
+                    const kind = said.replace(/^item\s+/, '').trim();
+                    const made = makeGroup(by, name, undefined, [
+                      { kind, ...(item ? { item: true } : {}) },
+                    ]);
+                    window.show(made ? { group: made, table: 0 } : window.state);
+                  },
+                );
+              },
+            );
+            return undefined;
+          }
+          if (!group) {
+            by.tell('That spawn group is no longer there.');
+            return { table: 0 };
+          }
+          if ('add' in pressed) {
+            askThen(
+              by,
+              {
+                title: 'Add an entry',
+                text: "Type a creature's kind (orc), or item and an item's kind or graphic (item 0x0eed).",
+                value: '',
+                width: 360,
+              },
+              (typed) => {
+                const now = groupNamed(group.name);
+                if (
+                  typed?.trim() &&
+                  now &&
+                  save(entriesFrom(addEntry(groupAsSpawner(now), typed)))
+                ) {
+                  by.tell('The entry has been added.');
+                  return window.show({ ...window.state, entry: now.entries.length, table: 0 });
+                }
+                window.show();
+              },
+            );
+            return undefined;
+          }
+          if ('remove' in pressed) {
+            const one = group.entries[pressed.remove];
+            if (!one) return state;
+            confirmThen(
+              by,
+              { title: 'Remove', text: `Take ${entryName(one)} out of the group?` },
+              (agreed) => {
+                const now = groupNamed(group.name);
+                if (
+                  agreed &&
+                  now &&
+                  save(entriesFrom(removeEntry(groupAsSpawner(now), pressed.remove)))
+                )
+                  by.tell(`${entryName(one)} has been taken out.`);
+                window.show({ ...window.state, entry: undefined, table: 0 });
+              },
+            );
+            return undefined;
+          }
+          if ('notes' in pressed) {
+            askThen(
+              by,
+              {
+                title: 'Its notes',
+                text: 'Words for staff about it; blank for none.',
+                value: group.notes ?? '',
+                width: 420,
+              },
+              (typed) => {
+                const now = groupNamed(group.name);
+                if (typed !== undefined && now && save(now.entries, typed.trim() || undefined))
+                  by.tell('Its notes have been set.');
+                window.show();
+              },
+            );
+            return undefined;
+          }
+          if ('delete' in pressed) {
+            if (!mayChange(by)) return (by.tell(NO_GROUP_ACCESS), state);
+            if (group.usedBy > 0) {
+              by.tell(
+                `${group.usedBy} spawner${group.usedBy === 1 ? ' uses' : 's use'} the spawn group "${group.name}": give ${group.usedBy === 1 ? 'it' : 'them'} other entries first.`,
+              );
+              return state;
+            }
+            confirmThen(
+              by,
+              {
+                title: 'Delete group',
+                text: `Delete the spawn group "${group.name}"? It cannot be undone.`,
+              },
+              (agreed) => {
+                if (!agreed || !mayChange(by)) return window.show();
+                const problem = groups()?.remove(group.name);
+                if (problem) by.tell(problem);
+                else by.tell(`The spawn group "${group.name}" was deleted.`);
+                window.show({ table: 0 });
+              },
+            );
+            return undefined;
+          }
+          if ('set' in pressed) {
+            const field =
+              state.entry === undefined
+                ? undefined
+                : groupEntryFields(group, state.entry).find((one) => one.key === pressed.set);
+            if (!field) return state;
+            const done = (typed: string | undefined): void => {
+              const now = groupNamed(group.name);
+              if (
+                typed !== undefined &&
+                now &&
+                save(entriesFrom(changeField(groupAsSpawner(now), field.key, typed)))
+              )
+                by.tell(`${field.label} has been set.`);
+              window.show();
+            };
+            if (field.choose)
+              pickFromThen(
+                by,
+                {
+                  title: field.label,
+                  items: field.choose,
+                  label: (one) => one,
+                  now: field.choose.find((one) => field.value.startsWith(one)) ?? '',
+                },
+                done,
+              );
+            else
+              askThen(
+                by,
+                {
+                  title: `Set ${field.label}`,
+                  text: `Type ${field.ask}. It is ${field.value} now.`,
+                  value: field.typed ?? '',
+                  width: 380,
+                },
+                done,
+              );
+            return undefined;
+          }
+          return state;
+        },
+      });
+    }
+
+    command('spawngroup', {
+      access: 'gm',
+      usage: 'spawngroup [name]',
+      help: 'shows the spawn groups in a window, to make, change and delete them: all of them, or one by name',
+      run(by, args) {
+        if (!groups()) return by.tell('No script on this shard keeps spawn groups.');
+        const name = args.join(' ').trim();
+        if (!name) return editGroups(by);
+        const group = groupNamed(name);
+        if (!group) return by.tell(`There is no spawn group "${name}". See [spawngroup.`);
+        editGroups(by, group.name);
+      },
+    });
+
+    // ---- [setspawner: a spawner changed by words ----
+
+    /** What [setspawner takes, beside the spec's keys it sets as the window does. */
+    const SETSPAWNER_USAGE =
+      'Usage: [setspawner <id> [creature=<kind>] [count=<1-200>] [range=<0-300>] [respawn=<seconds>] [here] [name="<words>"] [tags=<a,b>] [group=<name | none>] [off=<yes | no>] [min=<seconds>] [max=<seconds>] [mode=<steady | wave | stages>] [perspawn=<n>] [wander=<tiles>] [sleep=<yes | no | tiles>] [season=<name>]. For anything else a spawner can be told, [spawneredit <id>.';
+    /** Its words for the spec's keys, as the window's lines name them. */
+    const SETSPAWNER_KEYS: Readonly<Record<string, string>> = {
+      name: 'name',
+      tags: 'tags',
+      group: 'group',
+      min: 'minDelay',
+      max: 'maxDelay',
+      mode: 'mode',
+      perspawn: 'perSpawn',
+      wander: 'wander',
+      sleep: 'sleep',
+      season: 'season',
+      count: 'count',
+      range: 'range',
+      respawn: 'respawnSeconds',
+    };
+
+    command('setspawner', {
+      access: 'gm',
+      usage:
+        'setspawner <id> [creature=<kind>] [count=<1-200>] [range=<0-300>] [respawn=<seconds>] [here] [name="<words>"] [tags=<a,b>] [group=<name | none>] [off=<yes | no>] [min=<s>] [max=<s>] [mode=<...>] ...',
+      help: 'changes a spawner by words, keeping its number: what it keeps, how many, how far, how soon, its name, tags, group, waits and more, or (here) moves it to you; the rest in [spawneredit',
+      run(by, args) {
+        const id = int(args[0]);
+        const was = id === undefined ? undefined : engine.spawner(id);
+        if (id === undefined || !was) return by.tell('No spawner with that id. See [spawnerfind.');
+        const said = [
+          ...args
+            .slice(1)
+            .join(' ')
+            .matchAll(/(\w+)(?:=("[^"]*"|\S*))?/g),
+        ].map((m) => [m[1]!.toLowerCase(), (m[2] ?? '').replace(/^"|"$/g, '')] as const);
+        if (said.length === 0)
+          return by.tell(
+            `Spawner ${id}: ${makesOf(was)} at ${was.x}, ${was.y} (range ${was.range}, respawn ${was.respawnSeconds} s). Say what to change, or [spawneredit ${id}.`,
+          );
+        let now: SpawnerRow = { ...was, spec: structuredClone(was.spec ?? {}) };
+        let move = false;
+        for (const [key, value] of said) {
+          if (key === 'here' && !value) {
+            move = true;
+            continue;
+          }
+          if (key === 'creature' || key === 'kind') {
+            if (was.spec?.group || (was.spec?.entries?.length ?? 0) > 1)
+              return by.tell(
+                `Spawner ${id} makes several kinds, or a group: change what it makes with [spawneredit ${id}.`,
+              );
+            const kind = value.toLowerCase();
+            if (!engine.creatureKinds().includes(kind))
+              return by.tell(`There is no creature called "${value}".`);
+            const entries = now.spec?.entries;
+            now = {
+              ...now,
+              kind,
+              spec:
+                entries?.length === 1
+                  ? { ...now.spec, entries: [{ ...entries[0]!, kind }] }
+                  : now.spec,
+            };
+            continue;
+          }
+          if (key === 'off') {
+            const on = ['yes', 'y', 'on', 'true'].includes(value.toLowerCase())
+              ? true
+              : ['no', 'n', 'false'].includes(value.toLowerCase())
+                ? false
+                : undefined;
+            if (on === undefined) return by.tell('Say off=yes or off=no.');
+            const { off: _off, ...rest } = now.spec ?? {};
+            void _off;
+            now = { ...now, spec: on ? { ...rest, off: true } : rest };
+            continue;
+          }
+          const field = SETSPAWNER_KEYS[key];
+          if (!field) return by.tell(`"${key}" cannot be set here. ${SETSPAWNER_USAGE}`);
+          const typed = key === 'group' && value.toLowerCase() === 'none' ? '' : value;
+          const named = key === 'group' && typed ? (groupNamed(typed)?.name ?? typed) : typed;
+          const made = changeField(now, field, named);
+          if ('problem' in made) return by.tell(`Not changed: ${made.problem}`);
+          now = { ...now, ...made.record, spec: made.spec };
+        }
+        const record = {
+          ...(now.kind !== was.kind ? { kind: now.kind } : {}),
+          ...(now.count !== was.count ? { count: now.count } : {}),
+          ...(now.range !== was.range ? { range: now.range } : {}),
+          ...(now.respawnSeconds !== was.respawnSeconds
+            ? { respawnSeconds: now.respawnSeconds }
+            : {}),
+        };
+        if (!keep(by, id, { spec: now.spec ?? {}, record })) return;
+        if (move) engine.changeSpawner(id, { map: by.map, x: by.x, y: by.y, z: by.z });
+        const after = engine.spawner(id)!;
+        const kinds = after.spec?.group
+          ? `of the group "${after.spec.group}"`
+          : (after.spec?.entries?.length ? after.spec.entries : [{ kind: after.kind }])
+              .map(entryName)
+              .join(', ');
+        by.tell(
+          `Spawner ${id}: ${after.count} ${kinds} within ${after.range} tiles, respawning after ${after.respawnSeconds} s${after.spec?.off ? ', off' : ''}${move ? ', moved to you' : ''}.`,
+        );
+      },
+    });
+
     command('spawneredit', {
       access: 'gm',
       usage: 'spawneredit [id | pick]',
@@ -1601,11 +2260,19 @@ export default system(
           (picked) => {
             const at = picked?.spot ?? picked?.being ?? picked?.thing?.spot;
             if (!at) return;
-            const found = nearest({ map: by.map, x: at.x, y: at.y }, NEAR);
-            if (!found) return by.tell(`There is no spawner within ${NEAR} tiles of there.`);
-            edit(by, found.id);
+            // The one whose area covers the spot first, then the nearest.
+            const found = spawnersNear(
+              engine.spawners(by.map),
+              { map: by.map, x: at.x, y: at.y },
+              NEAR,
+            )[0];
+            if (!found)
+              return by.tell(
+                `No spawner places there, and none stands within ${NEAR} tiles of there.`,
+              );
+            edit(by, found.spawner.id);
           },
-          'Click near the spawner you wish to see.',
+          'Click where the spawner places, or near it.',
           { ground: true },
         );
       },
@@ -1671,12 +2338,7 @@ export default system(
       run(by, args) {
         if (args[0] === undefined) return by.tell('Usage: [respawn <id | here>');
         const spawner = spawnerSaid(by, args[0]);
-        if (!spawner) return;
-        by.tell(
-          spawning()?.respawn(spawner.id)
-            ? `Spawner ${spawner.id} is being filled again.`
-            : 'It could not be respawned.',
-        );
+        if (spawner) respawn(by, spawner.id);
       },
     });
 
@@ -1728,7 +2390,7 @@ export default system(
       },
     });
   },
-  'Staff: spawners in the game, [spawneredit (a spawner in a window, to see what it is doing and change it), [spawnerfind, [spawnergo, [respawn, [spawneron, [spawneroff and [spawnershow.',
+  'Staff: spawners in the game, [spawneredit (a spawner in a window, to see what it is doing and change it), [spawngroup (the spawn groups in a window), [setspawner, [spawnerfind, [spawnergo, [respawn, [spawneron, [spawneroff and [spawnershow.',
 );
 
 // ---- previews -------------------------------------------------------------------------------
@@ -1896,6 +2558,50 @@ previews(
   },
   {
     description: '[spawnerfind and [spawnershow: spawners in a list, to open or go to, for staff.',
+    file: import.meta.url,
+  },
+);
+
+const sampleGroups: SpawnGroupRow[] = [
+  {
+    name: 'graveyard undead',
+    notes: 'The undead of a town graveyard, at night.',
+    entries: [
+      { kind: 'zombie', weight: 3 },
+      { kind: 'skeleton', weight: 3 },
+      { kind: 'ghoul', max: 1, name: 'a rotting ghoul', hue: 0x455 },
+    ],
+    usedBy: 14,
+  },
+  {
+    name: 'orc camp',
+    entries: [
+      { kind: 'orc', weight: 4 },
+      { kind: 'orc captain', max: 1 },
+    ],
+    usedBy: 6,
+  },
+  {
+    name: 'barnyard',
+    entries: [{ kind: 'chicken' }, { kind: 'pig' }, { kind: 'sheep' }],
+    usedBy: 0,
+  },
+];
+
+previews(
+  'spawn group',
+  {
+    'the groups': () => spawnGroupListSheet(sampleGroups, 0, true),
+    'none yet': () => spawnGroupListSheet([], 0, true),
+    'a group': () =>
+      spawnGroupSheet(sampleGroups[0]!, { group: 'graveyard undead', table: 0 }, true),
+    'an entry opened': () =>
+      spawnGroupSheet(sampleGroups[0]!, { group: 'graveyard undead', entry: 2, table: 0 }, true),
+    'looked at by one who may not change it': () =>
+      spawnGroupSheet(sampleGroups[1]!, { group: 'orc camp', table: 0 }, false),
+  },
+  {
+    description: '[spawngroup: the spawn groups, and one opened to change its entries, for staff.',
     file: import.meta.url,
   },
 );

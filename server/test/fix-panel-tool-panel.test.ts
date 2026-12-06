@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 import { buildApi } from '../src/admin/admin-api.ts';
 import { scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * The admin panel (and so the staff tool, which shows it) after the 3 December audit's first pass: the Effects page
@@ -104,7 +105,7 @@ describe('the Effects page saves through the definitions', () => {
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

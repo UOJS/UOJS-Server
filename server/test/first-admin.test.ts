@@ -104,7 +104,7 @@ describe('staff roles and the first admin', () => {
     });
     assert.equal(made.status, 200, await made.clone().text());
     const cookie = (made.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-    assert.equal(server.ctx.roles.roleOf('owner'), 'admin');
+    assert.equal(server.ctx.roles.roleOf('owner'), 'owner');
     assert.ok(server.ctx.accounts.get('owner'), 'a new account');
     assert.equal((await call(server, '/api/session', undefined, cookie)).status, 200, 'signed in');
 
@@ -136,7 +136,7 @@ describe('staff roles and the first admin', () => {
         .status,
       200,
     );
-    assert.equal(server.ctx.roles.roleOf('player'), 'admin');
+    assert.equal(server.ctx.roles.roleOf('player'), 'owner');
   });
 
   test('staff panel sign-in uses the remote socket for account address restrictions', async () => {

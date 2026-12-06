@@ -9,7 +9,10 @@ export interface AccountRecord {
   accountRevision?: number;
   salt: string;
   hash: string;
+  /** Whether it is banned: see `ban` for by whom, why and until when, and `bannedNow` for whether a timed ban has run out. */
   banned: boolean;
+  /** Who banned it, when, why and until when (no `until` is for good). Absent on a ban from before these were kept. */
+  ban?: AccountBan;
   created: string;
   /** Serial of the character in each slot; null is an empty slot. The characters live in the world. */
   characters: (number | null)[];
@@ -37,6 +40,70 @@ export interface AccountRecord {
   kind?: AccountKind;
   /** When a character of it was last in the game on this shard, in milliseconds since 1970: in it, or leaving it. */
   lastSeen?: number;
+  /**
+   * What staff have done to it and its characters on this shard, oldest first: jailings, squelches,
+   * warnings, bans, notes and the rest (accounts/moderation.ts). Changed only through
+   * `AccountStore.addHistory`. It is this shard's own, as its characters are.
+   */
+  history?: ModerationEntry[];
+}
+
+/** A ban: who made it, when, why, and until when (an ISO time; none is for good). */
+export interface AccountBan {
+  by: string;
+  at: string;
+  reason?: string;
+  until?: string;
+}
+
+/** What a step of moderation was. */
+export const MODERATION_STEPS = [
+  'jail',
+  'release',
+  'squelch',
+  'unsquelch',
+  'freeze',
+  'unfreeze',
+  'kick',
+  'ban',
+  'unban',
+  'warn',
+  'paging-off',
+  'paging-on',
+  'firewall',
+  'note',
+] as const;
+export type ModerationStep = (typeof MODERATION_STEPS)[number];
+
+/** One step of moderation on an account: what, by whom, when, why, and to which of its characters. */
+export interface ModerationEntry {
+  what: ModerationStep;
+  by: string;
+  /** When, as an ISO time. */
+  at: string;
+  reason?: string;
+  /** The character it was done to, where it was done to one. */
+  character?: { serial: number; name: string };
+  /** For a ban: until when (an ISO time); none is for good. */
+  until?: string;
+  /** For a firewall entry: the address, block or pattern. */
+  entry?: string;
+}
+
+/** The most steps of moderation kept on an account: the oldest go first. */
+export const MOST_HISTORY = 500;
+
+/**
+ * Whether an account is banned now: banned, and not by a timed ban whose time has run out. A ban
+ * from before bans were timed (no `ban` record) is for good.
+ */
+export function bannedNow(
+  account: Pick<AccountRecord, 'banned' | 'ban'>,
+  now = Date.now(),
+): boolean {
+  if (!account.banned) return false;
+  const until = account.ban?.until;
+  return until === undefined || !(Date.parse(until) <= now);
 }
 
 /** The kinds of account: a full one, or Endless Journey's free one. */
@@ -44,7 +111,7 @@ export const ACCOUNT_KINDS = ['full', 'endless'] as const;
 export type AccountKind = (typeof ACCOUNT_KINDS)[number];
 
 /** Fields of an account that are each shard's own, never sent to or taken from a login service. */
-type ShardOwn = 'characters' | 'gold' | 'kind' | 'lastSeen';
+type ShardOwn = 'characters' | 'gold' | 'kind' | 'lastSeen' | 'history';
 
 /**
  * An account as a login service keeps it for every shard: all of it but the
@@ -59,6 +126,8 @@ export const MOST_ACCOUNT_GOLD = Number.MAX_SAFE_INTEGER;
 /** What staff may change on an account, besides its password: null takes a list away. */
 export interface AccountChanges {
   banned?: boolean;
+  /** With `banned: true`, who banned it, why and until when. Lifting the ban takes it away. */
+  ban?: AccountBan;
   comments?: AccountComment[] | null;
   tags?: AccountTag[] | null;
   addressRestrictions?: string[] | null;
@@ -87,6 +156,7 @@ export function sharedOf(account: AccountRecord): SharedAccount {
     gold: _gold,
     kind: _kind,
     lastSeen: _lastSeen,
+    history: _history,
     ...shared
   } = account;
   return shared;
@@ -106,7 +176,7 @@ export interface AccountTag {
 
 /** What of an account is kept beside its name and password: its comments, tags and addresses, as written to the database. */
 export function securityOf(account: AccountRecord): string | null {
-  const { comments, tags, loginAddresses, addressRestrictions } = account;
+  const { comments, tags, loginAddresses, addressRestrictions, ban, history } = account;
   const kept = {
     ...(account.accountId
       ? { accountId: account.accountId, accountRevision: account.accountRevision }
@@ -115,6 +185,8 @@ export function securityOf(account: AccountRecord): string | null {
     ...(tags?.length ? { tags } : {}),
     ...(loginAddresses?.length ? { loginAddresses } : {}),
     ...(addressRestrictions?.length ? { addressRestrictions } : {}),
+    ...(ban && account.banned ? { ban } : {}),
+    ...(history?.length ? { history } : {}),
   };
   return Object.keys(kept).length > 0 ? JSON.stringify(kept) : null;
 }
@@ -210,13 +282,35 @@ export function applyChanges(
   account: AccountRecord | SharedAccount,
   changes: AccountChanges,
 ): void {
-  if (changes.banned !== undefined) account.banned = changes.banned;
+  if (changes.banned !== undefined) {
+    account.banned = changes.banned;
+    const ban = changes.banned ? cleanBan(changes.ban) : undefined;
+    if (ban) account.ban = ban;
+    else delete account.ban;
+  }
   const list = <T>(value: T[] | null | undefined, set: (kept: T[] | undefined) => void): void => {
     if (value !== undefined) set(value && value.length > 0 ? value : undefined);
   };
   list(changes.comments, (kept) => (account.comments = kept));
   list(changes.tags, (kept) => (account.tags = kept));
   list(changes.addressRestrictions, (kept) => (account.addressRestrictions = kept));
+}
+
+/** A ban as it is kept: its own fields only, each of its kind, or nothing if it is no ban record. */
+function cleanBan(ban: AccountBan | undefined): AccountBan | undefined {
+  if (!ban || typeof ban !== 'object') return undefined;
+  const text = (value: unknown, most: number): string | undefined =>
+    typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, most) : undefined;
+  const time = (value: unknown): string | undefined =>
+    typeof value === 'string' && !Number.isNaN(Date.parse(value))
+      ? new Date(value).toISOString()
+      : undefined;
+  const by = text(ban.by, 60);
+  const at = time(ban.at);
+  if (!by || !at) return undefined;
+  const reason = text(ban.reason, 300);
+  const until = time(ban.until);
+  return { by, at, ...(reason ? { reason } : {}), ...(until ? { until } : {}) };
 }
 
 /** The game client sends at most 30 characters of password, so a longer one could never be typed in. */
@@ -246,6 +340,10 @@ function putBack(account: AccountRecord, was: AccountRecord): void {
  */
 export class AccountStore {
   private readonly accounts = new Map<string, AccountRecord>();
+  /** The time now, in milliseconds since 1970: what a timed ban is measured against. Tests set it. */
+  now: () => number = Date.now;
+  /** Told when a login finds a timed ban run out and lifts it. Set by the server. */
+  banEnded: (account: AccountRecord, ban: AccountBan) => void = () => undefined;
   /** Told when an account is made or removed. Set by the server once the world exists. */
   announce: (type: 'account.created' | 'account.deleted', account: AccountRecord) => void = () =>
     undefined;
@@ -342,10 +440,12 @@ export class AccountStore {
       // Another login made the name its own while this one's password was hashed: it is theirs, and this password is checked against it.
       existing = account.account;
     }
-    if (existing.banned) return { ok: false, reason: LoginRejectReason.blocked };
+    if (bannedNow(existing, this.now())) return { ok: false, reason: LoginRejectReason.blocked };
     const originalHash = existing.hash;
     const stillCurrent = () =>
-      this.get(username) === existing && !existing.banned && existing.hash === originalHash;
+      this.get(username) === existing &&
+      !bannedNow(existing, this.now()) &&
+      existing.hash === originalHash;
     const { cost, key: expected } = readHash(existing.hash);
     // An account kept to the login service's password has no hash of its own to check.
     if (expected.length === 0) return { ok: false, reason: LoginRejectReason.badPassword };
@@ -368,7 +468,35 @@ export class AccountStore {
         // Kept at the older cost, as it was written: the login is good, and the next one tries again.
       }
     }
+    if (existing.banned) await this.liftEndedBan(existing);
     return { ok: true, account: existing };
+  }
+
+  /**
+   * Lifts a timed ban whose time has run out, as its account logs in: the ban is taken off for good
+   * and `banEnded` told. One that could not be lifted (the login service out of reach) stays on the
+   * account, and is lifted at its next login: it no longer keeps anyone out meanwhile.
+   */
+  private async liftEndedBan(account: AccountRecord): Promise<void> {
+    const ban = account.ban;
+    if (!ban || bannedNow(account, this.now())) return;
+    try {
+      await this.update(account, { banned: false });
+    } catch {
+      return;
+    }
+    this.banEnded(account, ban);
+  }
+
+  /**
+   * Adds a step of moderation to an account's history on this shard, and saves it: the one way it is
+   * written. The oldest go once there are more than MOST_HISTORY.
+   */
+  addHistory(account: AccountRecord, entry: ModerationEntry): void {
+    this.change(account, (one) => {
+      const history = [...(one.history ?? []), structuredClone(entry)];
+      one.history = history.slice(-MOST_HISTORY);
+    });
   }
 
   /** Makes an account on an admin's say-so. Returns what is wrong, or undefined when it was made. */
@@ -494,6 +622,7 @@ export class AccountStore {
       gold: _gold,
       kind: _kind,
       lastSeen: _lastSeen,
+      history: _history,
       ...only
     } = shared as AccountRecord;
     const account: AccountRecord = {
@@ -502,6 +631,7 @@ export class AccountStore {
       ...(existing?.gold ? { gold: existing.gold } : {}),
       ...(existing?.kind ? { kind: existing.kind } : {}),
       ...(existing?.lastSeen !== undefined ? { lastSeen: existing.lastSeen } : {}),
+      ...(existing?.history ? { history: existing.history } : {}),
     };
     // A name may differ from the service's in its capitals only: the service's is kept, and the old written over.
     if (existing) {
@@ -514,6 +644,7 @@ export class AccountStore {
         delete one.tags;
         delete one.loginAddresses;
         delete one.addressRestrictions;
+        delete one.ban;
         Object.assign(one, account);
       });
       return existing;

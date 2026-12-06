@@ -30,6 +30,8 @@ const KEY_PLACES: readonly KeyPlace[] = [
   { system: 'bulk-orders', prefix: 'endlessDay:', form: 'typed' },
   // Britannian Survivors keeps the games library's account records in small letters.
   { system: 'britannian-survivors', prefix: 'account:', form: 'lower' },
+  // Staff's own buttons and places (admin/staff-buttons.ts).
+  { system: '~staff-prefs', prefix: 'account:', form: 'lower' },
   // The games library (scripts/game/games): each game's own system, as the account is written.
   { prefix: 'account:', form: 'typed' },
 ];

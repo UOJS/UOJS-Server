@@ -23,6 +23,7 @@ import {
 } from '../scripts/game/schedule/_calendar.ts';
 import { buildApi } from '../src/admin/admin-api.ts';
 import { scene, type Scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 /**
  * The scheduler and calendar: the calendar's sums (time zones, the clocks
@@ -307,7 +308,7 @@ describe('the panel and the API: the schedule', () => {
           combat: s.combat,
           accounts: { all: () => [], get: () => undefined },
           sessions: new Map(),
-          roles: { roleOf: () => 'admin' },
+          roles: testRoles({}, undefined, 'admin'),
         } as never,
         store: undefined as never,
         settings: undefined as never,

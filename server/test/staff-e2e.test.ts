@@ -186,7 +186,10 @@ describe('staff commands and creatures', () => {
     await boss.until(() => creatures(boss, CHICKEN).length === 2, 'the chickens to respawn');
     assert.match((await command(boss, '[spawners'))[0] ?? '', /^1: 2 chicken at 30, 45/);
     // Changed where it is, and kept so over the restart.
-    assert.match((await command(boss, '[setspawner 1 count=99'))[0] ?? '', /^Usage/);
+    assert.match(
+      (await command(boss, '[setspawner 1 count=999'))[0] ?? '',
+      /^Not changed: Type a whole number from 1 to 200/,
+    );
     assert.match(
       (await command(boss, '[setspawner 1 count=3'))[0] ?? '',
       /^Spawner 1: 3 chicken within 3 tiles/,

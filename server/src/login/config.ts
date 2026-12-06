@@ -66,6 +66,8 @@ export const LOGIN_SETTINGS: readonly {
   label: string;
   help: string;
   type: 'boolean' | 'number' | 'text';
+  /** A number's least (0 where not said): the panel checks it before sending, the service again. */
+  min?: number;
   /** Read when the service starts: saved, and taken up when it is restarted. */
   restart?: true;
 }[] = [
@@ -124,6 +126,7 @@ export const LOGIN_SETTINGS: readonly {
     label: 'Backups to keep',
     help: 'How many backup copies of the accounts to keep, 1 or more. backupIntervalMinutes in the config file says how often one is made; 0 there makes none.',
     type: 'number',
+    min: 1,
   },
 ];
 

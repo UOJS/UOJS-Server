@@ -143,11 +143,11 @@ describe("the client's art for the panel", () => {
       index.sizes,
       gumps.map((id) => [art.gumps.get(id)?.width, art.gumps.get(id)?.height]),
     );
-    assert.equal((await get('/api/art/index', 'helper')).status, 404);
+    assert.equal((await get('/api/art/index', 'helper')).status, 403);
     assert.equal((await get('/api/art/index', 'nobody')).status, 401);
   });
 
-  test('what is asked wrongly is refused, and nothing is sent to anyone not signed in, or to a game master (it is the panel’s own)', async () => {
+  test('what is asked wrongly is refused, and nothing is sent to anyone not signed in, or to a level without the windows power', async () => {
     for (const bad of [
       '/api/art/gumps',
       '/api/art/gumps?ids=a',
@@ -161,8 +161,8 @@ describe("the client's art for the panel", () => {
     assert.equal((await get('/api/art/nothing')).status, 404);
     assert.equal((await get('/api/art/gumps?ids=3000', 'nobody')).status, 401);
     assert.equal((await get('/api/art', 'nobody')).status, 401);
-    assert.equal((await get('/api/art/gumps?ids=3000', 'helper')).status, 404);
-    assert.equal((await get('/api/art', 'helper')).status, 404);
+    assert.equal((await get('/api/art/gumps?ids=3000', 'helper')).status, 403);
+    assert.equal((await get('/api/art', 'helper')).status, 403);
   });
 
   test("the renderer is served to the panel as a module; a window drawn in the panel's way is drawn as from the files", async () => {

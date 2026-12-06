@@ -18,7 +18,7 @@
  * past it, so a batch number is never used twice.
  */
 
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { deflateSync, inflateSync } from 'node:zlib';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -199,6 +199,31 @@ export function openBatchOf(
   }
 }
 
+/** What each backup file had open, by its path, kept while the file is unchanged (its size and time). */
+const backupBatches = new Map<string, { stamp: string; of: ReturnType<typeof openBatchOf> }>();
+
+/**
+ * The batch a backup had open, as `openBatchOf` reads it, but opened only once while the file stays
+ * as it is: the Backups page asks every few seconds, and a backup is never changed once made.
+ */
+function backupBatchOf(file: string): ReturnType<typeof openBatchOf> {
+  let stamp: string;
+  try {
+    const stat = statSync(file);
+    stamp = `${stat.size}:${stat.mtimeMs}`;
+  } catch {
+    backupBatches.delete(file);
+    return undefined;
+  }
+  const known = backupBatches.get(file);
+  if (known?.stamp === stamp) return known.of;
+  const of = openBatchOf(file);
+  backupBatches.set(file, { stamp, of });
+  // Files deleted by the schedule are forgotten as the cache grows past what a backups folder holds.
+  if (backupBatches.size > 500) backupBatches.delete(backupBatches.keys().next().value!);
+  return of;
+}
+
 /**
  * The first moment a backup can be carried forward to: the batch it had open, if the journal still
  * has it (a backup of a world left behind does not). Made with nothing changed since the last batch
@@ -257,7 +282,7 @@ export function reach(
   if (existsSync(backupsDir))
     for (const name of readdirSync(backupsDir)) {
       if (!/^(world|kept)-[A-Za-z0-9-]+\.db$/.test(name)) continue;
-      const of = openBatchOf(join(backupsDir, name));
+      const of = backupBatchOf(join(backupsDir, name));
       const first =
         of && of.schema === schema ? firstMoment((at) => journal.has(at), of) : undefined;
       if (first !== undefined) opens.push(first);

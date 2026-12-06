@@ -40,6 +40,7 @@ export type {
   SpawnerSpec,
 } from '../world/spawner-spec.ts';
 export { SPAWNER_LIMITS, checkSpawnerSpec, effectiveEntries } from '../world/spawner-spec.ts';
+export { placesIn, spawnersNear, type SpawnerNear } from '../world/spawner-near.ts';
 export type { Decoration, DecorationList } from '../world/content.ts';
 /** Whether an item's graphic is a spellbook of any school (Magery, Necromancy, Chivalry, Bushido, Ninjitsu, Spellweaving, Mysticism, Masteries). */
 export { isSpellbook } from '../world/spellbook.ts';

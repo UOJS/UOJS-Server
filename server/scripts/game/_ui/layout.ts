@@ -602,6 +602,10 @@ export function divider(
 /** What a bar of progress says over itself: words, its value out of its most (`count`), or how far through it is (`percent`). */
 export type ProgressLabel = Words | 'count' | 'percent';
 
+/** A bar's count, "1,250 / 10,000": thousands marked, as the words beside it are. */
+const countWords = (value: number, max: number): string =>
+  `${value.toLocaleString('en-US')} / ${max.toLocaleString('en-US')}`;
+
 /**
  * A bar of progress: the theme's `track` across the box, its `fill` as far
  * along as `value` is of `max`, and words over it, centred, if `label`. As
@@ -627,7 +631,7 @@ export function progress(
       label === undefined || (typeof label === 'object' && 'cliloc' in label)
         ? 0
         : fonts.measure(
-            label === 'count' ? `${value} / ${max}` : label === 'percent' ? '100%' : label,
+            label === 'count' ? countWords(value, max) : label === 'percent' ? '100%' : label,
           ).width + 8,
     (_w, theme) => theme.progress.height,
     (out, at, theme) => {
@@ -637,7 +641,7 @@ export function progress(
       if (label === undefined) return;
       const said: Words =
         label === 'count'
-          ? `${value} / ${max}`
+          ? countWords(value, max)
           : label === 'percent'
             ? `${Math.floor(part * 100)}%`
             : label;

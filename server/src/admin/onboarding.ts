@@ -547,7 +547,10 @@ export function buildOnboardingApi(deps: {
           }),
         },
         staff: {
-          roles: ctx.roles.all(),
+          // Each with its access level's name (`level`) beside its key (`role`).
+          roles: ctx.roles
+            .all()
+            .map((one) => ({ ...one, level: ctx.roles.level(one.role)?.name ?? one.role })),
           backupIntervalMinutes: values['backupIntervalMinutes'],
           backupsToKeep: values['backupsToKeep'],
           apiPort: values['apiPort'],

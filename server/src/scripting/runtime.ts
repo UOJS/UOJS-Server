@@ -1,3 +1,4 @@
+import { builtInTier } from '../accounts/access-levels.ts';
 import { OWN, setGameFolder } from './fresh-helpers.ts';
 import type { OwnerWork } from '../profiler.ts';
 import type { ApiFault, CharacterStanding, CleanView, ListedApi } from './system-api.ts';
@@ -46,7 +47,13 @@ import { systemMessage } from '../network/outgoing/world.ts';
 import type { AfflictionSystem } from '../../scripts/game/engines/afflictions.ts';
 import type { CombatSystem } from '../../scripts/game/engines/combat.ts';
 import type { Content, WeaponDefinition } from '../world/content.ts';
-import type { EquipmentLabel, ResistKind, TooltipLine, WeaponNumbers } from './api.ts';
+import type {
+  EquipmentLabel,
+  ModerationStepDone,
+  ResistKind,
+  TooltipLine,
+  WeaponNumbers,
+} from './api.ts';
 
 /**
  * A weapon's numbers from Age of Shadows on, in the world's era: from High
@@ -318,7 +325,15 @@ export interface ServerServices {
   /** The names of all the accounts on this shard. */
   accountNames?(): readonly string[];
   /** Bans an account or lifts its ban, putting its player out of the game. False if there is no such account. */
-  banAccount?(account: string, banned: boolean): Promise<boolean>;
+  banAccount?(
+    account: string,
+    banned: boolean,
+    how?: { by?: string; reason?: string; until?: number },
+  ): Promise<boolean>;
+  /** An account's history of moderation, oldest first; undefined for no such account. */
+  accountHistory?(account: string): readonly ModerationStepDone[] | undefined;
+  /** Writes a note (a staff comment) on an account. False for no such account. */
+  noteAccount?(account: string, by: string, text: string): Promise<boolean>;
   /** Puts an entry in the firewall: why not, or undefined when it was. */
   firewall?(entry: string, by: string, note?: string): Promise<string | undefined>;
   /** Saves and stops the server. False if it was not started in a way that lets it. */
@@ -890,6 +905,14 @@ export function canvasLayout(
   return { layout, buttons, entries, checks, switches, properties };
 }
 
+/**
+ * The readings of the scripts in this process, numbered once for all of them. Each file of a reading
+ * is imported with its number (`?v=`), and Node keeps every module it has read by its URL for as long
+ * as the process lives: a runtime made afresh (the server restarted within the process) that counted
+ * from 0 again would be handed the copies read the first time round, its scripts as they were then.
+ */
+let readings = 0;
+
 export class ScriptSystem {
   private readonly systems: SystemHost;
   private systemKinds: Registered<SystemKind>[] = [];
@@ -959,6 +982,7 @@ export class ScriptSystem {
   /** The content as the data files gave it, and as it is once the scripts have been laid over it. */
   private base: Content | undefined;
   private applied: Content | undefined;
+  /** This runtime's latest reading of the scripts: a number no other reading in the process has had (`readings`). */
   private generation = 0;
   /** The latest reading of the scripts begun: one begun before it gives way to it (`load`). */
   private latestLoad: Promise<ScriptCounts> | undefined;
@@ -2343,8 +2367,11 @@ export class ScriptSystem {
         announceItem(world, copy);
         return this.thing(copy);
       },
-      banAccount: (account, banned) =>
-        this.server?.banAccount?.(account, banned) ?? Promise.resolve(false),
+      banAccount: (account, banned, how) =>
+        this.server?.banAccount?.(account, banned, how) ?? Promise.resolve(false),
+      accountHistory: (account) => this.server?.accountHistory?.(account),
+      noteAccount: (account, by, text) =>
+        this.server?.noteAccount?.(account, by, text) ?? Promise.resolve(false),
       firewall: (entry, by, note) =>
         this.server?.firewall
           ? this.server.firewall(entry, by, note)
@@ -2884,7 +2911,7 @@ export class ScriptSystem {
           }))
         : []),
     ];
-    const generation = ++this.generation;
+    const generation = (this.generation = ++readings);
     setGameFolder(gameDir && existsSync(gameDir) ? pathToFileURL(gameDir).href : undefined);
     if (gameDir && existsSync(gameDir)) this.followMoves(gameDir);
     const off = new Set(this.offRefs());
@@ -4206,6 +4233,17 @@ export class ScriptSystem {
       get isStaff() {
         const mobile = mobileBehind(this);
         return mobile.accessLevel > 0;
+      },
+      may(permission: string) {
+        const mobile = mobileBehind(this);
+        if (mobile.accessLevel === 0 || mobile.npc) return false;
+        // Where the server keeps no levels (a test's world): a game master's or an admin's, by rank.
+        if (!world.staffMay)
+          return (
+            mobile.accessLevel >=
+            ((system.permissionTier(permission) ?? builtInTier(permission)) === 'gm' ? 1 : 2)
+          );
+        return world.staffMay(mobile, permission);
       },
       get address() {
         const mobile = mobileBehind(this);
@@ -7299,8 +7337,10 @@ export class ScriptSystem {
   }
 
   /** The commands scripted systems add that someone of a rank may use, for the server's own list. */
-  commandsFor(level: number): { usage: string; help: string }[] {
-    return this.systems.commandsFor(level);
+  commandsFor(
+    may: (permission: string) => boolean,
+  ): { name: string; usage: string; help: string; level: number }[] {
+    return this.systems.commandsFor(may);
   }
 
   /** A player has been put somewhere else at once: the regions they are in may have changed. */
@@ -7355,9 +7395,19 @@ export class ScriptSystem {
     system: string,
     name: string,
     sent: Readonly<Record<string, unknown>>,
-    level: 'gm' | 'admin',
+    may: (permission: string) => boolean,
   ): { value: unknown } | ApiFault {
-    return this.systems.callApi(kind, system, name, sent, level);
+    return this.systems.callApi(kind, system, name, sent, may);
+  }
+
+  /** The systems' staff commands and panel actions, as permissions an access level can have. */
+  permissions(): ReturnType<SystemHost['permissions']> {
+    return this.systems.permissions();
+  }
+
+  /** The old tier a command's or an action's permission belongs to. */
+  permissionTier(permission: string): 'gm' | 'admin' | undefined {
+    return this.systems.permissionTier(permission);
   }
 
   usedBeing(by: Mobile, target: Mobile): boolean {

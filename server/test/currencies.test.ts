@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
+import { testRoles } from './support/roles.ts';
 // Scripts kept outside the server find its packages, as the server lets them as it starts.
 import '../src/scripting/own-packages.ts';
 import type { Being } from '../src/scripting/index.ts';
@@ -522,7 +523,7 @@ describe('staff: in the game, on the panel and in the API', () => {
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,
@@ -926,7 +927,7 @@ describe('staff: a rank set, and a ware given, on the panel and in the API', () 
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

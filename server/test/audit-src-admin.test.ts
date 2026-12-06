@@ -111,7 +111,11 @@ describe('the staff channel keeps to the rules of the panel', () => {
       path: '/api/scripts/switch',
       body: { ref: 'game/nothing.ts#system:nothing', on: false },
     });
-    assert.deepEqual(refused, { ok: false, status: 403, message: 'That needs an admin.' });
+    assert.deepEqual(refused, {
+      ok: false,
+      status: 403,
+      message: 'Your access level may not do that: it needs “Manage scripts”.',
+    });
     assert.equal(
       refusal(
         await helper.staff({

@@ -37,7 +37,7 @@ test('exports, persists and places a user-selected multi with exact offsets', as
     target(by, 0, 0, 0, floor.serial);
   };
   const saved = () =>
-    s.scripts.callApi('read', 'multi-exporter', 'export', { name: 'yard' }, 'admin');
+    s.scripts.callApi('read', 'multi-exporter', 'export', { name: 'yard' }, () => true);
   capture();
   reply(by, 0);
   assert.deepEqual(saved(), { value: null });
@@ -63,7 +63,7 @@ test('exports, persists and places a user-selected multi with exact offsets', as
   const again = s.restart();
   await again.scripts.load();
   assert.deepEqual(
-    again.scripts.callApi('read', 'multi-exporter', 'export', { name: 'yard' }, 'admin'),
+    again.scripts.callApi('read', 'multi-exporter', 'export', { name: 'yard' }, () => true),
     expected,
   );
   const builder = again.enter(by.serial);

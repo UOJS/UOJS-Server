@@ -1,5 +1,6 @@
 import { system, type Being } from '@uojs/server/scripting';
 import type { Factions } from '../features/factions/index.ts';
+import { heldQuiet } from '../law/_squelch.ts';
 
 /**
  * Parties, in every era.
@@ -311,12 +312,15 @@ export default system(
     function publicMessage(from: Being, text: string): void {
       const party = partyOf(from);
       if (!party) return from.tellCliloc(3000211); // You are not in a party.
+      // A squelched player's words reach nobody, their party neither (law/_squelch.ts).
+      if (heldQuiet(from)) return;
       sendAll(party, partyPacket(0x04, [...u32(from.serial), ...unicode(text)]));
     }
 
     function privateMessage(from: Being, to: number, text: string): void {
       const party = partyOf(from);
       if (!party) return from.tellCliloc(3000211); // You are not in a party.
+      if (heldQuiet(from)) return;
       const target = party.members.includes(to) ? shard.being(to) : undefined;
       target?.send(partyPacket(0x03, [...u32(from.serial), ...unicode(text)]));
     }

@@ -1,6 +1,8 @@
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { join } from 'node:path';
-import { AccountStore } from './accounts/account-store.ts';
+import { AccountStore, type ModerationEntry } from './accounts/account-store.ts';
+import { Moderation } from './accounts/moderation.ts';
+import { systemMessage } from './network/outgoing/world.ts';
 import { AccountSecurity, plainAddress, worldFirewall } from './accounts/security.ts';
 import { AccountClashError, LoginServiceClient } from './accounts/login-service-client.ts';
 import { buildApi } from './admin/admin-api.ts';
@@ -8,7 +10,7 @@ import { PanelRequests } from './admin/panel-requests.ts';
 import { settleOnboarding } from './admin/onboarding.ts';
 import { StaffChannel } from './admin/staff-channel.ts';
 import { ScriptSystem, scriptsPath } from './scripting/runtime.ts';
-import { AdminServer } from './admin/admin-server.ts';
+import { AdminServer, PanelMemory } from './admin/admin-server.ts';
 import { AuditLog, Metrics } from './admin/history.ts';
 import { ApiAccess } from './api/access.ts';
 import { ApiServer } from './api/api-server.ts';
@@ -62,6 +64,9 @@ const LOGIN_SERVICE_STORE = '~login-service';
 const SLOW_FLUSH_MS = 50;
 /** How often a character in the world is written for its time played alone. */
 const PLAYED_WRITE_MS = 60_000;
+/** How long a player banned while in the game has to read why, before they are put out of it; and the colour it is told in. */
+const BANNED_TOLD_MS = 5_000;
+const BANNED_HUE = 0x22;
 
 export interface ServerOptions {
   /** The file settings changed in the admin panel are saved to. Without one they last until the server stops. */
@@ -344,11 +349,60 @@ export class UoServer {
     const accountChars = (name: string): readonly number[] =>
       (accounts.get(name)?.characters ?? []).filter((serial): serial is number => serial !== null);
     // What the staff's commands may do to accounts and the server: ServUO's [ban, [firewall and [shutdown.
-    const banAccount = async (name: string, banned: boolean): Promise<boolean> => {
+    // Timed bans and each account's history of moderation (accounts/moderation.ts).
+    const moderation = new Moderation({
+      accounts,
+      events: world.events,
+      // The client's refusal of a login has no room for words: a player in the game as they are banned is told until when and why, and put out a few seconds later.
+      closeSession: (username, told) => {
+        const conn = ctx.sessions.get(AccountStore.key(username));
+        if (!conn) return;
+        if (!told || !conn.mobile) return conn.close();
+        conn.send(systemMessage(told, BANNED_HUE));
+        conn.send(systemMessage('You will be disconnected in a few seconds.', BANNED_HUE));
+        setTimeout(() => conn.close(), BANNED_TOLD_MS).unref();
+      },
+    });
+    const banAccount = async (
+      name: string,
+      banned: boolean,
+      how: { by?: string; reason?: string; until?: number } = {},
+    ): Promise<boolean> => {
       const account = accounts.get(name);
       if (!account) return false;
-      await accounts.update(account, { banned });
-      if (banned) ctx.sessions.get(AccountStore.key(account.username))?.close();
+      const by = how.by ?? 'a script';
+      if (banned)
+        await moderation.ban(account, {
+          by,
+          ...(how.reason !== undefined ? { reason: how.reason } : {}),
+          ...(how.until !== undefined ? { until: how.until } : {}),
+        });
+      else await moderation.unban(account, by, how.reason);
+      return true;
+    };
+    // An account's history, for the scripts' [history; a note written on it from the game ([note).
+    const accountHistory = (name: string): readonly ModerationEntry[] | undefined => {
+      const account = accounts.get(name);
+      return account ? moderation.history(account) : undefined;
+    };
+    const noteAccount = async (name: string, by: string, text: string): Promise<boolean> => {
+      const account = accounts.get(name);
+      const words = text
+        .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '')
+        .slice(0, 1000)
+        .trim();
+      if (!account || !words) return false;
+      const comments = [
+        ...(account.comments ?? []),
+        { by, text: words, time: new Date().toISOString() },
+      ];
+      await accounts.update(account, { comments });
+      world.events.emit('account.changed', {
+        account: account.username,
+        what: 'comments',
+        by,
+        added: words,
+      });
       return true;
     };
     const shutdown = (): boolean => {
@@ -395,6 +449,8 @@ export class UoServer {
         },
         accountNames: () => [...accounts.all()].map((account) => account.username),
         banAccount,
+        accountHistory,
+        noteAccount,
         firewall: (entry, by, note) => security.block(entry, by, note),
         shutdown,
       },
@@ -485,10 +541,29 @@ export class UoServer {
       );
     }
     roles.changed = (account, role) => {
-      // Whoever is in the game has their powers as the role says, at once.
+      // Whoever is in the game has their powers as the level says, at once.
       const conn = ctx.sessions.get(account.toLowerCase());
       if (conn?.mobile) conn.mobile.accessLevel = roles.levelOf(account);
-      world.events.emit('account.changed', { account, what: 'role', role });
+      world.events.emit('account.changed', {
+        account,
+        what: 'role',
+        role,
+        level: roles.levelHeld(account).name,
+      });
+    };
+    // A level moved, made or deleted moves the ranks of those above it: everyone in the game follows at once.
+    roles.levelsChanged = () => {
+      for (const conn of ctx.sessions.values())
+        if (conn.mobile) conn.mobile.accessLevel = roles.levelOf(conn.account?.username ?? '');
+      world.events.emit('staff.levels', { levels: roles.levels().map((one) => one.name) });
+    };
+    // Commands and scripts' actions are permissions too: the scripts say which tier has each.
+    roles.tierOf = (permission) => ctx.scripts.permissionTier(permission);
+    // A "[" command is used as the level of whoever is playing the character says.
+    world.staffMay = (mobile, permission) => {
+      for (const conn of ctx.sessions.values())
+        if (conn.mobile === mobile) return roles.may(conn.account?.username ?? '', permission);
+      return false;
     };
     const ctx: ServerContext = {
       config,
@@ -513,6 +588,7 @@ export class UoServer {
       handlers: buildHandlers(),
       pendingLogins: new Map(),
       sessions: new Map(),
+      moderation,
       save,
       changeEra,
       restoredFrom,
@@ -602,7 +678,11 @@ export class UoServer {
         world.events.emit(connected ? 'login-service.connected' : 'login-service.lost', {
           url: client.url,
         }),
-      roles: () => ctx.roles.all(),
+      // Each with its level's name, which the service's panel shows beside the shard.
+      roles: () =>
+        ctx.roles
+          .all()
+          .map((one) => ({ ...one, levelName: ctx.roles.level(one.role)?.name ?? '' })),
       endpoints: () => ctx.panel?.endpoints() ?? { reads: [], actions: {} },
       // The service's panel and API, passed on: run as this shard's own panel would run them.
       call: (request) =>
@@ -615,6 +695,12 @@ export class UoServer {
     const told = ctx.roles.changed;
     ctx.roles.changed = (account, role) => {
       told(account, role);
+      client.rolesChanged();
+    };
+    // So is a level renamed, or one deleted.
+    const toldLevels = ctx.roles.levelsChanged;
+    ctx.roles.levelsChanged = () => {
+      toldLevels();
       client.rolesChanged();
     };
     accounts.upstream = client;
@@ -713,6 +799,8 @@ export class UoServer {
         },
         this.audit,
         config.adminSecureCookies,
+        // Kept on disk, so a restart of the shard does not sign staff out.
+        new PanelMemory(join(config.dataDir, 'panel-sessions.json')),
       );
       await this.admin.listen(config.adminHost, config.adminPort);
     };
@@ -738,6 +826,13 @@ export class UoServer {
       if (onService) return;
       const code = this.ctx.roles.newCode();
       if (!code) return;
+      // A shard from before access levels has its admins, but no Owner: one of them claims it with the code.
+      if (this.ctx.roles.hasAdmin()) {
+        log.warn(
+          `this shard has no Owner yet: an admin claims the Owner level on the panel's Access levels page with the code ${code}`,
+        );
+        return;
+      }
       if (config.adminPort === null)
         log.warn(
           'this shard has no admin yet: set adminPort in the config file and restart, then create the first admin on the admin panel',

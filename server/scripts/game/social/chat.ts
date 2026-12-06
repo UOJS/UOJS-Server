@@ -1,5 +1,6 @@
 import { system, type Being } from '@uojs/server/scripting';
 import type { EndlessAccounts } from './endless-accounts.ts';
+import { heldQuiet } from '../law/_squelch.ts';
 
 /**
  * The client's chat window: the Chat button, its channels (conferences, as
@@ -310,7 +311,8 @@ export default system(
           return leave(by, channel!);
         case Action.message: {
           const text = asked.param.trim().slice(0, 300);
-          if (!text) return;
+          // A squelched player's words reach nobody here either (law/_squelch.ts).
+          if (!text || heldQuiet(by)) return;
           for (const member of membersOf(channel!))
             tellLine(member, 57, NORMAL + username(by), `{${channel}} ${text}`, by); // %1: %2
           shard.emit('message', { channel, serial: by.serial, name: by.name, text });

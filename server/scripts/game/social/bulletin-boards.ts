@@ -1,4 +1,5 @@
 import { item, system, type Being, type Thing } from '@uojs/server/scripting';
+import { heldQuiet } from '../law/_squelch.ts';
 
 /**
  * Bulletin boards, in every era: a
@@ -142,6 +143,8 @@ const boards = system(
         };
         return by.showBoardPost(board, message, view, asked.kind === 'read');
       }
+      // A squelched player posts nothing: their words reach nobody (law/_squelch.ts).
+      if (heldQuiet(by)) return;
       // What it answers, if it answers anything on this board: the thread it is in.
       let thread = asked.thread ? shard.thing(asked.thread) : undefined;
       if (thread && (thread.container?.serial !== board.serial || !postOf(thread)))

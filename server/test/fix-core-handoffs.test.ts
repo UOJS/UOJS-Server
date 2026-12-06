@@ -9,6 +9,7 @@ import { containerGump, containerGumpFor } from '../src/world/item-traits.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { SkillLock, antiMacroOn } from '../src/world/skills.ts';
 import { scene, type Scene } from './support/scene.ts';
+import { testRoles } from './support/roles.ts';
 
 const handlers = buildHandlers();
 const HIDING = 21;
@@ -319,7 +320,7 @@ describe('fix core: the admin API', () => {
         combat: s.combat,
         accounts: { all: () => [], get: () => undefined },
         sessions: new Map(),
-        roles: { roleOf: () => 'admin' },
+        roles: testRoles({}, undefined, 'admin'),
       } as never,
       store: undefined as never,
       settings: undefined as never,

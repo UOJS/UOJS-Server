@@ -6,7 +6,10 @@ import type { ServerContext } from '../network/connection.ts';
 import { HttpError, type Action, type Body, type Read } from './admin-api.ts';
 import { withoutSecrets, type AuditLog } from './history.ts';
 import { MAP_CHUNK, renderChunk, renderMap } from './map-image.ts';
-import { GM_AREAS, pickInGame } from './staff-channel.ts';
+import { MAY_ALL, refusal, type May } from './access.ts';
+import { accessOf } from './levels-api.ts';
+import { pickInGame } from './staff-channel.ts';
+import { prefsOf, runStaffCommand, savePrefs } from './staff-buttons.ts';
 
 /**
  * Where a request to a shard's panel or API is run, whoever passes it on:
@@ -17,7 +20,6 @@ import { GM_AREAS, pickInGame } from './staff-channel.ts';
  */
 
 const STAFF_LEVEL = 1;
-const ADMIN_LEVEL = 2;
 /** Wrong passwords an account may give when asked to confirm, within the time below, before its sessions are ended and it must wait. */
 const WRONG_CONFIRMATIONS = 5;
 const CONFIRMATION_WINDOW_MS = 10 * 60_000;
@@ -84,8 +86,6 @@ export function outrankedBy(ctx: ServerContext, level: number, body: Body): stri
   }
   return undefined;
 }
-/** What a game master may read besides their areas: who they are, and what the pages need to draw at all. */
-const GM_ALWAYS: readonly string[] = ['/api/session', '/api/status'];
 
 /**
  * What staff may change of what every shard shares, where a shard shares its
@@ -175,17 +175,17 @@ export class PanelRequests {
     };
   }
 
-  /** The staff level of a panel's account here: 0 a player, 1 a gm, 2 an admin. */
+  /** The rank of a panel's account here: 0 a player, higher for each access level up. */
   levelOf(request: Pick<PanelRequest, 'actor' | 'serviceAdmin' | 'key'>): number {
-    if (request.key || request.serviceAdmin) return ADMIN_LEVEL;
+    if (request.key || request.serviceAdmin) return this.ctx.roles.topRank;
     return this.ctx.roles.levelOf(request.actor);
   }
 
-  /** Whether a game master may use a path: it is in one of their areas, and is not the panel's own business. */
-  private gmMay(path: string): boolean {
-    if (GM_ALWAYS.includes(path)) return true;
-    const entry = CATALOG[path];
-    return entry !== undefined && !entry.panelOnly && GM_AREAS.includes(entry.area);
+  /** What a panel's account may do here: everything for a key or the login service's admins, else as their level says. */
+  mayOf(request: Pick<PanelRequest, 'actor' | 'serviceAdmin' | 'key'>): May {
+    if (request.key || request.serviceAdmin) return MAY_ALL;
+    const { roles } = this.ctx;
+    return (permission) => roles.may(request.actor, permission);
   }
 
   /** The character of an account that is in the world now, if one is. */
@@ -214,8 +214,10 @@ export class PanelRequests {
     const { actor, path, query } = request;
     const level = this.levelOf(request);
     if (level < STAFF_LEVEL) throw new HttpError(401, 'Sign in first.');
-    const isAdmin = level >= ADMIN_LEVEL;
-    const staff = { level, account: request.key ? undefined : actor };
+    const may = this.mayOf(request);
+    // The top of the shard (its Owners, the login service's admins, a key) outranks everyone, themselves too.
+    const top = level >= this.ctx.roles.topRank;
+    const staff = { level, account: request.key ? undefined : actor, may };
     const entry = CATALOG[path];
     // A key reaches only what the catalogue offers keys; its scopes were checked on the way in.
     if (request.key && (!entry || entry.panelOnly))
@@ -227,8 +229,9 @@ export class PanelRequests {
       if (!request.key) {
         // The client's art for the panel's windows: for whoever may read what the folder has.
         if (ArtRequests.handles(path)) {
-          if (!isAdmin && !this.gmMay('/api/art'))
-            throw new HttpError(404, 'There is nothing here.');
+          const notYours = refusal(may, '/api/art', 'read');
+          if (notYours?.hidden) throw new HttpError(404, 'There is nothing here.');
+          if (notYours) throw new HttpError(403, notYours.message);
           return this.art.answer(path, query);
         }
         if (path === '/api/map') return this.sendMap(query);
@@ -248,19 +251,22 @@ export class PanelRequests {
                 }
               : { online: false },
           };
+        // Your own buttons and places, kept by account (staff-buttons.ts).
+        if (path === '/api/staff/prefs') return { status: 200, json: prefsOf(this.ctx, actor) };
       }
       const read = this.reads[path];
-      if (!read || (!isAdmin && !this.gmMay(path)))
-        throw new HttpError(404, 'There is nothing here.');
+      if (!read) throw new HttpError(404, 'There is nothing here.');
+      const notYours = refusal(may, path, 'read');
+      if (notYours)
+        throw new HttpError(
+          notYours.hidden ? 404 : 403,
+          notYours.hidden ? 'There is nothing here.' : notYours.message,
+        );
       if (path === '/api/session') {
-        // Who is signed in, and which areas their role reaches, so the pages show only what will answer.
+        // Who is signed in, their level, and what it may do, so the pages show only what will answer.
         return {
           status: 200,
-          json: {
-            ...((await read(actor, query)) as object),
-            role: isAdmin ? 'admin' : 'gm',
-            areas: isAdmin ? null : GM_AREAS,
-          },
+          json: { ...((await read(actor, query)) as object), ...accessOf(this.ctx, actor, top) },
         };
       }
       return { status: 200, json: await read(actor, query, staff) };
@@ -275,12 +281,40 @@ export class PanelRequests {
           'Log a character of this account in to the game first: the click happens there.',
         );
       // Held open until they click or press Escape in the game; the tool gives up after five minutes.
-      return { status: 200, json: { ok: true, picked: await pickInGame(this.ctx.world, me) } };
+      // `prompt` says in the game what the click is for ("Click the person to jail.").
+      return {
+        status: 200,
+        json: { ok: true, picked: await pickInGame(this.ctx.world, me, body['prompt']) },
+      };
+    }
+    if (path === '/api/staff/prefs' && !request.key)
+      return { status: 200, json: { ok: true, ...savePrefs(this.ctx, actor, body) } };
+    // A "[" command, run as your character in the game: who may use which is the game's to say, by their rank.
+    if (path === '/api/staff/command' && !request.key) {
+      if (!me)
+        throw new HttpError(
+          409,
+          'Log a character of this account in to the game first: the command is run as them.',
+        );
+      const text = typeof body['text'] === 'string' ? body['text'] : '';
+      const done = await runStaffCommand(this.ctx, me, text);
+      this.audit.record({
+        admin: actor,
+        address: request.address,
+        action: 'staff/command',
+        detail: { text: done.command, character: me.serial },
+        outcome: done.replies.length > 0 ? done.replies.slice(0, 3).join(' | ') : 'ran',
+        ok: done.ran,
+      });
+      this.ctx.log.info(`admin panel: ${actor} ran ${done.command} as ${me.name}`);
+      return { status: 200, json: { ok: true, ...done } };
     }
 
     const action = this.actions[path];
-    if (!action || (!isAdmin && !this.gmMay(path)))
-      throw new HttpError(404, 'There is nothing here.');
+    if (!action) throw new HttpError(404, 'There is nothing here.');
+    // Not reached at all: as if it were not there. Reached, but a power short: said so.
+    const notYours = refusal(may, path, 'action');
+    if (notYours?.hidden) throw new HttpError(404, 'There is nothing here.');
     const name = path.slice('/api/'.length);
     const record = (outcome: string, ok: boolean): void => {
       this.audit.record({
@@ -297,14 +331,12 @@ export class PanelRequests {
     };
 
     try {
+      if (notYours) throw new HttpError(403, notYours.message);
       const sensitive =
         request.sensitiveAccount ||
         (typeof action.sensitive === 'function'
           ? action.sensitive(body)
           : action.sensitive === true);
-      // What decides who controls the server is an admin's, whatever area it is filed under.
-      if ((sensitive || action.adminOnly) && !isAdmin)
-        throw new HttpError(403, 'That needs an admin.');
       // What every shard shares is for the login service's admins, where there is a login service.
       if (
         this.ctx.loginService &&
@@ -364,9 +396,9 @@ export class PanelRequests {
         }
       }
       // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
-      const above = isAdmin ? undefined : outrankedBy(this.ctx, level, body);
+      const above = top ? undefined : outrankedBy(this.ctx, level, body);
       if (above !== undefined)
-        throw new HttpError(403, `${above} is of higher rank than you: that needs an admin.`);
+        throw new HttpError(403, `${above} is of higher rank than you: that needs a higher level.`);
       const result = await action.run(body, actor, { session: request.session, staff });
       const message = typeof result === 'string' ? result : result.message;
       record(message, true);

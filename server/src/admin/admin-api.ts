@@ -19,23 +19,37 @@ import {
   type SpawnEntry,
   type SpawnerSpec,
 } from '../world/spawner-spec.ts';
+import { spawnersNear } from '../world/spawner-near.ts';
+import { groupsForFile, planGroups, type FileGroup } from './spawner-files.ts';
 import type { ApiAccess } from '../api/access.ts';
 import type { Being } from '../scripting/api.ts';
 import { buildAccessApi } from '../api/access-api.ts';
 import { buildOnboardingApi } from './onboarding.ts';
 import { buildWindowChecksApi } from './window-checks.ts';
 import { buildEffectsApi } from './effects-api.ts';
+import { buildDesignsApi } from './designs.ts';
+import { commandsRead } from './staff-buttons.ts';
 import { buildSupportApi } from './support-api.ts';
+import { buildPagesApi } from './pages-api.ts';
+import { buildLevelsApi } from './levels-api.ts';
+import { banView, buildModerationApi, CHARACTER_HISTORY, historyView } from './moderation-api.ts';
+import { cleanReason } from '../accounts/moderation.ts';
 import { buildCurrenciesApi } from './currencies-api.ts';
 import { buildScheduleApi } from './schedule-api.ts';
 import { buildWindowsApi } from './windows-api.ts';
+import { buildTravelMapApi } from './travel-map-api.ts';
 import type { WebhookSender } from '../api/webhooks.ts';
 import { clientDataDir } from '../config.ts';
 import { artSummary, clientArtOf } from '../world/client-art.ts';
 import { translate } from '@uojs/protocol/gump-render';
 import { havenProblem } from '../world/haven.ts';
 import { maginciaOf, maginciaProblem } from '../world/magincia.ts';
-import { ACCOUNT_KINDS, type AccountKind } from '../accounts/account-store.ts';
+import {
+  ACCOUNT_KINDS,
+  bannedNow,
+  type AccountKind,
+  type AccountRecord,
+} from '../accounts/account-store.ts';
 import { addressMatches, validPattern } from '../accounts/security.ts';
 import { LoginServiceError } from '../login/protocol.ts';
 import { EVENT_TYPES, matchesType } from '../events.ts';
@@ -84,8 +98,11 @@ export type Read = (admin: string, query: URLSearchParams, staff?: StaffPrincipa
 
 /** Authorization supplied by the authenticated request, independently of its audit label. */
 export interface StaffPrincipal {
+  /** Their rank: 0 a player, higher for each access level up. */
   level: number;
   account?: string;
+  /** Whether their access level has a permission (accounts/access-levels.ts); every one when not said. */
+  may?: (permission: string) => boolean;
 }
 
 /** What an action says happened, and anything it hands back besides. Only the message is ever logged. */
@@ -94,7 +111,11 @@ export type ActionResult = string | { message: string; data: Record<string, unkn
 export interface Action {
   /** Asks for the admin's password again. A function decides from what was asked. */
   sensitive?: boolean | ((body: Body) => boolean);
-  /** For admins alone, though it asks for no password: what changes the rules of the game for everyone. */
+  /**
+   * What changes the rules of the game for everyone, though it asks for no password: it needs a
+   * power of its own besides its area (POWER_OF_PATH in accounts/access-levels.ts; a test checks
+   * every such action has one).
+   */
   adminOnly?: boolean;
   run(body: Body, admin: string, asked?: Asked): ActionResult | Promise<ActionResult>;
 }
@@ -135,7 +156,8 @@ export interface AdminDeps {
 }
 
 const MAX_CREATURES_ON_MAP = 3000;
-const ROLES = ['', 'gm', 'admin'] as const;
+/** What GET /api/accounts' `filter` keeps to, as the Accounts page's chips do. */
+const ACCOUNT_FILTERS = ['all', 'online', 'staff', 'banned'] as const;
 const POISON_NAMES = ['lesser', 'regular', 'greater', 'deadly', 'lethal'] as const;
 /** A buff or debuff icon shown to a player, as their handle tells it (`Being.buffs`). */
 type BuffView = Being['buffs'][number];
@@ -279,15 +301,43 @@ export function buildApi(deps: AdminDeps): {
     };
   const connectionOf = (serial: number) =>
     [...ctx.sessions.values()].find((conn) => conn.mobile?.serial === serial);
-  const role = (username: string): (typeof ROLES)[number] => ctx.roles.roleOf(username);
-  /** Whether whoever asks is an admin or no more than a game master, for what a script keeps to admins. */
-  const levelOf = (username: string): 'gm' | 'admin' => {
-    try {
-      return role(username) === 'admin' ? 'admin' : 'gm';
-    } catch {
-      return 'gm';
-    }
-  };
+  const role = (username: string): string => ctx.roles.roleOf(username);
+  /** An account as GET /api/accounts lists it. */
+  const accountView = (account: AccountRecord) => ({
+    username: account.username,
+    created: account.created,
+    // Banned now: a timed ban whose time has run out is shown lifted. `ban` is who, when, why and until when.
+    banned: bannedNow(account, accounts.now()),
+    ban: banView(account, accounts.now()),
+    warnings: (account.history ?? []).filter((entry) => entry.what === 'warn').length,
+    // The key of its access level here, '' for a player; `level` its name and `rank` its place in the order.
+    staff: role(account.username),
+    level: ctx.roles.levelHeld(account.username).name,
+    rank: ctx.roles.levelOf(account.username),
+    online: ctx.sessions.has(account.username.toLowerCase()),
+    characters: account.characters.flatMap((serial) => {
+      const record = serial === null ? undefined : world.characters.get(serial);
+      return record ? [{ serial: record.serial, name: record.name }] : [];
+    }),
+    // What staff keep on it, and where it has logged in from, as ServUO's AccountComment, AccountTag, LoginIPs and IPRestrictions.
+    comments: account.comments ?? [],
+    tags: account.tags ?? [],
+    addresses: account.loginAddresses ?? [],
+    restrictions: account.addressRestrictions ?? [],
+    address: ctx.sessions.get(account.username.toLowerCase())?.remoteAddress ?? null,
+    // Time of Legends' account gold on this shard, in whole gold (a platinum is a billion); null where account gold is not in use.
+    gold:
+      (world.services.get('account-gold') as { on?(): boolean } | undefined)?.on?.() === true
+        ? (account.gold ?? 0)
+        : null,
+    // Its kind on this shard: full, or endless for Endless Journey's free account, whose limits only a world of Endless Journey or later heeds (the endless-accounts script).
+    kind: account.kind ?? 'full',
+    // When a character of it was last in the game here (in it, or leaving it), as an ISO time; null if never since this was kept.
+    lastSeen: account.lastSeen === undefined ? null : new Date(account.lastSeen).toISOString(),
+  });
+  /** What whoever asks may do, as their access level says: the request's own, or their account's. */
+  const mayOf = (username: string, staff?: StaffPrincipal): ((permission: string) => boolean) =>
+    staff?.may ?? ((permission) => ctx.roles.may(username, permission));
 
   const strings = (body: Body, key: string): string[] => {
     const value = body[key];
@@ -415,7 +465,7 @@ export function buildApi(deps: AdminDeps): {
     abandon(id: number, by: string): string | undefined;
     handled(id: number, by: string): string | undefined;
     remove(id: number, by: string): string | undefined;
-    answer(id: number, by: string, text: string): string | undefined;
+    answer(id: number, by: string, text: string, close?: boolean): string | undefined;
     setPagingSquelched(who: unknown, on: boolean): void;
   }
   /** The Heroes and the Evil (game/features/ethics/index.ts). */
@@ -1351,9 +1401,13 @@ export function buildApi(deps: AdminDeps): {
     return ctx.scripts.named(kind) !== undefined;
   };
   const groupKnown = (name: string): boolean => spawnGroups()?.entriesOf(name) !== undefined;
-  /** A spawner's spec as it comes in, checked and as it is to be kept; 400 with what is wrong. */
-  const specOf = (given: unknown): SpawnerSpec => {
-    const checked = checkSpawnerSpec(given, kindKnown, groupKnown);
+  /** A spawner's spec as it comes in, checked and as it is to be kept; 400 with what is wrong. Groups a file is to make count as known. */
+  const specOf = (given: unknown, coming?: ReadonlyMap<string, unknown>): SpawnerSpec => {
+    const checked = checkSpawnerSpec(
+      given,
+      kindKnown,
+      (name) => groupKnown(name) || (coming?.has(name) ?? false),
+    );
     if ('problem' in checked) throw new HttpError(400, checked.problem);
     return checked.spec;
   };
@@ -1375,9 +1429,12 @@ export function buildApi(deps: AdminDeps): {
     return undefined;
   };
   /** The kind a spawner of entries or a group is summed up by: its first creature's, or failing one its first thing's. */
-  const summaryKind = (spec: SpawnerSpec): string | undefined => {
+  const summaryKind = (
+    spec: SpawnerSpec,
+    coming?: ReadonlyMap<string, readonly SpawnEntry[]>,
+  ): string | undefined => {
     const entries = spec.group
-      ? (spawnGroups()?.entriesOf(spec.group) ?? [])
+      ? (coming?.get(spec.group) ?? spawnGroups()?.entriesOf(spec.group) ?? [])
       : (spec.entries ?? []);
     return (entries.find((entry) => !entry.item) ?? entries[0])?.kind;
   };
@@ -1647,6 +1704,15 @@ export function buildApi(deps: AdminDeps): {
           ),
         },
         pendingRestart: settings.pendingRestart.length,
+        // The help pages waiting, for the panel's menu (null where no script offers the help menu),
+        // and the newest page's number, so the panel can say when one comes in.
+        ...(() => {
+          const queue = (world.services.get('help') as unknown as HelpService | undefined)?.pages();
+          return {
+            pagesWaiting: queue?.length ?? null,
+            pagesNewest: queue ? queue.reduce((most, page) => Math.max(most, page.id), 0) : null,
+          };
+        })(),
         canShutDown: deps.shutdown !== undefined,
         runByService: deps.runByService === true,
       };
@@ -1733,33 +1799,74 @@ export function buildApi(deps: AdminDeps): {
       })),
     ],
 
-    '/api/accounts': () =>
-      [...accounts.all()].map((account) => ({
-        username: account.username,
-        created: account.created,
-        banned: account.banned,
-        staff: role(account.username),
-        online: ctx.sessions.has(account.username.toLowerCase()),
-        characters: account.characters.flatMap((serial) => {
-          const record = serial === null ? undefined : world.characters.get(serial);
-          return record ? [{ serial: record.serial, name: record.name }] : [];
-        }),
-        // What staff keep on it, and where it has logged in from, as ServUO's AccountComment, AccountTag, LoginIPs and IPRestrictions.
-        comments: account.comments ?? [],
-        tags: account.tags ?? [],
-        addresses: account.loginAddresses ?? [],
-        restrictions: account.addressRestrictions ?? [],
-        address: ctx.sessions.get(account.username.toLowerCase())?.remoteAddress ?? null,
-        // Time of Legends' account gold on this shard, in whole gold (a platinum is a billion); null where account gold is not in use.
-        gold:
-          (world.services.get('account-gold') as { on?(): boolean } | undefined)?.on?.() === true
-            ? (account.gold ?? 0)
-            : null,
-        // Its kind on this shard: full, or endless for Endless Journey's free account, whose limits only a world of Endless Journey or later heeds (the endless-accounts script).
-        kind: account.kind ?? 'full',
-        // When a character of it was last in the game here (in it, or leaving it), as an ISO time; null if never since this was kept.
-        lastSeen: account.lastSeen === undefined ? null : new Date(account.lastSeen).toISOString(),
-      })),
+    '/api/accounts': (_admin, query) => {
+      const views = (list: Iterable<AccountRecord>) => [...list].map(accountView);
+      const all = [...accounts.all()];
+      const exact = query.get('account')?.trim().toLowerCase();
+      const words = query.get('q')?.trim().toLowerCase() ?? '';
+      const filter = query.get('filter')?.trim() || 'all';
+      if (!ACCOUNT_FILTERS.includes(filter as never))
+        throw new HttpError(400, `"filter" is one of ${ACCOUNT_FILTERS.join(', ')}.`);
+      // The login service's admins are staff on every shard, though a shard keeps no role for them.
+      const alsoStaff = new Set(
+        (query.get('alsoStaff') ?? '')
+          .split(',')
+          .map((one) => one.trim().toLowerCase())
+          .filter(Boolean)
+          .slice(0, 100),
+      );
+      const now = accounts.now();
+      const tests: Record<(typeof ACCOUNT_FILTERS)[number], (a: AccountRecord) => boolean> = {
+        all: () => true,
+        online: (a) => ctx.sessions.has(a.username.toLowerCase()),
+        staff: (a) => role(a.username) !== '' || alsoStaff.has(a.username.toLowerCase()),
+        banned: (a) => bannedNow(a, now),
+      };
+      // By its name, its characters' names, or an address it has logged in from or is in the game from.
+      const found = all.filter(
+        (a) =>
+          (!exact || a.username.toLowerCase() === exact) &&
+          (!words ||
+            [
+              a.username,
+              ...a.characters.map((serial) =>
+                serial === null ? '' : (world.characters.get(serial)?.name ?? ''),
+              ),
+              ...(a.loginAddresses ?? []),
+              ctx.sessions.get(a.username.toLowerCase())?.remoteAddress ?? '',
+            ].some((text) => text.toLowerCase().includes(words))),
+      );
+      const shown = found.filter(tests[filter as (typeof ACCOUNT_FILTERS)[number]]);
+      // Without `limit`, every account matched, as the list always was.
+      if (!query.has('limit')) return views(shown);
+      const number = (key: string, least: number, most: number, or: number): number => {
+        const raw = query.get(key);
+        if (raw === null || raw === '') return or;
+        const n = Number(raw);
+        if (!Number.isInteger(n) || n < least || n > most)
+          throw new HttpError(400, `"${key}" is a whole number from ${least} to ${most}.`);
+        return n;
+      };
+      const limit = number('limit', 1, 200, 50);
+      const offset = number('offset', 0, Number.MAX_SAFE_INTEGER, 0);
+      return {
+        total: shown.length,
+        offset,
+        limit,
+        // How many of those the search finds are in each filter, and how many there are in all.
+        counts: Object.fromEntries(
+          ACCOUNT_FILTERS.map((key) => [key, found.filter(tests[key]).length]),
+        ),
+        accountsInAll: all.length,
+        charactersInAll: all.reduce(
+          (sum, a) =>
+            sum +
+            a.characters.filter((serial) => serial !== null && world.characters.has(serial)).length,
+          0,
+        ),
+        accounts: views(shown.slice(offset, offset + limit)),
+      };
+    },
 
     '/api/security': () => {
       // Each address accounts have logged in from, with the accounts, as ServUO's IPTable counts the first.
@@ -1802,6 +1909,16 @@ export function buildApi(deps: AdminDeps): {
         serial: record.serial,
         name: record.name,
         account: owner?.username ?? '',
+        // What staff have done to their account (warnings, jailings, bans...), newest first: the last CHARACTER_HISTORY, and how many warnings in all.
+        moderation: owner
+          ? {
+              warnings: (owner.history ?? []).filter((entry) => entry.what === 'warn').length,
+              banned: bannedNow(owner, accounts.now()),
+              ban: banView(owner, accounts.now()),
+              history: historyView(owner).slice(0, CHARACTER_HISTORY),
+              steps: owner.history?.length ?? 0,
+            }
+          : null,
         online: mobile !== undefined,
         dead: record.dead === true,
         female: record.female,
@@ -2602,6 +2719,46 @@ export function buildApi(deps: AdminDeps): {
       return spawnerRow(found);
     },
 
+    // The spawners at a spot: those whose area covers it, or whose area or own spot is within so many tiles, those covering it first.
+    '/api/spawners/near': (_admin, query) => {
+      const said = (key: string, least: number, most: number, fallback?: number): number => {
+        const given = query.get(key);
+        if ((given === null || given === '') && fallback !== undefined) return fallback;
+        const n = Number(given);
+        if (given === null || given === '' || !Number.isInteger(n) || n < least || n > most)
+          throw new HttpError(400, `"${key}" must be a whole number from ${least} to ${most}.`);
+        return n;
+      };
+      const map = mapAsked(query.get('map') ?? undefined);
+      const { width, height } = world.map(map);
+      const at = { map, x: said('x', 0, width - 1), y: said('y', 0, height - 1) };
+      const within = said('within', 0, 64, 8);
+      const found = spawnersNear(world.spawners.values(), at, within).slice(0, 100);
+      return {
+        spawners: found.map(({ spawner, area, distance, covers }) => ({
+          ...spawnerRow(spawner),
+          area,
+          distance,
+          covers,
+        })),
+      };
+    },
+
+    // The tags spawners have, each with how many have it: the named sets staff select and change together.
+    '/api/spawners/tags': () => {
+      const counted = new Map<string, { tag: string; count: number }>();
+      for (const s of world.spawners.values())
+        for (const tag of new Set((s.spec?.tags ?? []).map((one) => one.trim()))) {
+          const key = tag.toLowerCase();
+          const one = counted.get(key) ?? { tag, count: 0 };
+          one.count++;
+          counted.set(key, one);
+        }
+      return {
+        tags: [...counted.values()].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag)),
+      };
+    },
+
     '/api/spawn-groups': () => ({
       groups: service<SpawnGroupsService>('spawn-groups').list(),
     }),
@@ -2989,14 +3146,14 @@ export function buildApi(deps: AdminDeps): {
     },
 
     // One of a system's own reads, its parameters in the query.
-    '/api/scripts/read': (admin, query) => {
+    '/api/scripts/read': (admin, query, staff) => {
       const sent = Object.fromEntries(query.entries());
       const answer = ctx.scripts.callApi(
         'read',
         sent['system'] ?? '',
         sent['read'] ?? '',
         sent,
-        levelOf(admin),
+        mayOf(admin, staff),
       );
       if ('error' in answer) throw new HttpError(answer.status, answer.error);
       return answer.value;
@@ -3147,6 +3304,8 @@ export function buildApi(deps: AdminDeps): {
       backups: listBackups(config.dataDir),
       restoreAtStart: pendingRestore(config.dataDir) ?? null,
       restoredFrom: ctx.restoredFrom ?? null,
+      // Where the restart that a restore waits for is done: from this panel, the login service's page, or outside.
+      restartFrom: deps.restart ? 'panel' : deps.runByService ? 'service' : 'outside',
       // The change journal: how far back the world can be started from any minute.
       journal: ctx.journal
         ? (() => {
@@ -3238,23 +3397,7 @@ export function buildApi(deps: AdminDeps): {
 
     '/api/audit': () => ({ entries: [...deps.audit.entries].reverse() }),
 
-    // ---- the help menu's page queue, and the chat window ----
-    '/api/pages': () => {
-      const help = service<HelpService>('help');
-      return {
-        pages: help.pages().map((page) => ({
-          ...page,
-          sent: new Date(page.sent).toISOString(),
-          mapName: world.map(page.at.map).name,
-          online: world.mobiles.get(page.sender)?.client !== undefined,
-          speechLog:
-            page.speechLog?.map((line) => ({ ...line, at: new Date(line.at).toISOString() })) ??
-            null,
-          responses: page.responses.map((r) => ({ ...r, at: new Date(r.at).toISOString() })),
-        })),
-        predefined: help.predefined(),
-      };
-    },
+    // ---- the chat window (the help menu's page queue is pages-api.ts's) ----
     '/api/chat': () => {
       const chat = service<ChatService>('chat');
       return { channels: chat.channels(), idle: chat.idle() };
@@ -3530,13 +3673,13 @@ export function buildApi(deps: AdminDeps): {
     // A setting one of the scripts offers: changed at once and for good, or put back as the script has it by sending no value.
     // One of a system's own actions, its parameters in the body beside `system` and `action`.
     '/api/scripts/act': {
-      run: (body, admin) => {
+      run: (body, admin, asked) => {
         const answer = ctx.scripts.callApi(
           'action',
           text(body, 'system'),
           text(body, 'action'),
           body,
-          levelOf(admin),
+          mayOf(admin, asked?.staff),
         );
         if ('error' in answer) throw new HttpError(answer.status, answer.error);
         return answer.value as string;
@@ -3645,25 +3788,7 @@ export function buildApi(deps: AdminDeps): {
       sensitive: (body) => role(text(body, 'account')) !== '',
     },
 
-    '/api/accounts/ban': {
-      run: async (body, admin) => {
-        let account = accountNamed(text(body, 'account'));
-        // Asked from the game, the one asking is named "game:<account>".
-        if (account.username.toLowerCase() === admin.toLowerCase().replace(/^game:/, ''))
-          throw new HttpError(400, 'You cannot ban the account you are signed in with.');
-        await reached(accounts.update(account, { banned: body['banned'] === true }));
-        account = accountNamed(account.username);
-        if (account.banned) {
-          ctx.sessions.get(account.username.toLowerCase())?.close();
-          deps.endSessionsOf(account.username);
-        }
-        return account.banned
-          ? `${account.username} is banned.`
-          : `${account.username} is no longer banned.`;
-      },
-      // Banning staff locks them out of the server as surely as changing their password: it asks for yours.
-      sensitive: (body) => role(text(body, 'account')) !== '',
-    },
+    // A ban, timed or for good, with its reason: moderation-api.ts.
 
     '/api/accounts/comment': {
       run: async (body, admin) => {
@@ -3671,8 +3796,15 @@ export function buildApi(deps: AdminDeps): {
         const words = text(body, 'text')
           .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '')
           .slice(0, 1000);
-        const index = body['index'];
         const comments = [...(account.comments ?? [])];
+        // `at`, the comment's own time, names it whatever has been taken out before it meanwhile.
+        const at = body['at'];
+        if (at !== undefined && typeof at !== 'string')
+          throw new HttpError(400, '"at" is the comment\'s time, as the account lists it.');
+        const index =
+          at === undefined ? body['index'] : comments.findIndex((comment) => comment.time === at);
+        if (at !== undefined && index === -1)
+          throw new HttpError(404, 'That comment is no longer there: someone has removed it.');
         if (index !== undefined) {
           if (typeof index !== 'number' || !Number.isInteger(index) || !comments[index])
             throw new HttpError(404, 'There is no such comment.');
@@ -3688,6 +3820,8 @@ export function buildApi(deps: AdminDeps): {
           account: account.username,
           what: 'comments',
           by: admin,
+          // A new note's words, which the account's history keeps.
+          ...(index === undefined ? { added: words } : {}),
         });
         return index === undefined
           ? `A comment is on ${account.username}.`
@@ -3782,27 +3916,37 @@ export function buildApi(deps: AdminDeps): {
 
     '/api/accounts/role': {
       sensitive: true,
-      run: (body, admin) => {
+      run: (body, admin, asked) => {
         const account = accountNamed(text(body, 'account'));
-        const wanted = text(body, 'role');
-        if (!ROLES.includes(wanted as (typeof ROLES)[number]))
-          throw new HttpError(400, 'The role must be none, gm or admin.');
-        // Nobody lowers their own role, so as not to lock themselves out; raising it (an admin of the login service
-        // taking a role on a shard of theirs, where they have none) locks nobody out.
-        if (
-          account.username.toLowerCase() === admin.toLowerCase() &&
-          ROLES.indexOf(wanted as (typeof ROLES)[number]) <=
-            ROLES.indexOf(ctx.roles.roleOf(account.username))
-        )
+        // The level to give, by its key: none (or "player") takes staff away.
+        const asked_ = text(body, 'role').trim();
+        const wanted = asked_ === 'none' || asked_ === 'player' ? '' : asked_;
+        const level = wanted ? ctx.roles.level(wanted) : ctx.roles.levels()[0];
+        if (!level) throw new HttpError(400, `There is no access level "${asked_}".`);
+        const myRank = asked?.staff?.level ?? ctx.roles.levelOf(admin);
+        const top = myRank >= ctx.roles.topRank;
+        const theirs = ctx.roles.levelHeld(account.username);
+        const self = account.username.toLowerCase() === admin.toLowerCase();
+        // Nobody lowers their own level, so as not to lock themselves out; raising it (an admin of the login
+        // service taking a level on a shard of theirs, where they have none) locks nobody out.
+        if (self && level.rank <= theirs.rank)
           throw new HttpError(
             400,
-            'You cannot lower your own role. Ask another admin, so nobody locks themselves out.',
+            'You cannot lower your own level. Ask someone above you, so nobody locks themselves out.',
           );
-        ctx.roles.set(account.username, wanted as (typeof ROLES)[number]);
-        if (wanted !== 'admin') deps.endSessionsOf(account.username);
-        return wanted
-          ? `${account.username} is now ${wanted === 'admin' ? 'an admin' : 'a gm'}.`
-          : `${account.username} is no longer staff.`;
+        // Only below oneself: a level higher than one's own, or one's own, is for those above it to give.
+        if (!top && !self && level.rank >= myRank)
+          throw new HttpError(403, `Only those above ${level.name} may give it.`);
+        if (!top && !self && theirs.rank >= myRank)
+          throw new HttpError(
+            403,
+            `${account.username} is ${theirs.name}, as high as you or higher: only someone above them may change their level.`,
+          );
+        ctx.roles.set(account.username, level.key === 'player' ? '' : level.key);
+        if (level.rank < theirs.rank) deps.endSessionsOf(account.username);
+        return level.key === 'player'
+          ? `${account.username} is no longer staff.`
+          : `${account.username} is now ${level.name}.`;
       },
     },
 
@@ -3884,7 +4028,7 @@ export function buildApi(deps: AdminDeps): {
 
     // ---- players and characters ----
     '/api/players/kick': {
-      run: (body) => {
+      run: (body, admin) => {
         const serial = typeof body['serial'] === 'number' ? body['serial'] : -1;
         // One lingering in the world after their connection closed is taken out of it at once.
         const lingering = world.mobiles.get(serial);
@@ -3896,6 +4040,13 @@ export function buildApi(deps: AdminDeps): {
         if (!conn?.mobile) throw new HttpError(404, 'That player is not online.');
         const name = conn.mobile.name;
         conn.close();
+        const reason = cleanReason(body['reason']);
+        world.events.emit('staff.kicked', {
+          serial,
+          name,
+          by: admin.replace(/^game:/, ''),
+          ...(reason ? { reason } : {}),
+        });
         return `${name} was disconnected.`;
       },
     },
@@ -3937,11 +4088,14 @@ export function buildApi(deps: AdminDeps): {
             : undefined;
         if (body['predefined'] !== undefined && !chosen)
           throw new HttpError(404, 'There is no such predefined response.');
-        pageDone(help.answer(id, admin, chosen ? chosen.message : text(body, 'text')), '');
+        // With "close", the page then leaves the queue as answered.
+        const close = body['close'] === true;
+        pageDone(help.answer(id, admin, chosen ? chosen.message : text(body, 'text'), close), '');
         const there = page && world.mobiles.get(page.sender)?.client !== undefined;
+        const closed = close ? ' The page is closed.' : '';
         return there
-          ? `${page.senderName} has your answer.`
-          : `Your answer waits for ${page?.senderName ?? 'them'} to come back, seven days at most.`;
+          ? `${page.senderName} has your answer.${closed}`
+          : `Your answer waits for ${page?.senderName ?? 'them'} to come back, seven days at most.${closed}`;
       },
     },
     '/api/pages/goto': {
@@ -3996,13 +4150,23 @@ export function buildApi(deps: AdminDeps): {
       },
     },
     '/api/characters/paging': {
-      run: (body) => {
+      run: (body, admin) => {
         const { record } = character(body);
         const on = body['squelched'] === true;
+        const was = record.props?.['pagingSquelched'] === true;
         record.props = { ...record.props };
         if (on) record.props['pagingSquelched'] = true;
         else delete record.props['pagingSquelched'];
         world.changes.character(record.serial);
+        const reason = cleanReason(body['reason']);
+        if (was !== on)
+          world.events.emit('help.paging', {
+            serial: record.serial,
+            name: record.name,
+            squelched: on,
+            by: admin.replace(/^game:/, ''),
+            ...(reason ? { reason } : {}),
+          });
         return on
           ? `${record.name} can no longer page staff.`
           : `${record.name} may page staff again.`;
@@ -5819,10 +5983,12 @@ export function buildApi(deps: AdminDeps): {
           );
         const on = body['frozen'] !== false;
         ctx.scripts.being(mobile).setFrozen(on);
+        const reason = cleanReason(body['reason']);
         world.events.emit(on ? 'staff.frozen' : 'staff.unfrozen', {
           serial: record.serial,
           name: record.name,
           by: admin,
+          ...(reason ? { reason } : {}),
         });
         return on ? `${record.name} is frozen where they stand.` : `${record.name} may move again.`;
       },
@@ -6168,10 +6334,12 @@ export function buildApi(deps: AdminDeps): {
         if (on) record.props['squelched'] = true;
         else delete record.props['squelched'];
         world.changes.character(record.serial);
+        const reason = cleanReason(body['reason']);
         world.events.emit(on ? 'staff.squelched' : 'staff.unsquelched', {
           serial: record.serial,
           name: record.name,
           by: admin,
+          ...(reason ? { reason } : {}),
         });
         return on
           ? `${record.name} is squelched: nobody hears them.`
@@ -6516,9 +6684,14 @@ export function buildApi(deps: AdminDeps): {
     '/api/characters/stats': {
       run: (body) => {
         const { record, mobile } = character(body);
-        const str = whole(body, 'str', 10, 125, 'Strength');
-        const dex = whole(body, 'dex', 10, 125, 'Dexterity');
-        const int = whole(body, 'int', 10, 125, 'Intelligence');
+        // Only what is named changes, so a form sends just what was typed in it, never a stale figure.
+        const named = (key: 'str' | 'dex' | 'int', what: string): number =>
+          body[key] === undefined ? record[key] : whole(body, key, 10, 125, what);
+        if (body['str'] === undefined && body['dex'] === undefined && body['int'] === undefined)
+          throw new HttpError(400, 'Say what to set: "str", "dex" or "int".');
+        const str = named('str', 'Strength');
+        const dex = named('dex', 'Dexterity');
+        const int = named('int', 'Intelligence');
         Object.assign(record, { str, dex, int });
         world.changes.character(record.serial);
         // Online, what magic has added or taken stays on top of the new figures.
@@ -6736,7 +6909,7 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/spawners/respawn': {
-      run: (body) => {
+      run: (body, admin) => {
         const spawner = spawnerAsked(body);
         const keeper = spawnerKeeper();
         if (!keeper?.respawn)
@@ -6745,12 +6918,13 @@ export function buildApi(deps: AdminDeps): {
             'No script on this server keeps spawners, so none can be made again.',
           );
         keeper.respawn(spawner.id);
+        world.events.emit('spawner.respawned', { id: spawner.id, by: admin });
         return `Spawner ${spawner.id} was emptied, and fills again now.`;
       },
     },
 
     '/api/spawners/bulk': {
-      run: (body) => {
+      run: (body, admin) => {
         const filter = bodyFilter(body);
         const action = text(body, 'action');
         const preview = body['preview'] === true;
@@ -6775,6 +6949,20 @@ export function buildApi(deps: AdminDeps): {
           if (!kindKnown(to, false))
             throw new HttpError(400, `There is no creature called "${to}".`);
           return { from, to };
+        };
+        /** A whole number "value" from least to most. */
+        const wholeValue = (what: string, least: number, most: number): number => {
+          if (
+            typeof value !== 'number' ||
+            !Number.isInteger(value) ||
+            value < least ||
+            value > most
+          )
+            throw new HttpError(
+              400,
+              `${what} ("value") must be a whole number from ${least} to ${most}.`,
+            );
+          return value;
         };
         if (action === 'delete' && Object.keys(filter).length === 0)
           throw new HttpError(400, 'Say which spawners to delete: a bulk delete needs a filter.');
@@ -6874,17 +7062,87 @@ export function buildApi(deps: AdminDeps): {
             };
             break;
           }
+          case 'group': {
+            // A group's name, or nothing for their own entries again.
+            const name = typeof value === 'string' ? value.trim() : value == null ? '' : null;
+            if (name === null)
+              throw new HttpError(400, 'Say the spawn group ("value") by name, or "" for none.');
+            if (name && !groupKnown(name))
+              throw new HttpError(400, `There is no spawn group "${name}".`);
+            change = (s) => {
+              if ((s.spec?.group ?? '') === name) return s;
+              const { group: _old, ...rest } = s.spec ?? {};
+              void _old;
+              const spec: SpawnerSpec = name ? { ...rest, group: name } : rest;
+              return { ...withSpec(s, spec), kind: summaryKind(spec) ?? s.kind };
+            };
+            break;
+          }
+          case 'set-count': {
+            const count = wholeValue('How many to keep alive', 1, SPAWNER_LIMITS.count);
+            change = (s) =>
+              s.count === count ? s : { ...withSpec(s, s.spec ?? {}), count, spec: s.spec };
+            break;
+          }
+          case 'set-range': {
+            const range = wholeValue('The range', 0, SPAWNER_LIMITS.range);
+            change = (s) =>
+              s.range === range ? s : { ...withSpec(s, s.spec ?? {}), range, spec: s.spec };
+            break;
+          }
+          case 'move': {
+            const v = (value ?? {}) as Body;
+            if (typeof value !== 'object' || value === null || Array.isArray(value))
+              throw new HttpError(400, 'Say how to move them: "value" as { "dx", "dy", "map" }.');
+            const by = (key: 'dx' | 'dy'): number => {
+              const n = v[key] ?? 0;
+              if (typeof n !== 'number' || !Number.isInteger(n) || Math.abs(n) > 10_000)
+                throw new HttpError(400, `"${key}" must be a whole number from -10000 to 10000.`);
+              return n;
+            };
+            const dx = by('dx');
+            const dy = by('dy');
+            const toMap =
+              v['map'] === undefined || v['map'] === null ? undefined : mapAsked(v['map']);
+            if (dx === 0 && dy === 0 && toMap === undefined)
+              throw new HttpError(400, 'Say how far to move them ("dx", "dy"), or to which map.');
+            change = (s) => {
+              const map = toMap ?? s.map;
+              if (dx === 0 && dy === 0 && map === s.map) return s;
+              const { width, height } = world.map(map);
+              const x = s.x + dx;
+              const y = s.y + dy;
+              const rects = s.spec?.rects?.map((r) => ({
+                x1: r.x1 + dx,
+                y1: r.y1 + dy,
+                x2: r.x2 + dx,
+                y2: r.y2 + dy,
+              }));
+              const off = (px: number, py: number): boolean =>
+                px < 0 || py < 0 || px >= width || py >= height;
+              if (off(x, y) || rects?.some((r) => off(r.x1, r.y1) || off(r.x2, r.y2)))
+                throw new HttpError(
+                  400,
+                  `Spawner ${s.id}${s.spec?.name ? ` (${s.spec.name})` : ''} would be off the map at ${x}, ${y}: nothing was moved.`,
+                );
+              const spec = rects ? { ...s.spec, rects } : s.spec;
+              // Its height is kept: a floor of a dungeon stays that floor.
+              return { ...withSpec(s, spec ?? {}), spec, map, x, y };
+            };
+            break;
+          }
           default:
             throw new HttpError(
               400,
-              'The action must be on, off, respawn, delete, count, delay, swap, tag or untag.',
+              'The action must be on, off, respawn, delete, count, delay, swap, tag, untag, group, set-count, set-range or move.',
             );
         }
         const matched = spawnersMatching(filter);
         const changes: { id: number; name?: string; before: unknown; after: unknown }[] = [];
         let changed = 0;
-        for (const s of matched) {
-          const next = change(s);
+        // Each worked out before any is done: one that will not do (moved off the map) leaves them all as they were.
+        const planned = matched.map((s) => [s, change(s)] as const);
+        for (const [s, next] of planned) {
           const name = s.spec?.name;
           let entry: { before: unknown; after: unknown } | undefined;
           if (action === 'respawn') {
@@ -6908,6 +7166,14 @@ export function buildApi(deps: AdminDeps): {
           changed++;
           if (changes.length < 200) changes.push({ id: s.id, ...(name ? { name } : {}), ...entry });
         }
+        if (!preview)
+          world.events.emit('spawners.bulk', {
+            action,
+            ...(value !== undefined ? { value } : {}),
+            matched: matched.length,
+            changed,
+            by: admin,
+          });
         return {
           message: `${action}: ${matched.length} spawners matched, ${changed} ${preview ? 'would change' : 'changed'}.`,
           data: {
@@ -6924,17 +7190,28 @@ export function buildApi(deps: AdminDeps): {
       run: (body) => {
         const found = spawnersMatching(bodyFilter(body));
         for (const s of found) giveUid(s);
+        // The spawn groups they use go with them, so that another shard makes what it needs.
+        const known = new Map((spawnGroups()?.list() ?? []).map((group) => [group.name, group]));
+        const groups = groupsForFile(
+          found.map((s) => s.spec?.group),
+          (name) => known.get(name),
+        );
         return {
-          message: `Exported ${found.length} spawners.`,
+          message: `Exported ${found.length} spawners${groups.length ? `, and the ${groups.length} spawn group${groups.length === 1 ? '' : 's'} they use` : ''}.`,
           data: {
-            file: { format: 'uojs-spawners', version: 1, spawners: found.map(spawnerInFile) },
+            file: {
+              format: 'uojs-spawners',
+              version: 1,
+              spawners: found.map(spawnerInFile),
+              ...(groups.length > 0 ? { groups } : {}),
+            },
           },
         };
       },
     },
 
     '/api/spawners/import': {
-      run: (body) => {
+      run: (body, admin) => {
         let file = body['file'];
         if (typeof file === 'string') {
           try {
@@ -6965,12 +7242,62 @@ export function buildApi(deps: AdminDeps): {
             );
           removeMissing = { ...(source ? { source } : {}), ...(tag ? { tag } : {}) };
         }
+        const groupClash = body['groupClash'];
+        if (
+          groupClash !== undefined &&
+          groupClash !== null &&
+          groupClash !== 'keep' &&
+          groupClash !== 'replace'
+        )
+          throw new HttpError(400, '"groupClash" must be "keep" or "replace".');
+
+        // The file's spawn groups first: those the shard has not are made, those that differ kept or replaced as told.
+        const groupService = spawnGroups();
+        const hereGroups = new Map<string, FileGroup>(
+          (groupService?.list() ?? []).map((group) => [group.name, group]),
+        );
+        const plan = planGroups(f['groups'], (name) => hereGroups.get(name), kindKnown);
+        const clashNames = plan.clashes.map((one) => one.name);
+        if (clashNames.length > 0 && !groupClash && !dryRun)
+          throw new HttpError(
+            409,
+            `The file's spawn group${clashNames.length === 1 ? '' : 's'} ${clashNames.map((name) => `"${name}"`).join(', ')} ${clashNames.length === 1 ? 'differs' : 'differ'} from this shard's: say whether to keep this shard's or replace ${clashNames.length === 1 ? 'it' : 'them'} with the file's ("groupClash": "keep" or "replace").`,
+          );
+        if (!groupService && (plan.made.length > 0 || plan.clashes.length > 0))
+          throw new HttpError(
+            409,
+            "No script on this server keeps spawn groups, so the file's cannot be made.",
+          );
+        // What the groups will be once read, for checking the spawners that use them.
+        const coming = new Map<string, readonly SpawnEntry[]>(
+          plan.made.map((group) => [group.name, group.entries]),
+        );
+        if (groupClash === 'replace')
+          for (const clash of plan.clashes) coming.set(clash.name, clash.file.entries);
+        const groupProblems: { at: string; problem: string }[] = [...plan.problems];
+        const groupsMade: string[] = [];
+        const groupsReplaced: string[] = [];
+        const toSave = [
+          ...plan.made.map((group) => ({ group, into: groupsMade })),
+          ...(groupClash === 'replace'
+            ? plan.clashes.map((clash) => ({ group: clash.file, into: groupsReplaced }))
+            : []),
+        ];
+        for (const { group, into } of toSave) {
+          const problem = dryRun
+            ? undefined
+            : groupService!.save(group.name, group.notes, group.entries, kindKnown);
+          if (problem) {
+            groupProblems.push({ at: `Spawn group "${group.name}"`, problem });
+            coming.delete(group.name);
+          } else into.push(group.name);
+        }
 
         // The shard's spawners by file name, as they stood before.
         const byUid = new Map<string, SpawnerRecord>();
         for (const s of world.spawners.values()) if (s.spec?.uid) byUid.set(s.spec.uid, s);
         const inFile = new Set<string>();
-        const problems: { at: number; problem: string }[] = [];
+        const problems: { at: number | string; problem: string }[] = [...groupProblems];
         const changes: Record<string, unknown>[] = [];
         const note = (one: Record<string, unknown>): void => {
           if (changes.length < 500) changes.push(one);
@@ -6989,11 +7316,11 @@ export function buildApi(deps: AdminDeps): {
           if (typeof givenSpec !== 'object' || Array.isArray(givenSpec))
             throw new HttpError(400, 'Its spec must be a record.');
           const uid = (givenSpec as Body)['uid'] ?? (o['uid'] === '' ? undefined : o['uid']);
-          const checked = specOf({ ...(givenSpec as Body), uid });
+          const checked = specOf({ ...(givenSpec as Body), uid }, coming);
           const spec: SpawnerSpec = checked;
           let kind = text(o, 'kind').toLowerCase();
           if (!Object.hasOwn(world.content.creatures, kind)) {
-            const summed = summaryKind(spec);
+            const summed = summaryKind(spec, coming);
             if (!summed) throw new HttpError(400, `There is no creature called "${kind}".`);
             kind = summed;
           }
@@ -7089,8 +7416,32 @@ export function buildApi(deps: AdminDeps): {
           }
 
         const would = dryRun ? 'Would add' : 'Added';
+        const groupsKept = groupClash === 'keep' ? clashNames : [];
+        const groupWords = [
+          groupsMade.length > 0 &&
+            `${dryRun ? 'would make' : 'made'} the spawn group${groupsMade.length === 1 ? '' : 's'} ${groupsMade.map((name) => `"${name}"`).join(', ')}`,
+          groupsReplaced.length > 0 &&
+            `${dryRun ? 'would replace' : 'replaced'} ${groupsReplaced.map((name) => `"${name}"`).join(', ')}`,
+          groupsKept.length > 0 &&
+            `kept this shard's ${groupsKept.map((name) => `"${name}"`).join(', ')}`,
+          !groupClash &&
+            clashNames.length > 0 &&
+            `${clashNames.map((name) => `"${name}"`).join(', ')} ${clashNames.length === 1 ? 'differs' : 'differ'} from this shard's: choose to keep or replace`,
+        ].filter(Boolean);
+        if (!dryRun)
+          world.events.emit('spawners.imported', {
+            added,
+            changed: changedCount,
+            unchanged,
+            removed,
+            problems: problems.length,
+            groupsMade,
+            groupsReplaced,
+            groupsKept,
+            by: admin,
+          });
         return {
-          message: `${would} ${added}, ${dryRun ? 'change' : 'changed'} ${changedCount}, ${dryRun ? 'remove' : 'removed'} ${removed}; ${unchanged} unchanged${problems.length ? `; ${problems.length} could not be read` : ''}.`,
+          message: `${would} ${added}, ${dryRun ? 'change' : 'changed'} ${changedCount}, ${dryRun ? 'remove' : 'removed'} ${removed}; ${unchanged} unchanged${groupWords.length ? `; ${groupWords.join('; ')}` : ''}${problems.length ? `; ${problems.length} could not be read` : ''}.`,
           data: {
             added,
             changed: changedCount,
@@ -7098,6 +7449,13 @@ export function buildApi(deps: AdminDeps): {
             removed,
             problems,
             changes,
+            groups: {
+              made: groupsMade,
+              replaced: groupsReplaced,
+              kept: groupsKept,
+              same: plan.same,
+              clashes: plan.clashes,
+            },
             ...(dryRun ? { dryRun: true } : {}),
           },
         };
@@ -7394,15 +7752,16 @@ export function buildApi(deps: AdminDeps): {
       run: (body, admin) => {
         const jail = world.services.get('jail') as
           | {
-              jail(who: unknown, by: string): string | undefined;
-              release(serial: number, by: string): string | undefined;
+              jail(who: unknown, by: string, reason?: string): string | undefined;
+              release(serial: number, by: string, reason?: string): string | undefined;
             }
           | undefined;
         if (!jail)
           throw new HttpError(409, 'The jail is not offered: the jail script is switched off.');
         const { record, mobile } = character(body);
+        const reason = cleanReason(body['reason']);
         if (body['release'] === true) {
-          const problem = jail.release(record.serial, admin);
+          const problem = jail.release(record.serial, admin, reason);
           if (problem) throw new HttpError(400, `${record.name}: ${problem}`);
           return mobile
             ? `${record.name} is released from jail.`
@@ -7410,7 +7769,7 @@ export function buildApi(deps: AdminDeps): {
         }
         if (!mobile || !world.handleOf)
           throw new HttpError(400, `${record.name} is not in the game.`);
-        const problem = jail.jail(world.handleOf(mobile), admin);
+        const problem = jail.jail(world.handleOf(mobile), admin, reason);
         if (problem) throw new HttpError(400, problem);
         return `${record.name} is jailed.`;
       },
@@ -8647,14 +9006,25 @@ export function buildApi(deps: AdminDeps): {
   const windows = buildWindowsApi({ ctx });
   // The effects scripts name, for the panel's Effects page and the API.
   const effects = buildEffectsApi({ ctx });
+  // Designs captured from the world and stamped down again, and the commands staff may use.
+  const designs = buildDesignsApi({ ctx });
+  const staffCommands = { '/api/commands': commandsRead(ctx) };
   // Instances, encounters and definitions made on the panel: what other systems build on.
   const support = buildSupportApi({ ctx });
   // Currencies, unlocks and shops: what game modes pay in, hold back and sell.
   const currencies = buildCurrenciesApi({ ctx });
   // The scheduler and calendar: jobs by the clock, seasons, staff's announcements.
   const schedule = buildScheduleApi({ ctx });
+  // Timed bans, warnings, each account's history of moderation and the accounts it shares an address with.
+  const moderation = buildModerationApi({ ctx, endSessionsOf: deps.endSessionsOf });
+  // The help page queue as the Help pages page reads it: assigning, notes, urgent, its history and figures.
+  const helpPages = buildPagesApi({ ctx });
   // The layout checker's findings for them.
   const windowChecks = buildWindowChecksApi({ ctx });
+  // The live map's patch looked at: the creatures there with their serials, your own character, the items lying there.
+  const travelMap = buildTravelMapApi({ ctx });
+  // Access levels: made, changed, ordered and deleted on the panel, with what each may do.
+  const levels = buildLevelsApi({ ctx });
   return {
     reads: {
       ...reads,
@@ -8663,9 +9033,15 @@ export function buildApi(deps: AdminDeps): {
       ...windows.reads,
       ...windowChecks.reads,
       ...effects.reads,
+      ...designs.reads,
+      ...staffCommands,
       ...support.reads,
       ...currencies.reads,
       ...schedule.reads,
+      ...travelMap.reads,
+      ...moderation.reads,
+      ...helpPages.reads,
+      ...levels.reads,
     },
     // Whatever is done may change what /api/world shows: its kept answers are forgotten first.
     actions: Object.fromEntries(
@@ -8675,9 +9051,13 @@ export function buildApi(deps: AdminDeps): {
         ...onboarding.actions,
         ...windows.actions,
         ...effects.actions,
+        ...designs.actions,
         ...support.actions,
         ...currencies.actions,
         ...schedule.actions,
+        ...moderation.actions,
+        ...helpPages.actions,
+        ...levels.actions,
       }).map(([path, action]) => [
         path,
         {

@@ -1,3 +1,4 @@
+import type { Moderation } from '../accounts/moderation.ts';
 import type { Journal } from '../storage/journal.ts';
 import type { CpuRecorder } from '../cpu-profile.ts';
 import type { Profiler } from '../profiler.ts';
@@ -75,6 +76,8 @@ export interface ServerContext {
   pendingLogins: Map<number, PendingLogin>;
   /** The connection currently playing each account, by account key. */
   sessions: Map<string, Connection>;
+  /** Timed bans and each account's history of what staff have done to it (accounts/moderation.ts). */
+  moderation?: Moderation;
   loop: GameLoop;
   npcs: NpcSystem;
   combat: CombatSystem;

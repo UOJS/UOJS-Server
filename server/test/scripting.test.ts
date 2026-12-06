@@ -963,7 +963,9 @@ describe('scripted systems in simulated time', () => {
       'Staff may also smile.',
     ]);
     assert.deepEqual(
-      s.scripts.commandsFor(1).map((c) => c.usage),
+      s.scripts
+        .commandsFor((permission) => s.scripts.permissionTier(permission) === 'gm')
+        .map((c) => c.usage),
       ['wave', 'smite <name>', 'oops', 'later'],
     );
     s.scripts.errors.length = 0;
@@ -3076,7 +3078,6 @@ describe('scripts on a running server', () => {
       'spawn',
       'spawner',
       'spawners',
-      'setspawner',
       'delspawner',
       'clear',
       'res',
@@ -3088,7 +3089,6 @@ describe('scripts on a running server', () => {
       'squelch',
       'unsquelch',
       'kick',
-      'ban',
       'firewall',
       'tell',
       'bc',

@@ -150,7 +150,8 @@ export class LoginService {
         : undefined,
     );
     this.forwarder = options.forwarder ?? new Forwarder(this.log);
-    this.panelMemory = options.panelMemory ?? new PanelMemory();
+    this.panelMemory =
+      options.panelMemory ?? new PanelMemory(join(config.dataDir, 'panel-sessions.json'));
     this.forwarder.useLog(this.log);
     this.listener = new LoginListener(this.directory, this.log, this.forwarder);
     this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'), this.log);

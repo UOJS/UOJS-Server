@@ -1,5 +1,6 @@
 import {
   AccountStore,
+  bannedNow,
   sharedOf,
   type AccountChanges,
   type AccountUpstream,
@@ -327,7 +328,7 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
         delete existing.accountId;
       if (existing) delete existing.accountRevision;
       accounts.share(account);
-      if (account.banned) this.side.banned?.(account.username);
+      if (bannedNow(account)) this.side.banned?.(account.username);
     }
     const leftOut = [...accounts.all()].filter(
       (account) => !theirs.has(AccountStore.key(account.username)),
@@ -629,7 +630,7 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
       case 'account':
         accounts.share(event.account);
         this.saw(event.account.accountRevision);
-        if (event.account.banned) this.side.banned?.(event.account.username);
+        if (bannedNow(event.account)) this.side.banned?.(event.account.username);
         break;
       case 'account-deleted':
         if (

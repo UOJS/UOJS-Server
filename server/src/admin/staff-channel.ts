@@ -1,6 +1,5 @@
 import { StaffAssembler, staffFrames } from '@uojs/protocol';
 import { CATALOG } from '../api/catalog.ts';
-import type { Area } from '../api/access.ts';
 import type { Connection, ServerContext } from '../network/connection.ts';
 import { systemMessage } from '../network/outgoing/world.ts';
 import { askTarget } from '../world/interaction.ts';
@@ -8,6 +7,7 @@ import type { Mobile } from '../world/mobile.ts';
 import type { World } from '../world/world.ts';
 import { HttpError, type Action, type Body, type Read } from './admin-api.ts';
 import { withoutSecrets, type AuditLog } from './history.ts';
+import { mayUse, refusal, type May } from './access.ts';
 import { SHARED_ACTIONS, outrankedBy } from './panel-requests.ts';
 
 /**
@@ -16,17 +16,14 @@ import { SHARED_ACTIONS, outrankedBy } from './panel-requests.ts';
  * run, asked for over the game connection by a tool beside the client.
  *
  * Who is asking is whoever is logged in on that connection, and what they may
- * do follows their role, as the staff commands do:
+ * do follows their access level, as on the panel (access.ts):
  *
- *   - an admin may read and do everything the panel can, except what the
- *     panel asks a password for; that is only ever given to the panel; and
+ *   - staff may read and do what their level's permissions allow, except what
+ *     the panel asks a password for; that is only ever given to the panel; and
  *     except, on a shard that shares its accounts through a login service,
  *     what every shard shares (accounts and the firewall), which is the
- *     service's admins' to change on its panel;
- *   - a game master may see and act on players, characters, the world, items
- *     and the content lists, and nothing to do with accounts, settings, keys,
- *     logs or the server itself; nor on an admin's character, or what is an
- *     admin's (a pet, a thing carried, a house);
+ *     service's admins' to change on its panel; nor on the character of
+ *     someone above them, or what is theirs (a pet, a thing carried, a house);
  *   - anyone else gets no answer at all, as from a server that has never
  *     heard of this.
  *
@@ -34,15 +31,19 @@ import { SHARED_ACTIONS, outrankedBy } from './panel-requests.ts';
  * cursor, so a thing can be picked by clicking on it.
  */
 
-/** What a game master may read and do, by area. An admin may use everything. */
-export const GM_AREAS: readonly Area[] = ['players', 'characters', 'world', 'items', 'content'];
-const ROLES = ['', 'gm', 'admin'] as const;
 /** Requests a connection may make in one second. */
 const PER_SECOND = 40;
 /** A request is small: a path and a handful of fields. */
 const MAX_REQUEST = 64 * 1024;
 
-type Role = 'gm' | 'admin';
+/** Who asks: their rank, their level's name and key, and what it may do. */
+interface Role {
+  rank: number;
+  key: string;
+  name: string;
+  top: boolean;
+  may: May;
+}
 interface Request {
   op?: unknown;
   path?: unknown;
@@ -71,15 +72,35 @@ export class StaffChannel {
   }
 
   private roleOf(conn: Connection): Role | undefined {
-    const role = ROLES[this.ctx.roles.levelOf(conn.account?.username ?? '')];
-    return role === 'gm' || role === 'admin' ? role : undefined;
+    const account = conn.account?.username ?? '';
+    const { roles } = this.ctx;
+    const level = roles.levelHeld(account);
+    if (level.rank === 0) return undefined;
+    return {
+      rank: level.rank,
+      key: level.key,
+      name: level.name,
+      top: level.rank >= roles.topRank,
+      may: (permission) => roles.may(account, permission),
+    };
   }
 
-  private allows(role: Role, path: string): boolean {
+  private allows(role: Role, path: string, kind: 'read' | 'action'): boolean {
     const entry = CATALOG[path];
-    return (
-      entry !== undefined && !entry.panelOnly && (role === 'admin' || GM_AREAS.includes(entry.area))
-    );
+    return entry !== undefined && !entry.panelOnly && mayUse(role.may, path, kind);
+  }
+
+  /** Refuses what the level may not use: 404 where its area is not reached at all, 403 for a power it lacks. */
+  private check(role: Role, path: string, kind: 'read' | 'action'): void {
+    const entry = CATALOG[path];
+    const notYours =
+      entry === undefined || entry.panelOnly
+        ? ({ hidden: true } as const)
+        : refusal(role.may, path, kind);
+    if (!notYours) return;
+    if (notYours.hidden)
+      throw new HttpError(404, 'There is nothing by that name, or it is not for your role.');
+    throw new HttpError(403, notYours.message);
   }
 
   private send(conn: Connection, id: number, message: unknown): void {
@@ -156,7 +177,7 @@ export class StaffChannel {
   ): Promise<unknown> {
     const account = conn.account?.username;
     const actor = `game:${account ?? ''}`;
-    const staff = { level: ROLES.indexOf(role), account };
+    const staff = { level: role.rank, account, may: role.may };
     const path = typeof request.path === 'string' ? request.path : '';
     const fields = (value: unknown): Body =>
       value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Body) : {};
@@ -166,16 +187,14 @@ export class StaffChannel {
         return {
           serverName: this.ctx.config.serverName,
           account: conn.account?.username ?? '',
-          role,
+          // "admin" for one who may do everything, "gm" for the rest, as before access levels; `level` its name.
+          role: this.ctx.roles.hasAll(account ?? '') ? 'admin' : 'gm',
+          level: role.name,
           you: this.you(mobile),
           // Everything there is, so the tool can offer it all without being told about each thing in advance.
           endpoints: Object.entries(CATALOG)
-            // A game master is not offered what is an admin's alone.
-            .filter(
-              ([name]) =>
-                this.allows(role, name) &&
-                (role === 'admin' || this.api.actions[name]?.adminOnly !== true),
-            )
+            // Only what their level may use.
+            .filter(([name]) => this.allows(role, name, this.api.actions[name] ? 'action' : 'read'))
             .map(([name, entry]) => {
               const action = this.api.actions[name];
               return {
@@ -200,8 +219,9 @@ export class StaffChannel {
 
       case 'read': {
         const read = this.api.reads[path];
-        if (!read || !this.allows(role, path))
+        if (!read)
           throw new HttpError(404, 'There is nothing by that name, or it is not for your role.');
+        this.check(role, path, 'read');
         const query = new URLSearchParams();
         for (const [key, value] of Object.entries(fields(request.query)))
           query.set(key, String(value));
@@ -210,8 +230,9 @@ export class StaffChannel {
 
       case 'act': {
         const action = this.api.actions[path];
-        if (!action || !this.allows(role, path))
+        if (!action)
           throw new HttpError(404, 'There is nothing by that name, or it is not for your role.');
+        this.check(role, path, 'action');
         const body = fields(request.body);
         const short = path.slice('/api/'.length);
         const record = (outcome: string, ok: boolean): void => {
@@ -237,9 +258,6 @@ export class StaffChannel {
               403,
               'That asks for your password, which is only ever given to the web panel. Do it there.',
             );
-          // What changes the rules of the game for everyone is an admin's, whatever area it is filed under.
-          if (action.adminOnly && role !== 'admin')
-            throw new HttpError(403, 'That needs an admin.');
           // What every shard shares is for the login service's admins, on its panel, where there is a login service.
           if (this.ctx.loginService && SHARED_ACTIONS.has(path))
             throw new HttpError(
@@ -247,9 +265,12 @@ export class StaffChannel {
               "Accounts and the firewall are shared by every shard: that is done on the login service's panel, by one of its admins.",
             );
           // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
-          const above = role === 'admin' ? undefined : outrankedBy(this.ctx, staff.level, body);
+          const above = role.top ? undefined : outrankedBy(this.ctx, staff.level, body);
           if (above !== undefined)
-            throw new HttpError(403, `${above} is of higher rank than you: that needs an admin.`);
+            throw new HttpError(
+              403,
+              `${above} is of higher rank than you: that needs a higher level.`,
+            );
           const result = await action.run(body, actor, { staff });
           const text = typeof result === 'string' ? result : result.message;
           record(text, true);
@@ -261,7 +282,7 @@ export class StaffChannel {
       }
 
       case 'target':
-        return this.pick(mobile);
+        return this.pick(mobile, fields(request.body)['prompt']);
 
       default:
         throw new HttpError(400, 'That is not something the staff channel does.');
@@ -269,9 +290,21 @@ export class StaffChannel {
   }
 
   /** Hands the player a targeting cursor and answers with what they click on: someone, something, or a spot. */
-  private pick(mobile: Mobile): Promise<unknown> {
-    return pickInGame(this.ctx.world, mobile);
+  private pick(mobile: Mobile, prompt?: unknown): Promise<unknown> {
+    return pickInGame(this.ctx.world, mobile, prompt);
   }
+}
+
+/**
+ * What the player is told as the cursor comes: what the click is for, as whoever asked says it
+ * ("Click the person to jail."), or that it is for the staff tool. One line, at most 120 letters.
+ */
+export function pickPrompt(prompt: unknown): string {
+  const said =
+    typeof prompt === 'string'
+      ? prompt.replace(/[ -]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
+      : '';
+  return said || 'Pick something for the staff tool.';
 }
 
 /**
@@ -279,12 +312,10 @@ export class StaffChannel {
  * what they click on: someone, something, or a spot. Whoever asked (the tool
  * inside the client, or one beside it signed in to the panel) gets the same answer.
  */
-export function pickInGame(world: World, mobile: Mobile): Promise<unknown> {
+export function pickInGame(world: World, mobile: Mobile, prompt?: unknown): Promise<unknown> {
   {
     return new Promise((resolve, reject) => {
-      mobile.client?.send(
-        systemMessage('Pick something for the staff tool. Press Escape to cancel.'),
-      );
+      mobile.client?.send(systemMessage(`${pickPrompt(prompt)} Press Escape to cancel.`));
       askTarget(
         mobile,
         { location: true },
@@ -334,7 +365,15 @@ export function pickInGame(world: World, mobile: Mobile): Promise<unknown> {
           }
           if (answer.serial) return reject(new HttpError(404, 'Whatever that was, it is gone.'));
           // The ground is of the map the one picking stands on.
-          resolve({ kind: 'ground', map: mobile.map, x: answer.x, y: answer.y, z: answer.z });
+          // One of the map's own statics says its graphic (a wall, a tree); bare ground says none.
+          resolve({
+            kind: 'ground',
+            map: mobile.map,
+            x: answer.x,
+            y: answer.y,
+            z: answer.z,
+            ...(answer.graphic ? { graphic: answer.graphic } : {}),
+          });
         },
         () => reject(new HttpError(499, 'Nothing was picked.')),
       );
