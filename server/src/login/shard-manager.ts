@@ -12,6 +12,7 @@ import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Logger } from '../log.ts';
 import { suggestedContentDir } from '../world/content.ts';
+import { shardClientDir } from './client-check.ts';
 import type { Hosted } from './hosted.ts';
 import { writeSettingsFile } from '../settings-file.ts';
 import { reportStorageError } from '../storage/maintenance.ts';
@@ -156,6 +157,23 @@ export class ShardManager {
   }
 
   /**
+   * The client files a hosted shard reads, as its config is to say: its own
+   * folder where it has one that is whole, else the host's. One that is not
+   * whole is passed over, and said in its log, so that a half-done upload never
+   * stops it.
+   */
+  private clientFor(folder: string): { uoDataDir?: string } {
+    const hosted = this.hosted;
+    if (!hosted) return {};
+    const reads = shardClientDir(hosted.clientDir, hosted.shardClientsDir, folder);
+    if (reads.fellBack)
+      this.log.warn(
+        `shard ${folder}: its own client files will not do (${reads.fellBack.join(' ')}): it reads the service's`,
+      );
+    return reads.dir ? { uoDataDir: reads.dir } : {};
+  }
+
+  /**
    * A hosted shard's config is brought back to what the host allows before it
    * starts: the address players are sent to, the interface it listens on and
    * the client files the host provides are the host's to say, whatever its
@@ -183,7 +201,7 @@ export class ShardManager {
       hosted: true,
       publicAddress: hosted.publicAddress,
       host: '0.0.0.0',
-      ...(hosted.clientDir ? { uoDataDir: hosted.clientDir } : {}),
+      ...this.clientFor(folder),
     };
     if (Object.entries(held).every(([key, value]) => config[key] === value)) return;
     Object.assign(config, held);
@@ -350,7 +368,7 @@ export class ShardManager {
             host: '0.0.0.0',
             publicAddress: hosted.publicAddress,
             scriptsDir: this.fromServer(scripts ?? ''),
-            ...(hosted.clientDir ? { uoDataDir: hosted.clientDir } : {}),
+            ...this.clientFor(folder),
           }
         : // The owner's own: reached where the service says, as long as it is run by it.
           {

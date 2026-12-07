@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, truncate, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
-import { checkHostedClient } from '../src/login/client-check.ts';
+import { checkHostedClient, shardClientDir } from '../src/login/client-check.ts';
 import { ERAS } from '../src/world/eras.ts';
 
 /** A file of the size a real client's is, empty inside: the check looks at names and sizes. */
@@ -28,7 +28,7 @@ describe("a hosted service's client files, looked at", () => {
   after(() => rm(dir, { recursive: true, force: true }));
 
   test('say for each era, and each running shard by its era, what the files lack', () => {
-    const shards = [{ name: 'Sosaria', era: 'sa', eraName: 'Stygian Abyss' }];
+    const shards = [{ name: 'Sosaria', folder: 'sosaria', era: 'sa', eraName: 'Stygian Abyss' }];
     const check = checkHostedClient(dir, shards);
     assert.equal(check.valid, true, check.problems.join(' '));
     assert.deepEqual(
@@ -53,10 +53,60 @@ describe("a hosted service's client files, looked at", () => {
     assert.match(check.eras[0]?.problems.join(' ') ?? '', /New Haven/);
   });
 
+  test("each shard's own folder is said, and a running shard is held to the files it reads", async () => {
+    const own = join(dir, 'clients');
+    await mkdir(join(own, 'sosaria'), { recursive: true });
+    await mkdir(join(own, 'britain'), { recursive: true });
+    // Sosaria's own: a whole client, Ter Mur's files and all. Britain's: an upload cut short.
+    for (const [name, bytes] of [
+      ['tiledata.mul', 1_500_000],
+      ['radarcol.mul', 65_536],
+      ['map0.mul', 77_070_336],
+      ['staidx0.mul', 1_200_000],
+      ['statics0.mul', 1_200_000],
+    ] as const)
+      await sized(join(own, 'sosaria'), name, bytes);
+    await sized(join(own, 'britain'), 'tiledata.mul', 10);
+    const check = checkHostedClient(
+      dir,
+      [
+        { name: 'Sosaria', folder: 'sosaria', era: 't2a', eraName: 'The Second Age' },
+        { name: 'Britain', folder: 'britain', era: 't2a', eraName: 'The Second Age' },
+      ],
+      own,
+    );
+    assert.deepEqual(
+      check.own.map((folder) => [folder.folder, folder.valid]),
+      [
+        ['britain', false],
+        ['sosaria', true],
+      ],
+    );
+    assert.match(check.own[0]?.problems.join(' ') ?? '', /tiledata.mul is too small/);
+    assert.deepEqual(
+      check.shards.map((shard) => [shard.name, shard.own]),
+      [
+        ['Sosaria', true],
+        ['Britain', false],
+      ],
+      "Britain's own will not do: it reads the service's",
+    );
+    assert.deepEqual(shardClientDir(dir, own, 'sosaria'), {
+      dir: join(own, 'sosaria'),
+      own: true,
+      fellBack: null,
+    });
+    const britain = shardClientDir(dir, own, 'britain');
+    assert.equal(britain.dir, dir);
+    assert.match(britain.fellBack?.join(' ') ?? '', /too small/);
+    assert.deepEqual(shardClientDir(dir, own, 'trinsic'), { dir, own: false, fellBack: null });
+    await rm(own, { recursive: true });
+  });
+
   test('files cut short fail every era alike', async () => {
     await sized(dir, 'tiledata.mul', 10);
     const check = checkHostedClient(dir, [
-      { name: 'Sosaria', era: 'sa', eraName: 'Stygian Abyss' },
+      { name: 'Sosaria', folder: 'sosaria', era: 'sa', eraName: 'Stygian Abyss' },
     ]);
     assert.equal(check.valid, false);
     assert.match(check.problems.join(' '), /tiledata\.mul is too small/);

@@ -24,6 +24,13 @@ export interface Hosted {
    * nothing in it but scripts. Null keeps each shard's scripts beside its data.
    */
   scriptsDir: string | null;
+  /**
+   * Where the owner brings their own client files: a folder holding a folder
+   * of them for each shard that is to read its own, named after the shard's
+   * folder. A shard without one, or with one that is not whole, reads
+   * `clientDir`. Null where every shard reads `clientDir`.
+   */
+  shardClientsDir: string | null;
 }
 
 /** The shortest host key taken. */
@@ -54,6 +61,9 @@ export function validateHosted(value: unknown): Hosted {
   const scriptsDir = given['scriptsDir'] ?? null;
   if (scriptsDir !== null && typeof scriptsDir !== 'string')
     throw new Error('hosted scriptsDir must be a folder, or left out');
+  const shardClientsDir = given['shardClientsDir'] ?? null;
+  if (shardClientsDir !== null && typeof shardClientsDir !== 'string')
+    throw new Error('hosted shardClientsDir must be a folder, or left out');
   return {
     publicAddress,
     maxShards,
@@ -61,6 +71,7 @@ export function validateHosted(value: unknown): Hosted {
     hostKey,
     clientDir,
     scriptsDir,
+    shardClientsDir,
   };
 }
 

@@ -138,13 +138,24 @@ export class LoginService {
             key: hosted.hostKey,
             status: () => this.hostedStatus(hosted),
             shard: (does, folder) => this.hostedShard(does, folder),
-            client: () =>
-              checkHostedClient(
+            client: () => {
+              const folders = new Map(
+                (this.shards?.list() ?? []).map((shard) => [
+                  shard.name.toLowerCase(),
+                  shard.folder,
+                ]),
+              );
+              return checkHostedClient(
                 hosted.clientDir,
-                this.directory
-                  .shardList()
-                  .map(({ name, era, eraName }) => ({ name, era, eraName })),
-              ),
+                this.directory.shardList().map(({ name, era, eraName }) => ({
+                  name,
+                  folder: folders.get(name.toLowerCase()) ?? name,
+                  era,
+                  eraName,
+                })),
+                hosted.shardClientsDir,
+              );
+            },
             announce: (text) => this.hostedAnnounce(text),
             restart: () => {
               const restart = options.onRestart;

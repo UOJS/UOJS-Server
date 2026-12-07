@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -57,6 +57,7 @@ describe("the host's file", () => {
       hostKey: HOST_KEY,
       clientDir: null,
       scriptsDir: null,
+      shardClientsDir: null,
     });
     assert.throws(() => validateHosted({ ...good, scriptsDir: 7 }), /scriptsDir/);
     assert.throws(() => validateHosted({ ...good, publicAddress: 'example.com' }), /IPv4/);
@@ -142,6 +143,7 @@ describe('a hosted login service', () => {
     hostKey: HOST_KEY,
     clientDir: null,
     scriptsDir: null,
+    shardClientsDir: null,
   });
 
   before(async () => {
@@ -207,6 +209,7 @@ describe('a hosted login service', () => {
       files: 0,
       eras: [],
       shards: [],
+      own: [],
     });
     // Asking again does not change the code.
     assert.equal(
@@ -502,6 +505,34 @@ describe('a hosted login service', () => {
       'the-hosts-client',
     );
     await shards.stop(folder);
+
+    // A shard's own client files, where it has them and they are whole, are its own to read.
+    const own = join(shards.root, '..', 'clients');
+    mkdirSync(join(own, folder), { recursive: true });
+    writeFileSync(join(own, folder, 'tiledata.mul'), 'cut short');
+    shards.setHosted({ ...hosted(), clientDir: 'the-service-client', shardClientsDir: own });
+    const reads = () => {
+      shards.start(folder);
+      return (JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>)['uoDataDir'];
+    };
+    assert.equal(reads(), 'the-service-client', 'not whole: it reads the service files');
+    await shards.stop(folder);
+    for (const [name, bytes] of [
+      ['tiledata.mul', 1_500_000],
+      ['radarcol.mul', 65_536],
+      ['map0.mul', 77_070_336],
+      ['staidx0.mul', 1_200_000],
+      ['statics0.mul', 1_200_000],
+    ] as const) {
+      writeFileSync(join(own, folder, name), '');
+      truncateSync(join(own, folder, name), bytes);
+    }
+    assert.equal(reads(), join(own, folder), 'whole: its own');
+    await shards.stop(folder);
+    rmSync(join(own, folder), { recursive: true });
+    assert.equal(reads(), 'the-service-client', 'taken away: the service files again');
+    await shards.stop(folder);
+    rmSync(own, { recursive: true, force: true });
     shards.setHosted(hosted());
 
     // On a port the host does not let players reach, it is not started, and the host is told why.
