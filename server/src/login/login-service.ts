@@ -138,7 +138,13 @@ export class LoginService {
             key: hosted.hostKey,
             status: () => this.hostedStatus(hosted),
             shard: (does, folder) => this.hostedShard(does, folder),
-            client: () => checkHostedClient(hosted.clientDir),
+            client: () =>
+              checkHostedClient(
+                hosted.clientDir,
+                this.directory
+                  .shardList()
+                  .map(({ name, era, eraName }) => ({ name, era, eraName })),
+              ),
             announce: (text) => this.hostedAnnounce(text),
             restart: () => {
               const restart = options.onRestart;

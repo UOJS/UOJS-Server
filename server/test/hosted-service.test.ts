@@ -205,6 +205,8 @@ describe('a hosted login service', () => {
       problems: ['This service has no folder for client files.'],
       maps: [],
       files: 0,
+      eras: [],
+      shards: [],
     });
     // Asking again does not change the code.
     assert.equal(
