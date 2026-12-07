@@ -8,7 +8,7 @@ import { ERAS } from '../world/eras.ts';
  * Whether a hosted service's folder of UO client files will do for a shard,
  * as its host asks before letting its owner on: where the owner brings their
  * own files (uploaded, say), the host has no other way to know they are
- * there and whole. See "A hosted login service" in docs/multiple-shards.md.
+ * there and whole. See https://uojs.dev/docs/running/login-service#a-hosted-login-service.
  */
 export interface HostedClientCheck {
   /** Whether a shard of the earliest era could be run from them. */

@@ -1060,7 +1060,8 @@ function table(headings, rows, emptyText) {
     { class: 'scroll' },
     el(
       'table',
-      { class: 'stacks' },
+      // How wide it keeps itself before scrolling goes by its columns (app.css, .scroll table).
+      { class: 'stacks', 'data-columns': headings.length },
       el('thead', null, el('tr', null, ...headings.map((h) => el('th', { scope: 'col' }, h)))),
       el('tbody', null, ...rows),
     ),
@@ -1143,6 +1144,8 @@ function numbersFit(...inputs) {
 const tag = (text, kind = '') =>
   el('span', { class: `tag ${kind === true ? 'bad' : kind || ''}`.trim() }, text);
 const when = (iso) => new Date(iso).toLocaleString();
+/** A date that ends a sentence: its full stop, unless the date as written already ends in one ("p.m."). */
+const whenEnds = (iso) => (when(iso).endsWith('.') ? when(iso) : `${when(iso)}.`);
 
 /**
  * A trade's bulk order points on a character (the bulk-orders script, from Time of Legends): banked, and the reward
@@ -6119,7 +6122,7 @@ function drawHelpQueue(data, left = null) {
             kindPick,
           ),
           table(
-            ['', 'Waiting', 'From', 'Kind', 'Message', 'Sent from', 'Handler', 'Assigned'],
+            ['', 'Waiting', 'From', 'Kind', 'Message', 'Sent from', 'Staff'],
             shown.map((page) =>
               pickRow(
                 page.id,
@@ -6140,17 +6143,20 @@ function drawHelpQueue(data, left = null) {
                 el('td', null, PAGE_KINDS[page.type] ?? page.type),
                 el('td', { class: 'hp-message' }, page.message),
                 el('td', null, `${page.mapName} ${page.at.x}, ${page.at.y}`),
+                // Who it is assigned to and who is handling it, in one cell, so the queue fits beside the open page.
                 el(
                   'td',
-                  null,
-                  page.handler ? page.handler.name : el('span', { class: 'muted' }, 'Nobody'),
-                ),
-                el(
-                  'td',
-                  null,
+                  { class: 'hp-staff' },
                   page.assigned
-                    ? [page.assigned.account, assignedToMe(page) && tag('you', 'info')]
-                    : el('span', { class: 'muted' }, 'Nobody'),
+                    ? el(
+                        'div',
+                        null,
+                        `Assigned to ${page.assigned.account}`,
+                        assignedToMe(page) && tag('you', 'info'),
+                      )
+                    : '',
+                  page.handler ? el('div', null, `Handled by ${page.handler.name}`) : '',
+                  !page.assigned && !page.handler ? el('span', { class: 'muted' }, 'Nobody') : '',
                 ),
               ),
             ),
@@ -6201,7 +6207,7 @@ function drawHelpQueue(data, left = null) {
 function leftQueueCard(id, past, shown) {
   const note = helpPage.notes[id]?.trim();
   const how = past
-    ? `${PAGE_OUTCOMES[past.outcome] ?? past.outcome}${past.outcome === 'cancelled' || past.outcome === 'logout' ? '' : ` by ${past.endedBy}`}, ${when(past.ended)}.`
+    ? `${PAGE_OUTCOMES[past.outcome] ?? past.outcome}${past.outcome === 'cancelled' || past.outcome === 'logout' ? '' : ` by ${past.endedBy}`}, ${whenEnds(past.ended)}`
     : 'It is not in the queue any more.';
   return card(
     { class: 'pad hp-detail hp-gone', 'data-key': `gone-${id}`, role: 'status' },
@@ -8358,6 +8364,7 @@ function onboardingShard(data) {
     sayEra();
     // What a folder must have depends on the era: looked at again for the one chosen.
     if (!hosted && folder.value.trim()) void check();
+    if (!hosted) relabel();
   });
   sayEra();
 
@@ -8425,21 +8432,40 @@ function onboardingShard(data) {
       checked.className = 'error';
     }
   };
+  // Each folder found says whether it fits the era chosen: looked at again when another is chosen.
+  const fitLabel = (one, problems) =>
+    `${one.folder}${problems.length ? ' (does not fit this era)' : ''}`;
+  const candidates = shard.candidates.map((one) => ({
+    one,
+    button: button(
+      fitLabel(one, one.problems),
+      () => {
+        folder.value = one.folder;
+        void check();
+      },
+      'quiet small',
+    ),
+  }));
+  const relabel = () => {
+    for (const { one, button: found } of candidates) {
+      if (era.value === shard.era) {
+        found.textContent = fitLabel(one, one.problems);
+        continue;
+      }
+      const chosen = era.value;
+      api('/api/onboarding/client', { folder: one.folder, era: chosen })
+        .then(({ check: looked }) => {
+          if (era.value === chosen) found.textContent = fitLabel(one, looked.problems);
+        })
+        .catch(() => undefined);
+    }
+  };
   const found = shard.candidates.length
     ? el(
         'div',
         { class: 'found' },
         el('p', { class: 'muted' }, 'Client folders found on this machine:'),
-        ...shard.candidates.map((one) =>
-          button(
-            `${one.folder}${one.problems.length ? ' (does not fit this era)' : ''}`,
-            () => {
-              folder.value = one.folder;
-              void check();
-            },
-            'quiet small',
-          ),
-        ),
+        ...candidates.map(({ button: found }) => found),
       )
     : el(
         'p',
@@ -8556,6 +8582,8 @@ function onboardingShard(data) {
             found,
           ),
           'ob-client',
+          // Its checks and the folders found are long: they take the card's width, under its words.
+          true,
         ),
     problems,
     misfits,
@@ -9007,6 +9035,9 @@ async function serviceRestart() {
 }
 
 function serviceSetupPage(step, data) {
+  // Only the Add shards page has the list of shards. Another page's redraw may keep the list's old box
+  // as one of its own (its buttons' row), so the list is forgotten here and the page that has it sets it.
+  parts.setupShards = undefined;
   if (step === 0) return serviceSetupConnect(data);
   if (step === 1) return serviceSetupShards(data);
   if (step === 2) return serviceSetupAdmins(data);
@@ -9159,9 +9190,9 @@ function serviceSetupShards(data) {
       onboardingFoot(1, () => serviceSetupDone('shards', 2), 'Go on'),
     );
   const snippet = el('pre', { class: 'snippet' });
-  // A port no shard and nothing of the service's has.
-  let port = data.connect.port + 1;
-  while (data.taken.includes(port)) port++;
+  // A port no shard, nothing of the service's and nothing else on the machine has.
+  let port = data.managed?.port || data.connect.port + 1;
+  if (!data.managed?.port) while (data.taken.includes(port)) port++;
   const show = (secret) => {
     snippet.textContent = `{
   "serverName": "My shard",
@@ -9408,7 +9439,14 @@ function shardMaker(managed) {
         { class: 'muted' },
         `Your host allows this service ${hosted.maxShards === 1 ? 'one shard' : `${hosted.maxShards} shards`} (${managed.shards.length} made), on ${hosted.ports.length === 1 ? 'port' : 'ports'} ${hosted.ports.join(', ')}. Players are sent to ${hosted.publicAddress}.`,
       ),
-    el('div', { class: 'row' }, name, port, el('button', { type: 'submit' }, 'Make the shard')),
+    el(
+      'div',
+      { class: 'row' },
+      name,
+      // Named on the page too: a list holding only "2891" says nothing of what it is.
+      el('label', { class: 'inline' }, 'Port', port),
+      el('button', { type: 'submit' }, 'Make the shard'),
+    ),
   );
 }
 
@@ -9449,8 +9487,11 @@ function managedShards(managed) {
             'td',
             null,
             el('strong', null, shard.name),
-            el('br'),
-            el('small', { class: 'muted' }, `shards/${shard.folder}`),
+            // Where it is kept, for whoever runs the service; a hosted one's folders are its host's.
+            !managed.hosted && [
+              el('br'),
+              el('small', { class: 'muted' }, `shards/${shard.folder}`),
+            ],
           ),
           el('td', null, String(shard.port)),
           el(
@@ -9463,7 +9504,7 @@ function managedShards(managed) {
               shard.output.length > 0 &&
               el(
                 'details',
-                null,
+                { class: 'said-last' },
                 el('summary', null, 'What it said last'),
                 el('pre', { class: 'snippet' }, shard.output.slice(-12).join('\n')),
               ),
@@ -10016,7 +10057,7 @@ function drawWindowList() {
                 onclick: () => choosePreview(set.window, one.name),
               },
               el('span', { class: 'script-name' }, one.name),
-              (one.description || one.theme || one.leads?.length) &&
+              (one.description || one.theme || (one.leads?.length ?? 0) > 0) &&
                 el(
                   'span',
                   { class: 'script-about' },
@@ -11309,7 +11350,7 @@ function drawEffectInfo() {
   if (fx.mode === 'make') {
     parts.fxTitle.textContent = fx.draft.editing ? `Editing ${fx.draft.editing}` : 'A new effect';
     parts.fxWords.textContent =
-      'Write it as JSON: parts (pattern, missile, sequence, together, repeat, wait, at, each, lightning, choose, telegraph, preset) made of shapes and looks. Its numbers are used as "$key". docs/effects.md has them all.';
+      'Write it as JSON: parts (pattern, missile, sequence, together, repeat, wait, at, each, lightning, choose, telegraph, preset) made of shapes and looks. Its numbers are used as "$key". The Effects page of the Guidebook, under Written as JSON on the panel, has them all.';
   } else parts.fxTitle.textContent = effect ? effect.name : 'No effect chosen';
   if (fx.mode !== 'make')
     parts.fxWords.textContent = effect
@@ -16011,7 +16052,7 @@ const sections = {
               (values) => act('/api/accounts/create', values),
             )),
             // ServUO's Firewall, IPLimiter and AccountAttackLimiter: who is turned away, and who is slowed down.
-            (parts.security = card({ class: 'pad' })),
+            (parts.security = card({ class: 'pad security' })),
           ),
         ),
       );
@@ -16151,9 +16192,10 @@ const sections = {
                 serviceAdmin(a.username) &&
                   el('div', { class: 'role-note muted' }, 'Admin of the login service'),
               ),
+              // Up to six buttons: they wrap under each other rather than run out of the card beside the forms.
               el(
                 'td',
-                { class: 'act' },
+                { class: 'act wrap' },
                 !locked && button('Set password', () => setPassword(a)),
                 button('Notes', () => accountNotes(a)),
                 a.gold !== null && a.gold !== undefined && button('Gold', () => accountGold(a)),
@@ -21751,7 +21793,7 @@ const sections = {
             : `${world.factions.factions.map((one) => `${one.name}: ${one.members} members, ${one.treasury} silver`).join('; ')}. Towns: ${world.factions.towns.map((one) => `${one.name} ${one.owner ?? 'neutral'}`).join(', ')}.`;
       const decoration = parts.toolForms?.decoration?.querySelector('p.status');
       if (decoration && world.decoration)
-        decoration.textContent = `${world.decoration.placed} things placed, of ${world.decoration.open} for this world (${world.decoration.pieces} in all).`;
+        decoration.textContent = `Stands at ${world.decoration.standing.toLocaleString()} of the ${plural(world.decoration.open, 'place', 'places')} it has for this world, ${plural(world.decoration.placed, 'thing', 'things')} in all; the content has ${plural(world.decoration.pieces, 'place', 'places')} for every map and era.`;
       const questsSaid = parts.toolForms?.quests?.querySelector('p.status');
       if (questsSaid && world.quests) {
         const on = world.quests.players.length;
@@ -25071,7 +25113,7 @@ const sections = {
               el('td', null, account, ' ', account === state.me && tag('you', 'info')),
               el(
                 'td',
-                { class: 'actions' },
+                { class: 'act' },
                 account !== state.me &&
                   button('Stop being an admin', () =>
                     act(
@@ -25352,7 +25394,7 @@ const sections = {
               ...settings.filter((s) => s.section === group).map(control),
             ),
           ),
-          el('p', null, el('button', { type: 'submit' }, 'Save settings')),
+          el('p', { class: 'settings-save' }, el('button', { type: 'submit' }, 'Save settings')),
           card(
             { id: 'group-config' },
             el(
@@ -25560,7 +25602,7 @@ const sections = {
         card(
           null,
           el('div', { class: 'card-head' }, el('h2', null, 'Now'), (parts.perfTools = el('div'))),
-          (parts.perfVitals = el('dl', { class: 'stats pad' })),
+          el('div', { class: 'pad' }, (parts.perfVitals = el('dl', { class: 'stats' }))),
           (parts.perfNote = el('p', { class: 'card-foot' })),
         ),
         card(
@@ -25599,7 +25641,7 @@ const sections = {
           el(
             'p',
             { class: 'pad muted' },
-            "A recording of every function the server ran, measured or not: for what the labels above do not explain. Each is kept in the shard's logs folder, and opens in Chrome's DevTools (Performance, Load profile).",
+            "A recording of every function the server ran, measured or not: for what the labels above do not explain. Each is kept with the shard: download one here to open it in Chrome's DevTools (Performance, Load profile).",
           ),
           (parts.perfProfiles = el('div', { class: 'perf-profiles' })),
         ),
@@ -25630,7 +25672,7 @@ const sections = {
         ]),
       );
       parts.perfNote.textContent = s.enabled
-        ? `Measuring since ${when(data.startedAt)}. Slow: a call of ${s.slowCallMs} ms of its own, a tick of ${s.slowTickMs} ms, the server held ${s.stallMs} ms. Each is written in the log as a warning.`
+        ? `Measuring since ${whenEnds(data.startedAt)} Slow: a call of ${s.slowCallMs} ms of its own, a tick of ${s.slowTickMs} ms, the server held ${s.stallMs} ms. Each is written in the log as a warning.`
         : 'Measuring is off: nothing is counted and nothing is logged.';
       const admin = can('power:performance.manage');
       parts.perfTools.replaceChildren(
@@ -26047,7 +26089,7 @@ const sections = {
     }),
     draw({ keys, hooks, events }) {
       parts.about.textContent = keys.enabled
-        ? `Outside applications reach the server at http://${keys.host}:${keys.port}/v1, sending a key as "Authorization: Bearer <key>". GET /v1 describes everything a key can do. Scopes name an area (${keys.areas.join(', ')}) and read or write; "${keys.protectedScope}" allows what this panel asks a password for.${state.service ? " This is the login service's API, for every shard: a request names its shard with ?shard=, and its events and webhooks carry every shard's, each with its shard." : ''}`
+        ? `Outside applications reach the server at ${hostedService() ? 'the address your host gives for its API, ending /v1' : `http://${keys.host}:${keys.port}/v1`}, sending a key as "Authorization: Bearer <key>". GET /v1 describes everything a key can do. Scopes name an area (${keys.areas.join(', ')}) and read or write; "${keys.protectedScope}" allows what this panel asks a password for.${state.service ? " This is the login service's API, for every shard: a request names its shard with ?shard=, and its events and webhooks carry every shard's, each with its shard." : ''}`
         : hostedService()
           ? 'The API is off: your host decides whether this service has one. Keys and webhooks can be prepared here meanwhile. Webhooks work without the API.'
           : state.service
@@ -26700,7 +26742,20 @@ const sections = {
             ok: 'Start from this',
           },
         );
-      const scheduled = backups.filter((b) => !b.kept).length;
+      // Backups not kept for a reason, the schedule's and those made with Back up, take turns: why each is still here.
+      const turns = new Map();
+      for (const b of backups.filter((one) => !one.kept))
+        turns.set(
+          b.name,
+          turns.size < keep
+            ? keep === 1
+              ? 'the newest'
+              : `the newest ${keep}`
+            : restoreAtStart?.backup === b.name
+              ? 'the restore asked'
+              : 'one in six hours',
+        );
+      const scheduled = turns.size;
       parts.list.replaceChildren(
         ...(restoreAtStart
           ? [
@@ -26756,7 +26811,7 @@ const sections = {
               el(
                 'td',
                 null,
-                b.kept ? tag(b.kept, 'info') : el('span', { class: 'muted' }, 'the schedule'),
+                b.kept ? tag(b.kept, 'info') : el('span', { class: 'muted' }, turns.get(b.name)),
               ),
               el(
                 'td',
@@ -26780,8 +26835,8 @@ const sections = {
       parts.foot.textContent =
         scheduled >= keep
           ? journal
-            ? `The oldest scheduled backup is deleted when the next one is made, but for one in each six hours of the last ${journal.hours}, kept so any minute can be gone back to. Those kept for a reason stay until removed by hand.`
-            : 'The oldest scheduled backup is deleted when the next one is made. Those kept for a reason stay until removed by hand.'
+            ? `Backups made by the schedule or with Back up take turns: the oldest is deleted when the next is made, but for one in each six hours of the last ${journal.hours}, kept so any minute can be gone back to. Those kept for a reason stay until removed by hand.`
+            : 'Backups made by the schedule or with Back up take turns: the oldest is deleted when the next is made. Those kept for a reason stay until removed by hand.'
           : 'Those kept for a reason, such as before a move to another era, stay until removed by hand.';
     },
   },
@@ -29582,7 +29637,7 @@ function gameLive(entry) {
         el('td', null, String(run.watchers)),
         el(
           'td',
-          { class: 'actions' },
+          { class: 'act' },
           gameHas(entry, 'end') &&
             button(
               `End the ${one}`,
@@ -30046,7 +30101,7 @@ sections.spawners = {
             spField('Where', where, null, true),
             box('source', 'Source', 'staff, world…', 'sp-sources'),
             (parts.spTagField = box('tag', 'Tag', 'any')),
-            spField('State', stateBox),
+            spField('State', stateBox, null, true),
             box('kind', 'Kind', 'any', 'sp-filter-kinds'),
             spField('Words', words, null, true),
           ),
@@ -30307,17 +30362,20 @@ function eraMoveQuestion({ era, eras, played }, to) {
     eras.findIndex((it) => it.key === key) > eras.findIndex((it) => it.key === era.key);
   return {
     title: `Move the world to ${to.name}?`,
+    // A paragraph each: the move and its way back, the era still being built, the client, each era's
+    // losses on the way (High Seas: the factions end), and its own client data.
     text: [
-      'The world is saved and a backup kept first, which is never pruned: starting from it under Backups is the way back.',
-      `Then the scripts are read again for ${to.name}, and players who log in next are shown its content.`,
-      played
-        ? 'A world moves forward only, so nothing but that backup undoes this.'
-        : 'Nobody has played in this world yet, so it may be set to any era that is built or being built.',
+      [
+        'The world is saved and a backup kept first, which is never pruned: starting from it under Backups is the way back.',
+        `Then the scripts are read again for ${to.name}, and players who log in next are shown its content.`,
+        played
+          ? 'A world moves forward only, so nothing but that backup undoes this.'
+          : 'Nobody has played in this world yet, so it may be set to any era that is built or being built.',
+      ].join(' '),
       to.state === 'in development' ? to.about : '',
       to.client
         ? `Players need a client from ${to.client} to be shown all of ${to.name}'s content.`
         : '',
-      // What the world loses on the way, era by era (High Seas: the factions end).
       ...eras
         .filter(
           (it) =>
@@ -30332,7 +30390,7 @@ function eraMoveQuestion({ era, eras, played }, to) {
         : '',
     ]
       .filter(Boolean)
-      .join(' '),
+      .join('\n\n'),
     ok: `Move to ${to.name}`,
   };
 }

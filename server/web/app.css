@@ -440,6 +440,8 @@ input.search {
   align-items: center;
   gap: 0.625rem;
   min-height: 3.5rem;
+  /* The switcher, its line and on the login service its name stand clear of the bar's edges. */
+  padding-block: 0.375rem;
 }
 
 .brand-mark {
@@ -469,6 +471,7 @@ input.search {
 /* On the login service's panel: which shard these pages are, in place of the shard's name. */
 .shard-switch {
   max-width: 14rem;
+  min-height: 2rem;
   padding: 0.125rem 0.375rem;
   font-weight: 600;
   font-size: 1rem;
@@ -901,6 +904,23 @@ input.search {
   padding: 1rem 1.125rem 1.125rem;
 }
 
+/* Who may connect: the limits under its title, then a part for each list, with room between. */
+.card.security > p.muted {
+  margin-top: 0.25rem;
+}
+
+.card.security > h3 {
+  margin-top: 1.125rem;
+}
+
+.card.security > ul {
+  margin-top: 0.375rem;
+}
+
+.card.security > button {
+  margin-top: 0.625rem;
+}
+
 .card-head {
   display: flex;
   flex-wrap: wrap;
@@ -1259,9 +1279,20 @@ table {
   border-collapse: collapse;
 }
 
-/* On a narrow screen a table keeps its shape and scrolls sideways inside its card. */
+/*
+ * On a narrow screen a table keeps its shape and scrolls sideways inside its card. A table of a
+ * column or two needs less room than one of many before it scrolls.
+ */
 .scroll table {
   min-width: 38rem;
+}
+
+.scroll table:is([data-columns='1'], [data-columns='2']) {
+  min-width: 19rem;
+}
+
+.scroll table[data-columns='3'] {
+  min-width: 28.5rem;
 }
 
 /*
@@ -1372,6 +1403,16 @@ td.act {
 
 td.act button {
   margin-left: 0.375rem;
+}
+
+/* A row with many buttons lets them wrap, keeping to the right, so its table fits its card. */
+td.act.wrap {
+  white-space: normal;
+  min-width: 15rem;
+}
+
+td.act.wrap button {
+  margin-block: 0.1875rem;
 }
 
 td.detail {
@@ -1557,6 +1598,13 @@ td .link + .link {
 
 .chart-tools button:hover {
   background: var(--line-soft);
+}
+
+/* Over the map a faded button lets the map show through it: a disabled one stays solid, its words greyed. */
+.chart-tools button:disabled {
+  opacity: 1;
+  background: var(--surface);
+  color: var(--muted);
 }
 
 .chart-tools button.wide {
@@ -1864,7 +1912,10 @@ td .link + .link {
   width: auto;
 }
 
-.card > .pad {
+.card > .pad,
+/* Drawn into a plain holder the page fills again (a form, the settings): padded as the card's own. */
+.card > div:not([class]) > .pad,
+.card > div:not([class]) > form > .pad {
   margin: 0;
   padding: 0.25rem 1.125rem 0.75rem;
 }
@@ -1948,6 +1999,17 @@ input.port {
 }
 
 /* A config file to copy. */
+/* What a stopped shard said last, in its row: wrapped, so a long line does not push its buttons out of the card. */
+.said-last {
+  margin-top: 0.375rem;
+}
+
+.said-last .snippet {
+  max-width: 36rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .snippet {
   margin: 0.75rem 0;
   padding: 0.75rem 1rem;
@@ -2442,6 +2504,29 @@ tr.muted-row td {
 .jump button:hover {
   background: var(--hover);
   color: var(--ink);
+}
+
+/* Beside the settings, the groups stay in sight however far down the page is read. */
+@media (min-width: 52rem) {
+  .jump {
+    position: sticky;
+    top: 1rem;
+    align-self: flex-start;
+  }
+}
+
+/* Save stays at the foot of the window while the groups above it are read. */
+.settings-save {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 -6px 18px rgb(0 0 0 / 0.08);
 }
 
 .settings {
@@ -3610,6 +3695,15 @@ td.row-action {
   white-space: nowrap;
 }
 
+/* The era card's lines, notes and Moves each stand apart. */
+.era-card > * + * {
+  margin-top: 0.5rem;
+}
+
+.era-card > h3 {
+  margin-top: 1.125rem;
+}
+
 .era-card tr.current td {
   font-weight: 600;
 }
@@ -3680,7 +3774,7 @@ td.row-action {
 }
 
 .backup-note {
-  margin: 0.75rem 1rem 0;
+  margin: 0.75rem 1rem;
 }
 
 /* ---- windows: previews drawn as the client draws them, and the client's art ---- */
@@ -3836,6 +3930,20 @@ details[open] > summary {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
+}
+
+/* The button stays beside the theme's name and words, however long they are. */
+.theme-card .script-top {
+  flex-wrap: nowrap;
+}
+
+.theme-card .script-top > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.theme-card .script-top > button {
+  flex: none;
 }
 
 .tones {
@@ -4562,8 +4670,12 @@ td.act .act-gap {
   margin: 0 0.25rem 0.125rem 0;
 }
 
+.hp-staff .tag {
+  margin-left: 0.25rem;
+}
+
 .hp-message {
-  max-width: 22rem;
+  max-width: 14rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4815,7 +4927,9 @@ td.act .act-gap {
   max-width: 24rem;
 }
 
+/* A field grows along a row; in the editor's column it keeps to its own height. */
 .level-follows-pick {
+  flex: none;
   max-width: 28rem;
 }
 

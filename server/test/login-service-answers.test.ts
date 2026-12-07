@@ -131,3 +131,28 @@ test('the login service allows script reloads to answer past the normal request 
   t.mock.timers.tick(5 * 60_000);
   assert.equal((await unanswered).status, 504);
 });
+
+test("the login service's list of shards follows a shard's change of era", () => {
+  const db = LoginDatabase.open(':memory:');
+  const directory = new LoginDirectory(db, defaultLoginConfig, createLogger('silent'));
+  try {
+    const sent: unknown[] = [];
+    directory.arrive(
+      { name: 'Felucca', address: '127.0.0.1', port: 2593, era: 'lbr', eraName: 'Lord Blackthorn' },
+      (event) => {
+        if (event.type === 'shards') sent.push(event.shards);
+      },
+    );
+    sent.length = 0;
+    directory.status('Felucca', 3);
+    assert.equal(sent.length, 0);
+    directory.status('Felucca', 3, { era: 'uor', eraName: 'Renaissance' });
+    const listed = directory.shardList().find((one) => one.name === 'Felucca')!;
+    assert.deepEqual([listed.era, listed.eraName, listed.players], ['uor', 'Renaissance', 3]);
+    assert.equal(sent.length, 1);
+    directory.status('Felucca', 4, { era: 'uor', eraName: 'Renaissance' });
+    assert.equal(sent.length, 1);
+  } finally {
+    db.close();
+  }
+});

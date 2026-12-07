@@ -90,8 +90,8 @@ export function outrankedBy(ctx: ServerContext, level: number, body: Body): stri
 /**
  * What staff may change of what every shard shares, where a shard shares its
  * accounts through a login service: on such a shard only the service's own
- * admins may. A shard's own admin still gives roles on it, and forgives the
- * failed logins at its port.
+ * admins may. A shard's own admin still gives roles on it, and forgives
+ * failed logins, at its port and the service's.
  */
 export const SHARED_ACTIONS: ReadonlySet<string> = new Set([
   '/api/accounts/create',

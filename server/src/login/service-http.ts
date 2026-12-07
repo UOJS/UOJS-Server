@@ -179,7 +179,13 @@ export class ServiceHttp {
         d.setRoles(text(body, 'shard'), (body['roles'] ?? []) as ShardRole[]);
         return this.reply(res, {});
       case '/status':
-        d.status(text(body, 'shard'), typeof body['players'] === 'number' ? body['players'] : 0);
+        d.status(
+          text(body, 'shard'),
+          typeof body['players'] === 'number' ? body['players'] : 0,
+          typeof body['era'] === 'string' && typeof body['eraName'] === 'string'
+            ? { era: body['era'], eraName: body['eraName'] }
+            : undefined,
+        );
         return this.reply(res, {});
       case '/login': {
         const result = await d.login(
@@ -232,6 +238,11 @@ export class ServiceHttp {
       }
       case '/firewall/remove':
         return this.reply(res, { removed: await d.unblock(text(body, 'entry'), text(body, 'by')) });
+      // A shard's panel shows the addresses slowed down for failed logins here, and forgives them.
+      case '/security/throttled':
+        return this.reply(res, d.security.throttled());
+      case '/security/forgive':
+        return this.reply(res, { forgiven: d.security.forgive(text(body, 'address')) });
       default:
         throw new LoginServiceError(404, 'There is nothing there.');
     }

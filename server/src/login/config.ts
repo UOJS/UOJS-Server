@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import type { LogLevel } from '../log.ts';
 import { writeSettingsFile } from '../settings-file.ts';
 
-/** The login service's settings, read from `login.config.json` (see docs/multiple-shards.md). */
+/** The login service's settings, read from `login.config.json` (see https://uojs.dev/docs/running/login-service). */
 export interface LoginConfig {
   /** Interface players' clients log in on. Keep 127.0.0.1 until the shards are ready to be exposed. */
   host: string;
@@ -65,6 +65,8 @@ export const LOGIN_SETTINGS: readonly {
   key: keyof LoginConfig;
   label: string;
   help: string;
+  /** What a hosted service's admins are told instead, where the help speaks of the config file. */
+  hostedHelp?: string;
   type: 'boolean' | 'number' | 'text';
   /** A number's least (0 where not said): the panel checks it before sending, the service again. */
   min?: number;
@@ -125,6 +127,8 @@ export const LOGIN_SETTINGS: readonly {
     key: 'backupsToKeep',
     label: 'Backups to keep',
     help: 'How many backup copies of the accounts to keep, 1 or more. backupIntervalMinutes in the config file says how often one is made; 0 there makes none.',
+    hostedHelp:
+      'How many backup copies of the accounts to keep, 1 or more. How often one is made is for your host to say.',
     type: 'number',
     min: 1,
   },

@@ -15,8 +15,8 @@ import { SATCHEL_HUES } from './reward-bags.ts';
 
 /**
  * The quests of Mondain's Legacy that have ways of their own, beside those
- * its places' files describe as data (game/quests/<place>.ts, written by
- * tools/content-extract):
+ * its places' files describe as data (game/quests/<place>.ts, generated
+ * from the game's quest data):
  *
  * - Acob's three of the Black Order's sects, in the Citadel: ten of a sect's
  *   men, human or elf; its women do not count ("Ex-Assassins",

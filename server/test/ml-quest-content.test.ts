@@ -14,8 +14,8 @@ import {
 import { ML_BUTTON, ML_WINDOW, mlWorld } from './support/ml-quests.ts';
 
 /**
- * Mondain's Legacy's quests as the game has them (game/quests/<place>.ts, written by
- * tools/content-extract, and game/quests/ml-by-hand.ts), its givers in the world, heritage
+ * Mondain's Legacy's quests as the game has them (game/quests/<place>.ts, generated
+ * from the game's quest data, and game/quests/ml-by-hand.ts), its givers in the world, heritage
  * (game/features/heritage/index.ts) and the reward bags (game/quests/reward-bags.ts).
  */
 

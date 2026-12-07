@@ -3,7 +3,7 @@ import { declareJob, declareSeason, scheduleOf } from '@uojs/server/schedule';
 
 /**
  * A harvest fair, to show the scheduler and calendar (game/schedule; the
- * guide is docs/schedule.md): a season, a gift once a day, and a draw each
+ * guide is https://uojs.dev/docs/api/systems#the-scheduler): a season, a gift once a day, and a draw each
  * week, all by the real world's clock in the shard's time zone, and none of
  * them lost or done twice over a restart.
  *

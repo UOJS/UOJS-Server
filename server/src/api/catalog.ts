@@ -89,7 +89,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/security': {
     area: 'accounts',
     summary:
-      'The firewall (each entry with who added it, when, and why); the addresses whose failed logins are slowing them down, with how many and how long the next waits; every address accounts have logged in from, with the accounts made from it and the others used from it, and whether the firewall blocks it; and the limits set.',
+      'The firewall (each entry with who added it, when, and why); the addresses whose failed logins are slowing them down, with how many and how long the next waits (on a shard with a login service, those at the service too); every address accounts have logged in from, with the accounts made from it and the others used from it, and whether the firewall blocks it; and the limits set.',
   },
   '/api/characters': {
     area: 'characters',
@@ -369,7 +369,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     params: {
       effect: 'the effect, by name; or, for one not yet saved, `definition`',
       definition:
-        'optional, in place of `effect`: an effect written as JSON (see docs/effects.md), planned without being saved; 422 with what is wrong with it',
+        'optional, in place of `effect`: an effect written as JSON, of the parts of the effects library (https://uojs.dev/docs/scripting/effects#written-as-json-on-the-panel), planned without being saved; 422 with what is wrong with it',
       numbers: 'optional, with `definition`: its numbers as JSON, `{"range": 3}`',
       range:
         'optional, and its other numbers by key (speed, repeat, reverse...): as /effects lists them',
@@ -382,22 +382,22 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/instances': {
     area: 'world',
     summary:
-      'The instances: private copies of a place, one for each party that goes in (the instances system; docs/instances.md). Whether the system is there (`available`); each kind the scripts name (`kinds`: `name`, `title`, how many of its rooms are `free`, the `most` who may be in one, how long one `lasts` in seconds or null, how long one may be `away` before being put out, its `file`); and each open now (`open`: `id`, `kind`, `title`, its `room` number, `map`, `x`, `y`, `width`, `height`, how many `seconds` it has been open, its `timeLeft` or null, its `members`, each `serial`, `name` and whether `away`, and how many have been in it, `everyone`).',
+      'The instances: private copies of a place, one for each party that goes in (the instances system). Whether the system is there (`available`); each kind the scripts name (`kinds`: `name`, `title`, how many of its rooms are `free`, the `most` who may be in one, how long one `lasts` in seconds or null, how long one may be `away` before being put out, its `file`); and each open now (`open`: `id`, `kind`, `title`, its `room` number, `map`, `x`, `y`, `width`, `height`, how many `seconds` it has been open, its `timeLeft` or null, its `members`, each `serial`, `name` and whether `away`, and how many have been in it, `everyone`).',
   },
   '/api/schedule': {
     area: 'world',
     summary:
-      "The scheduler and calendar (the schedule system; docs/schedule.md). Whether the system is there (`available`); the shard's `timeZone` and the day its week begins (`weekStart`); the time `now`, and when the next day and week begin (`nextDay`, `nextWeek`), each a moment: `at` (seconds since 1970) and as the shard's clock `shown`s it; the numbers of `today` and this `week` (keys for daily and weekly resets); each job done by the clock (`jobs`: `name`, `title`, its `rule`, what it `says` in words, its `catchUp` (once, each or skip), when it was `last` done and is `next`, whether `enabled`, whether it is staff's own `announcement`, and its `file`); each season (`seasons`: `name`, `title`, its `span`, staff's `mode` (season, on or off), whether `on`, and this one's or the next one's `from` and `to`, or null); and staff's announcements (`announcements`: `id`, the `words`, its `rule`, the minutes before to `warn`, its `hue`, who made it, `by`, and when, `made`).",
+      "The scheduler and calendar (the schedule system). Whether the system is there (`available`); the shard's `timeZone` and the day its week begins (`weekStart`); the time `now`, and when the next day and week begin (`nextDay`, `nextWeek`), each a moment: `at` (seconds since 1970) and as the shard's clock `shown`s it; the numbers of `today` and this `week` (keys for daily and weekly resets); each job done by the clock (`jobs`: `name`, `title`, its `rule`, what it `says` in words, its `catchUp` (once, each or skip), when it was `last` done and is `next`, whether `enabled`, whether it is staff's own `announcement`, and its `file`); each season (`seasons`: `name`, `title`, its `span`, staff's `mode` (season, on or off), whether `on`, and this one's or the next one's `from` and `to`, or null); and staff's announcements (`announcements`: `id`, the `words`, its `rule`, the minutes before to `warn`, its `hue`, who made it, `by`, and when, `made`).",
   },
   '/api/encounters': {
     area: 'world',
     summary:
-      'The encounters: bosses fought in phases (the encounters system; docs/encounters.md). Whether the system is there (`available`); each encounter named (`encounters`: `name`, its `phases`, each `name` and `until`: `health`, `seconds`, or `scripted`, or null for the last; its `abilities`, each `name`, `every` (seconds, or a least and a most), the `phases` it is used in or null for all, its `range`; its `range`, `leash`, `enrage` (`after`, `harm`) or null; whether it was `made` on the panel, and its `file`); and each boss given one (`fights`: `serial`, `name`, `encounter`, `map`, `x`, `y`, `phase`, `phaseNumber`, `phases`, its `health` from 0 to 1, `seconds` into the fight or null before it begins, whether `enraged`, how many `foes` and `adds`, and the `credit`: who has done how much harm, `serial`, `name`, `damage` and `share`, the most first).',
+      'The encounters: bosses fought in phases (the encounters system). Whether the system is there (`available`); each encounter named (`encounters`: `name`, its `phases`, each `name` and `until`: `health`, `seconds`, or `scripted`, or null for the last; its `abilities`, each `name`, `every` (seconds, or a least and a most), the `phases` it is used in or null for all, its `range`; its `range`, `leash`, `enrage` (`after`, `harm`) or null; whether it was `made` on the panel, and its `file`); and each boss given one (`fights`: `serial`, `name`, `encounter`, `map`, `x`, `y`, `phase`, `phaseNumber`, `phases`, its `health` from 0 to 1, `seconds` into the fight or null before it begins, whether `enraged`, how many `foes` and `adds`, and the `credit`: who has done how much harm, `serial`, `name`, `damage` and `share`, the most first).',
   },
   '/api/definitions': {
     area: 'content',
     summary:
-      'Definitions made on the panel: things written as JSON by staff instead of a script, checked, kept with the shard and made live at once (the definitions system; docs/definitions.md). Whether the system is there (`available`); each kind (`kinds`: `kind`, as `effect` or `encounter`, its `title`, a `description`, `examples` to start from by name, each with its `numbers` and `definition`, and where its language is told, `guide`); and every one saved (`saved`: `kind`, `name`, `description`, `group`, its `numbers`, each `label`, `least`, `most` and `default`, the `definition`, who saved it last, `by`, and when, `at`).',
+      'Definitions made on the panel: things written as JSON by staff instead of a script, checked, kept with the shard and made live at once (the definitions system). Whether the system is there (`available`); each kind (`kinds`: `kind`, as `effect` or `encounter`, its `title`, a `description`, `examples` to start from by name, each with its `numbers` and `definition`, and where its language is told, `guide`); and every one saved (`saved`: `kind`, `name`, `description`, `group`, its `numbers`, each `label`, `least`, `most` and `default`, the `definition`, who saved it last, `by`, and when, `at`).',
   },
   '/api/definitions/check': {
     area: 'content',
@@ -413,7 +413,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/currencies': {
     area: 'characters',
     summary:
-      'The currencies, unlocks and shops game modes keep (the currencies system; docs/currencies.md). Whether the system is there (`available`); each currency (`currencies`: `name`, `title`, its `scope` (account, character or account-else-character), the `most` one may hold or null, its `step`, how many changes each keeps in its `history`, its `graphic`, `hue` and `file`, how many `holders` have any, their `total`, and the `top` twenty, each `name`, `account` or `serial`, and `value`); each set of unlocks (`unlocks`: `name`, `title`, `scope`, `file`, and its `entries`, each `key`, `name`, `group`, what it `needs` in words, the keys it `requires`, and its `price` (`currency`, `amount`) or null); and each shop (`shops`: `name`, `title`, its `currency`, whether it asks before buying (`confirm`: true, false or a price), whether it `refunds`, its `file`, and its `wares`, each `key`, `name`, `group`, `price`, what it `gives` (item, unlock, rank or run), the `most` ranks of a rank, whether bought `once`, the unlocks it `requires` as "set:key", and a line that `describe`s it).',
+      'The currencies, unlocks and shops game modes keep (the currencies system). Whether the system is there (`available`); each currency (`currencies`: `name`, `title`, its `scope` (account, character or account-else-character), the `most` one may hold or null, its `step`, how many changes each keeps in its `history`, its `graphic`, `hue` and `file`, how many `holders` have any, their `total`, and the `top` twenty, each `name`, `account` or `serial`, and `value`); each set of unlocks (`unlocks`: `name`, `title`, `scope`, `file`, and its `entries`, each `key`, `name`, `group`, what it `needs` in words, the keys it `requires`, and its `price` (`currency`, `amount`) or null); and each shop (`shops`: `name`, `title`, its `currency`, whether it asks before buying (`confirm`: true, false or a price), whether it `refunds`, its `file`, and its `wares`, each `key`, `name`, `group`, `price`, what it `gives` (item, unlock, rank or run), the `most` ranks of a rank, whether bought `once`, the unlocks it `requires` as "set:key", and a line that `describe`s it).',
   },
   '/api/currencies/of': {
     area: 'characters',
@@ -732,7 +732,8 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/security/forgive': {
     area: 'accounts',
-    summary: "Forget an address's failed logins, so its next login does not wait.",
+    summary:
+      "Forget an address's failed logins, so its next login does not wait: on a shard with a login service, at the service too.",
     params: { address: 'the address' },
   },
   '/api/accounts/role': {
@@ -2426,7 +2427,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/effects/save': {
     area: 'content',
     summary:
-      "Makes an effect from a definition (an effect written as JSON: see docs/effects.md), or changes one made before, kept with the shard and played by name from then on, with [fx, on the panel and with /effects/play. It is checked by planning it at its numbers' least, default and most; 422 with what is wrong. A name of the game's own effects is refused. Kept as a definition of the kind `effect` (see /definitions). Event definition.saved.",
+      "Makes an effect from a definition (an effect written as JSON, of the effects library's parts: https://uojs.dev/docs/scripting/effects#written-as-json-on-the-panel), or changes one made before, kept with the shard and played by name from then on, with [fx, on the panel and with /effects/play. It is checked by planning it at its numbers' least, default and most; 422 with what is wrong. A name of the game's own effects is refused. Kept as a definition of the kind `effect` (see /definitions). Event definition.saved.",
     params: {
       name: '3 to 40 letters, numbers, spaces, hyphens or apostrophes',
       description: 'optional: what it looks like',
@@ -2476,7 +2477,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/schedule/announce': {
     area: 'world',
     summary:
-      'Words to everyone in the game at a time, by a rule in the shard\'s time zone (`{"once": "2026-12-31T20:00"}`, `{"every": "week", "on": "friday", "at": "20:00"}`, as docs/schedule.md tells), with warnings so many minutes before ("In 15 minutes: ..."). Kept over a restart; a time missed while the server was down is not said late. Event schedule.announced as it is said. 400 for a rule that is wrong, or a time gone by.',
+      'Words to everyone in the game at a time, by a rule in the shard\'s time zone (`{"once": "2026-12-31T20:00"}`, `{"every": "week", "on": "friday", "at": "20:00"}`), with warnings so many minutes before ("In 15 minutes: ..."). Kept over a restart; a time missed while the server was down is not said late. Event schedule.announced as it is said. 400 for a rule that is wrong, or a time gone by.',
     params: {
       words: 'what is said, at most 200 letters',
       rule: 'when: a rule, as JSON',

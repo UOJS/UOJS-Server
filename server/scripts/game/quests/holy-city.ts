@@ -8,7 +8,7 @@ import naxatilor from '../people/holy-city/_naxatilor.ts';
  * givers who offer them (each as its look in game/people/holy-city/
  * has it).
  *
- * Written by tools/content-extract (--ml-quest-scripts), afresh each time. The
+ * Generated from the game's quest data, afresh each time. The
  * quests with ways of their own are written by hand in game/quests/sa-by-hand.ts.
  */
 

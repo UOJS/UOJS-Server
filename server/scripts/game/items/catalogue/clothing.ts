@@ -13,7 +13,7 @@ import { item } from '@uojs/server/scripting';
  * Legacy, the gargoyles' from Stygian Abyss), and `gargoyles: false` says a
  * gargoyle may not put it on.
  *
- * Written by tools/content-extract (--item-scripts), afresh each time.
+ * Generated from the game's item data, afresh each time.
  */
 export default [
   item('bandana', { graphic: 0x1540, gargoyles: false, plain: true }),

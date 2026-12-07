@@ -1,5 +1,5 @@
 {
-  "about": "Where the game's scripts moved to when the folder was reorganised, old path to new, within this folder. The server uses it to bring a shard's saved switches up to date (scripts switched off, and scripts from other eras mixed in); a shard's own scripts that import the game's by path can be fixed from it (node tools/scripts-reorg/move.mjs --report <folder> lists them).",
+  "about": "Where the game's scripts moved to when the folder was reorganised, old path to new, within this folder. The server uses it to bring a shard's saved switches up to date (scripts switched off, and scripts from other eras mixed in); a shard's own scripts that import the game's by path can be fixed from it.",
   "moved": {
     "creatures/people/_people.ts": "people/_people.ts",
     "creatures/people/_townsperson.ts": "people/_townsperson.ts",

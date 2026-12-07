@@ -19,7 +19,7 @@ const KATANA = 0x13ff,
   PLATE_CHEST = 0x1415;
 const log = createLogger('silent');
 
-/** Entries in the form tools/content-extract writes them. */
+/** Entries in the form the game's data files have them. */
 const CREATURES = {
   GreatHart: {
     name: 'a great hart',

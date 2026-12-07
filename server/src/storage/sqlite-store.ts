@@ -36,8 +36,7 @@ import type { World } from '../world/world.ts';
  * flushes, which is the same order of loss the flush interval already allows.
  *
  * Measured with 1,000 active players and 500,000 items: a flush every second
- * wrote about 900 rows and typically took 2 ms, 26 ms at worst
- * (experiments/sqlite-load).
+ * wrote about 900 rows and typically took 2 ms, 26 ms at worst.
  */
 
 /**

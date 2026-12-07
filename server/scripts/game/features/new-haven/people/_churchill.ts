@@ -5,8 +5,8 @@ import { look } from '../../../people/_giver.ts';
  * this giver looks and that it stands where it is.
  * Not read from the original: InitBody: Direction = Direction.South.
  *
- * Written by tools/content-extract (--ml-quest-scripts) as a starting point: once here it is
- * the game's own, and writing the quests again leaves it as it is.
+ * Generated from the game's quest data as a starting point: once here it is
+ * the game's own, and generating the quests again leaves it as it is.
  */
 export default look({
   name: 'Churchill',

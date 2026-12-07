@@ -11,8 +11,8 @@ import { Skill } from './skills.ts';
  * Game content as data: creatures, weapons and armour.
  *
  * The server always has a small built-in set. If a content folder is
- * configured, the JSON files produced by tools/content-extract (which reads a
- * ServUO checkout) are loaded over it, which is how a thousand creatures and
+ * configured, the JSON files of the game's data, made from ServUO's, are
+ * loaded over it, which is how a thousand creatures and
  * a few hundred weapons arrive without being typed in. Only what the game can
  * already use is taken from each entry; the rest is ignored until it can be.
  */

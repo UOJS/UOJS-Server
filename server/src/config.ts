@@ -44,7 +44,7 @@ export interface Config {
    */
   eraDataDirs: string | null;
   /**
-   * Folder holding what tools/content-extract writes: creatures, crafts, the world's places, spawns and decoration. The weapons' and armour's numbers are their item scripts' (scripts/game/items/catalogue).
+   * Folder holding the game's data: creatures, crafts, the world's places, spawns and decoration. The weapons' and armour's numbers are their item scripts' (scripts/game/items/catalogue).
    * If omitted from the standalone config, use bundled content where available. Null uses only the small built-in set.
    */
   contentDir: string | null;
@@ -100,14 +100,14 @@ export interface Config {
   /**
    * The login service this shard shares its accounts and firewall with, as
    * its address for the shards ("http://127.0.0.1:2600"), or null for a shard
-   * that keeps its own. See docs/multiple-shards.md.
+   * that keeps its own. See https://uojs.dev/docs/running/login-service.
    */
   loginService: string | null;
   /** The login service's secret, which it lets shards in by. */
   loginServiceSecret: string | null;
   /**
    * The shard is one of a login service a host runs for a customer (see "A
-   * hosted login service" in docs/multiple-shards.md). Where it listens, the
+   * hosted login service" in https://uojs.dev/docs/running/login-service). Where it listens, the
    * address players are sent to, its login service and its folders are then
    * the host's to say: its panel's setup does not ask who can connect, and its
    * settings neither offer nor take them (admin/settings.ts). The login service

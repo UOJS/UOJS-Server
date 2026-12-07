@@ -150,7 +150,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   {
     key: 'loginService',
     label: 'Login service',
-    help: 'The login service this shard shares its accounts and firewall with, as its address for shards (http://127.0.0.1:2600). Players log in to it and pick a shard. Leave empty for a shard that keeps its own accounts. See docs/multiple-shards.md.',
+    help: 'The login service this shard shares its accounts and firewall with, as its address for shards (http://127.0.0.1:2600). Players log in to it and pick a shard. Leave empty for a shard that keeps its own accounts. See https://uojs.dev/docs/running/login-service.',
     section: 'Network',
     type: 'text',
     optional: true,
@@ -177,7 +177,7 @@ export const SETTINGS: readonly SettingSpec[] = [
     key: 'accountsPerAddress',
     loginService: true,
     label: 'New accounts per address',
-    help: 'How many accounts may be made from one address, counting each account by the address it first logged in from. 0 for no limit. Logins from this computer are under no limit.',
+    help: 'How many accounts may be made from one address, counting each account by the address it first logged in from. 0 for no limit. Logins from the computer the server runs on are under no limit.',
     section: 'Security',
     type: 'number',
     min: 0,
@@ -305,7 +305,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   {
     key: 'contentDir',
     label: 'Content folder',
-    help: 'Holds the creatures, crafts, towns, spawns and decoration tools/content-extract writes. Read again as soon as it is changed; "Reload content" reads it again after its files change.',
+    help: 'Holds the game data: its creatures, crafts, towns, spawns and decoration. Read again as soon as it is changed; "Reload content" reads it again after its files change.',
     section: 'Game data',
     type: 'text',
     optional: true,

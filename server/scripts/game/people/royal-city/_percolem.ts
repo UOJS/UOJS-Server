@@ -5,8 +5,8 @@ import { look } from '../_giver.ts';
  * this giver looks and that it stands where it is. A human among the gargoyles, in boots, a
  * shirt and short pants of one green, with a composite bow in hand.
  *
- * Written by tools/content-extract (--ml-quest-scripts) as a starting point: once here it is
- * the game's own, and writing the quests again leaves it as it is.
+ * Generated from the game's quest data as a starting point: once here it is
+ * the game's own, and generating the quests again leaves it as it is.
  */
 export default look({
   name: 'Percolem',

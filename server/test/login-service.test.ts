@@ -267,6 +267,36 @@ describe('several shards, one login service', () => {
     await until('out everywhere', () => beta.ctx.security.blockedBy('10.9.8.7') === undefined);
   });
 
+  test("a shard's panel shows and forgives the failed logins the service is slowing down", async () => {
+    // Most logins are checked at the service, whose counts these are. Its throttling is off here.
+    const failures = (
+      service.directory.security as unknown as {
+        failures: Map<string, { count: number; last: number }>;
+      }
+    ).failures;
+    failures.set('10.4.4.4', { count: 3, last: Date.now() });
+    // An address that failed at the shard's own port too is one line, with both counts.
+    (alpha.ctx.security as unknown as { failures: typeof failures }).failures.set('10.4.4.4', {
+      count: 2,
+      last: Date.now(),
+    });
+    const read = async () =>
+      (
+        (await alpha.actions.reads['/api/security']!('boss', new URLSearchParams())) as {
+          throttled: { address: string; failures: number; waitMs: number }[];
+        }
+      ).throttled;
+    const listed = await read();
+    assert.deepEqual(
+      listed.map((t) => [t.address, t.failures]),
+      [['10.4.4.4', 5]],
+    );
+    assert.ok(listed[0]!.waitMs > 0);
+    await act(alpha, '/api/security/forgive', { address: '10.4.4.4' });
+    assert.equal(failures.has('10.4.4.4'), false, 'forgiven at the service');
+    assert.deepEqual(await read(), [], 'and at the shard');
+  });
+
   test('an account deleted on one shard is deleted everywhere, with its characters', async () => {
     const { login } = await shardList(loginPort, 'moss', 'secret');
     const { game } = await goTo(login, 1, 'moss', 'secret');

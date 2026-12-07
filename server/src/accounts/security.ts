@@ -58,6 +58,18 @@ export interface FirewallUpstream {
   block(line: FirewallEntry): Promise<string | undefined>;
   /** Takes a line out. False if it was not there; throws if the service cannot be reached. */
   unblock(entry: string, by: string): Promise<boolean>;
+  /** The addresses the service is slowing down for failed logins at its own port. */
+  throttled(): Promise<SlowedAddress[]>;
+  /** Forgets an address's failed logins at the service. False if it had none. */
+  forgive(address: string): Promise<boolean>;
+}
+
+/** An address whose failed logins are remembered: how many, the last, and how long its next login waits. */
+export interface SlowedAddress {
+  address: string;
+  failures: number;
+  last: string;
+  waitMs: number;
 }
 
 /** A line of the firewall. */
@@ -381,7 +393,7 @@ export class AccountSecurity {
   }
 
   /** The addresses whose failed logins are remembered, with how many and how long the next must wait. */
-  throttled(): { address: string; failures: number; last: string; waitMs: number }[] {
+  throttled(): SlowedAddress[] {
     const now = this.now();
     return [...this.failures.entries()]
       .filter(([, log]) => now - log.last < FAILURES_KEPT_MS)
@@ -396,5 +408,39 @@ export class AccountSecurity {
   /** Forgets an address's failed logins, as staff may. */
   forgive(address: string): boolean {
     return this.failures.delete(plainAddress(address));
+  }
+
+  /**
+   * The addresses slowed down wherever this shard's players log in: at its own port, and on a shard
+   * with a login service at the service's too, where most logins are. An address slowed at both is
+   * one line, with both counts and the longer wait. A service that cannot be reached is left out.
+   */
+  async throttledEverywhere(): Promise<SlowedAddress[]> {
+    const here = this.throttled();
+    if (!this.upstream) return here;
+    const there = await this.upstream.throttled().catch(() => [] as SlowedAddress[]);
+    const byAddress = new Map(here.map((line) => [line.address, line]));
+    for (const line of there) {
+      const also = byAddress.get(line.address);
+      byAddress.set(
+        line.address,
+        also
+          ? {
+              address: line.address,
+              failures: also.failures + line.failures,
+              last: also.last > line.last ? also.last : line.last,
+              waitMs: Math.max(also.waitMs, line.waitMs),
+            }
+          : line,
+      );
+    }
+    return [...byAddress.values()];
+  }
+
+  /** Forgets an address's failed logins here and, on a shard with a login service, there. False if neither had any. */
+  async forgiveEverywhere(address: string): Promise<boolean> {
+    const here = this.forgive(address);
+    const there = this.upstream ? await this.upstream.forgive(address) : false;
+    return here || there;
   }
 }

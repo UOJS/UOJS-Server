@@ -261,11 +261,16 @@ export class LoginDirectory {
     };
   }
 
-  /** How many players a shard has now. */
-  status(name: string, players: number): void {
+  /** How many players a shard has now, and its era, which its staff may have changed. */
+  status(name: string, players: number, era?: { era: string; eraName: string }): void {
     const shard = this.shards.get(name.toLowerCase());
-    if (!shard || shard.listing.players === players) return;
+    if (!shard) return;
     shard.listing.players = players;
+    if (!era || (shard.listing.era === era.era && shard.listing.eraName === era.eraName)) return;
+    shard.listing.era = era.era;
+    shard.listing.eraName = era.eraName;
+    this.log.info(`shard ${shard.listing.name} is now in ${era.eraName}`);
+    this.broadcast({ type: 'shards', shards: this.shardList() });
   }
 
   /**

@@ -354,8 +354,13 @@ export interface Decoration {
   generate(): { placed: number; leftOut: { type: string; count: number }[] };
   /** Takes away everything placed from the decoration. How many things. */
   remove(): number;
-  /** How many things the content has, how many are for the world's maps and era, and how many are placed. */
-  status(): { pieces: number; open: number; placed: number };
+  /**
+   * How it stands, counted in places, as the files give them: how many the
+   * content has, how many this world places (for its maps and era, less what
+   * is left out or built over), and at how many of those it stands. And how
+   * many things stand from it: a place may be several, as a bed's pieces.
+   */
+  status(): { pieces: number; open: number; standing: number; placed: number };
 }
 
 export default system(
@@ -398,6 +403,26 @@ export default system(
             name,
           )?.decorationGone?.(file, map, x, y) === true,
       );
+
+    /** Whether a list's things are not placed: of what this server does not have, or another system places them. */
+    function notPlaced(list: DecorationList): boolean {
+      const pieces = classOf(list.type)?.components;
+      return (
+        LEFT_OUT.has(list.type) || (is(list.type, 'BaseAddon') && !(pieces && pieces.length > 0))
+      );
+    }
+
+    /** Where a place's first thing stands: the spot itself, or for a piece-built one with none there, its first piece. */
+    function headAt(
+      list: DecorationList,
+      spot: DecorationList['spots'][number],
+    ): [number, number, number] {
+      const pieces = is(list.type, 'BaseAddon') ? classOf(list.type)?.components : undefined;
+      if (!pieces || pieces.some(([, dx, dy, dz]) => dx === 0 && dy === 0 && dz === 0))
+        return [spot[0], spot[1], spot[2]];
+      const [, dx, dy, dz] = pieces[0]!;
+      return [spot[0] + dx, spot[1] + dy, spot[2] + dz];
+    }
 
     /** The lists to be placed now, each with the maps of its that are open. */
     function openLists(): { list: DecorationList; maps: number[] }[] {
@@ -699,11 +724,7 @@ export default system(
       const missing = new Map<string, number>();
       let count = 0;
       for (const { list, maps } of openLists()) {
-        const pieces = classOf(list.type)?.components;
-        if (
-          LEFT_OUT.has(list.type) ||
-          (is(list.type, 'BaseAddon') && !(pieces && pieces.length > 0))
-        ) {
+        if (notPlaced(list)) {
           missing.set(list.type, (missing.get(list.type) ?? 0) + list.spots.length * maps.length);
           continue;
         }
@@ -742,19 +763,44 @@ export default system(
       return taken;
     }
 
-    function status(): { pieces: number; open: number; placed: number } {
+    function status(): { pieces: number; open: number; standing: number; placed: number } {
       const pieces = engine
         .decoration()
         .lists.reduce((sum, list) => sum + list.spots.length * list.maps.length, 0);
-      const open = openLists().reduce(
-        (sum, { list, maps }) => sum + list.spots.length * maps.length,
-        0,
-      );
-      return {
-        pieces,
-        open,
-        placed: Object.values(placed()).reduce((sum, serials) => sum + serials.length, 0),
-      };
+      // Each place this world has, by file, where its first thing stands; a place stands where a thing placed from its file is there.
+      const places = new Map<string, Map<string, number>>();
+      let open = 0;
+      for (const { list, maps } of openLists()) {
+        if (notPlaced(list)) continue;
+        let ofFile = places.get(list.file);
+        if (!ofFile) places.set(list.file, (ofFile = new Map()));
+        for (const spot of list.spots)
+          for (const map of maps) {
+            if (gone(list.file, map, spot[0], spot[1])) continue;
+            const [x, y, z] = headAt(list, spot);
+            const key = `${map},${x},${y},${z}`;
+            ofFile.set(key, (ofFile.get(key) ?? 0) + 1);
+            open++;
+          }
+      }
+      let standing = 0;
+      let things = 0;
+      for (const [file, serials] of Object.entries(placed())) {
+        const ofFile = places.get(file);
+        for (const serial of serials) {
+          const thing = shard.thing(serial);
+          if (!thing?.exists) continue;
+          things++;
+          const at = thing.spot;
+          const key = at && `${thing.map},${at.x},${at.y},${at.z ?? 0}`;
+          const left = key ? (ofFile?.get(key) ?? 0) : 0;
+          if (left > 0) {
+            ofFile!.set(key!, left - 1);
+            standing++;
+          }
+        }
+      }
+      return { pieces, open, standing, placed: things };
     }
 
     // ---- what the fittings do ----------------------------------------------------------

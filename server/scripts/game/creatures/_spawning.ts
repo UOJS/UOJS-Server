@@ -11,6 +11,7 @@ import type {
 } from '@uojs/server/scripting';
 import { effectiveEntries } from '@uojs/server/scripting';
 import { gameTime } from '../items/clocks.ts';
+import { WATER_LAND, isWaterStatic } from '../world/_ships.ts';
 import type { Schedule } from '../schedule/_api.ts';
 
 /**
@@ -103,6 +104,8 @@ interface Kept {
   /** Since when it has been full with nobody near: it sleeps after a while. */
   aloneSince: number;
   unplaceableUntil: number;
+  /** Its last try found nowhere to place, and nothing has been placed since: it says so between tries too. */
+  unplaced?: boolean;
   /** Whether its hours or season kept it waiting at its last look. */
   outOf: 'hours' | 'season' | undefined;
   problem?: string;
@@ -319,6 +322,16 @@ export function spawning(tools: SpawningTools) {
     const both = spec.surface === 'both';
     const fits = (z: number): boolean =>
       (spec.zMin === undefined || z >= spec.zMin) && (spec.zMax === undefined || z <= spec.zMax);
+    // Water, as a ship asks: the sea's ground or its water tiles, with nothing else of the map's there. Where the
+    // map's files are not there, any tile will do.
+    const wet = (x: number, y: number): boolean => {
+      const ground = engine.groundAt({ map: spawner.map, x, y });
+      if (!ground) return true;
+      return (
+        (WATER_LAND.has(ground.land) || ground.fixtures.some(isWaterStatic)) &&
+        ground.fixtures.every(isWaterStatic)
+      );
+    };
     // Near a pack's spot: a few tiles round it.
     if (near) {
       for (let tries = 0; tries < PLACE_TRIES; tries++) {
@@ -342,15 +355,19 @@ export function spawning(tools: SpawningTools) {
         const y = r.y1 + rand(r.y2 - r.y1 + 1);
         const z = engine.standableZ({ map: spawner.map, x, y });
         if (z !== undefined && !water && fits(z)) return { map: spawner.map, x, y, z };
-        if ((water || both) && z === undefined) return { map: spawner.map, x, y, z: spawner.z };
+        if ((water || both) && z === undefined && wet(x, y))
+          return { map: spawner.map, x, y, z: spawner.z };
       }
       return undefined;
     }
     if (water) {
-      // At sea: the water's own height, anywhere in the square of its range.
-      const x = spawner.x + rand(spawner.range * 2 + 1) - spawner.range;
-      const y = spawner.y + rand(spawner.range * 2 + 1) - spawner.range;
-      return { map: spawner.map, x, y, z: spawner.z };
+      // At sea: the water's own height, on water anywhere in the square of its range; never ashore.
+      for (let tries = 0; tries < PLACE_TRIES; tries++) {
+        const x = spawner.x + rand(spawner.range * 2 + 1) - spawner.range;
+        const y = spawner.y + rand(spawner.range * 2 + 1) - spawner.range;
+        if (wet(x, y)) return { map: spawner.map, x, y, z: spawner.z };
+      }
+      return undefined;
     }
     // Anywhere in the square of its range, picked evenly, where a creature may stand at about the spawner's own
     // height (not on a roof above it, nor a floor below), unless it says its own heights.
@@ -460,8 +477,10 @@ export function spawning(tools: SpawningTools) {
       const centre = place(spawner);
       if (!centre) {
         one.unplaceableUntil = now() + UNPLACEABLE_WAIT_MS;
+        one.unplaced = true;
         break;
       }
+      one.unplaced = false;
       const before = made;
       for (const [n, i] of members.entries()) {
         if (one.out.size >= spawner.count) break;
@@ -874,7 +893,7 @@ export function spawning(tools: SpawningTools) {
               ? 'asleep'
               : entriesOf(spawner).every((entry) => entry.off)
                 ? 'nothing to make'
-                : one && at < one.unplaceableUntil
+                : one && (at < one.unplaceableUntil || one.unplaced)
                   ? 'unplaceable'
                   : one?.problem && one.out.size === 0
                     ? 'cannot make'
@@ -924,6 +943,7 @@ export function spawning(tools: SpawningTools) {
       asleep: false,
       aloneSince: 0,
       unplaceableUntil: 0,
+      unplaced: false,
     });
     forgetStage(id);
     needy.add(id);

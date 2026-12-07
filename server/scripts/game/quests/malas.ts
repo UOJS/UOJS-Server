@@ -13,7 +13,7 @@ import gorrow from '../people/malas/_gorrow.ts';
  * givers who offer them (each as its look in game/people/malas/
  * has it), and the things only these quests have.
  *
- * Written by tools/content-extract (--ml-quest-scripts), afresh each time. The
+ * Generated from the game's quest data, afresh each time. The
  * quests with ways of their own are written by hand in game/quests/ml-by-hand.ts.
  */
 

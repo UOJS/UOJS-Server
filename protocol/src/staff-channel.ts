@@ -9,7 +9,7 @@ import { deflateRawSync, inflateRawSync } from 'node:zlib';
  * beside one) speaks to the server through the connection the player is
  * already logged in on, so there is nothing more to sign in to and nothing
  * more to open in a firewall: whoever the character's account is, is who is
- * asking. The staff tool in tool/ does not use it: it is the web panel in a
+ * asking. The staff tool does not use it: it is the web panel in a
  * window of its own, and signs in to the panel.
  *
  * Messages ride in the game's "general information" packet (0xBF) under a

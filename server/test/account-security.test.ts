@@ -175,7 +175,7 @@ describe('account security on a running server', () => {
     // What was left of its turn when it came: the last tenth of the first throttle's two seconds.
     assert.equal(Number(throttles()[0]?.data['waitMs']), 100);
     const throttled = (
-      api.reads['/api/security']!('boss', new URLSearchParams()) as {
+      (await api.reads['/api/security']!('boss', new URLSearchParams())) as {
         throttled: { address: string }[];
       }
     ).throttled;
@@ -203,7 +203,7 @@ describe('account security on a running server', () => {
       true,
       'saved with the world',
     );
-    const listed = api.reads['/api/security']!('boss', new URLSearchParams()) as {
+    const listed = (await api.reads['/api/security']!('boss', new URLSearchParams())) as {
       firewall: { entry: string; by: string; note: string }[];
     };
     assert.deepEqual(

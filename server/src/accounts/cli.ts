@@ -10,7 +10,7 @@ import { renameAccountRecords } from './rename-account.ts';
 
 /**
  * Settles a shard's account names that clash with its login service's, while
- * the shard is stopped (docs/multiple-shards.md):
+ * the shard is stopped (https://uojs.dev/docs/running/shards):
  *
  *   npm run accounts -w @uojs/server -- [--config file] rename <old> <new>
  *   npm run accounts -w @uojs/server -- [--config file] keep-service <name>

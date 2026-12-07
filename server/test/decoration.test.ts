@@ -10,7 +10,7 @@ import { scene, withLuck } from './support/scene.ts';
 interface Decorate {
   generate(): { placed: number; leftOut: { type: string; count: number }[] };
   remove(): number;
-  status(): { pieces: number; open: number; placed: number };
+  status(): { pieces: number; open: number; standing: number; placed: number };
 }
 
 const list = (
@@ -121,7 +121,14 @@ describe("the world's decoration", () => {
     assert.equal(deco.generate().placed, 0, 'what stands is not placed again');
     s.world.setEra('aos', { by: 'a test', backup: null });
     assert.equal(deco.generate().placed, 1, 'a later era brings its own');
-    assert.equal(deco.status().placed, 12);
+    const stands = deco.status();
+    assert.equal(stands.placed, 12);
+    assert.equal(stands.standing, stands.open, 'it stands at every place it has for the world');
+    assert.ok(stands.standing < stands.placed, 'a place may be several things: the bed, the ankh');
+    assert.ok(
+      stands.open < stands.pieces,
+      'not the places of a map the world lacks, nor what is left out',
+    );
     assert.equal(deco.remove(), 12);
     assert.equal(at(5, 5).length, 0);
   });

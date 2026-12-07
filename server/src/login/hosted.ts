@@ -3,7 +3,7 @@ import { isIPv4 } from 'node:net';
 
 /**
  * A login service run by a host for a customer (see "A hosted login service"
- * in docs/multiple-shards.md): what the host allows it, read from a file of
+ * in https://uojs.dev/docs/running/login-service): what the host allows it, read from a file of
  * the host's own, given with `--hosted`, which the customer's panel never
  * writes. Without one a login service is its owner's, under no limits.
  */

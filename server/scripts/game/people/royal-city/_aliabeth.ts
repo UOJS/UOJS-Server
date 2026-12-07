@@ -7,8 +7,8 @@ import { TINKER_WARES, TINKERS_OWN } from '../shopkeepers/_tinker-wares.ts';
  * this giver looks, and her shop, a tinker's (shopkeepers/_tinker-wares.ts). She is a
  * human, so the gargoyle tinker's aud-char and book are not hers.
  *
- * Written by tools/content-extract (--ml-quest-scripts) as a starting point: once here it is
- * the game's own, and writing the quests again leaves it as it is.
+ * Generated from the game's quest data as a starting point: once here it is
+ * the game's own, and generating the quests again leaves it as it is.
  */
 export default {
   ...look({

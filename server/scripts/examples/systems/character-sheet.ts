@@ -16,7 +16,7 @@ import {
  *     [sheet
  *
  * The window is made with the game's window library (game/_ui; the guide is
- * docs/windows.md): boxes inside boxes, laid out by the server from the
+ * https://uojs.dev/docs/scripting/windows): boxes inside boxes, laid out by the server from the
  * client's own fonts, so no x or y is written anywhere. It is drawn from a
  * plain view of the character, which is also what its previews hand it, so
  * the panel's Windows page can show it without anyone in the game.

@@ -6,7 +6,12 @@ import {
   type AccountUpstream,
   type SharedAccount,
 } from './account-store.ts';
-import type { AccountSecurity, FirewallEntry, FirewallUpstream } from './security.ts';
+import type {
+  AccountSecurity,
+  FirewallEntry,
+  FirewallUpstream,
+  SlowedAddress,
+} from './security.ts';
 import type { Logger } from '../log.ts';
 import type { ClientVersion } from '@uojs/protocol';
 import {
@@ -269,6 +274,16 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
     return answer.removed;
   }
 
+  /** The addresses the service is slowing down for failed logins. */
+  throttled(): Promise<SlowedAddress[]> {
+    return this.request('/security/throttled', {});
+  }
+
+  async forgive(address: string): Promise<boolean> {
+    const answer = await this.request<{ forgiven: boolean }>('/security/forgive', { address });
+    return answer.forgiven;
+  }
+
   /** A player's account login, at this shard's port: checked by the service, which says which shards there are. */
   login(username: string, password: string, address: string): Promise<LoginResponse> {
     return this.request('/login', { username, password, address });
@@ -376,21 +391,26 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
   start(): void {
     this.stopped = false;
     this.running ??= this.run();
-    this.status = setInterval(() => {
-      if (!this.connected) return;
-      this.request('/status', {
-        shard: this.side.address().name,
-        players: this.side.players(),
-      }).catch(() => undefined);
-    }, STATUS_MS);
+    this.status = setInterval(() => this.sendStatus(), STATUS_MS);
     this.status.unref();
     // What happens on the shard goes to the service too, for its API's stream and its webhooks.
     this.unsubscribe = this.side.events.subscribe((event) => {
+      // A new era is in the service's list of shards at once, not when the shard next connects.
+      if (event.type === 'era.changed') this.sendStatus();
       this.outbox.push({ type: event.type, time: event.time, data: event.data });
       if (this.outbox.length > EVENTS_KEPT) this.outbox.shift();
     });
     this.eventTimer = setInterval(() => this.passEvents(), EVENTS_MS);
     this.eventTimer.unref();
+  }
+
+  /** How many players the shard has, and its era, which staff may change while it runs. */
+  private sendStatus(): void {
+    if (!this.connected) return;
+    const { name, era, eraName } = this.side.address();
+    this.request('/status', { shard: name, players: this.side.players(), era, eraName }).catch(
+      () => undefined,
+    );
   }
 
   private passEvents(): void {

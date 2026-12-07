@@ -101,11 +101,24 @@ export class ServicePanel {
     ].filter((port): port is number => port !== null && port !== 0);
   }
 
-  /** The first port after the players' that nothing has, nor the panel's and API's usual ones. */
-  private freePort(): number {
+  /**
+   * The first port after the players' that nothing has, nor the panel's and API's usual ones,
+   * and that nothing else on this machine listens on.
+   */
+  private async freePort(): Promise<number> {
     // A hosted service's shards take the ports its host lets players reach: 0 when it has none left.
-    if (this.shards?.limits) return this.shards.freeHostedPorts()[0] ?? 0;
-    return firstShardPort(this.config, this.takenPorts());
+    if (this.shards?.limits) {
+      const free = this.shards.freeHostedPorts();
+      for (const port of free) if (await portFree(port)) return port;
+      return free[0] ?? 0;
+    }
+    const taken = this.takenPorts();
+    for (let tries = 0; tries < 100; tries++) {
+      const port = firstShardPort(this.config, taken);
+      if (await portFree(port)) return port;
+      taken.push(port);
+    }
+    return firstShardPort(this.config, taken);
   }
 
   /** What a host allows the service, where one runs it for a customer; null for a service that is its owner's. */
@@ -121,12 +134,14 @@ export class ServicePanel {
   /** The settings its admins may change: without where players log in and are sent, where its host decides that. */
   private settings() {
     return this.hosted
-      ? LOGIN_SETTINGS.filter((spec) => spec.key !== 'host' && spec.key !== 'publicAddress')
-      : LOGIN_SETTINGS;
+      ? LOGIN_SETTINGS.filter((spec) => spec.key !== 'host' && spec.key !== 'publicAddress').map(
+          ({ hostedHelp, ...spec }) => (hostedHelp ? { ...spec, help: hostedHelp } : spec),
+        )
+      : LOGIN_SETTINGS.map(({ hostedHelp: _, ...spec }) => spec);
   }
 
   /** The shards the service runs, with whether each is connected, and what a new one would be given. */
-  private managed() {
+  private async managed() {
     const connected = new Set(this.directory.shardList().map((shard) => shard.name.toLowerCase()));
     return {
       available: this.shards !== undefined,
@@ -136,7 +151,7 @@ export class ServicePanel {
         ...shard,
         connected: connected.has(shard.name.toLowerCase()),
       })),
-      port: this.freePort(),
+      port: await this.freePort(),
       // What a host allows, where one runs the service for a customer; null for a service that is its owner's.
       hosted: this.shards?.limits
         ? {
@@ -194,7 +209,8 @@ export class ServicePanel {
         );
         if (body['start'] !== false) shards.start(made.folder);
         return {
-          message: `${made.name} is made in ${made.folder}${body['start'] !== false ? ', and starting: it joins in a moment, and its own first setup opens when it is chosen in the switcher' : ''}.`,
+          // A hosted service's folders are its host's: its owner is told only of the shard.
+          message: `${made.name} is made${this.hosted ? '' : ` in ${made.folder}`}${body['start'] !== false ? ', and starting: it joins in a moment, and its own first setup opens when it is chosen in the switcher' : ''}.`,
           data: { folder: made.folder },
         };
       }
@@ -366,8 +382,8 @@ export class ServicePanel {
       const read = this.keys.reads[path];
       if (read) return { status: 200, json: await read(actor, request.query) };
       if (path === '/api/service') return { status: 200, json: this.overview() };
-      if (path === '/api/service/onboarding') return { status: 200, json: this.setup() };
-      if (path === '/api/service/shards') return { status: 200, json: this.managed() };
+      if (path === '/api/service/onboarding') return { status: 200, json: await this.setup() };
+      if (path === '/api/service/shards') return { status: 200, json: await this.managed() };
       // Every shard's events, as the service's API streams them and its webhooks carry them.
       if (path === '/api/service/events') {
         const types = (request.query.get('types') ?? '*')
@@ -484,7 +500,7 @@ export class ServicePanel {
   }
 
   /** What the service's first setup chooses from, and how far it has come. */
-  private setup() {
+  private async setup() {
     const { config, hosted } = this;
     return {
       state: this.setupState(),
@@ -514,7 +530,7 @@ export class ServicePanel {
       service: hosted ? null : { host: config.serviceHost, port: config.servicePort },
       // The ports already taken, and the panel's and API's usual ones, so the one suggested for a new shard is free.
       taken: avoidedPorts(this.config, this.takenPorts()),
-      managed: this.managed(),
+      managed: await this.managed(),
       admins: this.directory.admins.all().map((one) => one.account),
       // How many accounts there are: an admin is made of one, and at first there is only the first admin's.
       accounts: this.directory.accounts.size,
@@ -621,7 +637,9 @@ export class ServicePanel {
         if (spec.key === 'backupsToKeep' && number < 1)
           throw new HttpError(
             400,
-            `${spec.label} must be 1 or more. To make no backups, set backupIntervalMinutes to 0 in the config file.`,
+            this.hosted
+              ? `${spec.label} must be 1 or more.`
+              : `${spec.label} must be 1 or more. To make no backups, set backupIntervalMinutes to 0 in the config file.`,
           );
         parsed[spec.key] = number;
       } else if (spec.key === 'host' || spec.key === 'publicAddress') {

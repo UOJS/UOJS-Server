@@ -17,7 +17,7 @@
     "test": "node --test --test-timeout=180000 \"protocol/test/**/*.test.ts\" \"client/test/**/*.test.ts\" \"server/test/**/*.test.ts\"",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint .",
+    "lint": "node --max-old-space-size=10240 node_modules/eslint/bin/eslint.js .",
     "prepare": "simple-git-hooks"
   },
   "devDependencies": {

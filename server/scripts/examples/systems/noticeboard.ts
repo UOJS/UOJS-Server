@@ -7,7 +7,7 @@ import { button, check, entry, previews, sample, text, window } from '../../game
  *     [notices        read the board, post to it, take your own notices down
  *
  * The window is made with the game's window library (game/_ui; the guide is
- * docs/windows.md): words, boxes to tick, a box to type in and a button,
+ * https://uojs.dev/docs/scripting/windows): words, boxes to tick, a box to type in and a button,
  * stacked down and laid out by the server. What comes back is the button
  * pressed, what was typed and what was ticked, each by the name the script
  * gave it.

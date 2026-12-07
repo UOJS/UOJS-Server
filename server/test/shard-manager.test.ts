@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:net';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -98,6 +99,19 @@ describe('the login service makes and runs shards', () => {
     await shards.stopAll();
     await service.stop();
     for (const dir of folders) await rm(dir, { recursive: true, force: true });
+  });
+
+  test('the port suggested for a new shard is one nothing on the machine listens on', async () => {
+    const first = ((await (await call('/api/service/shards')).json()) as { port: number }).port;
+    const other = createServer();
+    await new Promise<void>((done) => other.listen(first, '0.0.0.0', done));
+    try {
+      const next = ((await (await call('/api/service/shards')).json()) as { port: number }).port;
+      assert.notEqual(next, first, 'a port something else listens on is passed over');
+      assert.ok(next > first);
+    } finally {
+      await new Promise((done) => other.close(done));
+    }
   });
 
   test('a shard is made from the panel, in a folder of its own, and joins the service', async () => {

@@ -56,7 +56,7 @@ export function lockLoginData(dataDir: string): () => void {
 /**
  * The login service: players log in to it and pick a shard from those
  * running; the shards share its accounts and firewall; and its admin panel
- * and API cover every shard. See docs/multiple-shards.md.
+ * and API cover every shard. See https://uojs.dev/docs/running/login-service.
  */
 export class LoginService {
   readonly config: LoginConfig;

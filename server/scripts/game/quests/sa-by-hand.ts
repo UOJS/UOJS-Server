@@ -21,7 +21,7 @@ import { look } from '../people/_giver.ts';
 
 /**
  * Stygian Abyss's quests with ways of their own, from Stygian Abyss on (the
- * rest are written by tools/content-extract into royal-city.ts,
+ * rest are generated from the game's quest data into royal-city.ts,
  * holy-city.ts, game/features/underworld/quests.ts and vesper.ts beside this file):
  *
  * - "The Arisen" (Naxatilor the Seer, in the Holy City): ten of one of the

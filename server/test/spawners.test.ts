@@ -123,6 +123,30 @@ describe('spawners: what they make, and when', () => {
     assert.ok(far.length >= 15, `only ${far.length} of 40 further than 6 tiles from the middle`);
   });
 
+  test('one of water places only on water, never ashore; with none in its range, it has nowhere to place', async () => {
+    const { s, place, out, status } = await setUp();
+    // The sea east of x 30, the shore west of it.
+    const engine = s.scripts.engine as unknown as { groundAt: (at: { x: number }) => unknown };
+    engine.groundAt = ({ x }) => ({ land: x >= 30 ? 0xa8 : 0x3, fixtures: [] });
+    const sea = place({ surface: 'water' }, { count: 12, range: 6 });
+    s.clock.advance(60_000);
+    const made = out(sea.id).map((serial) => s.world.mobiles.get(serial)!);
+    assert.ok(made.length > 0, 'it makes them at sea');
+    assert.deepEqual(
+      made.filter((one) => one.x < 30).map((one) => one.x),
+      [],
+      'none ashore',
+    );
+    engine.groundAt = () => ({ land: 0x3, fixtures: [] });
+    const inland = place({ surface: 'water' }, { range: 3 });
+    // It tries again every half minute.
+    s.clock.advance(5_000);
+    assert.equal(out(inland.id).length, 0);
+    assert.equal(status(inland.id)['state'], 'unplaceable');
+    s.clock.advance(60_000);
+    assert.equal(status(inland.id)['state'], 'unplaceable', 'between its tries too');
+  });
+
   test('a pack comes together, round one spot', async () => {
     const { s, place, out } = await setUp();
     const spawner = place(

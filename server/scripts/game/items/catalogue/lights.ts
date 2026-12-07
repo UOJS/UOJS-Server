@@ -6,7 +6,7 @@ import { item } from '@uojs/server/scripting';
  * item of that graphic is. A kind of item described by hand under the same
  * name is that one instead.
  *
- * Written by tools/content-extract (--item-scripts), afresh each time.
+ * Generated from the game's item data, afresh each time.
  */
 export default [
   item('candle', { graphic: 0xa28, plain: true }),

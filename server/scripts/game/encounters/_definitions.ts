@@ -52,7 +52,7 @@ import {
  * effect and harms whoever is within its harm's `range` (the one struck
  * alone if 0, or not said). It may also `say` words, `heal` the boss, and
  * call `adds`. Effects and shapes are written as effects are
- * (docs/effects.md); numbers as `"$key"`.
+ * (https://uojs.dev/docs/scripting/effects#written-as-json-on-the-panel); numbers as `"$key"`.
  */
 
 const KINDS: readonly ResistKind[] = ['physical', 'fire', 'cold', 'poison', 'energy'];
@@ -321,7 +321,7 @@ declareDefinitionKind({
   kind: 'encounter',
   title: 'Encounter',
   description:
-    "A boss's fight: its phases, abilities that warn before they strike, adds, words and enraging; given to any creature from the panel's World page, the In game page or [encounter give. Its language is in docs/encounters.md.",
+    "A boss's fight: its phases, abilities that warn before they strike, adds, words and enraging; given to any creature from the panel's World page, the In game page or [encounter give. Its language is told in https://uojs.dev/docs/scripting/instances#encounters.",
   check(draft, numbers) {
     try {
       encounterFromDefinition(draft.name || 'it', draft.definition, numbers);
@@ -422,6 +422,6 @@ declareDefinitionKind({
       },
     },
   },
-  guide: 'docs/encounters.md',
+  guide: 'https://uojs.dev/docs/scripting/instances#encounters',
   file: import.meta.url,
 });

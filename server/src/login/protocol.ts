@@ -5,7 +5,7 @@ import type { ClientVersion } from '@uojs/protocol';
 /**
  * What a shard and its login service say to each other, over HTTP on the
  * service's port: JSON both ways, each request carrying the service's secret
- * as `Authorization: Bearer <secret>`. See docs/multiple-shards.md.
+ * as `Authorization: Bearer <secret>`. See https://uojs.dev/docs/running/login-service.
  */
 
 /** A shard as it tells the login service where players reach it. */

@@ -98,7 +98,7 @@ declareDefinitionKind({
   kind: 'effect',
   title: 'Effect',
   description:
-    'An effect: shapes and looks in time, played by name with [fx, on the panel and through the API, and placed in the world. Its language is in docs/effects.md.',
+    'An effect: shapes and looks in time, played by name with [fx, on the panel and through the API, and placed in the world. Its parts are those of the effects library: https://uojs.dev/docs/scripting/effects#written-as-json-on-the-panel.',
   check: (draft, numbers) => checkDefinition(draft.definition, numbers),
   apply(saved) {
     effectPreset({
@@ -124,7 +124,7 @@ declareDefinitionKind({
     ];
   },
   examples: EFFECT_EXAMPLES,
-  guide: 'docs/effects.md',
+  guide: 'https://uojs.dev/docs/scripting/effects#written-as-json-on-the-panel',
   file: import.meta.url,
 });
 

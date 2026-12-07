@@ -25,7 +25,7 @@ interface Fellowship {
 
 const COST = 500;
 
-// The windows it asks with, made with the game's window library (game/_ui; the guide is docs/windows.md).
+// The windows it asks with, made with the game's window library (game/_ui; the guide is https://uojs.dev/docs/scripting/windows).
 
 // Founding: the library's `ask` dialog, a question and a box to type the name in.
 const naming = {

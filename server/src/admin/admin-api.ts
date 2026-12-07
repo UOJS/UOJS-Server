@@ -127,6 +127,9 @@ export interface Asked {
   staff?: StaffPrincipal;
 }
 
+/** A moment as a message says it: to the minute, in UTC, since the reader's time zone is not known here. */
+const saidMoment = (iso: string): string => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
+
 /**
  * What raising something in the world answers: what was done, and how many
  * things were made by it (`made`), or that it stood already (`already`).
@@ -930,11 +933,12 @@ export function buildApi(deps: AdminDeps): {
         (
           world.services.get('champion-spawns') as { scrollSkills?(): string[] } | undefined
         )?.scrollSkills?.() ?? null,
-      // The world's decoration (ServUO's): how many things the content has, how many are for the world's maps and era, and how many stand.
+      // The world's decoration (ServUO's), in places: how many the content has, how many this world places, and at how many it stands; and how many things stand from it.
       decoration:
         (
           world.services.get('decoration') as
-            { status?(): { pieces: number; open: number; placed: number } } | undefined
+            | { status?(): { pieces: number; open: number; standing: number; placed: number } }
+            | undefined
         )?.status?.() ?? null,
       // From High Seas on: the pirates' and merchants' ships at sea (each with its captain, crew, bounty and what it is doing), the stretches of sea they sail, the bounties on the board and the bounty hunters' quests (the npc-ships script).
       npcShips:
@@ -1868,7 +1872,7 @@ export function buildApi(deps: AdminDeps): {
       };
     },
 
-    '/api/security': () => {
+    '/api/security': async () => {
       // Each address accounts have logged in from, with the accounts, as ServUO's IPTable counts the first.
       const byAddress = new Map<string, { made: string[]; used: string[] }>();
       for (const account of accounts.all()) {
@@ -1880,7 +1884,8 @@ export function buildApi(deps: AdminDeps): {
       }
       return {
         firewall: ctx.security.firewall,
-        throttled: ctx.security.throttled(),
+        // On a login service most logins are checked there: its slowed addresses are asked for too.
+        throttled: await ctx.security.throttledEverywhere(),
         addresses: [...byAddress.entries()]
           .map(([address, { made, used }]) => ({
             address,
@@ -3567,7 +3572,7 @@ export function buildApi(deps: AdminDeps): {
           const when = new Date(moment.at).toISOString();
           askRestore(config.dataDir, base.name, admin, { seq: moment.seq, at: when });
           world.events.emit('server.restore', { backup: base.name, moment: when, by: admin });
-          return `The world will be started as it was at ${when} the next time the server starts: ${base.name}, carried forward by the journal. The world as it is then is kept as a backup first.`;
+          return `The world will be started as it was at ${saidMoment(when)} the next time the server starts: ${base.name}, carried forward by the journal. The world as it is then is kept as a backup first.`;
         }
         const name = body['backup'];
         if (name !== null && typeof name !== 'string')
@@ -3907,8 +3912,8 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/security/forgive': {
-      run: (body) => {
-        if (!ctx.security.forgive(text(body, 'address')))
+      run: async (body) => {
+        if (!(await reached(ctx.security.forgiveEverywhere(text(body, 'address')))))
           throw new HttpError(404, 'That address has no failed logins remembered.');
         return `The failed logins from ${text(body, 'address')} are forgotten.`;
       },
@@ -8705,7 +8710,7 @@ export function buildApi(deps: AdminDeps): {
           by: admin,
         });
         return {
-          message: `Made ${made.length} ${made.length === 1 ? 'thing' : 'things'} anew in ${record.name}'s ${body['bank'] === true ? 'bank' : 'pack'}, as they were at ${when}${skipped.length ? `; ${skipped.length} inside them still in the world were left where they are` : ''}.`,
+          message: `Made ${made.length} ${made.length === 1 ? 'thing' : 'things'} anew in ${record.name}'s ${body['bank'] === true ? 'bank' : 'pack'}, as they were at ${saidMoment(when)}${skipped.length ? `; ${skipped.length} inside them still in the world were left where they are` : ''}.`,
           data: { items: made },
         };
       },
