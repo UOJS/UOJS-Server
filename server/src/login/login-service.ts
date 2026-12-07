@@ -139,6 +139,7 @@ export class LoginService {
             status: () => this.hostedStatus(hosted),
             shard: (does, folder) => this.hostedShard(does, folder),
             client: () => checkHostedClient(hosted.clientDir),
+            announce: (text) => this.hostedAnnounce(text),
             restart: () => {
               const restart = options.onRestart;
               if (!restart)
@@ -213,6 +214,27 @@ export class LoginService {
         };
       }),
     };
+  }
+
+  /** Says the host's words to the players of every shard running, as each shard's panel would. */
+  private async hostedAnnounce(text: string): Promise<{ shards: number }> {
+    if (!text.trim()) throw new LoginServiceError(400, 'text is empty.');
+    const answers = await Promise.all(
+      this.directory.shardList().map((shard) =>
+        this.directory.call(shard.name, {
+          actor: 'host',
+          serviceAdmin: true,
+          address: '127.0.0.1',
+          method: 'POST',
+          path: '/api/broadcast',
+          query: new URLSearchParams(),
+          body: { text },
+        }),
+      ),
+    );
+    const heard = answers.filter((answer) => answer.status === 200).length;
+    this.log.info(`the host's announcement reached ${heard} of ${answers.length} shards`);
+    return { shards: heard };
   }
 
   private async hostedShard(does: 'start' | 'stop' | 'restart', folder: string): Promise<void> {

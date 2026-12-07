@@ -41,6 +41,8 @@ export interface HostSide {
   restart(): void;
   /** Looks at the service's folder of UO client files, and says whether they will do. */
   client(): HostedClientCheck;
+  /** Says something to every player on its shards, as the host's word: an update coming, say. How many shards heard it. */
+  announce(text: string): Promise<{ shards: number }>;
 }
 
 const HOST_SHARD_ACTIONS: Readonly<Record<string, 'start' | 'stop' | 'restart'>> = {
@@ -148,6 +150,7 @@ export class ServiceHttp {
       return this.reply(res, {});
     }
     if (path === '/host/client/check') return this.reply(res, host.client());
+    if (path === '/host/announce') return this.reply(res, await host.announce(text(body, 'text')));
     const does = HOST_SHARD_ACTIONS[path];
     if (!does) throw new LoginServiceError(404, 'There is nothing there.');
     await host.shard(does, text(body, 'folder'));

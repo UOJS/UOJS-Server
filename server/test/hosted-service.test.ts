@@ -453,6 +453,14 @@ describe('a hosted login service', () => {
     const started = await asHost('/host/shards/start', { folder });
     assert.equal(started.status, 200);
     await until('it joins again', () => service.directory.shardList().length === 1);
+    // The host's word reaches the players of every shard running; nothing to say is refused.
+    const told = await asHost('/host/announce', {
+      text: 'This shard restarts for an update in 5 minutes.',
+    });
+    assert.equal(told.status, 200, await told.clone().text());
+    assert.deepEqual(await told.json(), { shards: 1 });
+    assert.equal((await asHost('/host/announce', { text: '  ' })).status, 400);
+    assert.equal((await asHost('/host/announce', { text: 'x' }, SECRET)).status, 401);
   });
 
   test("a shard whose settings were changed is held to the host's when it starts", async () => {
