@@ -72,9 +72,19 @@ export function checkHostedClient(
   } catch {
     // No such folder: the check has said so.
   }
-  const problems = check.exists
-    ? [...check.problems]
-    : ['No client files have been put there yet.'];
+  // Whole is what no shard runs without: what an era would place differently (its Haven, its Magincia) is that era's to say.
+  const problems: string[] = [];
+  if (!check.exists) problems.push('No client files have been put there yet.');
+  else {
+    if (!check.tiledata)
+      problems.push(
+        'It has no tiledata.mul: it is not a UO client folder, or not the right one inside it.',
+      );
+    if (!check.maps.find((map) => map.id === 0)?.present)
+      problems.push('It lacks the files of Felucca, which every shard needs.');
+    if (!check.radar && check.tiledata)
+      problems.push('It has no radarcol.mul, so the panel cannot draw the map.');
+  }
   if (check.exists && files.length === 0) {
     problems.length = 0;
     problems.push('No client files have been put there yet.');

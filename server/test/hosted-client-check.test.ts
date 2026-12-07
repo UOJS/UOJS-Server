@@ -43,6 +43,16 @@ describe("a hosted service's client files, looked at", () => {
     assert.deepEqual(check.shards[0]?.problems, sa?.problems, 'a shard is held to its own era');
   });
 
+  test("a later client's Trammel is whole: what an older era would place differently is that era's to say", async () => {
+    // Trammel's own files, with nothing of the old Haven in them: as every client since 6.0.0.0 has.
+    await sized(dir, 'map1.mul', 77_070_336);
+    await sized(dir, 'staidx1.mul', 1_200_000);
+    await sized(dir, 'statics1.mul', 1_200_000);
+    const check = checkHostedClient(dir);
+    assert.equal(check.valid, true, check.problems.join(' '));
+    assert.match(check.eras[0]?.problems.join(' ') ?? '', /New Haven/);
+  });
+
   test('files cut short fail every era alike', async () => {
     await sized(dir, 'tiledata.mul', 10);
     const check = checkHostedClient(dir, [
