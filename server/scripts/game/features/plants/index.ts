@@ -2423,7 +2423,8 @@ const orangePetals = item('orange petals', {
   name: 'orange petals',
   graphic: 0x1021,
   hue: 0x2b,
-  onCreate: (thing) => thing.set('weight', 0.1),
+  // A tenth of a stone, and a stone from High Seas on.
+  onCreate: (thing) => thing.set('weight', thing.engine.era.atLeast('hs') ? 1 : 0.1),
   onUse: (thing, by) => own(thing)?.eatPetal(thing, by),
 });
 const greenThorns = item('green thorns', {

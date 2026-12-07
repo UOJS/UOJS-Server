@@ -605,6 +605,10 @@ export interface Engine {
   putDownAfresh(thing: Thing): void;
   /** Everything lying on the ground within so many tiles of someone. */
   thingsNear(who: Being, range: number): Thing[];
+  /** Everything lying on the ground between two corners of a map, both corners included. */
+  thingsWithin(map: number, x1: number, y1: number, x2: number, y2: number): Thing[];
+  /** Every thing in the world: on the ground, worn, carried and inside containers. For staff tools that act on the whole world, so costly on a full shard. */
+  everyThing(): Thing[];
   /** Puts an item, by its graphic, exactly where someone stands, as scenery: players cannot take it and it never decays. */
   placeScenery(graphic: number, where: Being): Thing | undefined;
   /** The names of the kinds of item that scripts describe. */

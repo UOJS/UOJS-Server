@@ -5,7 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { PacketWriter, clientVersion } from '@uojs/protocol';
-import { AccountClashError } from '../src/accounts/login-service-client.ts';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import {
+  AccountClashError,
+  LoginServiceClient,
+  OLDER_SERVICE,
+} from '../src/accounts/login-service-client.ts';
 import { LoginCipher, clientKeys } from '../src/network/crypto/client-crypt.ts';
 import { defaultConfig, type Config } from '../src/config.ts';
 import { defaultLoginConfig } from '../src/login/config.ts';
@@ -295,6 +301,41 @@ describe('several shards, one login service', () => {
     await act(alpha, '/api/security/forgive', { address: '10.4.4.4' });
     assert.equal(failures.has('10.4.4.4'), false, 'forgiven at the service');
     assert.deepEqual(await read(), [], 'and at the shard');
+  });
+
+  test('a login service older than the shard is said to be, not taken for no one slowed down', async () => {
+    // A service started before it could be asked for its slowed addresses: every such request is a 404.
+    const older = createServer((_req, res) => {
+      res.writeHead(404, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'There is nothing there.' }));
+    });
+    await new Promise<void>((resolve) => older.listen(0, '127.0.0.1', resolve));
+    const { port } = older.address() as AddressInfo;
+    const kept = alpha.ctx.security.upstream;
+    alpha.ctx.security.upstream = new LoginServiceClient(
+      `http://127.0.0.1:${port}`,
+      SECRET,
+      {} as never,
+    );
+    try {
+      const read = (await alpha.actions.reads['/api/security']!('boss', new URLSearchParams())) as {
+        throttled: unknown[];
+        throttledMissing: string | null;
+      };
+      assert.deepEqual(read.throttled, []);
+      assert.equal(read.throttledMissing, OLDER_SERVICE);
+      await assert.rejects(act(alpha, '/api/security/forgive', { address: '127.0.0.1' }), {
+        status: 503,
+        message: OLDER_SERVICE,
+      });
+    } finally {
+      alpha.ctx.security.upstream = kept;
+      older.close();
+    }
+    const read = (await alpha.actions.reads['/api/security']!('boss', new URLSearchParams())) as {
+      throttledMissing: string | null;
+    };
+    assert.equal(read.throttledMissing, null, 'a service that answers leaves nothing missing');
   });
 
   test('an account deleted on one shard is deleted everywhere, with its characters', async () => {

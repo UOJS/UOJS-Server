@@ -16,7 +16,8 @@ const STORE = '~staff-prefs';
 /** How long to listen after the last line the game sent, and at most, for a command's replies. */
 const QUIET_MS = 250;
 const MOST_MS = 1500;
-const MOST_LINES = 50;
+/** Enough for [help, which lists every command staff may use: a line each. */
+const MOST_LINES = 400;
 export const MOST_BUTTONS = 40;
 
 export interface StaffButton {

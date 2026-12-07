@@ -241,7 +241,9 @@ export default system(
     forbid,
     nameAs,
   }) => {
-    const isYoung = (who: Being): boolean => who.isPlayer && who.saved['young'] === true;
+    // One made young but not yet in the world when it was made is young already as it comes in: another script's onLogin may run before this one's, which writes it down (starting-kits.ts asks, to send the young to Haven).
+    const isYoung = (who: Being): boolean =>
+      who.isPlayer && (who.saved['young'] === true || store.get(`pending:${who.serial}`) === true);
     const inDojoQuests = (who: Being): boolean =>
       who.map === 3 &&
       engine.era.atLeast('se') &&

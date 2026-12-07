@@ -49,8 +49,14 @@ import { client, system, type Being, type Thing } from '@uojs/server/scripting';
  * Mardoth's Tower on Malas; a paladin in Haven, by Uzeraan's Mansion; a
  * samurai at Haochi's grounds and a ninja at Emino's residence, by the dojos
  * of Malas, from Samurai Empire on; and a young player (game/social/young.ts) in Haven,
- * whatever city they chose. From Mondain's Legacy (Publish 44) the professions
- * start where anyone else does: the young in Haven, the rest in the city chosen.
+ * whatever city they chose; the rest in the city chosen. (Publish 17 has
+ * every new character start in Haven or Umbra, but Publish 29 moved Britain's
+ * starting inn, and the reference servers keep the city chosen: so do we.)
+ * From Mondain's Legacy (Publish 44, 30 April 2007) everyone starts in New
+ * Haven, whatever they chose, the professions too; but a gargoyle, in the
+ * Royal City where Ter Mur is open (Publish 61). From High Seas (Publish 70,
+ * 31 March 2011) everyone begins where they choose, the young too, New Haven
+ * being only the city offered first.
  *
  * The profession chosen (0 advanced, 1 warrior, 2 magician, 3 blacksmith,
  * 4 necromancer, 5 paladin, 6 samurai, 7 ninja) is kept with the character
@@ -88,10 +94,14 @@ const NINJA = 7;
 const NECRO_HUE = 0x2c3;
 const UMBRA = { map: 3, x: 2114, y: 1301, z: -50 };
 const HAVEN_PALADIN = { map: 1, x: 3578, y: 2589, z: 0 };
+/** Haven by Uzeraan's Mansion, to Mondain's Legacy; New Haven at its bank from it (as the start cities have them). */
 const HAVEN = { map: 1, x: 3618, y: 2591, z: 0 };
+const NEW_HAVEN = { map: 1, x: 3503, y: 2574, z: 14 };
 /** Where samurai and ninja begin, on Malas: Haochi's grounds and Emino's residence, by the dojos. */
 const SAMURAI_START = { map: 3, x: 368, y: 780, z: -1 };
 const NINJA_START = { map: 3, x: 414, y: 823, z: -1 };
+/** Ter Mur, where the core puts a gargoyle in the Royal City. */
+const TER_MUR = 5;
 
 const REAGENTS = [
   'black pearl',
@@ -677,11 +687,16 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
     give(who, made);
     // Where they start is of Age of Shadows on, as are the professions that start elsewhere.
     if (!engine.era.atLeast('aos')) return;
-    // From Mondain's Legacy (Publish 44, 30 April 2007) the professions start where anyone else does (the young in Haven, the rest in the city chosen): their quests are offered no more.
+    // From Mondain's Legacy (Publish 44, 30 April 2007) the professions start where anyone else does: their quests are offered no more.
     const profession = engine.era.atLeast('ml') ? 0 : professionNow(made.profession);
     const samuraiEmpire = engine.era.atLeast('se');
     const open = (map: number): boolean => engine.maps().some((one) => one.id === map && one.open);
-    const young = use<{ isYoung(who: Being): boolean }>('young')?.isYoung(who) === true;
+    const haven = engine.era.atLeast('ml') ? NEW_HAVEN : HAVEN;
+    // Until High Seas' Publish 70 let everyone begin where they chose: from Age of Shadows the young are sent to Haven, and from Mondain's Legacy everyone to New Haven but a gargoyle in the Royal City.
+    // A gargoyle the core put in the Royal City stays there, young or not (Publish 61).
+    const sent = !engine.era.atLeast('hs') && !(made.race === 'gargoyle' && open(TER_MUR));
+    const everyone = sent && engine.era.atLeast('ml');
+    const young = sent && use<{ isYoung(who: Being): boolean }>('young')?.isYoung(who) === true;
     const start =
       profession === NECROMANCER && open(UMBRA.map)
         ? UMBRA
@@ -691,8 +706,8 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
             ? SAMURAI_START
             : profession === NINJA && samuraiEmpire && open(NINJA_START.map)
               ? NINJA_START
-              : young || profession === NECROMANCER
-                ? HAVEN
+              : everyone || young || profession === NECROMANCER
+                ? haven
                 : undefined;
     if (start && open(start.map)) engine.teleport(who, start);
   });

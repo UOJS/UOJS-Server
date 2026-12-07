@@ -877,8 +877,8 @@ describe('Quivers', () => {
     const quivers = service<Quivers>('quivers');
     assert.equal(quivers.quiverOf(being(archer))?.serial, quiver.serial);
     quiver.add(ARROW, 100);
-    // A hundred stones of arrows weigh seventy in it.
-    assert.equal(contentsOf(s.world, { serial: quiver.serial }).weight, 70);
+    // A hundred arrows, ten stones, weigh seven in it.
+    assert.equal(contentsOf(s.world, { serial: quiver.serial }).weight, 7);
     assert.equal(quivers.takeAmmo(being(archer), ARROW), true);
     assert.equal(quiver.contents()[0]!.amount, 99);
     assert.equal(quivers.takeAmmo(being(archer), 0x1bfb), false, 'no bolts in it');

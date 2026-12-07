@@ -468,12 +468,17 @@ export class AccountSecurity {
   /**
    * The addresses slowed down wherever this shard's players log in: at its own port, and on a shard
    * with a login service at the service's too, where most logins are. An address slowed at both is
-   * one line, with both counts and the longer wait. A service that cannot be reached is left out.
+   * one line, with both counts and the longer wait. A service that cannot be asked is left out, and
+   * `missing` says why, so an empty list is never taken for "no one is slowed down".
    */
-  async throttledEverywhere(): Promise<SlowedAddress[]> {
+  async throttledEverywhere(): Promise<{ throttled: SlowedAddress[]; missing: string | null }> {
     const here = this.throttled();
-    if (!this.upstream) return here;
-    const there = await this.upstream.throttled().catch(() => [] as SlowedAddress[]);
+    if (!this.upstream) return { throttled: here, missing: null };
+    let missing: string | null = null;
+    const there = await this.upstream.throttled().catch((error: unknown) => {
+      missing = error instanceof Error ? error.message : String(error);
+      return [] as SlowedAddress[];
+    });
     const byAddress = new Map(here.map((line) => [line.address, line]));
     for (const line of there) {
       const also = byAddress.get(line.address);
@@ -489,7 +494,7 @@ export class AccountSecurity {
           : line,
       );
     }
-    return [...byAddress.values()];
+    return { throttled: [...byAddress.values()], missing };
   }
 
   /** Forgets an address's failed logins here and, on a shard with a login service, there. False if neither had any. */

@@ -51,6 +51,19 @@ const NOT_SENT = new Set([
   'UND_ERR_SOCKET_CLOSED_BEFORE_SEND',
 ]);
 
+/**
+ * A service that answers 404 to a request newer shards make runs older code than the shard: it
+ * was started before that request was added. Said so, rather than as a missing page.
+ */
+export const OLDER_SERVICE =
+  'The login service runs older code than this shard and cannot be asked this: restart it from the login panel.';
+
+function olderService(error: unknown): never {
+  if (error instanceof LoginServiceError && error.status === 404)
+    throw new LoginServiceError(503, OLDER_SERVICE);
+  throw error;
+}
+
 /** Whether a failed fetch can have reached the service. */
 function maybeSent(error: unknown): boolean {
   const cause = (error as { cause?: { code?: unknown } } | undefined)?.cause;
@@ -276,11 +289,13 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
 
   /** The addresses the service is slowing down for failed logins. */
   throttled(): Promise<SlowedAddress[]> {
-    return this.request('/security/throttled', {});
+    return this.request<SlowedAddress[]>('/security/throttled', {}).catch(olderService);
   }
 
   async forgive(address: string): Promise<boolean> {
-    const answer = await this.request<{ forgiven: boolean }>('/security/forgive', { address });
+    const answer = await this.request<{ forgiven: boolean }>('/security/forgive', {
+      address,
+    }).catch(olderService);
     return answer.forgiven;
   }
 

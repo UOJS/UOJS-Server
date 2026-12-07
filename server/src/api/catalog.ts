@@ -89,7 +89,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/security': {
     area: 'accounts',
     summary:
-      'The firewall (each entry with who added it, when, and why); the addresses whose failed logins are slowing them down, with how many and how long the next waits (on a shard with a login service, those at the service too); every address accounts have logged in from, with the accounts made from it and the others used from it, and whether the firewall blocks it; and the limits set.',
+      'The firewall (each entry with who added it, when, and why); the addresses whose failed logins are slowing them down, with how many and how long the next waits (on a shard with a login service, those at the service too, and throttledMissing saying why not when it cannot be asked); every address accounts have logged in from, with the accounts made from it and the others used from it, and whether the firewall blocks it; and the limits set.',
   },
   '/api/characters': {
     area: 'characters',

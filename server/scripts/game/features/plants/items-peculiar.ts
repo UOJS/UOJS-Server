@@ -60,6 +60,7 @@ export default [
     since: 'ml',
     onCreate(thing) {
       thing.set('cliloc', 1080003); // Sack of sugar
+      thing.set('weight', 1); // a stone, where a sack of flour's look is five
     },
   }),
   item('poppies dust', {

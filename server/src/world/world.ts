@@ -134,6 +134,12 @@ export class World {
   kindArmour: ((item: ItemRecord) => number | undefined) | undefined;
   /** Set by the script system: the strength a scripted kind of armour or shield asks of its wearer, where it asks any. */
   kindArmourStrength: ((item: ItemRecord) => number | undefined) | undefined;
+  /**
+   * Set by the script system: what one thing of a graphic weighs, in stones,
+   * where the game's scripts say otherwise than the client's tiledata (a
+   * reagent's tenth of a stone); undefined where they say nothing.
+   */
+  graphicWeight: ((graphic: number) => number | undefined) | undefined;
   /** Set by the script system: something has been dropped onto an item. True if it took one, false if it refused, undefined to carry on as usual. */
   itemReceives:
     ((mobile: Mobile, onto: ItemRecord, item: ItemRecord) => boolean | undefined) | undefined;

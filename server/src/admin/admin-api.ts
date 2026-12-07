@@ -1882,10 +1882,13 @@ export function buildApi(deps: AdminDeps): {
           byAddress.set(address, entry);
         });
       }
+      // On a login service most logins are checked there: its slowed addresses are asked for too.
+      const slowed = await ctx.security.throttledEverywhere();
       return {
         firewall: ctx.security.firewall,
-        // On a login service most logins are checked there: its slowed addresses are asked for too.
-        throttled: await ctx.security.throttledEverywhere(),
+        throttled: slowed.throttled,
+        // Why the login service's slowed addresses are not in the list, or null when they are (or there is none).
+        throttledMissing: slowed.missing,
         addresses: [...byAddress.entries()]
           .map(([address, { made, used }]) => ({
             address,

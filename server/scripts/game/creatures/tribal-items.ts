@@ -57,6 +57,8 @@ const SAVAGE_KIN_PAINT = item('savage kin paint', {
   name: 'savage kin paint',
   graphic: 0x09ec,
   hue: 2101,
+  // Two stones, as its look's are in the client: a jar of honey of the same look is one (item-weights.ts).
+  onCreate: (paint) => paint.set('weight', 2),
   onUse(paint, by) {
     if (!by.pack || !paint.isWithin(by.pack)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
     const disguise = by.engine

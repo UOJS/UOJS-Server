@@ -1011,6 +1011,12 @@ export class ScriptSystem {
     // The world asks here what an item is in a fight, since a kind may say otherwise than its graphic does.
     world.kindWeapon = (item) => this.weaponOf(item);
     world.kindArmour = (item) => this.itemKind(item)?.script.armour;
+    // What one thing of a graphic weighs: the "item-weights" system's to say (game/items/item-weights.ts), else tiledata's.
+    world.graphicWeight = (graphic) =>
+      (
+        world.services.get('item-weights') as
+          { of?(graphic: number): number | undefined } | undefined
+      )?.of?.(graphic);
     world.itemReceives = (mobile, onto, item) => this.receives(mobile, onto, item);
     world.mobileReceives = (giver, receiver, item) => this.systems.given(giver, receiver, item);
     world.itemEquipped = (mobile, item) => this.equipped(mobile, item, true);
@@ -2070,6 +2076,25 @@ export class ScriptSystem {
               .map((found) => this.thing(found))
           : [];
       },
+      thingsWithin: (map, x1, y1, x2, y2) => {
+        const [left, right] = [Math.min(x1, x2), Math.max(x1, x2)];
+        const [top, bottom] = [Math.min(y1, y2), Math.max(y1, y2)];
+        const x = (left + right) >> 1;
+        const y = (top + bottom) >> 1;
+        const range = Math.max(right - x, x - left, bottom - y, y - top);
+        return world.items
+          .inRange(map, x, y, range)
+          .filter(
+            ({ place }) =>
+              place.kind === 'world' &&
+              place.x >= left &&
+              place.x <= right &&
+              place.y >= top &&
+              place.y <= bottom,
+          )
+          .map((found) => this.thing(found));
+      },
+      everyThing: () => [...world.items.all()].map((item) => this.thing(item)),
       placeScenery: (graphic, where) => {
         const at = this.mobileOf(where);
         if (!at || !Number.isInteger(graphic) || graphic < 1 || graphic > 0xffff) return undefined;

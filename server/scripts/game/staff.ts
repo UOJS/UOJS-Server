@@ -18,11 +18,14 @@ import {
   type ThingProp,
 } from './_props.ts';
 import type { PropLine } from './_props-view.ts';
+import { passes, splitCondition, type Condition, type Tested } from './_conditions.ts';
 import type { Props } from './props.ts';
 import {
+  button,
   dataTable,
   live,
   previews,
+  row,
   sample,
   text,
   window,
@@ -41,11 +44,17 @@ import {
  *
  * Beside UOJS's own (spawners, houses, [clear, [stats), these are the usual
  * commands for what staff do to players and things in these eras: [where, [go (to a spot,
- * a town or a player by name), [tele, [move, [who, [get and [set (a short list
- * of properties, not every one) and [props (the same list in a window, each
- * set from it), [skill and [setskill, [self, [multi, [area and [everyone (a
- * command that is done to one clicked, done to oneself, to each clicked in
- * turn, to everyone between two corners, or to every player in the game),
+ * a town or a player by name), [tele, [move, [who, [get, [set and [inc (a
+ * short list of properties, then any [props shows) and [props (the same in a
+ * window, each set from it), [kind, [addtopack and [bringtopack, [skill and
+ * [setskill. A command done to one clicked may be done to many: to oneself
+ * ([self), to each clicked in turn ([multi or [m), by serial ([serial), to
+ * everyone and everything between two corners ([area), near ([range, [screen),
+ * in one's region ([region), inside a container ([contained), to every player
+ * in the game ([everyone), on the map ([facet), in the world ([world or
+ * [global) or one of each address ([ipaddress); those that gather many take a
+ * condition (_conditions.ts), and [count and [list are for them alone. Each is
+ * asked of the staff member's access level as well as the word before it.
  * [kill and [res (on one clicked, or
  * all around with a range), [hide and [unhide, [freeze and [unfreeze, [squelch
  * and [unsquelch, [kick, [firewall, [tell, [bc, [sm, [delete, [dupe,
@@ -138,6 +147,103 @@ previews(
   },
 );
 
+/** Who a command done to one clicked may be done to: anyone with a body, players alone, or anyone and anything. */
+const BEINGS = ['players', 'creatures'] as const;
+const PLAYERS = ['players'] as const;
+const ANYONE = ['players', 'creatures', 'things'] as const;
+/** The farthest [range reaches; [screen's reach, as far as a client sees. */
+const MOST_RANGE = 128;
+const SCREEN_RANGE = 18;
+/** The most [list shows in its window. */
+const MOST_LISTED = 1000;
+
+/** Many found by [area list, [world list and the rest: a window of its own. */
+const LIST_WINDOW = windowKind(0x530b, import.meta.url, 'found');
+
+/** One found, as [list shows it. */
+export interface ListRow {
+  serial: number;
+  name: string;
+  where: string;
+}
+export type ListPress = { page: number } | { go: number } | { props: number };
+
+/** Many found, over pages: each with where it is, to go to or open in [props. */
+export function listSheet(
+  title: string,
+  rows: readonly ListRow[],
+  page: number,
+  note?: string,
+): Laid<ListPress> {
+  return window<ListPress>(
+    {
+      title,
+      width: 640,
+      height: 440,
+      kind: LIST_WINDOW,
+      gap: 'm',
+      name: 'found',
+      well: true,
+      ...(note ? { footer: text(note, { tone: 'label', crop: true, width: 'grow' }) } : {}),
+    },
+    dataTable<ListRow, ListPress>({
+      columns: [
+        { title: 'Name' },
+        { title: 'Serial', width: 'fit' },
+        { title: 'Where', width: 'fit' },
+        { width: 'fit' },
+      ],
+      rows,
+      page,
+      stripes: true,
+      rowHeight: 22,
+      pager: { turn: (to) => ({ page: to }) },
+      cells: (one) => [
+        text(one.name, { crop: true, width: 'grow' }),
+        text(hex(one.serial), { tone: 'label' }),
+        text(one.where, { tone: 'label' }),
+        row<ListPress>(
+          { gap: 'm', align: 'center' },
+          button<ListPress>({ go: one.serial }, { look: 'small', label: 'Go' }),
+          button<ListPress>({ props: one.serial }, { look: 'small', label: 'Props' }),
+        ),
+      ],
+      empty: text('Nothing was found.', { tone: 'label' }),
+    }),
+  );
+}
+
+const sampleFound = (count: number): ListRow[] =>
+  sample.names(count).map((name, i) => ({
+    serial: 0x4000_1000 + i * 17,
+    name:
+      i % 3 === 0
+        ? `${name} (player)`
+        : i % 3 === 1
+          ? 'an orc (orc)'
+          : `gold coin (0xeed x${i * 10})`,
+    where: `Felucca ${1400 + i * 13}, ${1600 + i * 7}, 0`,
+  }));
+
+previews(
+  'found',
+  {
+    'a few found': () => listSheet('6 found', sampleFound(6), 0),
+    'more than are shown, the last page': () =>
+      listSheet(
+        '1200 found',
+        sampleFound(40),
+        3,
+        'The first 1000 are shown: a condition or a limit lists fewer.',
+      ),
+  },
+  {
+    description:
+      '[area list, [world list and the rest: what a command done to many found, to go to or open in [props, for staff.',
+    file: import.meta.url,
+  },
+);
+
 export default system(
   'staff',
   ({ engine, shard, command, help, use, forbid }) => {
@@ -161,14 +267,38 @@ export default system(
             .find((one) => one.name.toLowerCase() === key || one.label.toLowerCase() === key)
         : undefined;
 
-    // ---- a command done to many: [self, [multi, [area, [everyone --------------------------------
+    // ---- a command done to many: [self, [multi, [serial, [area, [range, [screen, [region, [contained,
+    // [everyone, [facet, [world and [ipaddress, each with a condition where it gathers many ------------------
 
+    /** What a command done to one clicked may be done to, of players, creatures and items. */
+    type Takes = readonly ('players' | 'creatures' | 'things')[];
+    /** A command done to one clicked, which may be done to many. */
+    interface OneCommand {
+      script: CommandScript;
+      takes: Takes;
+      /** It takes words of its own (what to tell, a reason): words after "where" that are no condition are its. */
+      words?: boolean;
+      /** Done to one clicked at a time only, by [multi: where to go ([tele). */
+      clicked?: boolean;
+      /** Done to many only: what it does with them all at once ([count, [list). */
+      many?: (by: Being, all: readonly Picked[]) => void;
+    }
+    /** How a command is done to more than one clicked: to oneself, to each clicked in turn, by serial, or to many gathered. */
+    type Way = 'self' | 'multi' | 'serial' | 'many';
     /** The commands that are done to one clicked, which may be done to many: by name. */
-    const forOnes = new Map<string, CommandScript>();
-    const forOne = (name: string, script: CommandScript): void => {
-      forOnes.set(name, script);
+    const forOnes = new Map<string, OneCommand>();
+    const forOne = (
+      name: string,
+      script: CommandScript,
+      takes: Takes,
+      more: Omit<OneCommand, 'script' | 'takes'> = {},
+    ): void => {
+      forOnes.set(name, { script, takes, ...more });
       command(name, script);
     };
+    /** Whether a command may be done in a way: [tele by [multi alone; [count and [list to many alone. */
+    const doneThus = (one: OneCommand, way: Way): boolean =>
+      one.clicked ? way === 'multi' : one.many ? way === 'many' : true;
     /** Whom a command is for, where one before it has said so in place of a click: by the staff member's serial. */
     const said = new Map<number, Picked>();
     /** What a command done to many has to say, gathered to be told once: each line and how often. */
@@ -203,125 +333,449 @@ export default system(
         options,
       );
     };
-    /** The command named after [self, [multi, [area or [everyone, and what follows it. A range after [kill or [res is not for these. */
+    /**
+     * The command named after [self, [multi and the rest, and what follows it: its own words, and where it is
+     * done to many, the condition off their end. Nothing, and staff told why, where it is no such command, not
+     * theirs to use (their access level is asked of it as well as of the word before it), or not one to be
+     * done this way. A range after [kill or [res is not for these.
+     */
     const named = (
       by: Being,
       word: string,
+      way: Way,
       args: readonly string[],
-    ): { script: CommandScript; rest: string[] } | undefined => {
+    ): { one: OneCommand; rest: string[]; condition?: Condition } | undefined => {
       const name = (args[0] ?? '').toLowerCase();
-      const script = forOnes.get(name);
-      if (!script) {
-        by.tell(`Usage: [${word} <command>, one of: ${[...forOnes.keys()].join(', ')}`);
+      const one = forOnes.get(name);
+      if (!one || !doneThus(one, way)) {
+        const fit = [...forOnes]
+          .filter(([key, it]) => doneThus(it, way) && by.may(`command:${key}`))
+          .map(([key]) => key);
+        by.tell(`Usage: [${word} <command>, one of: ${fit.join(', ')}`);
         return undefined;
       }
-      return { script, rest: name === 'kill' || name === 'res' ? [] : args.slice(1) };
+      if (!by.may(`command:${name}`)) {
+        by.tell(NO_ACCESS);
+        return undefined;
+      }
+      const ranged = name === 'kill' || name === 'res';
+      if (way !== 'many') return { one, rest: ranged ? [] : args.slice(1) };
+      const split = splitCondition(args.slice(1), one.words === true);
+      if (split.problem) {
+        by.tell(split.problem);
+        return undefined;
+      }
+      return {
+        one,
+        rest: ranged ? [] : split.rest,
+        ...(split.condition ? { condition: split.condition } : {}),
+      };
     };
     /** Does a command to each of many, and tells what came of it once: each line, and how often where more than once. */
-    function toEach(
-      by: Being,
-      script: CommandScript,
-      rest: string[],
-      whom: readonly Being[],
-    ): void {
+    function toEach(by: Being, one: OneCommand, rest: string[], all: readonly Picked[]): void {
+      if (all.length === 0)
+        return by.tell(
+          one.takes.includes('things')
+            ? 'There is nothing to do that to.'
+            : 'There is nobody to do that to.',
+        );
+      if (one.many) return one.many(by, all);
       const lines = new Map<string, number>();
       gathered.set(by.serial, lines);
       try {
-        for (const being of whom) {
-          said.set(by.serial, { being });
-          void script.run(by, rest);
+        for (const picked of all) {
+          said.set(by.serial, picked);
+          void one.script.run(by, rest);
         }
       } finally {
         said.delete(by.serial);
         gathered.delete(by.serial);
       }
-      if (whom.length === 0) return by.tell('There is nobody to do that to.');
       for (const [words, times] of lines) by.tell(times > 1 ? `${words} (${times} times)` : words);
     }
+    /** One as a condition sees it: its sort, and its properties read as [get reads them. */
+    const tested = (picked: Picked): Tested => {
+      const being = picked.being;
+      return {
+        sorts: being ? ['mobile', being.isPlayer ? 'player' : 'creature'] : ['item'],
+        read: (key) => readProp((being ?? picked.thing)!, key),
+      };
+    };
+    /**
+     * Does a command to many gathered: those it may be done to (a command for mobiles is not done to items,
+     * nor [delete to players), who are staff's to find, who pass the condition, to its limit.
+     */
+    function toMany(
+      by: Being,
+      found: { one: OneCommand; rest: string[]; condition?: Condition },
+      beings: readonly Being[],
+      things: readonly Thing[],
+    ): void {
+      const { one, condition } = found;
+      const all: Picked[] = [];
+      for (const being of beings)
+        if (one.takes.includes(being.isPlayer ? 'players' : 'creatures') && mayFind(by, being))
+          all.push({ being });
+      if (wantsThings(one)) for (const thing of things) if (thing.exists) all.push({ thing });
+      const kept = condition ? all.filter((picked) => passes(condition, tested(picked))) : all;
+      toEach(by, one, found.rest, condition?.limit ? kept.slice(0, condition.limit) : kept);
+    }
+    /** Whether a command done to many is for items too, so that they are worth gathering. */
+    const wantsThings = (one: OneCommand): boolean => one.takes.includes('things');
 
     command('self', {
       access: 'gm',
       usage: 'self <command>',
       help: 'does to you a command that is done to one clicked: [self res, [self set str 100',
       run(by, args) {
-        const found = named(by, 'self', args);
-        if (found) toEach(by, found.script, found.rest, [by]);
+        const found = named(by, 'self', 'self', args);
+        if (found) toEach(by, found.one, found.rest, [{ being: by }]);
       },
     });
 
-    command('multi', {
+    for (const word of ['multi', 'm']) {
+      command(word, {
+        access: 'gm',
+        usage: `${word} <command>`,
+        help: 'asks again after each click, until you press Escape: [m kill, [m tele',
+        run(by, args) {
+          const found = named(by, word, 'multi', args);
+          if (!found) return;
+          const ask = (): void => {
+            again.set(by.serial, ask);
+            try {
+              void found.one.script.run(by, found.rest);
+            } finally {
+              again.delete(by.serial);
+            }
+          };
+          ask();
+        },
+      });
+    }
+
+    command('serial', {
       access: 'gm',
-      usage: 'multi <command>',
-      help: 'asks again after each click, until you press Escape: [multi kill',
+      usage: 'serial <serial> <command>',
+      help: 'does a command to someone or something by its serial, with no click: [serial 0x4001 props',
       run(by, args) {
-        const found = named(by, 'multi', args);
+        const serial = int(args[0]);
+        if (serial === undefined) return by.tell('Usage: [serial <serial> <command>');
+        const found = named(by, 'serial', 'serial', args.slice(1));
         if (!found) return;
-        const ask = (): void => {
-          again.set(by.serial, ask);
-          try {
-            void found.script.run(by, found.rest);
-          } finally {
-            again.delete(by.serial);
-          }
-        };
-        ask();
+        const being = shard.being(serial);
+        const thing = being ? undefined : shard.thing(serial);
+        if (being && !being.gone) return toEach(by, found.one, found.rest, [{ being }]);
+        if (thing?.exists) return toEach(by, found.one, found.rest, [{ thing }]);
+        by.tell('Nobody and nothing has that serial now.');
       },
     });
+
+    /** Two corners clicked, on one map, then `then` with the bounds between them. */
+    const corners = (
+      by: Being,
+      then: (map: number, x1: number, y1: number, x2: number, y2: number) => void,
+    ): void =>
+      by.pickThen(
+        (first) => {
+          const a = spotOf(first);
+          if (!a) return;
+          by.pickThen(
+            (second) => {
+              const b = spotOf(second);
+              if (!b) return;
+              // The corners are of one map: the first's, wherever they have gone since.
+              const map = a.map ?? by.map;
+              if ((b.map ?? by.map) !== map)
+                return by.tell('Both corners must be on the same map.');
+              then(
+                map,
+                Math.min(a.x, b.x),
+                Math.min(a.y, b.y),
+                Math.max(a.x, b.x),
+                Math.max(a.y, b.y),
+              );
+            },
+            'Target the second corner.',
+            { ground: true },
+          );
+        },
+        'Target the first corner.',
+        { ground: true },
+      );
+    /** Everyone in the world on a map but staff themselves, within bounds where some are said. */
+    const beingsOn = (
+      by: Being,
+      map: number,
+      bounds?: readonly [number, number, number, number],
+    ): Being[] =>
+      shard
+        .everyone()
+        .filter(
+          (one) =>
+            one.map === map &&
+            !one.is(by) &&
+            (!bounds ||
+              (one.x >= bounds[0] &&
+                one.x <= bounds[2] &&
+                one.y >= bounds[1] &&
+                one.y <= bounds[3])),
+        );
 
     command('area', {
       access: 'gm',
-      usage: 'area <command>',
-      help: 'does a command to everyone between two corners you click, but you: [area freeze',
+      usage: 'area <command> [where ...] [limit n]',
+      help: 'does a command to everyone and everything between two corners you click, but you: [area freeze, [area delete where item hue == 0x21',
       run(by, args) {
-        const found = named(by, 'area', args);
+        const found = named(by, 'area', 'many', args);
         if (!found) return;
-        by.pickThen(
-          (first) => {
-            const a = spotOf(first);
-            if (!a) return;
-            by.pickThen(
-              (second) => {
-                const b = spotOf(second);
-                if (!b) return;
-                const map = a.map ?? by.map;
-                if ((b.map ?? by.map) !== map)
-                  return by.tell('Both corners must be on the same map.');
-                const [x1, x2] = [Math.min(a.x, b.x), Math.max(a.x, b.x)];
-                const [y1, y2] = [Math.min(a.y, b.y), Math.max(a.y, b.y)];
-                if ((x2 - x1 + 1) * (y2 - y1 + 1) > 128 * 128)
-                  return by.tell('That is too large an area to do that in at once.');
-                const whom: Being[] = [];
-                for (let x = x1; x <= x2; x++)
-                  for (let y = y1; y <= y2; y++)
-                    for (const one of shard.at({ map, x, y })) if (!one.is(by)) whom.push(one);
-                toEach(by, found.script, found.rest, whom);
-              },
-              'Target the second corner.',
-              { ground: true },
-            );
-          },
-          'Target the first corner.',
-          { ground: true },
+        corners(by, (map, x1, y1, x2, y2) =>
+          toMany(
+            by,
+            found,
+            beingsOn(by, map, [x1, y1, x2, y2]),
+            wantsThings(found.one) ? engine.thingsWithin(map, x1, y1, x2, y2) : [],
+          ),
         );
+      },
+    });
+
+    /** [range and [screen: everyone and everything lying within so many tiles of staff, but themselves. */
+    const near = (by: Being, found: Parameters<typeof toMany>[1], range: number): void =>
+      toMany(
+        by,
+        found,
+        engine
+          .beingsNear({ map: by.map, x: by.x, y: by.y, z: by.z }, range)
+          .filter((one) => !one.is(by)),
+        wantsThings(found.one) ? engine.thingsNear(by, range) : [],
+      );
+
+    command('range', {
+      access: 'gm',
+      usage: 'range <tiles> <command> [where ...] [limit n]',
+      help: 'does a command to everyone and everything within so many tiles of you, but you: [range 5 kill where creature kind is orc',
+      run(by, args) {
+        const range = int(args[0]);
+        if (range === undefined || range < 0 || range > MOST_RANGE)
+          return by.tell(`Usage: [range <0-${MOST_RANGE}> <command>`);
+        const found = named(by, 'range', 'many', args.slice(1));
+        if (found) near(by, found, range);
+      },
+    });
+
+    command('screen', {
+      access: 'gm',
+      usage: 'screen <command> [where ...] [limit n]',
+      help: `does a command to everyone and everything on your screen (within ${SCREEN_RANGE} tiles), but you: [screen hide`,
+      run(by, args) {
+        const found = named(by, 'screen', 'many', args);
+        if (found) near(by, found, SCREEN_RANGE);
+      },
+    });
+
+    command('region', {
+      access: 'gm',
+      usage: 'region <command> [where ...] [limit n]',
+      help: 'does a command to everyone in the region you stand in, but you (mobiles only): [region tell The fair opens soon.',
+      run(by, args) {
+        const region = by.regions[0];
+        if (!region) return by.tell('You are not in a region. [where says which you are in.');
+        const found = named(by, 'region', 'many', args);
+        if (!found) return;
+        toMany(
+          by,
+          found,
+          beingsOn(by, by.map).filter((one) => one.in(region)),
+          [],
+        );
+      },
+    });
+
+    command('contained', {
+      access: 'gm',
+      usage: 'contained <command> [where ...] [limit n]',
+      help: 'does a command to everything inside a container you click, however deep: [contained set hue 0x21',
+      run(by, args) {
+        const found = named(by, 'contained', 'many', args);
+        if (!found) return;
+        if (!wantsThings(found.one)) return by.tell('That command is not done to items.');
+        by.pickThen((picked) => {
+          const box = picked?.thing;
+          if (!box?.isContainer) return by.tell('That is not a container.');
+          if (!mayTouch(by, box)) return by.tell(NO_ACCESS);
+          const inside: Thing[] = [];
+          const gather = (from: Thing): void => {
+            for (const one of from.contents()) {
+              inside.push(one);
+              gather(one);
+            }
+          };
+          gather(box);
+          toMany(by, found, [], inside);
+        }, 'Which container?');
       },
     });
 
     // Called "everyone" where the game's staff say "online": a shard's own system may want that word for the players' "who is on".
     command('everyone', {
       access: 'gm',
-      usage: 'everyone <command>',
+      usage: 'everyone <command> [where ...] [limit n]',
       help: 'does a command to every player in the game but you: [everyone tell The shard restarts soon.',
       run(by, args) {
-        const found = named(by, 'everyone', args);
+        const found = named(by, 'everyone', 'many', args);
         if (!found) return;
-        toEach(
+        toMany(
           by,
-          found.script,
-          found.rest,
+          found,
           shard.players().filter((one) => one.connected && !one.is(by)),
+          [],
         );
       },
     });
+
+    command('ipaddress', {
+      access: 'admin',
+      usage: 'ipaddress <command> [where ...] [limit n]',
+      help: 'does a command to one player of each address in the game, but you: [ipaddress tell ...',
+      run(by, args) {
+        const found = named(by, 'ipaddress', 'many', args);
+        if (!found) return;
+        const seen = new Set<string>();
+        const one = shard.players().filter((who) => {
+          if (!who.connected || who.is(by) || !who.address || seen.has(who.address)) return false;
+          seen.add(who.address);
+          return true;
+        });
+        toMany(by, found, one, []);
+      },
+    });
+
+    command('facet', {
+      access: 'gm',
+      usage: 'facet <command> [where ...] [limit n]',
+      help: 'does a command to everyone and everything lying on the map you are on, but you: [facet count where creature kind is orc',
+      run(by, args) {
+        const found = named(by, 'facet', 'many', args);
+        if (!found) return;
+        const { width, height } = engine.mapSize(by.map);
+        toMany(
+          by,
+          found,
+          beingsOn(by, by.map),
+          wantsThings(found.one) ? engine.thingsWithin(by.map, 0, 0, width - 1, height - 1) : [],
+        );
+      },
+    });
+
+    // ServUO's [global, by the name UOJS gives it; [global is kept for staff who type that.
+    for (const word of ['world', 'global']) {
+      command(word, {
+        access: 'admin',
+        usage: `${word} <command> [where ...] [limit n]`,
+        help: 'does a command to everyone and everything in the world, carried and contained too, but you: [world count where item kind is "moonstone"',
+        run(by, args) {
+          const found = named(by, word, 'many', args);
+          if (!found) return;
+          toMany(
+            by,
+            found,
+            shard.everyone().filter((one) => !one.is(by)),
+            wantsThings(found.one) ? engine.everyThing() : [],
+          );
+        },
+      });
+    }
+
+    // ---- what is done to many alone: [count and [list ----------------------------------------------
+
+    forOne(
+      'count',
+      {
+        access: 'gm',
+        usage: 'count',
+        help: 'with [area, [range, [world and the rest: says how many there are: [world count where item kind is "moonstone"',
+        run: (by) => by.tell('Usage: [area count, [range 10 count, [world count where ...'),
+      },
+      ANYONE,
+      {
+        many: (by, all) => {
+          const beings = all.filter((one) => one.being).length;
+          const things = all.length - beings;
+          by.tell(
+            `There ${all.length === 1 ? 'is 1' : `are ${all.length}`}: ${beings} ${beings === 1 ? 'mobile' : 'mobiles'} and ${things} ${things === 1 ? 'item' : 'items'}.`,
+          );
+        },
+      },
+    );
+
+    forOne(
+      'list',
+      {
+        access: 'gm',
+        usage: 'list',
+        help: 'with [area, [range, [world and the rest: lists them in a window, each to go to or open in [props: [range 20 list where creature kind is orc',
+        run: (by) => by.tell('Usage: [area list, [range 10 list, [world list where ...'),
+      },
+      ANYONE,
+      { many: (by, all) => showList(by, all) },
+    );
+
+    /** Where one is in the world: its own spot, or the spot of whoever carries it or what it lies in. */
+    const placeOf = (picked: Picked): Spot | undefined => {
+      if (picked.being)
+        return { map: picked.being.map, x: picked.being.x, y: picked.being.y, z: picked.being.z };
+      let thing = picked.thing;
+      for (let depth = 0; thing && depth < 64; depth++, thing = thing.container) {
+        if (thing.holder)
+          return { map: thing.holder.map, x: thing.holder.x, y: thing.holder.y, z: thing.holder.z };
+        if (thing.spot) return { ...thing.spot, map: thing.map ?? 0 };
+      }
+      return undefined;
+    };
+    /** Many found, in a window: each to go to, or open in [props. */
+    function showList(by: Being, all: readonly Picked[]): void {
+      const rows: ListRow[] = all.slice(0, MOST_LISTED).map((picked) => {
+        const one = (picked.being ?? picked.thing)!;
+        const at = placeOf(picked);
+        return {
+          serial: one.serial,
+          name: picked.being
+            ? `${one.name}${picked.being.isPlayer ? ' (player)' : picked.being.kind ? ` (${picked.being.kind})` : ''}`
+            : `${one.name || picked.thing!.clientName} (${hex(picked.thing!.graphic)}${picked.thing!.amount > 1 ? ` x${picked.thing!.amount}` : ''})`,
+          where: at ? `${engine.mapName(at.map ?? 0)} ${at.x}, ${at.y}, ${at.z ?? 0}` : 'nowhere',
+        };
+      });
+      const title = `${all.length} found`;
+      const note =
+        all.length > MOST_LISTED
+          ? `The first ${MOST_LISTED} are shown: a condition or a limit lists fewer.`
+          : undefined;
+      let page = 0;
+      const draw = (): void =>
+        void listSheet(title, rows, page, note).showThen(by, (answer) => {
+          if (!answer) return;
+          const pressed = answer.pressed;
+          if ('page' in pressed) {
+            page = pressed.page;
+            return draw();
+          }
+          const serial = 'go' in pressed ? pressed.go : pressed.props;
+          const being = shard.being(serial);
+          const thing = being ? undefined : shard.thing(serial);
+          const picked: Picked | undefined =
+            being && !being.gone ? { being } : thing?.exists ? { thing } : undefined;
+          if (!picked) {
+            by.tell('That is no longer there.');
+            return draw();
+          }
+          if ('props' in pressed) return use<Props>('props')?.open(by, serial);
+          const to = placeOf(picked);
+          if (!to || !engine.teleport(by, to)) by.tell('That cannot be gone to.');
+          draw();
+        });
+      draw();
+    }
     /** Asks staff to click someone, and runs `then` on them if they are theirs to act on. */
     const onSomeone = (
       by: Being,
@@ -397,27 +851,33 @@ export default system(
       },
     });
 
-    command('tele', {
-      access: 'gm',
-      help: 'takes you to where you click',
-      run(by) {
-        by.pickThen(
-          (picked) => {
-            const to = spotOf(picked);
-            if (!to) return;
-            const from = { map: by.map, x: by.x, y: by.y, z: by.z };
-            if (!engine.teleport(by, to)) return by.tell('That is off the map.');
-            // Sparkles and a sound, unless they go hidden.
-            if (!by.hidden) {
-              engine.soundAt(from, 0x1fe);
-              engine.soundAt(to, 0x1fe);
-            }
-          },
-          'Where do you wish to teleport to?',
-          { ground: true },
-        );
+    forOne(
+      'tele',
+      {
+        access: 'gm',
+        help: 'takes you to where you click; [m tele again after each, until you press Escape',
+        run(by) {
+          aim(
+            by,
+            (picked) => {
+              const to = spotOf(picked);
+              if (!to) return;
+              const from = { map: by.map, x: by.x, y: by.y, z: by.z };
+              if (!engine.teleport(by, to)) return by.tell('That is off the map.');
+              // Sparkles and a sound, unless they go hidden.
+              if (!by.hidden) {
+                engine.soundAt(from, 0x1fe);
+                engine.soundAt(to, 0x1fe);
+              }
+            },
+            'Where do you wish to teleport to?',
+            { ground: true },
+          );
+        },
       },
-    });
+      ANYONE,
+      { clicked: true },
+    );
 
     command('move', {
       access: 'gm',
@@ -499,6 +959,42 @@ export default system(
         );
       },
     });
+
+    /**
+     * What [addtopack makes, read as [add reads its words: a number (and how many, where it piles), or a
+     * name of a scripted kind or a plain thing the server knows (and how many after it). Nothing where the
+     * words name nothing.
+     */
+    const whatOf = (
+      args: readonly string[],
+    ): { what: string | number; amount: number; label: string } | undefined => {
+      const last = int(args.at(-1));
+      const counted = args.length > 1 && last !== undefined;
+      const words = (counted ? args.slice(0, -1) : args).join(' ');
+      const short = engine.shortItemNames()[args[0] ?? ''];
+      const kinds = engine.itemKindNames();
+      if (
+        int(args[0]) === undefined &&
+        words !== '' &&
+        (short === undefined || kinds.includes(words.toLowerCase()))
+      ) {
+        if (kinds.includes(words.toLowerCase()) || engine.named(words))
+          return {
+            what: words,
+            amount: counted ? Math.min(60000, Math.max(1, last ?? 1)) : 1,
+            label: words,
+          };
+        if (short === undefined) return undefined;
+      }
+      const number = int(args[0]) ?? short;
+      if (number === undefined || number < 1 || number > 0xffff) return undefined;
+      const amount = engine.stacks(number) ? Math.min(60000, Math.max(1, int(args[1]) ?? 1)) : 1;
+      return {
+        what: number,
+        amount,
+        label: `item ${hex(number)}${amount > 1 ? ` x${amount}` : ''}`,
+      };
+    };
 
     command('add', {
       access: 'gm',
@@ -658,129 +1154,184 @@ export default system(
       },
     });
 
-    forOne('res', {
-      access: 'gm',
-      usage: 'res [range]',
-      help: 'brings someone you click back to life; with a range, you and the dead players around you',
-      run(by, args) {
-        if (args[0] === undefined) {
-          return onSomeone(by, 'Whom do you wish to resurrect?', (who) => {
-            if (!who.dead) return say(by, 'They are not dead.');
-            engine.soundAt({ map: who.map, x: who.x, y: who.y, z: who.z }, 0x214);
-            say(
-              by,
-              engine.resurrect(who)
-                ? 'They have been resurrected.'
-                : 'They cannot be brought back.',
-            );
-          });
-        }
-        const raised = [by, ...by.nearby(within(args[0], 5, 30))].filter((one: Being) =>
-          engine.resurrect(one),
-        );
-        say(
-          by,
-          raised.length === 0
-            ? 'Nobody here is dead.'
-            : `Resurrected ${raised.map((one) => one.name).join(', ')}.`,
-        );
+    forOne(
+      'res',
+      {
+        access: 'gm',
+        usage: 'res [range]',
+        help: 'brings someone you click back to life; with a range, you and the dead players around you',
+        run(by, args) {
+          if (args[0] === undefined) {
+            return onSomeone(by, 'Whom do you wish to resurrect?', (who) => {
+              if (!who.dead) return say(by, 'They are not dead.');
+              engine.soundAt({ map: who.map, x: who.x, y: who.y, z: who.z }, 0x214);
+              say(
+                by,
+                engine.resurrect(who)
+                  ? 'They have been resurrected.'
+                  : 'They cannot be brought back.',
+              );
+            });
+          }
+          const raised = [by, ...by.nearby(within(args[0], 5, 30))].filter((one: Being) =>
+            engine.resurrect(one),
+          );
+          say(
+            by,
+            raised.length === 0
+              ? 'Nobody here is dead.'
+              : `Resurrected ${raised.map((one) => one.name).join(', ')}.`,
+          );
+        },
       },
-    });
+      BEINGS,
+    );
 
-    forOne('kill', {
-      access: 'gm',
-      usage: 'kill [range]',
-      help: 'kills someone you click; with a range, the creatures around you, except those that cannot be hurt',
-      run(by, args) {
-        if (args[0] === undefined) {
-          return onSomeone(by, 'Whom do you wish to kill?', (who) => {
-            if (who.dead) return say(by, 'They are already dead.');
-            if (who.invulnerable) return say(by, 'They cannot be harmed.');
-            who.slay();
-            say(by, 'They have been killed.');
-          });
-        }
-        const creatures = by
-          .nearby(within(args[0], 3, 30))
-          .filter((one) => !one.isPlayer && !one.invulnerable);
-        for (const creature of creatures) creature.slay();
-        say(by, `Killed ${creatures.length} creatures.`);
+    forOne(
+      'kill',
+      {
+        access: 'gm',
+        usage: 'kill [range]',
+        help: 'kills someone you click; with a range, the creatures around you, except those that cannot be hurt',
+        run(by, args) {
+          if (args[0] === undefined) {
+            return onSomeone(by, 'Whom do you wish to kill?', (who) => {
+              if (who.dead) return say(by, 'They are already dead.');
+              if (who.invulnerable) return say(by, 'They cannot be harmed.');
+              who.slay();
+              say(by, 'They have been killed.');
+            });
+          }
+          const creatures = by
+            .nearby(within(args[0], 3, 30))
+            .filter((one) => !one.isPlayer && !one.invulnerable);
+          for (const creature of creatures) creature.slay();
+          say(by, `Killed ${creatures.length} creatures.`);
+        },
       },
-    });
+      BEINGS,
+    );
 
     for (const [name, hiding] of [
       ['hide', true],
       ['unhide', false],
     ] as const) {
-      forOne(name, {
-        access: 'gm',
-        help: hiding
-          ? 'makes someone you click disappear in a puff of smoke'
-          : 'makes someone you click appear in a puff of smoke',
-        run(by) {
-          onSomeone(
-            by,
-            hiding ? 'Whom do you wish to hide?' : 'Whom do you wish to reveal?',
-            (who) => {
-              puff(who);
-              if (hiding) who.hide();
-              else who.reveal();
-              say(by, hiding ? 'They have been hidden.' : 'They have been revealed.');
-            },
-          );
+      forOne(
+        name,
+        {
+          access: 'gm',
+          help: hiding
+            ? 'makes someone you click disappear in a puff of smoke'
+            : 'makes someone you click appear in a puff of smoke',
+          run(by) {
+            onSomeone(
+              by,
+              hiding ? 'Whom do you wish to hide?' : 'Whom do you wish to reveal?',
+              (who) => {
+                puff(who);
+                if (hiding) who.hide();
+                else who.reveal();
+                say(by, hiding ? 'They have been hidden.' : 'They have been revealed.');
+              },
+            );
+          },
         },
-      });
+        BEINGS,
+      );
     }
 
     for (const [name, on] of [
       ['freeze', true],
       ['unfreeze', false],
     ] as const) {
-      forOne(name, {
-        access: 'gm',
-        usage: `${name} [reason]`,
-        help: on
-          ? 'holds someone you click where they stand: they cannot step or cast until unfrozen (not saved)'
-          : 'lets someone you click move again',
-        run(by, args) {
-          const reason = args.join(' ').trim();
-          onSomeone(
-            by,
-            on ? 'Whom do you wish to freeze?' : 'Whom do you wish to unfreeze?',
-            (who) => {
-              who.setFrozen(on);
-              say(by, on ? `${who.name} is frozen.` : `${who.name} may move again.`);
-              shard.emit(on ? 'frozen' : 'unfrozen', {
-                serial: who.serial,
-                name: who.name,
-                by: by.name,
-                ...(reason ? { reason } : {}),
-              });
-            },
-          );
+      forOne(
+        name,
+        {
+          access: 'gm',
+          usage: `${name} [reason]`,
+          help: on
+            ? 'holds someone you click where they stand: they cannot step or cast until unfrozen (not saved)'
+            : 'lets someone you click move again',
+          run(by, args) {
+            const reason = args.join(' ').trim();
+            onSomeone(
+              by,
+              on ? 'Whom do you wish to freeze?' : 'Whom do you wish to unfreeze?',
+              (who) => {
+                who.setFrozen(on);
+                say(by, on ? `${who.name} is frozen.` : `${who.name} may move again.`);
+                shard.emit(on ? 'frozen' : 'unfrozen', {
+                  serial: who.serial,
+                  name: who.name,
+                  by: by.name,
+                  ...(reason ? { reason } : {}),
+                });
+              },
+            );
+          },
         },
-      });
+        BEINGS,
+        { words: true },
+      );
     }
 
     for (const [name, on] of [
       ['squelch', true],
       ['unsquelch', false],
     ] as const) {
-      forOne(name, {
+      forOne(
+        name,
+        {
+          access: 'gm',
+          usage: `${name} [reason]`,
+          help: on
+            ? 'stops a player you click talking to anyone (aloud, guild, party, chat, bulletin boards) until unsquelched; it is saved'
+            : 'lets a player you click talk again',
+          run(by, args) {
+            const reason = args.join(' ').trim();
+            onSomeone(
+              by,
+              on ? 'Whom do you wish to squelch?' : 'Whom do you wish to unsquelch?',
+              (who) => {
+                who.save(SQUELCHED, on || undefined);
+                say(by, on ? `${who.name} is squelched.` : `${who.name} may speak again.`);
+                shard.emit(on ? 'squelched' : 'unsquelched', {
+                  serial: who.serial,
+                  name: who.name,
+                  by: by.name,
+                  ...(reason ? { reason } : {}),
+                });
+              },
+              true,
+            );
+          },
+        },
+        PLAYERS,
+        { words: true },
+      );
+    }
+    // Squelched: their words go nowhere. Guild and alliance talk is speech too; the party, the chat and the boards ask law/_squelch.ts.
+    forbid('speak', (by) => (isSquelched(by) ? SQUELCHED_WORDS : undefined));
+
+    forOne(
+      'kick',
+      {
         access: 'gm',
-        usage: `${name} [reason]`,
-        help: on
-          ? 'stops a player you click talking to anyone (aloud, guild, party, chat, bulletin boards) until unsquelched; it is saved'
-          : 'lets a player you click talk again',
+        usage: 'kick [reason]',
+        help: 'disconnects a player you click',
         run(by, args) {
           const reason = args.join(' ').trim();
           onSomeone(
             by,
-            on ? 'Whom do you wish to squelch?' : 'Whom do you wish to unsquelch?',
+            'Whom do you wish to kick?',
             (who) => {
-              who.save(SQUELCHED, on || undefined);
-              say(by, on ? `${who.name} is squelched.` : `${who.name} may speak again.`);
-              shard.emit(on ? 'squelched' : 'unsquelched', {
+              if (who.is(by))
+                return say(by, 'You do not have the required access level to do this.');
+              if (!who.connected) return say(by, 'They are not online.');
+              who.say("I've been kicked!");
+              who.logOut();
+              say(by, 'They have been kicked.');
+              shard.emit('kicked', {
                 serial: who.serial,
                 name: who.name,
                 by: by.name,
@@ -790,37 +1341,10 @@ export default system(
             true,
           );
         },
-      });
-    }
-    // Squelched: their words go nowhere. Guild and alliance talk is speech too; the party, the chat and the boards ask law/_squelch.ts.
-    forbid('speak', (by) => (isSquelched(by) ? SQUELCHED_WORDS : undefined));
-
-    forOne('kick', {
-      access: 'gm',
-      usage: 'kick [reason]',
-      help: 'disconnects a player you click',
-      run(by, args) {
-        const reason = args.join(' ').trim();
-        onSomeone(
-          by,
-          'Whom do you wish to kick?',
-          (who) => {
-            if (who.is(by)) return say(by, 'You do not have the required access level to do this.');
-            if (!who.connected) return say(by, 'They are not online.');
-            who.say("I've been kicked!");
-            who.logOut();
-            say(by, 'They have been kicked.');
-            shard.emit('kicked', {
-              serial: who.serial,
-              name: who.name,
-              by: by.name,
-              ...(reason ? { reason } : {}),
-            });
-          },
-          true,
-        );
       },
-    });
+      PLAYERS,
+      { words: true },
+    );
 
     // [ban, [unban, [warn, [history and [note are the moderation script's (law/moderation.ts).
 
@@ -846,24 +1370,29 @@ export default system(
       },
     });
 
-    forOne('tell', {
-      access: 'gm',
-      usage: 'tell <text>',
-      help: 'sends a player you click a line only they see',
-      run(by, args) {
-        const text = args.join(' ').trim();
-        if (!text) return say(by, 'Usage: [tell <text>');
-        onSomeone(
-          by,
-          'Whom do you wish to tell?',
-          (who) => {
-            who.tell(text);
-            say(by, `Told ${who.name}.`);
-          },
-          true,
-        );
+    forOne(
+      'tell',
+      {
+        access: 'gm',
+        usage: 'tell <text>',
+        help: 'sends a player you click a line only they see',
+        run(by, args) {
+          const text = args.join(' ').trim();
+          if (!text) return say(by, 'Usage: [tell <text>');
+          onSomeone(
+            by,
+            'Whom do you wish to tell?',
+            (who) => {
+              who.tell(text);
+              say(by, `Told ${who.name}.`);
+            },
+            true,
+          );
+        },
       },
-    });
+      PLAYERS,
+      { words: true },
+    );
 
     command('bc', {
       access: 'gm',
@@ -889,27 +1418,31 @@ export default system(
     });
 
     for (const name of ['delete', 'remove']) {
-      forOne(name, {
-        access: 'gm',
-        help: 'deletes something or a creature you click; never a player',
-        run(by) {
-          aim(
-            by,
-            (picked) => {
-              if (picked?.being) {
-                if (picked.being.isPlayer) return say(by, 'You can not delete players.');
-                engine.remove(picked.being);
-                return say(by, 'Deleted.');
-              }
-              if (!picked?.thing) return say(by, 'Click something to delete.');
-              if (!mayTouch(by, picked.thing)) return say(by, NO_ACCESS);
-              picked.thing.remove();
-              say(by, 'Deleted.');
-            },
-            'What do you wish to delete?',
-          );
+      forOne(
+        name,
+        {
+          access: 'gm',
+          help: 'deletes something or a creature you click; never a player',
+          run(by) {
+            aim(
+              by,
+              (picked) => {
+                if (picked?.being) {
+                  if (picked.being.isPlayer) return say(by, 'You can not delete players.');
+                  engine.remove(picked.being);
+                  return say(by, 'Deleted.');
+                }
+                if (!picked?.thing) return say(by, 'Click something to delete.');
+                if (!mayTouch(by, picked.thing)) return say(by, NO_ACCESS);
+                picked.thing.remove();
+                say(by, 'Deleted.');
+              },
+              'What do you wish to delete?',
+            );
+          },
         },
-      });
+        ['creatures', 'things'],
+      );
     }
 
     command('dupe', {
@@ -987,74 +1520,202 @@ export default system(
       });
     }
 
-    forOne('get', {
-      access: 'gm',
-      usage: 'get <property>',
-      help: `shows a property of someone or something you click: any [props shows ("resists.fire", "skill.magery"), as for a mobile ${Object.keys(BEING_PROPS).join(', ')}; for an item ${Object.keys(THING_PROPS).join(', ')}`,
-      run(by, args) {
-        const key = args.join(' ').trim().toLowerCase();
-        if (!key) return say(by, 'Usage: [get <property>');
-        aim(by, (picked) => {
+    /** A property of someone or something, as [get reads it: its own short list, then any [props shows, by name or label. */
+    const readProp = (one: Being | Thing, key: string): string | number | boolean | undefined => {
+      if ('isPlayer' in one) {
+        const prop = propOf(BEING_PROPS, key);
+        if (prop) return prop.get(one);
+        if (key === 'kind') return one.kind;
+      } else {
+        const prop = propOf(THING_PROPS, key);
+        if (prop) return prop.get(one);
+        if (key === 'kind') return one.kind ?? '';
+      }
+      return described(one, key)?.value;
+    };
+    /** Sets a property of someone or something, as [set does: why not, or nothing when it was set. */
+    const setProp = (one: Being | Thing, key: string, value: string): string | undefined => {
+      const being = 'isPlayer' in one ? one : undefined;
+      const prop = being ? propOf(BEING_PROPS, key) : propOf(THING_PROPS, key);
+      if (prop?.set)
+        return being
+          ? (prop as BeingProp).set!(being, value)
+          : (prop as ThingProp).set!(one as Thing, value);
+      const line = described(one, key);
+      const props = use<Props>('props');
+      // A skill may be set whether it is shown (they have some of it) or not.
+      const name = line?.set ? line.name : being && key.startsWith('skill.') ? key : undefined;
+      if (!name || !props) return `That has no property "${key}" that can be set here.`;
+      return props.set(one.serial, name, value);
+    };
+    /** Asks staff to click someone or something theirs to act on, and runs `then` on it. */
+    const onAnything = (
+      by: Being,
+      prompt: string | undefined,
+      then: (one: Being | Thing) => void,
+    ): void =>
+      aim(
+        by,
+        (picked) => {
           const who = picked?.being;
           const thing = picked?.thing;
+          if (!who && !thing) return say(by, 'Click someone or something.');
           if ((who && !outranks(by, who)) || (thing && !mayTouch(by, thing)))
             return say(by, NO_ACCESS);
-          const prop = who
-            ? propOf(BEING_PROPS, key)
-            : thing
-              ? propOf(THING_PROPS, key)
-              : undefined;
-          if (!prop) {
-            // Any of what [props shows, by its name or what it is called there.
-            const one = described(who ?? thing, key);
-            if (!one) return say(by, `That has no property "${key}" that can be read here.`);
-            return say(by, `${one.name} = ${one.value || 'nothing'}`);
-          }
-          say(
-            by,
-            `${key} = ${who ? (prop as BeingProp).get(who) : (prop as ThingProp).get(thing!)}`,
-          );
-        });
-      },
-    });
+          then((who ?? thing)!);
+        },
+        prompt,
+      );
 
-    forOne('set', {
-      access: 'gm',
-      usage: 'set <property> <value>',
-      help: 'sets a property of someone or something you click: of those [props offers to set ("skill.magery 90")',
-      run(by, args) {
-        const key = (args[0] ?? '').toLowerCase();
-        const value = args.slice(1).join(' ').trim();
-        if (!key || !value) return say(by, 'Usage: [set <property> <value>');
-        aim(by, (picked) => {
-          const who = picked?.being;
-          const thing = picked?.thing;
-          if ((who && !outranks(by, who)) || (thing && !mayTouch(by, thing)))
-            return say(by, NO_ACCESS);
-          const prop = who
-            ? propOf(BEING_PROPS, key)
-            : thing
-              ? propOf(THING_PROPS, key)
-              : undefined;
-          if (!prop?.set) {
-            const one = described(who ?? thing, key);
-            const props = use<Props>('props');
-            // A skill may be set whether it is shown (they have some of it) or not.
-            const name = one?.set ? one.name : who && key.startsWith('skill.') ? key : undefined;
-            if (!name || !props)
-              return say(by, `That has no property "${key}" that can be set here.`);
-            return say(
-              by,
-              props.set((who ?? thing)!.serial, name, value) ?? 'Property has been set.',
-            );
-          }
-          const problem = who
-            ? (prop as BeingProp).set!(who, value)
-            : (prop as ThingProp).set!(thing!, value);
-          say(by, problem ?? 'Property has been set.');
-        });
+    forOne(
+      'get',
+      {
+        access: 'gm',
+        usage: 'get <property>',
+        help: `shows a property of someone or something you click: any [props shows ("resists.fire", "skill.magery"), as for a mobile ${Object.keys(BEING_PROPS).join(', ')}; for an item ${Object.keys(THING_PROPS).join(', ')}`,
+        run(by, args) {
+          const key = args.join(' ').trim().toLowerCase();
+          if (!key) return say(by, 'Usage: [get <property>');
+          onAnything(by, undefined, (one) => {
+            const value = readProp(one, key);
+            if (value === undefined)
+              return say(by, `That has no property "${key}" that can be read here.`);
+            const own = 'isPlayer' in one ? propOf(BEING_PROPS, key) : propOf(THING_PROPS, key);
+            const line = own ? undefined : described(one, key);
+            say(by, `${line?.name ?? key} = ${line ? value || 'nothing' : value}`);
+          });
+        },
       },
-    });
+      ANYONE,
+    );
+
+    forOne(
+      'set',
+      {
+        access: 'gm',
+        usage: 'set <property> <value>',
+        help: 'sets a property of someone or something you click: of those [props offers to set ("skill.magery 90")',
+        run(by, args) {
+          const key = (args[0] ?? '').toLowerCase();
+          const value = args.slice(1).join(' ').trim();
+          if (!key || !value) return say(by, 'Usage: [set <property> <value>');
+          onAnything(by, undefined, (one) =>
+            say(by, setProp(one, key, value) ?? 'Property has been set.'),
+          );
+        },
+      },
+      ANYONE,
+    );
+
+    for (const word of ['increase', 'inc']) {
+      forOne(
+        word,
+        {
+          access: 'gm',
+          usage: `${word} <property> <by> [<property> <by> ...]`,
+          help: 'raises (or with a minus, lowers) number properties of someone or something you click: [area inc z 5',
+          run(by, args) {
+            const pairs: [string, number][] = [];
+            for (let i = 0; i < args.length; i += 2) {
+              const step = int(args[i + 1]);
+              if (step === undefined) {
+                pairs.length = 0;
+                break;
+              }
+              pairs.push([args[i]!.toLowerCase(), step]);
+            }
+            if (pairs.length === 0)
+              return say(by, `Usage: [${word} <property> <by> [<property> <by> ...]`);
+            onAnything(by, 'Whose properties do you wish to raise?', (one) => {
+              for (const [key, step] of pairs) {
+                const had = readProp(one, key);
+                const now = typeof had === 'number' ? had : int(String(had ?? ''));
+                if (now === undefined) return say(by, `"${key}" is not a number property here.`);
+                const problem = setProp(one, key, String(now + step));
+                if (problem) return say(by, problem);
+              }
+              say(by, 'Properties have been raised.');
+            });
+          },
+        },
+        ANYONE,
+      );
+    }
+
+    for (const word of ['kind', 'gettype']) {
+      forOne(
+        word,
+        {
+          access: 'gm',
+          help: 'says what someone or something you click is: its kind, or the plain item it is',
+          run(by) {
+            onAnything(by, 'What do you wish to know the kind of?', (one) => {
+              if ('isPlayer' in one)
+                return say(
+                  by,
+                  one.isPlayer ? `${one.name} is a player.` : `That is a ${one.kind}.`,
+                );
+              const plain = `item ${hex(one.graphic)}, ${one.clientName}`;
+              say(by, one.kind ? `That is ${one.kind} (${plain}).` : `That is a plain ${plain}.`);
+            });
+          },
+        },
+        ANYONE,
+      );
+    }
+
+    for (const word of ['addtopack', 'addtocont']) {
+      forOne(
+        word,
+        {
+          access: 'gm',
+          usage: `${word} <item id or name> [amount]`,
+          help: 'makes an item in the pack of someone you click, or in a container: [everyone addtopack gift box, [contained addtopack ...',
+          run(by, args) {
+            const making = whatOf(args);
+            if (!making) return say(by, `Usage: [${word} <item id or name> [amount]`);
+            onAnything(by, 'Where shall it go? Click someone, or a container.', (one) => {
+              if ('isPlayer' in one) {
+                if (!one.pack) return say(by, 'They have no pack.');
+                return say(
+                  by,
+                  one.give(making.what, making.amount)
+                    ? `Added ${making.label} to ${one.isPlayer ? `${one.name}'s` : 'its'} pack.`
+                    : 'That could not be put there.',
+                );
+              }
+              if (!one.isContainer) return say(by, 'That is not a container.');
+              say(
+                by,
+                one.add(making.what, making.amount)
+                  ? `Added ${making.label}.`
+                  : 'That could not be put there.',
+              );
+            });
+          },
+        },
+        ['players', 'creatures', 'things'],
+      );
+    }
+
+    forOne(
+      'bringtopack',
+      {
+        access: 'gm',
+        help: 'puts something you click in your pack: [area bringtopack where item kind is "moonstone"',
+        run(by) {
+          onAnything(by, 'What do you wish to bring to your pack?', (one) => {
+            if ('isPlayer' in one) return say(by, 'That is not an item.');
+            const pack = by.pack;
+            if (!pack) return say(by, 'You have no pack.');
+            if (one.serial === pack.serial || pack.isWithin(one))
+              return say(by, 'That cannot go in your pack.');
+            say(by, one.putIn(pack) ? 'Brought to your pack.' : 'That cannot go in your pack.');
+          });
+        },
+      },
+      ['things'],
+    );
 
     command('shutdown', {
       access: 'admin',
@@ -1073,7 +1734,7 @@ export default system(
       ['skill', true],
       ['setskill', false],
     ] as const) {
-      (own ? command : forOne)(word, {
+      const script: CommandScript = {
         access: 'gm',
         usage: `${word} <number or name> <points>`,
         help: own ? 'sets one of your skills' : 'sets a skill of someone you click',
@@ -1101,7 +1762,9 @@ export default system(
           if (own) set(by);
           else onSomeone(by, 'Whose skill do you wish to set?', set);
         },
-      });
+      };
+      if (own) command(word, script);
+      else forOne(word, script, BEINGS);
     }
 
     command('house', {

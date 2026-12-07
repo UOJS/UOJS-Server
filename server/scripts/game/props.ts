@@ -278,6 +278,8 @@ export interface Props {
   add(serial: number, name: string, value: string, key?: string): string | undefined;
   /** Takes an entry out of a list or record a script keeps: why not, or nothing when it was. */
   remove(serial: number, name: string): string | undefined;
+  /** Shows one's properties to staff in the [props window, as [props <serial> does: told why not, where they may not see them. */
+  open(by: Being, serial: number): void;
 }
 
 export default system(
@@ -310,6 +312,7 @@ export default system(
         const one = find(serial);
         return one ? removeEntry(one, name) : GONE;
       },
+      open: (by: Being, serial: number) => show(by, serial),
     } satisfies Props);
 
     /** Whether one may be shown to staff, or changed by them: not one of their rank or higher, nor what such a one carries. */

@@ -13,7 +13,9 @@ import type { World } from './world.ts';
  *   rounded up. Gold is the exception, at fifty coins to the stone (a
  *   hundred and fifty from Mondain's Legacy on); and from High Seas
  *   (Publish 69: "full potions weight 2 stones and empty bottles weight 1
- *   stone") a full potion two. A script may give one
+ *   stone") a full potion two. The game's scripts say where a graphic
+ *   weighs otherwise (`world.graphicWeight`: the "item-weights" system's
+ *   reagents, ingots and arrows at a tenth of a stone). A script may give one
  *   thing a weight of its own (`weight` in its data).
  * - A character can carry 40 stones plus three and a half per point of
  *   strength. Nothing stops them picking up more: what an overloaded
@@ -59,6 +61,9 @@ export function unitWeight(world: World, itemId: number): number {
   if (itemId === ItemId.gold) return atLeast(world.era, 'ml') ? ML_GOLD_WEIGHT : GOLD_WEIGHT;
   if (itemId >= POTION_BOTTLES.from && itemId <= POTION_BOTTLES.to && atLeast(world.era, 'hs'))
     return POTION_BOTTLES.weight;
+  // The game's scripts say where a graphic weighs otherwise than tiledata has it: a reagent, an ingot or an arrow a tenth.
+  const scripted = world.graphicWeight?.(itemId);
+  if (scripted !== undefined) return scripted;
   const listed = world.tileData?.itemWeight(itemId) ?? 0;
   // Tiledata leaves many things at 0 and marks some 255; either way the game treats them as one stone.
   return listed === 0 || listed === 255 ? 1 : listed;

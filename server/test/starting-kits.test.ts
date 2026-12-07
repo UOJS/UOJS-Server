@@ -351,3 +351,87 @@ describe('making a character', () => {
     assert.equal(server.ctx.world.items.equippedOn(one.serial, 20)?.itemId, 0x1515);
   });
 });
+
+describe('where a new character starts', () => {
+  /**
+   * A character made on a new account, as the server makes one: kept, told of while not yet in the
+   * world, then come into it. Where Trammel is open, so that they are young.
+   */
+  async function youngMade(
+    era: EraKey,
+    { young = true, race = 'human', maps = [1, 3, 4] } = {},
+  ): Promise<Made> {
+    const s = scene();
+    for (const id of maps) {
+      const map = DEFAULT_MAPS.find((one) => one.id === id)!;
+      s.world.maps.set(id, { ...map, tiles: undefined });
+    }
+    s.world.setEra(era, { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    s.world.remove(s.person(1, 'New', 30, 30));
+    s.world.events.emit('character.created', {
+      serial: 1,
+      name: 'New',
+      // One of no account is never young.
+      account: young ? 'new' : '',
+      profession: 0,
+      race,
+      skills: [],
+    });
+    const m = withLuck(0, () => s.enter(1));
+    return { s, m };
+  }
+  const at = (kit: Made, young = true): number[] => {
+    const service = kit.s.world.services.get('young') as unknown as {
+      isYoung(who: unknown): boolean;
+    };
+    assert.equal(service.isYoung(kit.s.scripts.being(kit.m)), young, 'young or not');
+    return [kit.m.map, kit.m.x, kit.m.y];
+  };
+
+  test("from Age of Shadows to Mondain's Legacy the young begin in Haven, by Uzeraan's Mansion, whatever city they chose", async () => {
+    for (const era of ['aos', 'se'] as const) {
+      assert.deepEqual(at(await youngMade(era)), [1, 3618, 2591], era);
+    }
+  });
+
+  test("from Mondain's Legacy to High Seas, in New Haven", async () => {
+    for (const era of ['ml', 'sa'] as const)
+      assert.deepEqual(at(await youngMade(era)), [1, 3503, 2574], era);
+  });
+
+  test('from High Seas (Publish 70) the young begin in the city they chose, as anyone does', async () => {
+    for (const era of ['hs', 'ej'] as const)
+      assert.deepEqual(at(await youngMade(era)), [0, 30, 30], era);
+  });
+
+  test('before Age of Shadows nobody is sent anywhere: Haven is one of the cities to choose', async () => {
+    assert.deepEqual(at(await youngMade('lbr')), [0, 30, 30]);
+  });
+
+  test("from Age of Shadows to Mondain's Legacy one not young begins in the city chosen", async () => {
+    for (const era of ['aos', 'se'] as const)
+      assert.deepEqual(at(await youngMade(era, { young: false }), false), [0, 30, 30], era);
+  });
+
+  test("from Mondain's Legacy to High Seas everyone begins in New Haven, whatever they chose (Publish 44)", async () => {
+    for (const era of ['ml', 'sa'] as const)
+      assert.deepEqual(at(await youngMade(era, { young: false }), false), [1, 3503, 2574], era);
+  });
+
+  test('from High Seas one not young begins in the city chosen too', async () => {
+    assert.deepEqual(at(await youngMade('hs', { young: false }), false), [0, 30, 30]);
+  });
+
+  test('a gargoyle, young or not, is left in the Royal City where Ter Mur is open; where it is not, it goes to New Haven too', async () => {
+    const open = await youngMade('sa', { young: false, race: 'gargoyle', maps: [1, 3, 4, 5] });
+    assert.deepEqual(at(open, false), [0, 30, 30]);
+    const shut = await youngMade('sa', { young: false, race: 'gargoyle' });
+    assert.deepEqual(at(shut, false), [1, 3503, 2574]);
+    // Young, the same: a young gargoyle stays in the Royal City, a young human still goes to New Haven.
+    const youngGargoyle = await youngMade('sa', { race: 'gargoyle', maps: [1, 3, 4, 5] });
+    assert.deepEqual(at(youngGargoyle), [0, 30, 30]);
+    const youngHuman = await youngMade('sa', { maps: [1, 3, 4, 5] });
+    assert.deepEqual(at(youngHuman), [1, 3503, 2574]);
+  });
+});

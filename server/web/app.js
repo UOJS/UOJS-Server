@@ -7346,7 +7346,14 @@ function drawSecurity(data) {
           },
           'quiet small',
         ),
-      data.throttled.length > 0 && el('h3', null, 'Slowed down for failed logins'),
+      (data.throttled.length > 0 || data.throttledMissing) &&
+        el('h3', null, 'Slowed down for failed logins'),
+      data.throttledMissing &&
+        el(
+          'p',
+          { class: 'muted' },
+          `The login service's are not shown, where most logins are checked. ${data.throttledMissing}`,
+        ),
       data.throttled.length > 0 &&
         el(
           'ul',
