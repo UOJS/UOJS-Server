@@ -72,6 +72,22 @@ describe("the official client's encryption", () => {
     assert.equal(detectClient(SEED, undefined, login.subarray(0, 20)), undefined);
   });
 
+  test("bytes made to pass the stream's first byte are still nothing, and cheaply so", () => {
+    // The first byte of every version's stream is the seed's alone: anyone may make it 0x80.
+    const first = new LoginCipher(SEED, clientKeys(clientVersion(4, 0, 11, 0))).clientEncrypt(
+      Buffer.from([0x80]),
+    )[0]!;
+    detectClient(SEED, undefined, Buffer.alloc(62, 0x44)); // the versions' keys, worked out once
+    const started = performance.now();
+    for (let fill = 0; fill < 20; fill++) {
+      const junk = Buffer.alloc(62, fill * 13);
+      junk[0] = first;
+      assert.equal(detectClient(SEED, undefined, junk), null);
+    }
+    // Each version is dropped at the first byte of a name it cannot be: tens of ms a try before, about one now.
+    assert.ok(performance.now() - started < 400, `${performance.now() - started} ms for 20`);
+  });
+
   test("a game login encrypted with the seed is told by each game cipher, and the stream holds across Blowfish's table changes", () => {
     const key = 0x1234abcd;
     const login = gameLogin(key, 'rowan', 'oak-and-ash');
@@ -136,6 +152,17 @@ describe('an encrypted client logging in and playing', () => {
     game.sendEncrypted(gameLogin(key, 'rowan', 'oak-and-ash'));
     return game;
   }
+
+  test('an error at the game port once listening (no file handles left, say) is lived with', async () => {
+    // With nothing listening for it, an 'error' event ends the whole process.
+    (ts.server as unknown as { server: import('node:net').Server }).server.emit(
+      'error',
+      Object.assign(new Error('accept EMFILE'), { code: 'EMFILE' }),
+    );
+    const game = await play(clientVersion(7, 0, 95, 0));
+    await game.expect(0xb9);
+    game.close();
+  });
 
   test('a client that says its version (from 6.0.5) logs in and is shown its characters', async () => {
     // seedPacket says 7.0.95.0.

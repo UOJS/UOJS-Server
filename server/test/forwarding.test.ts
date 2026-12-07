@@ -128,6 +128,23 @@ describe('a game login come back to the login port is passed to its shard', () =
     await until('the pipe closes with the client', () => forwarder.count === 0);
   });
 
+  test('a key is passed on once: a second connection with it is turned away, not forwarded', async () => {
+    const key = await login('yarrow');
+    const first = await TestClient.open(loginPort, true);
+    first.send(bareSeed(key));
+    first.send(gameLogin(key, 'yarrow', 'secret'));
+    await first.expect(0xb9);
+    // Turned away by the login port itself, whose answers are not compressed as a shard's are.
+    const again = await TestClient.open(loginPort, false);
+    again.send(bareSeed(key));
+    again.send(gameLogin(key, 'yarrow', 'secret'));
+    await again.expect(0x82);
+    assert.equal(forwarder.count, 1, 'only the first is a pipe to the shard');
+    again.close();
+    first.close();
+    await until('the pipe closes with the client', () => forwarder.count === 0);
+  });
+
   test('encrypted: passed on as it came, and decrypted by the shard', async () => {
     const key = await login('sorrel', true);
     const crypt = new GameCipher(key, 'twofish');

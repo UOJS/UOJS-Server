@@ -174,7 +174,13 @@ export class LoginService {
     this.listener = new LoginListener(this.directory, this.log, this.forwarder);
     this.audit = new AuditLog(join(config.dataDir, 'logs', 'admin-activity.log'), this.log);
     this.access = new ApiAccess(join(config.dataDir, 'api.json'));
-    this.webhooks = new WebhookSender(this.access, this.directory.events, this.log);
+    // A host's customer reaches no address of the host's own network through its webhooks, as on a hosted shard.
+    this.webhooks = new WebhookSender(
+      this.access,
+      this.directory.events,
+      this.log,
+      () => this.hosted === null,
+    );
     // A new service has its setup to do, kept from the start; one that had admins before the setup was there has done it.
     if (this.db.kept('onboarding') === undefined)
       this.db.keep('onboarding', { done: this.directory.admins.all().length > 0, steps: {} });
@@ -194,6 +200,7 @@ export class LoginService {
       keys: buildAccessApi({
         access: this.access,
         webhooks: this.webhooks,
+        privateAddresses: () => this.hosted === null,
         api: () => ({
           enabled: this.config.apiPort !== null,
           host: this.config.apiHost,

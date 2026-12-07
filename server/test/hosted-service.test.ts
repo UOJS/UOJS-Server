@@ -297,6 +297,21 @@ describe('a hosted login service', () => {
     assert.equal(now.connect.accountsPerAddress, 2);
   });
 
+  test("its webhooks reach no address of the host's own network, as a hosted shard's do not", async () => {
+    for (const url of [
+      'http://127.0.0.1:8080/hook',
+      'http://10.0.0.5/hook',
+      'http://169.254.169.254/',
+    ]) {
+      const refused = await call('/api/webhooks/create', {
+        url,
+        types: ['*'],
+        confirmPassword: 'a good password',
+      });
+      assert.equal(refused.status, 400, url);
+    }
+  });
+
   test('its panel offers the ports the host allows, and makes a shard on one only', async () => {
     const listed = (await (await call('/api/service/shards')).json()) as {
       port: number;
@@ -363,6 +378,7 @@ describe('a hosted login service', () => {
       publicAddress: '10.9.9.9',
       adminHost: '0.0.0.0',
       adminPort: 2599,
+      webProxy: '0.0.0.0/0',
       apiHost: '0.0.0.0',
       apiPort: 2598,
       loginService: 'http://127.0.0.1:1',

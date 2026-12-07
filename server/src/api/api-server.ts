@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { HttpError, type Body } from '../admin/admin-api.ts';
 import type { PanelAnswer, PanelRequest } from '../admin/panel-requests.ts';
 import { EVENT_TYPES, matchesType, type EventBus, type GameEvent } from '../events.ts';
+import { clientAddress } from '../admin/client-address.ts';
 import type { Logger } from '../log.ts';
 import { AREAS, PROTECTED, scopeAllows, type ApiAccess, type ApiKey } from './access.ts';
 import { CATALOG } from './catalog.ts';
@@ -69,6 +70,8 @@ export interface ApiSide {
   describe?(): Record<string, unknown>;
   /** Events of the scripts' own, beside the server's, by type (a system's `api`). */
   eventTypes?(): Record<string, string>;
+  /** The proxies trusted to say whose a request is (the web proxy setting), read at each request. */
+  webProxies?(): readonly string[];
 }
 
 export class ApiServer {
@@ -103,6 +106,9 @@ export class ApiServer {
       this.server.once('error', reject);
       this.server.listen(port, host, () => {
         this.server.off('error', reject);
+        // From now on an error (out of file handles, say, as a connection is taken) is said and lived with:
+        // with nothing listening for it, it would end the whole process, and every player with it.
+        this.server.on('error', (error) => this.side.log.warn(`api: ${error.message}`));
         this.port = (this.server.address() as AddressInfo).port;
         this.side.log.info(`api on http://${host}:${this.port}/v1`);
         if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
@@ -154,23 +160,22 @@ export class ApiServer {
   }
 
   private authenticate(req: IncomingMessage): ApiKey {
-    const address = req.socket.remoteAddress ?? 'unknown';
-    const tried = this.wrong.get(address);
-    if (tried && tried.resetAt >= Date.now() && tried.count >= WRONG_KEYS_PER_MINUTE)
-      throw new HttpError(429, 'Too many requests with a wrong key. Wait a minute.');
-
     const header = req.headers.authorization ?? '';
     const key = header.startsWith('Bearer ')
       ? this.access.authenticate(header.slice('Bearer '.length).trim())
       : undefined;
-    if (!key) {
-      this.within(this.wrong, address, WRONG_KEYS_PER_MINUTE);
-      throw new HttpError(
-        401,
-        'Send an API key as "Authorization: Bearer <key>". Keys are made in the admin panel.',
-      );
-    }
-    return key;
+    // A good key is always let in: the limit is on wrong ones, from an address. Behind a proxy every
+    // request comes from the proxy's address, and others' wrong keys would otherwise shut out the good.
+    if (key) return key;
+    const address = clientAddress(req, this.side.webProxies?.() ?? []);
+    const tried = this.wrong.get(address);
+    if (tried && tried.resetAt >= Date.now() && tried.count >= WRONG_KEYS_PER_MINUTE)
+      throw new HttpError(429, 'Too many requests with a wrong key. Wait a minute.');
+    this.within(this.wrong, address, WRONG_KEYS_PER_MINUTE);
+    throw new HttpError(
+      401,
+      'Send an API key as "Authorization: Bearer <key>". Keys are made in the admin panel.',
+    );
   }
 
   private async readBody(req: IncomingMessage): Promise<Body> {
@@ -238,7 +243,7 @@ export class ApiServer {
       {
         actor: `key:${key.name}`,
         key: { protected: key.scopes.includes(PROTECTED) },
-        address: req.socket.remoteAddress ?? 'unknown',
+        address: clientAddress(req, this.side.webProxies?.() ?? []),
         method: req.method,
         path: name,
         query: url.searchParams,

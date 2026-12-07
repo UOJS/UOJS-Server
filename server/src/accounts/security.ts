@@ -195,13 +195,25 @@ const FAILURES_KEPT_MS = 60 * 60_000;
 const FAILURES_SWEPT_AT = 1000;
 /** The most addresses an account keeps of those it has logged in from: the first, and the latest. */
 const MOST_LOGIN_ADDRESSES = 50;
+/** Logins one address may try in a minute, right or wrong, before the next waits: each costs a password hash. */
+const LOGINS_PER_MINUTE = 20;
+const LOGIN_WINDOW_MS = 60_000;
+
+/** The time over which new connections from one address are counted, besides those open at once. */
+const CONNECTING_WINDOW_MS = 10_000;
+/** New connections one address may open in that time, for each it may have open at once: a client makes two a login. */
+const CONNECTS_PER_OPEN = 3;
+
 /** How long an account being made is counted against its address before its address is written down. */
 const MAKING_HELD_MS = 10_000;
 
 export interface SecuritySettings {
   /** New accounts one address may make; 0 for no limit. */
   accountsPerAddress: number;
-  /** Connections one address may have open at once; 0 for no limit. */
+  /**
+   * Connections one address may have open at once; 0 for no limit. It bounds too how many it may
+   * open in ten seconds (three times as many), so that one address cannot connect without end.
+   */
   connectionsPerAddress: number;
   /** Whether failed logins make the next try from that address wait. */
   throttleFailedLogins: boolean;
@@ -214,6 +226,10 @@ export class AccountSecurity {
   private readonly failures = new Map<string, { count: number; last: number }>();
   /** The accounts being made from each address, each by when it stops being counted. */
   private readonly making = new Map<string, number[]>();
+  /** When each of the latest logins from an address was (or will be, once it has waited) looked at. */
+  private readonly logins = new Map<string, number[]>();
+  /** New connections by address in the present ten seconds: when those began, and how many. */
+  private readonly connecting = new Map<string, { since: number; count: number }>();
 
   private readonly keeper: FirewallKeeper;
   private readonly settings: () => SecuritySettings;
@@ -306,7 +322,20 @@ export class AccountSecurity {
   refuseConnection(address: string, openFromThere: number): 'firewall' | 'limit' | undefined {
     if (this.blockedBy(address)) return 'firewall';
     const most = this.settings().connectionsPerAddress;
-    if (most > 0 && !this.exempt(address) && openFromThere >= most) return 'limit';
+    if (most <= 0 || this.exempt(address)) return undefined;
+    if (openFromThere >= most) return 'limit';
+    // Connecting over and over, each closed before the next: each costs the server work before any
+    // login (its encryption is found out), so they are counted too.
+    const now = this.now();
+    const plain = plainAddress(address);
+    let seen = this.connecting.get(plain);
+    if (!seen || now - seen.since >= CONNECTING_WINDOW_MS) seen = { since: now, count: 0 };
+    if (seen.count >= most * CONNECTS_PER_OPEN) return 'limit';
+    seen.count++;
+    this.connecting.set(plain, seen);
+    if (this.connecting.size >= FAILURES_SWEPT_AT)
+      for (const [one, counted] of this.connecting)
+        if (now - counted.since >= CONNECTING_WINDOW_MS) this.connecting.delete(one);
     return undefined;
   }
 
@@ -363,7 +392,33 @@ export class AccountSecurity {
 
   // ---- failed logins ---------------------------------------------------------------
 
-  /** How long a login from an address must wait before it is looked at, in milliseconds. */
+  /**
+   * A login from an address, about to be looked at: how long it must wait first, in milliseconds.
+   * As long as `waitMs` says for the passwords it has got wrong; and, right or wrong, no more than
+   * twenty a minute from one address (this machine's and the exempt aside), as each costs a password
+   * hash that the whole server waits on when there are many.
+   */
+  loginWaitMs(address: string): number {
+    const failing = this.waitMs(address);
+    if (this.exempt(address)) return failing;
+    const key = plainAddress(address);
+    const now = this.now();
+    const recent = (this.logins.get(key) ?? []).filter((at) => at > now - LOGIN_WINDOW_MS);
+    // Past the limit, it waits until the oldest of the minute's is a minute old.
+    const rated =
+      recent.length >= LOGINS_PER_MINUTE
+        ? recent[recent.length - LOGINS_PER_MINUTE]! + LOGIN_WINDOW_MS - now
+        : 0;
+    const wait = Math.max(failing, rated);
+    recent.push(now + wait);
+    this.logins.set(key, recent.slice(-LOGINS_PER_MINUTE));
+    if (this.logins.size >= FAILURES_SWEPT_AT)
+      for (const [one, times] of this.logins)
+        if ((times[times.length - 1] ?? 0) <= now - LOGIN_WINDOW_MS) this.logins.delete(one);
+    return wait;
+  }
+
+  /** How long a login from an address must wait for the passwords it has got wrong, in milliseconds. */
   waitMs(address: string): number {
     if (!this.settings().throttleFailedLogins) return 0;
     const key = plainAddress(address);

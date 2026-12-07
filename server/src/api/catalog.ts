@@ -739,7 +739,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/accounts/role': {
     area: 'accounts',
     summary:
-      'Give an account an access level (`role`, the level\'s key: GET /api/levels lists them), or none (an empty `role`, or `player`) to take staff away. Only a level below your own, to an account below you; nobody lowers their own. Needs the power to give levels and the "protected" scope. Event account.changed (what: role).',
+      'Give an account an access level (`role`, the level\'s key: GET /api/levels lists them), or none (an empty `role`, or `player`) to take staff away. Only a level below your own, to an account below you; nobody raises or lowers their own (a login service\'s admin takes any level on a shard). Needs the power to give levels and the "protected" scope. Event account.changed (what: role).',
     params: {
       account: 'name',
       role: "the level's key: gm, admin, owner, one the shard made, or empty for none",
@@ -753,7 +753,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/levels/save': {
     area: 'accounts',
     summary:
-      "Make an access level (no `key`) or change one (`key`): its `name`, what it `follows` (`player`, `gm` or `admin`) and the permissions it turns on or off over that (`set`: each permission's key true or false). A new level goes just above `above` if said, else just below your own level. Only levels below your own, and only with permissions you hold. Needs the power to change levels. Event staff.levels.",
+      'Make an access level (no `key`) or change one (`key`): its `name`, what it `follows` (`player`, `gm` or `admin`) and the permissions it turns on or off over that (`set`: each permission\'s key true or false). A new level goes just above `above` if said, else just below your own level. Only levels below your own, and only with permissions you hold. Needs the power to change levels and the "protected" scope; in the panel, your password. Event staff.levels.',
     params: {
       key: 'optional: the level to change; none makes one',
       name: 'its name, at most 32 characters',
@@ -765,13 +765,13 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/levels/delete': {
     area: 'accounts',
     summary:
-      'Delete an access level below your own that nobody holds (409 naming who does). Needs the power to change levels. Event staff.levels.',
+      'Delete an access level below your own that nobody holds (409 naming who does). Needs the power to change levels and the "protected" scope; in the panel, your password. Event staff.levels.',
     params: { key: "the level's key" },
   },
   '/api/levels/order': {
     area: 'accounts',
     summary:
-      'Put the levels between Player and Owner in a new order (`keys`, lowest first, every one once). Levels as high as yours stay where they are. Needs the power to change levels. Event staff.levels.',
+      'Put the levels between Player and Owner in a new order (`keys`, lowest first, every one once). Levels as high as yours stay where they are. Needs the power to change levels and the "protected" scope; in the panel, your password. Event staff.levels.',
     params: { keys: "every level's key between Player and Owner, lowest first" },
   },
   '/api/levels/claim-owner': {

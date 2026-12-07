@@ -62,7 +62,18 @@ async function setUp(grants: Record<string, string>) {
       query: new URLSearchParams(),
       ...(body ? { body: { confirmPassword: 'pw', ...body } } : {}),
     })) as { status: number; json: Record<string, unknown> };
-  return { s, roles, ask };
+  /** As an API key would ask: the top of the shard, with or without the "protected" scope. */
+  const askAsKey = async (path: string, body: Record<string, unknown>, protectedScope: boolean) =>
+    (await panel.run({
+      actor: 'key:bot',
+      key: { protected: protectedScope },
+      address: '127.0.0.1',
+      method: 'POST',
+      path,
+      query: {},
+      body,
+    } as never)) as { status: number; json: Record<string, unknown> };
+  return { s, roles, ask, askAsKey };
 }
 
 describe('access levels', () => {
@@ -264,6 +275,65 @@ describe('access levels', () => {
       200,
     );
     assert.equal(roles.roleOf('New'), '');
+  });
+
+  test("nobody raises their own level: Owner is not an Admin's to take", async () => {
+    const { roles, ask } = await setUp({ Boss: 'admin', Owner: 'owner' });
+    const owner = await ask('Boss', '/api/accounts/role', { account: 'Boss', role: 'owner' });
+    assert.equal(owner.status, 403);
+    assert.match(String(owner.json['error']), /Only those above Owner may give it/);
+    assert.equal(
+      (await ask('Boss', '/api/accounts/role', { account: 'boss', role: 'owner' })).status,
+      403,
+      'nor by writing their name otherwise',
+    );
+    assert.equal(roles.roleOf('Boss'), 'admin');
+  });
+
+  test('an account as high as yours is not yours to change: its password, its ban, its deletion', async () => {
+    const { ask } = await setUp({ Boss: 'admin', Peer: 'admin', Owner: 'owner', Gm: 'gm' });
+    for (const [path, body] of [
+      ['/api/accounts/password', { password: 'taken-over-1' }],
+      ['/api/accounts/ban', { reason: 'mine now' }],
+      ['/api/accounts/restrict', { addresses: ['10.0.0.1'] }],
+      ['/api/accounts/delete', {}],
+      ['/api/accounts/comment', { text: 'hello' }],
+    ] as const) {
+      for (const account of ['Owner', 'Peer']) {
+        const above = await ask('Boss', path, { account, ...body });
+        assert.equal(above.status, 403, `${path} on ${account}`);
+        assert.match(String(above.json['error']), new RegExp(`${account} is not below you`));
+      }
+    }
+    // Below them, and their own, as before: the check is the rank, not the action.
+    assert.notEqual(
+      (await ask('Boss', '/api/accounts/comment', { account: 'Gm', text: 'hello' })).status,
+      403,
+    );
+    assert.notEqual(
+      (await ask('Boss', '/api/accounts/comment', { account: 'Boss', text: 'hello' })).status,
+      403,
+    );
+  });
+
+  test('levels are changed only with a password, or a key with "protected"', async () => {
+    const { roles, askAsKey } = await setUp({ Gm: 'gm', Boss: 'admin' });
+    const counselor = { key: 'counselor', name: 'Counselor', follows: 'admin' };
+    const plain = await askAsKey('/api/levels/save', counselor, false);
+    assert.equal(plain.status, 403);
+    assert.match(String(plain.json['error']), /"protected" scope/);
+    assert.equal((await askAsKey('/api/levels/delete', { key: 'counselor' }, false)).status, 403);
+    assert.equal(
+      (await askAsKey('/api/levels/order', { keys: ['gm', 'counselor', 'seer', 'admin'] }, false))
+        .status,
+      403,
+    );
+    assert.deepEqual(
+      roles.definitions().map((one) => one.key),
+      ['counselor', 'gm', 'seer', 'admin'],
+      'nothing changed',
+    );
+    assert.equal((await askAsKey('/api/levels/save', counselor, true)).status, 200);
   });
 
   test('an admin of the login service gives themselves a level, Owner too, but never lowers it', async () => {

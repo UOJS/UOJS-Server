@@ -104,11 +104,11 @@ export function characterNames(conn: Connection, account: AccountRecord): (strin
 
 /**
  * ServUO's AccountAttackLimiter: a login from an address that has lately got
- * passwords wrong waits its turn before it is looked at. False if the
- * connection closed meanwhile.
+ * passwords wrong, or tried many logins, waits its turn before it is looked
+ * at. False if the connection closed meanwhile.
  */
 async function waitTurn(conn: Connection, username: string): Promise<boolean> {
-  const wait = conn.ctx.security.waitMs(conn.remoteAddress);
+  const wait = conn.ctx.security.loginWaitMs(conn.remoteAddress);
   if (wait <= 0) return true;
   conn.ctx.world.events.emit('account.login.throttled', {
     account: username,

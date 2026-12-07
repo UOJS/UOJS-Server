@@ -265,12 +265,9 @@ export class StaffChannel {
               "Accounts and the firewall are shared by every shard: that is done on the login service's panel, by one of its admins.",
             );
           // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
-          const above = role.top ? undefined : outrankedBy(this.ctx, staff.level, body);
+          const above = role.top ? undefined : outrankedBy(this.ctx, staff.level, body, account);
           if (above !== undefined)
-            throw new HttpError(
-              403,
-              `${above} is of higher rank than you: that needs a higher level.`,
-            );
+            throw new HttpError(403, `${above} is not below you: that needs a higher level.`);
           const result = await action.run(body, actor, { staff });
           const text = typeof result === 'string' ? result : result.message;
           record(text, true);

@@ -68,6 +68,13 @@ export interface Config {
   /** Require an HTTPS browser origin and Secure session cookies behind a TLS proxy. */
   adminSecureCookies: boolean;
   /**
+   * The proxy in front of the panel and the API, where there is one: addresses, blocks or patterns
+   * separated by commas. A request through it is taken to come from the address it adds to
+   * X-Forwarded-For, for the limits on sign-ins and wrong keys, an account's own restrictions and
+   * the record of who did what. Empty, every request is the connection's own.
+   */
+  webProxy: string | null;
+  /**
    * Port for the API that outside applications use, or null to leave it off.
    * Requests are authorised by API keys made in the admin panel.
    */
@@ -145,6 +152,7 @@ export const defaultConfig: Config = {
   startCities: DEFAULT_START_CITIES,
   adminPort: null,
   adminHost: '127.0.0.1',
+  webProxy: '',
   adminSecureCookies: false,
   apiPort: null,
   apiHost: '127.0.0.1',

@@ -213,6 +213,8 @@ export function buildLevelsApi(deps: { ctx: ServerContext }): {
   const actions: Record<string, Action> = {
     // A level made (no `key`) or changed: its name, what it follows, and the permissions it turns on or off.
     '/api/levels/save': {
+      // Which powers each level has is whose the shard is: a password, or a key with "protected".
+      sensitive: true,
       run: (body, admin, asked) => {
         const asker = whoAsks(admin, asked?.staff);
         const name = text(body, 'name');
@@ -271,6 +273,8 @@ export function buildLevelsApi(deps: { ctx: ServerContext }): {
 
     // A level deleted: only one nobody holds.
     '/api/levels/delete': {
+      // Which powers each level has is whose the shard is: a password, or a key with "protected".
+      sensitive: true,
       run: (body, admin, asked) => {
         const asker = whoAsks(admin, asked?.staff);
         const level = changeable(text(body, 'key'), asker);
@@ -287,6 +291,8 @@ export function buildLevelsApi(deps: { ctx: ServerContext }): {
 
     // The levels between Player and Owner in a new order, lowest first: those as high as whoever asks stay put.
     '/api/levels/order': {
+      // Which powers each level has is whose the shard is: a password, or a key with "protected".
+      sensitive: true,
       run: (body, admin, asked) => {
         const asker = whoAsks(admin, asked?.staff);
         const keys = body['keys'];

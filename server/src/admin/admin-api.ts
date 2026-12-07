@@ -3939,8 +3939,9 @@ export function buildApi(deps: AdminDeps): {
             400,
             'You cannot lower your own level. Ask someone above you, so nobody locks themselves out.',
           );
-        // Only below oneself: a level higher than one's own, or one's own, is for those above it to give.
-        if (!top && !self && level.rank >= myRank)
+        // Only below oneself: a level higher than one's own, or one's own, is for those above it to give,
+        // to oneself as much as to anyone (a login service's admin arrives as the top, and takes any).
+        if (!top && level.rank >= myRank)
           throw new HttpError(403, `Only those above ${level.name} may give it.`);
         if (!top && !self && theirs.rank >= myRank)
           throw new HttpError(

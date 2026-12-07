@@ -252,7 +252,30 @@ function writeHash(cost: PasswordCost, key: Buffer): string {
   return `scrypt$${cost.N}$${cost.r}$${cost.p}$${key.toString('hex')}`;
 }
 
-function hashPassword(password: string, salt: Buffer, cost = PASSWORD_COST): Promise<Buffer> {
+/** Password hashes worked out at once; the rest wait their turn. Node has four threads for this and for files. */
+const HASHES_AT_ONCE = 2;
+let hashing = 0;
+const hashQueue: (() => void)[] = [];
+
+/**
+ * A password's hash. Few at once, whoever asks: each takes a thread and 32 MiB
+ * for a fifth of a second, and logins without end would otherwise hold every
+ * thread the server reads and writes its files with.
+ */
+async function hashPassword(password: string, salt: Buffer, cost = PASSWORD_COST): Promise<Buffer> {
+  // A place is taken, or waited for: one that finishes hands its place to the next waiting.
+  if (hashing < HASHES_AT_ONCE) hashing++;
+  else await new Promise<void>((resolve) => hashQueue.push(resolve));
+  try {
+    return await hashNow(password, salt, cost);
+  } finally {
+    const next = hashQueue.shift();
+    if (next) next();
+    else hashing--;
+  }
+}
+
+function hashNow(password: string, salt: Buffer, cost: typeof PASSWORD_COST): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     // Room for the memory it takes (128 x N x r bytes), and a little more.
     const maxmem = 128 * cost.N * cost.r * 2;

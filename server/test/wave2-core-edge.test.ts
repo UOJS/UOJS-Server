@@ -342,7 +342,7 @@ describe('the game port, the character list and the panel', () => {
     ] as const) {
       const refused = await panel('helper', path, body);
       assert.equal(refused.status, 403, path);
-      assert.match(JSON.stringify(refused.json), /higher rank/);
+      assert.match(JSON.stringify(refused.json), /not below you/);
     }
     // And from the game.
     assert.equal(
@@ -458,10 +458,19 @@ describe('the game port, the character list and the panel', () => {
       (await panel('boss', '/api/accounts/restrict', { account: 'twin', addresses: [] })).status,
       200,
     );
+    // Another Admin's account, though the password is given, is for those above them to change.
+    const peer = await panel('boss', '/api/accounts/restrict', {
+      account: 'chief',
+      addresses: [],
+      confirmPassword: 'secret',
+    });
+    assert.equal(peer.status, 403);
+    assert.match(String((peer.json as { error?: string }).error), /chief is not below you/);
+    // A Game master's, below them, is theirs to.
     assert.equal(
       (
         await panel('boss', '/api/accounts/restrict', {
-          account: 'chief',
+          account: 'helper',
           addresses: [],
           confirmPassword: 'secret',
         })

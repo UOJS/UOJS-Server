@@ -7,6 +7,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bannedNow, type AccountStore } from '../accounts/account-store.ts';
 import { addressMatches } from '../accounts/security.ts';
+import { clientAddress } from './client-address.ts';
 import type { StaffRoles } from '../accounts/staff-roles.ts';
 import type { Logger } from '../log.ts';
 import { LoginServiceError } from '../login/protocol.ts';
@@ -122,6 +123,8 @@ export interface PanelSide {
   mayUse(account: string): boolean;
   /** Runs a request past sign-in. `req` is there for what the side reads of it, such as the shard chosen. */
   run(request: PanelRequest, req: IncomingMessage): Promise<PanelAnswer>;
+  /** The proxies trusted to say whose a request is (the web proxy setting), read at each request. */
+  webProxies?(): readonly string[];
 }
 
 /** The key a session is kept under: a hash of its token, so the file of sessions gives no way in. */
@@ -256,6 +259,9 @@ export class AdminServer {
       this.server.once('error', reject);
       this.server.listen(port, host, () => {
         this.server.off('error', reject);
+        // From now on an error (out of file handles, say, as a connection is taken) is said and lived with:
+        // with nothing listening for it, it would end the whole process, and every player with it.
+        this.server.on('error', (error) => this.side.log.warn(`admin panel: ${error.message}`));
         this.port = (this.server.address() as AddressInfo).port;
         this.side.log.info(`admin panel on http://${host}:${this.port}`);
         if (host !== '127.0.0.1' && host !== 'localhost' && host !== '::1') {
@@ -300,7 +306,7 @@ export class AdminServer {
     }
     // Staff rights are read each time, so taking someone's role away locks them out at once.
     if (
-      !this.allowedAddress(session.account, req.socket.remoteAddress ?? 'unknown') ||
+      !this.allowedAddress(session.account, this.addressOf(req)) ||
       !this.side.mayUse(session.account)
     ) {
       this.sessions.delete(token);
@@ -438,6 +444,11 @@ export class AdminServer {
     return false;
   }
 
+  /** Whose a request is: the connection's address, or behind a trusted proxy the one it names. */
+  private addressOf(req: IncomingMessage): string {
+    return clientAddress(req, this.side.webProxies?.() ?? []);
+  }
+
   /** Counts a sign-in (or a first admin's) attempt from an address, refusing past the limit. */
   private attempt(address: string): void {
     const now = Date.now();
@@ -499,7 +510,7 @@ export class AdminServer {
    * shared). Then it is signed in.
    */
   private async setup(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const address = req.socket.remoteAddress ?? 'unknown';
+    const address = this.addressOf(req);
     this.attempt(address);
     const body = await this.readBody(req);
     const { roles, accounts, log } = this.side;
@@ -567,7 +578,7 @@ export class AdminServer {
   }
 
   private async login(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const address = req.socket.remoteAddress ?? 'unknown';
+    const address = this.addressOf(req);
     this.attempt(address);
 
     const body = await this.readBody(req);

@@ -85,6 +85,42 @@ describe("ServUO's address patterns", () => {
     assert.equal(off.waitMs('10.0.0.1'), 0);
   });
 
+  test('logins from one address, right or wrong, wait once there are twenty in a minute', () => {
+    let now = 1_000_000;
+    const security = new AccountSecurity(
+      worldFirewall(new World(TEST_MAPS)),
+      () => settings({}),
+      () => now,
+    );
+    for (let i = 0; i < 20; i++) assert.equal(security.loginWaitMs('10.0.0.1'), 0);
+    assert.equal(security.loginWaitMs('10.0.0.1'), 60_000, 'the 21st waits for the first to age');
+    assert.equal(security.loginWaitMs('10.0.0.2'), 0, 'another address does not');
+    for (let i = 0; i < 40; i++)
+      assert.equal(security.loginWaitMs('127.0.0.1'), 0, 'nor this machine');
+    now += 60_000;
+    assert.equal(security.loginWaitMs('10.0.0.1'), 0, 'a minute on, the first have aged');
+  });
+
+  test('one address connecting over and over is turned away for a while, though each closes', () => {
+    let now = 1_000_000;
+    const security = new AccountSecurity(
+      worldFirewall(new World(TEST_MAPS)),
+      () => settings({}),
+      () => now,
+    );
+    // Ten at once (the default), so thirty in ten seconds: each closed before the next.
+    for (let i = 0; i < 30; i++) assert.equal(security.refuseConnection('10.0.0.1', 0), undefined);
+    assert.equal(security.refuseConnection('10.0.0.1', 0), 'limit');
+    assert.equal(security.refuseConnection('10.0.0.2', 0), undefined, 'another address is not');
+    assert.equal(security.refuseConnection('127.0.0.1', 0), undefined, 'nor this machine');
+    now += 10_000;
+    assert.equal(
+      security.refuseConnection('10.0.0.1', 0),
+      undefined,
+      'ten seconds on, it may again',
+    );
+  });
+
   test('accounts and connections to an address are limited, except for this machine and the exempt', () => {
     const security = new AccountSecurity(worldFirewall(new World(TEST_MAPS)), () =>
       settings({ addressLimitExempt: ['10.9.*'] }),

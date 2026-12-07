@@ -127,6 +127,16 @@ export const SETTINGS: readonly SettingSpec[] = [
     sensitive: true,
   },
   {
+    key: 'webProxy',
+    label: 'Trusted web proxy',
+    help: 'The proxy in front of the admin panel and the API, such as one that adds encryption: its address (127.0.0.1 if it runs on this machine), or several separated by commas. Requests through it are taken to come from the address it names, so that limits and the record of who did what see each person. Leave empty without one: then nobody can claim another address.',
+    section: 'Network',
+    type: 'text',
+    optional: true,
+    applies: 'now',
+    sensitive: true,
+  },
+  {
     key: 'apiHost',
     label: 'API address to listen on',
     help: 'For outside applications. Keep 127.0.0.1 unless the API sits behind something that adds encryption.',
@@ -187,7 +197,7 @@ export const SETTINGS: readonly SettingSpec[] = [
   {
     key: 'connectionsPerAddress',
     label: 'Connections per address',
-    help: 'How many connections one address may have open at once; more are turned away as they connect. 0 for no limit.',
+    help: 'How many connections one address may have open at once, and a third of how many it may open in ten seconds; more are turned away as they connect. 0 for no limit.',
     section: 'Security',
     type: 'number',
     min: 0,
@@ -337,6 +347,7 @@ export const HOST_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Config>([
   'publicAddress',
   'adminHost',
   'adminPort',
+  'webProxy',
   'apiHost',
   'apiPort',
   'loginService',

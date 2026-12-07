@@ -747,5 +747,8 @@ describe('api', () => {
       `${refused} wrong keys were answered before the limit`,
     );
     assert.deepEqual(wrong.slice(refused), new Array(25 - refused).fill(429));
+    // Wrong keys from the address, past the limit, shut out only wrong keys: a good one still answers,
+    // as it must behind a proxy, where everyone's requests come from the one address.
+    assert.equal((await call('/v1/status', key('steady', 'server:read'))).status, 200);
   });
 });

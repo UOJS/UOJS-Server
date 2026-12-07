@@ -80,6 +80,8 @@ export class ServiceHttp {
       this.server.once('error', reject);
       this.server.listen(port, host, () => {
         this.server.off('error', reject);
+        // An error from now on is said and lived with, rather than ending the whole service.
+        this.server.on('error', (error) => this.log.warn(`service port: ${error.message}`));
         resolve((this.server.address() as AddressInfo).port);
       });
     });

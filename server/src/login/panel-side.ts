@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
+import { addressList } from '../admin/client-address.ts';
 import { writeSettingsFile } from '../settings-file.ts';
 import type { IncomingMessage } from 'node:http';
 import { validPattern } from '../accounts/security.ts';
@@ -264,6 +265,7 @@ export class ServicePanel {
       kind: 'service',
       hosted: this.hosted !== null,
       mayUse: (account) => this.directory.mayUsePanel(account),
+      webProxies: () => addressList(this.config.webProxy),
       run: (request, req) => this.run(request, req),
     };
   }
@@ -273,6 +275,7 @@ export class ServicePanel {
     return {
       log: this.log,
       name: () => 'UOJS login service',
+      webProxies: () => addressList(this.config.webProxy),
       events: this.directory.events,
       endpoints: () => this.directory.endpoints(),
       run: (request, url) => {

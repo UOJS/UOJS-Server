@@ -70,7 +70,14 @@ export class LoginDirectory {
   private readonly shards = new Map<string, ConnectedShard>();
   private readonly pending = new Map<
     number,
-    { username: string; shard: string; expires: number; version: ClientVersion | null }
+    {
+      username: string;
+      shard: string;
+      expires: number;
+      version: ClientVersion | null;
+      /** Whether a game login with it has been passed on to its shard already: once only. */
+      forwarded?: boolean;
+    }
   >();
   private firewallKept: readonly FirewallEntry[];
   /** The service's own admins: they manage what every shard shares, and are admins on every shard. */
@@ -701,12 +708,16 @@ export class LoginDirectory {
   /**
    * The shard a key was given for, where it is still good and the shard is
    * running: for a game login come back to the login port, to be passed on.
-   * The key is not used up: the shard redeems it as for any game login.
+   * The key is not used up, as the shard redeems it as for any game login;
+   * but it is passed on once only, as a client makes one game connection with
+   * it, so that one key is not a way to open connections without end.
    */
   shardForKey(key: number): ShardListing | undefined {
     const pending = this.pending.get(key >>> 0);
-    if (!pending || pending.expires <= performance.now()) return undefined;
-    return this.shards.get(pending.shard)?.listing;
+    if (!pending || pending.expires <= performance.now() || pending.forwarded) return undefined;
+    const listing = this.shards.get(pending.shard)?.listing;
+    if (listing) pending.forwarded = true;
+    return listing;
   }
 
   /** The key a player's client takes to the shard they picked. Undefined if that shard is not running. */

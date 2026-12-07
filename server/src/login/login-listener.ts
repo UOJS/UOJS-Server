@@ -24,6 +24,8 @@ const MOST_BUFFERED = 0x10000;
 export class LoginListener {
   private readonly server: Server;
   private readonly open = new Set<LoginConnection>();
+  /** Connections passed on to a shard and still open, by the player's address: counted as theirs still. */
+  private readonly forwarded = new Map<string, number>();
   readonly directory: LoginDirectory;
   readonly log: Logger;
   /** Where game logins come back to the login port are passed to their shard. */
@@ -36,11 +38,25 @@ export class LoginListener {
     this.server = createServer((socket) => this.accept(socket));
   }
 
+  /** A connection from `address` passed on to a shard: counted against it until it closes. */
+  countForwarded(address: string, socket: Socket): void {
+    const plain = plainAddress(address);
+    this.forwarded.set(plain, (this.forwarded.get(plain) ?? 0) + 1);
+    socket.once('close', () => {
+      const left = (this.forwarded.get(plain) ?? 1) - 1;
+      if (left > 0) this.forwarded.set(plain, left);
+      else this.forwarded.delete(plain);
+    });
+  }
+
   listen(host: string, port: number): Promise<number> {
     return new Promise((resolve, reject) => {
       this.server.once('error', reject);
       this.server.listen(port, host, () => {
         this.server.off('error', reject);
+        // From now on an error (out of file handles, say, as a connection is taken) is said and lived with:
+        // with nothing listening for it, it would end the whole process, and every player with it.
+        this.server.on('error', (error) => this.log.warn(`login port: ${error.message}`));
         resolve((this.server.address() as AddressInfo).port);
       });
     });
@@ -58,9 +74,9 @@ export class LoginListener {
 
   private accept(socket: Socket): void {
     const address = socket.remoteAddress ?? 'unknown';
-    const fromThere = [...this.open].filter(
-      (one) => plainAddress(one.address) === plainAddress(address),
-    ).length;
+    const fromThere =
+      [...this.open].filter((one) => plainAddress(one.address) === plainAddress(address)).length +
+      (this.forwarded.get(plainAddress(address)) ?? 0);
     const refused = this.directory.security.refuseConnection(address, fromThere);
     if (refused) {
       this.log.info(
@@ -214,6 +230,7 @@ class LoginConnection {
     this.socket.removeAllListeners('data');
     this.socket.removeAllListeners('close');
     this.socket.removeAllListeners('error');
+    this.listener.countForwarded(this.address, this.socket);
     this.listener.forwarder.forward(
       this.socket,
       sent,
@@ -228,8 +245,8 @@ class LoginConnection {
     if (id === 0x80 && this.state === 'preauth') {
       const username = reader.ascii(30);
       const password = reader.ascii(30);
-      // A login from an address that has lately got passwords wrong waits its turn.
-      const wait = directory.security.waitMs(this.address);
+      // A login from an address that has lately got passwords wrong, or tried many, waits its turn.
+      const wait = directory.security.loginWaitMs(this.address);
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait).unref());
       if (this.closed) return;
       const result = await directory.login(username, password, this.address);

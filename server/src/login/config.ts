@@ -35,6 +35,8 @@ export interface LoginConfig {
   throttleFailedLogins: boolean;
   /** Addresses, blocks or patterns under no limit on accounts or connections, separated by commas. */
   addressLimitExempt: string;
+  /** The proxy in front of the panel and the API: addresses, blocks or patterns, separated by commas (as a shard's). */
+  webProxy: string;
   /** Turns away clients without the official client's encryption, at the login. */
   requireClientEncryption: boolean;
   /** How often a backup copy of the accounts is made, in minutes. 0 turns backups off. */
@@ -102,7 +104,7 @@ export const LOGIN_SETTINGS: readonly {
   {
     key: 'connectionsPerAddress',
     label: 'Connections per address',
-    help: 'How many connections one address may have open to the login service at once. 0 for no limit.',
+    help: 'How many connections one address may have open to the login service at once, and a third of how many it may open in ten seconds. 0 for no limit.',
     type: 'number',
   },
   {
@@ -115,6 +117,12 @@ export const LOGIN_SETTINGS: readonly {
     key: 'addressLimitExempt',
     label: 'Addresses under no limit',
     help: 'Addresses, blocks (10.0.0.0/8) or patterns (192.168.*) under no limit on accounts or connections, separated by commas.',
+    type: 'text',
+  },
+  {
+    key: 'webProxy',
+    label: 'Trusted web proxy',
+    help: 'The proxy in front of the admin panel and the API, such as one that adds encryption: its address (127.0.0.1 if it runs on this machine), or several separated by commas. Requests through it are taken to come from the address it names, so that limits and the record of who did what see each person. Leave empty without one.',
     type: 'text',
   },
   {
@@ -147,6 +155,7 @@ export const defaultLoginConfig: LoginConfig = {
   connectionsPerAddress: 10,
   throttleFailedLogins: true,
   addressLimitExempt: '',
+  webProxy: '',
   requireClientEncryption: false,
   backupIntervalMinutes: 60,
   backupsToKeep: 5,
@@ -177,6 +186,7 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
     if (!isIPv4(config[key]))
       throw new Error(`${key} must be an IPv4 address, got "${config[key]}"`);
   }
+  if (typeof config.webProxy !== 'string') throw new Error('webProxy must be text');
   if (typeof config.panelSecureCookies !== 'boolean')
     throw new Error('panelSecureCookies must be true or false');
   if (config.secret.length < SHORTEST_SECRET)

@@ -1,4 +1,5 @@
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
+import { addressList } from './admin/client-address.ts';
 import { join } from 'node:path';
 import { AccountStore, type ModerationEntry } from './accounts/account-store.ts';
 import { Moderation } from './accounts/moderation.ts';
@@ -796,6 +797,7 @@ export class UoServer {
           kind: 'shard',
           mayUse: (account) => this.ctx.roles.levelOf(account) > 0,
           run: (request) => this.requests.run(request),
+          webProxies: () => addressList(config.webProxy),
         },
         this.audit,
         config.adminSecureCookies,
@@ -814,6 +816,7 @@ export class UoServer {
           endpoints: () => this.requests.endpoints(),
           run: (request) => this.requests.run(request),
           eventTypes: () => this.ctx.scripts.apiEvents(),
+          webProxies: () => addressList(config.webProxy),
         },
         this.access,
       );
@@ -851,6 +854,9 @@ export class UoServer {
             this.server.once('error', reject);
             this.server.listen(config.port, config.host, () => {
               this.server.off('error', reject);
+              // From now on an error (out of file handles, say, as a connection is taken) is said and lived with:
+              // with nothing listening for it, it would end the whole process, and every player with it.
+              this.server.on('error', (error) => log.warn(`game port: ${error.message}`));
               this.ctx.listenPort = (this.server.address() as AddressInfo).port;
               log.info(`${config.serverName} listening on ${config.host}:${this.ctx.listenPort}`);
               this.ctx.world.events.emit('server.started', {

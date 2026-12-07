@@ -66,10 +66,25 @@ function characterBehind(
 /**
  * Staff do not act on those above them, as with the game's own staff commands: the name of a
  * character of higher rank than `level` that a request names, by itself or by what is its own
- * (a pet, a thing it carries, its house), if it names one.
+ * (a pet, a thing it carries, its house), if it names one. An account named by its name (its
+ * password, its ban, its level) is held to more: one as high as `level` is not someone else's to
+ * change either, only those above it may. `actor` is who asks: their own account is theirs.
  */
-export function outrankedBy(ctx: ServerContext, level: number, body: Body): string | undefined {
+export function outrankedBy(
+  ctx: ServerContext,
+  level: number,
+  body: Body,
+  actor?: string,
+): string | undefined {
   const { world } = ctx;
+  const named = body['account'];
+  if (
+    typeof named === 'string' &&
+    named.trim() !== '' &&
+    named.trim().toLowerCase() !== actor?.toLowerCase() &&
+    ctx.roles.levelOf(named.trim()) >= level
+  )
+    return named.trim();
   for (const key of NAMED_BY_SERIAL) {
     const value = body[key];
     for (const serial of Array.isArray(value) ? value : [value]) {
@@ -396,9 +411,11 @@ export class PanelRequests {
         }
       }
       // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
-      const above = top ? undefined : outrankedBy(this.ctx, level, body);
+      const above = top
+        ? undefined
+        : outrankedBy(this.ctx, level, body, request.key ? undefined : actor);
       if (above !== undefined)
-        throw new HttpError(403, `${above} is of higher rank than you: that needs a higher level.`);
+        throw new HttpError(403, `${above} is not below you: that needs a higher level.`);
       const result = await action.run(body, actor, { session: request.session, staff });
       const message = typeof result === 'string' ? result : result.message;
       record(message, true);

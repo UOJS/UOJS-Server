@@ -82,12 +82,17 @@ export function clientKeys(version: ClientVersion): ClientKeys {
  * a step for every byte. What the client puts on is taken off the same way.
  */
 export class LoginCipher implements Cipher {
-  private key0: number;
-  private key1: number;
-  private readonly crypt: ClientCrypt;
-  private readonly keys: readonly [number, number, number];
+  private key0 = 0;
+  private key1 = 0;
+  private crypt: ClientCrypt = 'twofish';
+  private keys: readonly [number, number, number] = [0, 0, 0];
 
   constructor(seed: number, client: ClientKeys) {
+    this.restart(seed, client);
+  }
+
+  /** Back to the stream's start, with these keys: one cipher tries many versions' keys without being made again. */
+  restart(seed: number, client: ClientKeys): void {
     const s = seed >>> 0;
     this.key0 = ((((~s ^ 0x1357) << 16) | ((s ^ 0xffffaaaa) & 0xffff)) >>> 0) as number;
     this.key1 = (((s ^ 0x43210000) >>> 16) | ((~s ^ 0xabcdffff) & 0xffff0000)) >>> 0;
@@ -122,6 +127,11 @@ export class LoginCipher implements Cipher {
       this.key0 = (((t0 >>> 1) | (t1 << 31)) ^ k3) >>> 0;
     }
     return out;
+  }
+
+  /** The next byte of the stream: what the next byte the client sends is XORed with. */
+  keyByte(): number {
+    return this.step();
   }
 
   /** Takes the client's encryption off. */
@@ -408,11 +418,21 @@ export function detectClient(
         version,
       };
   }
-  // Without a version said, or a wrong one: each version's keys, the newest first.
-  for (const found of candidateVersions()) {
-    const client = clientKeys(found);
-    // The first byte alone rules out all but one in 256 cheaply.
-    if ((new LoginCipher(seed, client).decrypt(head.subarray(0, 1))[0] ?? 0) !== 0x80) continue;
+  // Without a version said, or a wrong one: each version's keys, the newest first. The stream's
+  // first byte comes of the seed alone, the same for every version: an account login it is not, it is
+  // none. Then each version is dropped at the first byte of the name it cannot be, which for most is
+  // the first or second, so that bytes anyone may send cost little to turn away.
+  const cipher = new LoginCipher(seed, clientKeys(CANDIDATES_FIRST));
+  if ((head[0]! ^ cipher.keyByte()) !== 0x80) return null;
+  for (const { version: found, client } of oldClientKeys()) {
+    cipher.restart(seed, client);
+    cipher.keyByte();
+    let i = 1;
+    for (; i <= NAME_PREFIX; i++) {
+      const b = head[i]! ^ cipher.keyByte();
+      if (!nameByte(b) && !(b === 0 && i > 1)) break;
+    }
+    if (i <= NAME_PREFIX) continue;
     if (fits(client))
       return {
         encrypted: true,
@@ -424,13 +444,28 @@ export function detectClient(
   return null;
 }
 
+/** Bytes of an account name looked at before a version's whole login is: a name has one at least. */
+const NAME_PREFIX = 4;
+
+/** The first of the candidates: any version would do to take the first byte off. */
+const CANDIDATES_FIRST = clientVersion(2, 0, 0, 0x78);
+
+/** Each candidate version with its keys, worked out once. */
+let oldClients: { version: ClientVersion; client: ClientKeys }[] | undefined;
+function oldClientKeys(): { version: ClientVersion; client: ClientKeys }[] {
+  return (oldClients ??= [...candidateVersions()].map((version) => ({
+    version,
+    client: clientKeys(version),
+  })));
+}
+
 /**
  * The versions a client of before 6.0.5 may be, whose login keys differ, the
  * newest first: 2.x to 7.x with a minor of 0 to 9 (the clients have had 0),
  * 1.x with any minor (1.25, 1.26), and any build to 255.
  */
 function* candidateVersions(): Generator<ClientVersion> {
-  yield clientVersion(2, 0, 0, 0x78);
+  yield CANDIDATES_FIRST;
   for (let major = 7; major >= 1; major--)
     for (let minor = major === 1 ? 99 : 9; minor >= 0; minor--)
       for (let build = 255; build >= 0; build--) yield clientVersion(major, minor, build, 0);
