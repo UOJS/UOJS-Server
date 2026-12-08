@@ -34,6 +34,10 @@ cd uojs
 npm ci
 ```
 
+A clone made before December 2026 may have a git hook that runs a formatter UOJS no longer ships.
+If `git commit` fails with `lint-staged` errors, look at `.git/hooks/pre-commit`: if all it runs is
+`npx lint-staged`, delete it; if you added checks of your own, remove only that line.
+
 Then follow [Run a shard on your own computer](https://uojs.dev/docs/guide/run-your-own) in the
 Guidebook. It takes you from here to standing in your own world in about twenty minutes.
 

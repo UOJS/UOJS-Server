@@ -8,34 +8,20 @@
     "node": ">=22.22.1"
   },
   "scripts": {
-    "typecheck": "tsc -p .",
     "check:scripts": "tsc -p server/scripts",
     "bench": "node server/test/support/bench-creatures.ts",
     "start": "npm start -w @uojs/server",
     "login": "npm run login -w @uojs/server",
     "dev": "npm start -w @uojs/server",
-    "test": "node --test --test-timeout=180000 \"protocol/test/**/*.test.ts\" \"client/test/**/*.test.ts\" \"server/test/**/*.test.ts\"",
-    "format": "prettier --write .",
-    "format:check": "prettier --check .",
-    "lint": "node --max-old-space-size=10240 node_modules/eslint/bin/eslint.js .",
-    "prepare": "simple-git-hooks"
+    "test": "node --test --test-timeout=180000 \"protocol/test/**/*.test.ts\" \"client/test/**/*.test.ts\" \"server/test/**/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
-    "eslint": "10.16.0",
-    "globals": "17.14.0",
-    "lint-staged": "17.6.2",
-    "prettier": "3.10.1",
-    "simple-git-hooks": "2.14.0",
-    "typescript": "^5.6.0",
-    "typescript-eslint": "8.74.0"
+    "typescript": "^5.6.0"
   },
   "workspaces": [
     "protocol",
     "client",
     "server"
-  ],
-  "simple-git-hooks": {
-    "pre-commit": "npx lint-staged"
-  }
+  ]
 }
