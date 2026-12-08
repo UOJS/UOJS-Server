@@ -20,6 +20,9 @@ import {
 import type { PropLine } from './_props-view.ts';
 import { passes, splitCondition, type Condition, type Tested } from './_conditions.ts';
 import type { Props } from './props.ts';
+import type { HairStylists } from './people/hair-stylists.ts';
+import type { AddWindow } from './add-window.ts';
+import { playHideEffect } from './_hide-effects.ts';
 import {
   button,
   dataTable,
@@ -246,7 +249,7 @@ previews(
 
 export default system(
   'staff',
-  ({ engine, shard, command, help, use, forbid }) => {
+  ({ engine, shard, command, help, use, forbid, api }) => {
     /** Whether staff may do something to someone: themselves, or one of a lower rank. */
     const outranks = (by: Being, who: Being): boolean => who.is(by) || by.staffRank > who.staffRank;
     /** Whether a thing is staff's to act on: what one of their own rank or higher carries or wears is not. */
@@ -254,9 +257,8 @@ export default system(
       const holder = thing.holder;
       return !holder || outranks(by, holder);
     };
-    /** Whether staff may know someone is in the game: one hidden who outranks them is not theirs to find. */
-    const mayFind = (by: Being, who: Being): boolean =>
-      who.is(by) || !who.hidden || by.staffRank >= who.staffRank;
+    /** Whether staff may know someone is in the game: as they would see them, hidden or not. */
+    const mayFind = (by: Being, who: Being): boolean => by.seesHidden(who);
     const NO_ACCESS = 'You do not have the required access level to do this.';
     /** One of what [props shows of someone or something, by its name or what it is called there, in any case. */
     const described = (of: Being | Thing | undefined, key: string): PropLine | undefined =>
@@ -524,18 +526,29 @@ export default system(
 
     command('area', {
       access: 'gm',
-      usage: 'area <command> [where ...] [limit n]',
-      help: 'does a command to everyone and everything between two corners you click, but you: [area freeze, [area delete where item hue == 0x21',
+      usage: 'area [x1 y1 x2 y2] <command> [where ...] [limit n]',
+      help: 'does a command to everyone and everything between two corners you click, or name, on your map, but you: [area freeze, [area delete where item hue == 0x21',
       run(by, args) {
-        const found = named(by, 'area', 'many', args);
+        // Corners may be named (the panel clicks them first): four numbers before the command.
+        const named4 = args.slice(0, 4).map((one) => int(one));
+        const given = named4.length === 4 && named4.every((one) => one !== undefined && one >= 0);
+        const found = named(by, 'area', 'many', given ? args.slice(4) : args);
         if (!found) return;
-        corners(by, (map, x1, y1, x2, y2) =>
+        const within = (map: number, x1: number, y1: number, x2: number, y2: number): void =>
           toMany(
             by,
             found,
             beingsOn(by, map, [x1, y1, x2, y2]),
             wantsThings(found.one) ? engine.thingsWithin(map, x1, y1, x2, y2) : [],
-          ),
+          );
+        if (!given) return corners(by, within);
+        const [ax, ay, bx, by2] = named4 as number[];
+        within(
+          by.map,
+          Math.min(ax!, bx!),
+          Math.min(ay!, by2!),
+          Math.max(ax!, bx!),
+          Math.max(ay!, by2!),
         );
       },
     });
@@ -594,26 +607,29 @@ export default system(
 
     command('contained', {
       access: 'gm',
-      usage: 'contained <command> [where ...] [limit n]',
-      help: 'does a command to everything inside a container you click, however deep: [contained set hue 0x21',
+      usage: 'contained [serial] <command> [where ...] [limit n]',
+      help: 'does a command to everything inside a container you click, or name by serial, however deep: [contained set hue 0x21',
       run(by, args) {
-        const found = named(by, 'contained', 'many', args);
+        // A container may be named by its serial (the panel clicks it first).
+        const serial = int(args[0]);
+        const found = named(by, 'contained', 'many', serial === undefined ? args : args.slice(1));
         if (!found) return;
         if (!wantsThings(found.one)) return by.tell('That command is not done to items.');
-        by.pickThen((picked) => {
-          const box = picked?.thing;
-          if (!box?.isContainer) return by.tell('That is not a container.');
+        const inside = (box: Thing | undefined): void => {
+          if (!box?.exists || !box.isContainer) return by.tell('That is not a container.');
           if (!mayTouch(by, box)) return by.tell(NO_ACCESS);
-          const inside: Thing[] = [];
+          const all: Thing[] = [];
           const gather = (from: Thing): void => {
             for (const one of from.contents()) {
-              inside.push(one);
+              all.push(one);
               gather(one);
             }
           };
           gather(box);
-          toMany(by, found, [], inside);
-        }, 'Which container?');
+          toMany(by, found, [], all);
+        };
+        if (serial !== undefined) return inside(shard.thing(serial));
+        by.pickThen((picked) => inside(picked?.thing), 'Which container?');
       },
     });
 
@@ -742,7 +758,7 @@ export default system(
           serial: one.serial,
           name: picked.being
             ? `${one.name}${picked.being.isPlayer ? ' (player)' : picked.being.kind ? ` (${picked.being.kind})` : ''}`
-            : `${one.name || picked.thing!.clientName} (${hex(picked.thing!.graphic)}${picked.thing!.amount > 1 ? ` x${picked.thing!.amount}` : ''})`,
+            : `${one.name || picked.thing!.clientName} (${picked.thing!.graphic}${picked.thing!.amount > 1 ? ` x${picked.thing!.amount}` : ''})`,
           where: at ? `${engine.mapName(at.map ?? 0)} ${at.x}, ${at.y}, ${at.z ?? 0}` : 'nowhere',
         };
       });
@@ -802,9 +818,6 @@ export default system(
         ? { map: picked.being.map, x: picked.being.x, y: picked.being.y, z: picked.being.z }
         : undefined);
     /** [hide and [unhide: a puff of smoke, and the sound with it. */
-    const puff = (who: Being): void =>
-      engine.soundAt({ map: who.map, x: who.x, y: who.y, z: who.z }, 0x228);
-
     help((by) => {
       if (!by.isStaff) return undefined;
       const creatures = engine.creatureKinds();
@@ -992,15 +1005,20 @@ export default system(
       return {
         what: number,
         amount,
-        label: `item ${hex(number)}${amount > 1 ? ` x${amount}` : ''}`,
+        label: `item ${number}${amount > 1 ? ` x${amount}` : ''}`,
       };
     };
 
     command('add', {
       access: 'gm',
-      usage: 'add <item id or name> [amount]',
-      help: 'makes an item in your pack: by number, or by name ("wand of frost", "black pearl 20")',
+      usage: 'add [item id or name, or creature] [amount]',
+      help: 'alone, opens the Add window to browse items and creatures and add them to the world; with a name or number, makes that item in your pack ("wand of frost", "black pearl 20"), or spawns that creature beside you ("bakekitsune", "orc 5")',
       run(by, args) {
+        const browser = use<AddWindow>('add-window');
+        if (args.length === 0) {
+          if (browser) return browser.open(by);
+          return by.tell('Usage: [add <item id or name> [amount]');
+        }
         /** In their pack, or at their feet if they have none. */
         const make = (what: string | number, amount: number) =>
           by.give(what, amount) ?? shard.create(what, by, amount);
@@ -1018,7 +1036,26 @@ export default system(
         ) {
           const made = make(words, counted ? Math.min(60000, Math.max(1, last ?? 1)) : 1);
           if (made) return by.tell(`Made ${words} (serial ${hex(made.serial)}).`);
-          if (short === undefined) return by.tell('Usage: [add <item id or name> [amount]');
+          // No item of that name: a creature of it is spawned beside them, as [spawn does ("orc 5").
+          const kind = words.toLowerCase().replace(/\s+/g, '');
+          if (short === undefined && engine.creatureKinds().includes(kind)) {
+            if (!by.may('command:spawn'))
+              return by.tell('Your rank cannot spawn creatures ([spawn).');
+            const count = counted ? Math.min(50, Math.max(1, last ?? 1)) : 1;
+            let spawned = 0;
+            for (let i = 0; i < count; i++) if (engine.spawnAt(kind, by)) spawned++;
+            return by.tell(
+              spawned > 0 ? `Spawned ${spawned} ${kind}.` : `${kind} could not be spawned here.`,
+            );
+          }
+          // A name nothing is called: the window, searched for it, shows what is.
+          if (short === undefined) {
+            if (browser) {
+              by.tell(`Nothing is called "${words}": the Add window shows what is near it.`);
+              return browser.open(by, { search: words });
+            }
+            return by.tell('Usage: [add <item id or name> [amount]');
+          }
         }
         if (number === undefined || number < 1 || number > 0xffff)
           return by.tell('Usage: [add <item id or name> [amount]');
@@ -1026,7 +1063,7 @@ export default system(
         const made = make(number, amount);
         by.tell(
           made
-            ? `Made item ${hex(number)}${amount > 1 ? ` x${amount}` : ''} (serial ${hex(made.serial)}).`
+            ? `Made item ${number}${amount > 1 ? ` x${amount}` : ''} (serial ${hex(made.serial)}).`
             : 'That could not be made.',
         );
       },
@@ -1042,20 +1079,25 @@ export default system(
           return by.tell('Usage: [static <item id>');
         const made = engine.placeScenery(graphic, by);
         if (made)
-          by.tell(
-            `Placed ${hex(graphic)} as scenery (serial ${hex(made.serial)}). [clear removes it.`,
-          );
+          by.tell(`Placed ${graphic} as scenery (serial ${hex(made.serial)}). [clear removes it.`);
       },
     });
 
     command('spawn', {
       access: 'gm',
-      usage: 'spawn <creature> [count]',
-      help: 'makes creatures beside you, saved with the world as any creature is',
+      usage: 'spawn [creature] [count]',
+      help: 'makes creatures beside you, saved with the world as any creature is; alone, opens the Add window on creatures',
       run(by, args) {
         const kind = (args[0] ?? '').toLowerCase();
-        if (!engine.creatureKinds().includes(kind))
+        const browser = use<AddWindow>('add-window');
+        if (!engine.creatureKinds().includes(kind)) {
+          if (browser) {
+            if (kind)
+              by.tell(`There is no creature "${kind}": the Add window shows those like it.`);
+            return browser.open(by, { tab: 'creatures', ...(kind ? { search: kind } : {}) });
+          }
           return by.tell('Unknown creature. See [help for some names.');
+        }
         const count = Math.min(50, Math.max(1, int(args[1]) ?? 1));
         for (let i = 0; i < count; i++) engine.spawnAt(kind, by);
         by.tell(`Spawned ${count} ${kind}.`);
@@ -1228,9 +1270,9 @@ export default system(
               by,
               hiding ? 'Whom do you wish to hide?' : 'Whom do you wish to reveal?',
               (who) => {
-                puff(who);
+                playHideEffect(engine, by, who, hiding);
                 if (hiding) who.hide();
-                else who.reveal();
+                else who.unhide();
                 say(by, hiding ? 'They have been hidden.' : 'They have been revealed.');
               },
             );
@@ -1313,6 +1355,24 @@ export default system(
     // Squelched: their words go nowhere. Guild and alliance talk is speech too; the party, the chat and the boards ask law/_squelch.ts.
     forbid('speak', (by) => (isSquelched(by) ? SQUELCHED_WORDS : undefined));
 
+    command('blessed', {
+      access: 'gm',
+      usage: 'blessed [on|off]',
+      help: 'blesses you, or takes it away: nothing can harm you and you can harm nothing, your name shows yellow, and it is saved. [set blessed does it to another',
+      run(by, args) {
+        const word = (args[0] ?? '').toLowerCase();
+        if (word && !['on', 'off', 'true', 'false'].includes(word))
+          return by.tell('Usage: [blessed [on|off]');
+        const on = word ? word === 'on' || word === 'true' : !by.blessed;
+        by.setBlessed(on, by.name);
+        by.tell(
+          on
+            ? 'You are blessed: nothing can harm you, and you can harm nothing.'
+            : 'You are no longer blessed.',
+        );
+      },
+    });
+
     forOne(
       'kick',
       {
@@ -1345,6 +1405,84 @@ export default system(
       PLAYERS,
       { words: true },
     );
+
+    /**
+     * [shavehead and [shavebeard: the hair or beard taken off, as a hair
+     * stylist leaves one bald or clean-shaven. What was taken off is told, and
+     * nothing where there was none.
+     */
+    const SHAVEN = { hair: 'head', beard: 'beard' } as const;
+    function shave(
+      who: Being,
+      which: 'hair' | 'beard',
+      by: string,
+    ): { done: boolean; words: string } {
+      const stylists = use<HairStylists>('hair-stylists');
+      if (!stylists) return { done: false, words: 'There is no barber on this shard to do that.' };
+      if (!stylists.hairOf(who)[which])
+        return { done: false, words: `${who.name} has no ${which} to shave.` };
+      stylists.setStyle(who, which, 0);
+      shard.emit('shaved', { serial: who.serial, name: who.name, which, by });
+      return {
+        done: true,
+        words:
+          which === 'hair' ? `${who.name}'s head is shaved.` : `${who.name}'s beard is shaved off.`,
+      };
+    }
+    for (const which of ['hair', 'beard'] as const)
+      forOne(
+        `shave${SHAVEN[which]}`,
+        {
+          access: 'gm',
+          help:
+            which === 'hair'
+              ? 'shaves the head of someone you click, yourself among them: their hair is taken off'
+              : 'shaves the beard off someone you click, yourself among them',
+          run(by) {
+            onSomeone(
+              by,
+              which === 'hair'
+                ? 'Whose head do you wish to shave?'
+                : 'Whose beard do you wish to shave?',
+              (who) => say(by, shave(who, which, by.name).words),
+            );
+          },
+        },
+        BEINGS,
+      );
+
+    api({
+      actions: {
+        shave: {
+          summary:
+            'Shaves a character in the game, as [shavehead and [shavebeard do: their hair (`hair`), their beard (`beard`), or both. What they have none of is left. Sends `staff.shaved` for each.',
+          label: 'Shave',
+          params: {
+            serial: { label: 'Character serial', type: 'serial' },
+            hair: { label: 'Shave the head', type: 'boolean', optional: true },
+            beard: { label: 'Shave the beard', type: 'boolean', optional: true },
+          },
+          character: true,
+          run: ({ serial, hair, beard }) => {
+            const who = typeof serial === 'number' ? shard.being(serial) : undefined;
+            if (!who || who.gone || !who.connected)
+              return { error: 'They are not in the game.', status: 404 };
+            if (hair !== true && beard !== true)
+              return { error: 'Say what to shave: hair, beard, or both.', status: 400 };
+            const said = (['hair', 'beard'] as const)
+              .filter((which) => (which === 'hair' ? hair : beard) === true)
+              .map((which) => shave(who, which, 'the panel'));
+            if (!said.some((one) => one.done))
+              return { error: said.map((one) => one.words).join(' '), status: 409 };
+            return said.map((one) => one.words).join(' ');
+          },
+        },
+      },
+      events: {
+        shaved:
+          'Staff shaved someone ([shavehead, [shavebeard, or the panel): who (`serial`, `name`), what (`which`: `hair` or `beard`) and by whom (`by`).',
+      },
+    });
 
     // [ban, [unban, [warn, [history and [note are the moderation script's (law/moderation.ts).
 
@@ -1655,7 +1793,7 @@ export default system(
                   by,
                   one.isPlayer ? `${one.name} is a player.` : `That is a ${one.kind}.`,
                 );
-              const plain = `item ${hex(one.graphic)}, ${one.clientName}`;
+              const plain = `item ${one.graphic}, ${one.clientName}`;
               say(by, one.kind ? `That is ${one.kind} (${plain}).` : `That is a plain ${plain}.`);
             });
           },
@@ -1805,9 +1943,7 @@ export default system(
         const list = engine.houses(by.map);
         if (list.length === 0) return by.tell('There are no houses on this map.');
         for (const h of list)
-          by.tell(
-            `"${h.name}" at ${h.x}, ${h.y} (multi ${hex(h.multi)}, owner ${h.owner ?? 'nobody'})`,
-          );
+          by.tell(`"${h.name}" at ${h.x}, ${h.y} (multi ${h.multi}, owner ${h.owner ?? 'nobody'})`);
       },
     });
 

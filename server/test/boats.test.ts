@@ -305,6 +305,27 @@ describe('boats', () => {
     assert.equal(starboard.itemId, 0x3eb2, 'shut');
   });
 
+  test('a plank is used from up to eight tiles ashore: locked, it says so; unlocked, it opens, then takes one aboard', async () => {
+    const { s, captain, store } = await afloat();
+    const starboard = s.world.items.get(store().planks[0]!)!;
+    const at = s.scripts.thing(starboard).spot!;
+    s.world.relocate(captain, { x: at.x + 4, y: at.y, z: 0 });
+    s.scripts.use(captain, starboard);
+    assert.equal(s.clilocs(captain).at(-1), 502503, 'That is locked.');
+    assert.equal(starboard.itemId, 0x3eb2, 'still shut');
+    s.scripts.thing(starboard).set('locked', undefined);
+    s.scripts.use(captain, starboard);
+    assert.equal(starboard.itemId, 0x3ed4, 'opened from ashore');
+    s.scripts.use(captain, starboard);
+    assert.deepEqual([captain.x, captain.y], [at.x, at.y], 'aboard, on the plank');
+    // Nine tiles off is too far.
+    s.scripts.use(captain, starboard);
+    s.world.relocate(captain, { x: at.x + 9, y: at.y, z: 0 });
+    const was = starboard.itemId;
+    s.scripts.use(captain, starboard);
+    assert.equal(starboard.itemId, was);
+  });
+
   test('one aboard a ship that is sunk under them is left where they stand', async () => {
     const { s, captain, ship } = await afloat();
     const boats = s.world.services.get('boats') as unknown as { sinkShip(ship: number): void };

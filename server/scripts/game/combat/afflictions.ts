@@ -20,6 +20,8 @@ import { hideBuffs, type BuffIcons, type BuffKind } from './_buff-icons.ts';
 const STATS: readonly Stat[] = ['str', 'dex', 'int'];
 /** From High Seas: the share of a player's Poisoning that is their chance, in per cent, to shrug off a poison. */
 const NATURAL_POISON_RESISTANCE = 0.2;
+/** Where a being's script data keeps the light Night Sight gave them. */
+const NIGHT_SIGHT_LIGHT = 'nightSightLight';
 /** The icons of what lowers stats, which lifting curses takes away, and with them those of what raises them, which death and leaving take too. */
 const CURSE_ICONS: readonly BuffKind[] = ['clumsy', 'feeble mind', 'weaken', 'curse', 'mass curse'];
 const STAT_ICONS: readonly BuffKind[] = [...CURSE_ICONS, 'agility', 'cunning', 'strength', 'bless'];
@@ -441,17 +443,30 @@ export default system(
       return true;
     }
 
-    /** Night Sight: false if they already see in the dark. `ended` runs when it wears off. */
-    function nightSight(who: Being, seconds: number, ended: () => void): boolean {
+    /**
+     * Night Sight: they see in the dark at `light` for a while; false if they already do. The light
+     * it gave is kept with them (their script data, which outlasts the scripts being read again) so
+     * that whichever way it ends, it takes back only its own light, never one set since.
+     */
+    function nightSight(who: Being, seconds: number, light: number): boolean {
       if (who.wards.nightSight) return false;
       who.setNightSight(true);
+      who.data[NIGHT_SIGHT_LIGHT] = light;
+      who.setLight(light);
       icons()?.show(who, 'night sight', { seconds });
       later(who, 'light', seconds, () => {
         who.setNightSight(false);
         icons()?.hide(who, 'night sight');
-        if (!who.gone) ended();
+        endNightSightLight(who);
       });
       return true;
+    }
+
+    /** Dark again as Night Sight ends, unless something else has set their light since. */
+    function endNightSightLight(who: Being): void {
+      const gave = who.data[NIGHT_SIGHT_LIGHT];
+      delete who.data[NIGHT_SIGHT_LIGHT];
+      if (gave !== undefined && !who.gone && who.lightLevel === gave) who.setLight(0);
     }
 
     /** Everything ends when someone dies or leaves. */
@@ -469,6 +484,8 @@ export default system(
       for (const ward of ['reactiveArmour', 'magicReflect', 'protection'] as const)
         who.setWard(ward, 0);
       who.setNightSight(false);
+      // The light Night Sight gave them goes with it, as when it wears off.
+      endNightSightLight(who);
       // Their icons go with it: through the icons themselves, since this is also done as the scripts are read again.
       hideBuffs(who, ...STAT_ICONS, 'poison', 'paralyze', 'night sight');
       if (who.gone) {

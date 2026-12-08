@@ -46,6 +46,8 @@ import { HouseSystem } from './world/houses.ts';
 import { teleport } from './network/handlers/movement.ts';
 import { trackGroundTime } from './world/decay.ts';
 import { SkillUseSystem } from './world/skill-use.ts';
+import { rankChanged } from './world/hiding.ts';
+import type { Mobile } from './world/mobile.ts';
 import { World } from './world/world.ts';
 import { lockWorld } from './storage/world-lock.ts';
 
@@ -434,6 +436,8 @@ export class UoServer {
           const account = accounts.get(name);
           return account !== undefined && accounts.setGold(account, gold);
         },
+        // A staff rank, for a character not in the game: the role kept with the world (0 for a player).
+        staffRankOf: (name) => roles.levelOf(name),
         // The kind of an account (Endless Journey's free one) and when it was last in the game: each shard's own, as its gold is.
         accountKind: (name) => {
           const account = accounts.get(name);
@@ -541,10 +545,16 @@ export class UoServer {
         "staffAccounts in the config file is not read: staff roles are kept with the world, and given on the panel's Accounts page",
       );
     }
+    /** A rank given to someone in the game: hidden staff near them, and they if hidden, are seen as it now says. */
+    const setRank = (mobile: Mobile, level: number): void => {
+      if (mobile.accessLevel === level) return;
+      mobile.accessLevel = level;
+      rankChanged(world, mobile);
+    };
     roles.changed = (account, role) => {
       // Whoever is in the game has their powers as the level says, at once.
       const conn = ctx.sessions.get(account.toLowerCase());
-      if (conn?.mobile) conn.mobile.accessLevel = roles.levelOf(account);
+      if (conn?.mobile) setRank(conn.mobile, roles.levelOf(account));
       world.events.emit('account.changed', {
         account,
         what: 'role',
@@ -555,7 +565,7 @@ export class UoServer {
     // A level moved, made or deleted moves the ranks of those above it: everyone in the game follows at once.
     roles.levelsChanged = () => {
       for (const conn of ctx.sessions.values())
-        if (conn.mobile) conn.mobile.accessLevel = roles.levelOf(conn.account?.username ?? '');
+        if (conn.mobile) setRank(conn.mobile, roles.levelOf(conn.account?.username ?? ''));
       world.events.emit('staff.levels', { levels: roles.levels().map((one) => one.name) });
     };
     // Commands and scripts' actions are permissions too: the scripts say which tier has each.

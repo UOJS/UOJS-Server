@@ -413,7 +413,7 @@ interface Afflictions {
   wardEnded(who: Being): void;
   protect(who: Being, chance: number, seconds: number): void;
   armour(who: Being, bonus: number, seconds: number): boolean;
-  nightSight(who: Being, seconds: number, ended: () => void): boolean;
+  nightSight(who: Being, seconds: number, light: number): boolean;
 }
 
 export default system(
@@ -1892,9 +1892,8 @@ export default system(
     function nightSight(casting: Cast, target: Being): void {
       const level = rules().nightSightLevel(casting.caster, target);
       const minutes = dice(15, 25);
-      if (!afflictions()?.nightSight(target, minutes * 60, () => target.setLight(0)))
+      if (!afflictions()?.nightSight(target, minutes * 60, level))
         return casting.caster.tell('That target already has night sight.');
-      target.setLight(level);
       engine.glow(target, 0x376a, 9, 32, 0x1e3);
     }
 

@@ -99,6 +99,9 @@ const LENGTHS: Readonly<Record<number, number>> = {
   // A house built to its owner's design, and a ship's step with all aboard.
   0xd8: 0,
   0xf6: 0,
+  // A party member's or pet's health, mana and stamina, and the mahjong table's own packet.
+  0x2d: 17,
+  0xda: 0,
 };
 
 /** The length of a server packet for a client of a version: 0 if it carries its own, nothing if this client does not know it. */

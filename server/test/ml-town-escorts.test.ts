@@ -121,11 +121,10 @@ describe("Mondain's Legacy's town escorts", () => {
     const healer = made(w, 'escortablehealer', 121, 120);
     const who = w.being(healer);
     assert.match(who.name, /the wandering healer$/);
-    assert.equal(who.data['healsYoung'], true);
     const young = w.s.person(1, 'Kid', 122, 120);
     w.being(young).save('young', true);
     young.hits = 5;
-    w.s.clock.advance(2100);
+    w.s.scripts.engine.creatureThinks(who);
     assert.equal(young.hits, w.being(young).hitsMax, 'mended');
     assert.ok(w.s.clilocs(young).includes(501229));
   });

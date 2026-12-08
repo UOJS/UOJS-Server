@@ -1,5 +1,6 @@
 import { creature } from '@uojs/server/scripting';
 import { bePerson, hue, wear } from '../_people.ts';
+import { healTheYoung } from './_heal-young.ts';
 import { offer, roadHealer } from './wandering-healer.ts';
 
 /**
@@ -12,7 +13,8 @@ import { offer, roadHealer } from './wandering-healer.ts';
  * It offers to raise any ghost who comes near, murderers too; from Age of
  * Shadows on, not criminals ("Thou art a criminal. I shall not resurrect
  * thee."). And it sells and buys a healer's wares: bandages, lesser heal and
- * refresh potions, ginseng and garlic.
+ * refresh potions, ginseng and garlic. It mends the young as a town's healer
+ * does (_heal-young.ts).
  */
 export default creature('evil healer', {
   ...roadHealer(true),
@@ -31,6 +33,7 @@ export default creature('evil healer', {
     wear(self, 'sandals');
   },
   onThink(self) {
+    healTheYoung(self);
     offer(self, (ghost) =>
       self.engine.era.atLeast('aos') && ghost.criminal
         ? { refuse: 'Thou art a criminal.  I shall not resurrect thee.' } // 501222

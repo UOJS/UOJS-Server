@@ -44,6 +44,37 @@ describe('terrain checks', () => {
   });
 });
 
+describe('doors', () => {
+  // A shut door on open ground east of (10, 10): flagged a door, solid as a wall.
+  const DOOR = 0x675;
+  const base = testTerrain();
+  base.data.itemFlags[DOOR] = 0x40 | 0x20000000;
+  base.data.itemHeights[DOOR] = 20;
+  const terrain = {
+    data: base.data,
+    tiles: Object.assign(Object.create(base.tiles) as typeof base.tiles, {
+      staticsAt: (x: number, y: number) => [
+        ...base.tiles.staticsAt(x, y),
+        ...(x === 11 && y === 10 ? [{ id: DOOR, z: 0 }] : []),
+      ],
+    }),
+  };
+
+  test('a shut door stops the living; ghosts and the staff grey body walk through it', () => {
+    assert.equal(checkMovement(terrain, { x: 10, y: 10, z: 0 }, E), undefined, 'the living');
+    assert.equal(checkMovement(terrain, { x: 10, y: 10, z: 0 }, E, { passesDoors: true }), 0);
+    const world = new World(TEST_MAPS);
+    assert.equal(world.gaitOf({ dead: true }).passesDoors, true, 'a ghost');
+    assert.equal(world.gaitOf({ body: 0x3db }).passesDoors, true, 'the grey body');
+    assert.equal(world.gaitOf({ body: 400 }).passesDoors, undefined, 'a living person');
+    // A wall is still a wall to them.
+    assert.equal(
+      checkMovement(terrain, { x: 11, y: 10, z: 0 }, E, { passesDoors: true }),
+      undefined,
+    );
+  });
+});
+
 describe('UOP name hash', () => {
   test('matches the hash stored in the client map files', () => {
     // Confirmed against map0LegacyMUL.uop from a 7.0.x client.

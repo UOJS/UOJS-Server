@@ -141,7 +141,7 @@ function weaponFrom(
 }
 import type { CreatureDefinition } from '../world/creatures.ts';
 import type { GameLoop, TimerHandle } from '../world/game-loop.ts';
-import { canSee, hide, reveal } from '../world/hiding.ts';
+import { canSee, hide, reveal, seesHidden } from '../world/hiding.ts';
 import { armourRating } from '../world/armour.ts';
 import {
   GumpLayout,
@@ -308,6 +308,8 @@ export interface ServerServices {
   /** The characters on an account, and the account a character is on. */
   accounts?(account: string): readonly number[];
   accountOf?(serial: number): string | undefined;
+  /** An account's staff rank, as its role says: 0 for a player. */
+  staffRankOf?(account: string): number;
   /** When an account was made, in milliseconds since 1970. */
   accountCreated?(account: string): number | undefined;
   /** The shard's name, as the server list shows it. */
@@ -1578,6 +1580,7 @@ export class ScriptSystem {
         const record = world.characters.get(serial);
         if (!record) return undefined;
         const saved = (): void => world.changes.character(serial);
+        const server = this.server;
         return {
           get name() {
             return record.name;
@@ -1618,6 +1621,25 @@ export class ScriptSystem {
           },
           set longDecayAt(ms) {
             record.longDecayAt = ms;
+            saved();
+          },
+          get staffRank() {
+            // In the game, as they are playing now; out of it, as their account's role says.
+            const mobile = world.mobiles.get(serial);
+            if (mobile && !mobile.npc) return mobile.accessLevel;
+            const account = server?.accountOf?.(serial);
+            return account ? (server?.staffRankOf?.(account) ?? 0) : 0;
+          },
+          get seenBy() {
+            return [...(record.seenBy ?? [])];
+          },
+          setSeenBy: (serials) => {
+            // In the game, through the being, so those near are told at once.
+            const mobile = world.mobiles.get(serial);
+            if (mobile && !mobile.npc) return this.being(mobile).setSeenBy(serials);
+            const kept = [...new Set(serials.filter((one) => Number.isInteger(one) && one > 0))];
+            if (kept.length > 0) record.seenBy = kept;
+            else delete record.seenBy;
             saved();
           },
           get saved() {
@@ -2112,6 +2134,48 @@ export class ScriptSystem {
       // The kinds scripts describe: not the names of plain items (the catalogue), which are their graphics.
       itemKindNames: () =>
         [...this.items.entries()].filter(([, { kind }]) => !kind.script.plain).map(([key]) => key),
+      itemKinds: () =>
+        [...this.items.values()].map(({ kind }) => ({
+          key: kind.key,
+          name: kind.script.name ?? kind.key,
+          graphic: kind.script.graphic,
+          ...(kind.script.hue ? { hue: kind.script.hue } : {}),
+          plain: kind.script.plain === true,
+        })),
+      graphicInfo: (graphic) => {
+        const traits = world.traits(graphic);
+        return {
+          name: world.tileData?.itemNames[graphic] ?? '',
+          weapon: world.content.weapons.has(graphic),
+          armour: world.content.armor.has(graphic),
+          layer: traits.layer,
+          container: traits.container,
+          stackable: traits.stackable,
+        };
+      },
+      graphicCount: () => Math.min(0x10000, world.tileData?.itemNames.length ?? 0),
+      creatureInfo: (key) => {
+        const c = Object.hasOwn(world.content.creatures, key)
+          ? world.content.creatures[key]
+          : undefined;
+        if (!c) return undefined;
+        return {
+          name: c.name,
+          body: c.bodies[0] ?? 0,
+          hue: c.hue ?? 0,
+          hits: c.hits,
+          notoriety: c.notoriety,
+          hostile: c.aggroRange > 0,
+          ...(c.taming !== undefined ? { taming: c.taming } : {}),
+          ridable: c.ridable === true,
+          vendor: c.vendor !== undefined,
+          healer: c.healer === true,
+          banker: c.banker === true,
+          invulnerable: c.invulnerable === true,
+          ...(c.since ? { since: c.since } : {}),
+          scripted: this.creatures.has(key),
+        };
+      },
       stacks: (graphic) => world.traits(graphic).stackable,
       spawners: (map) =>
         [...world.spawners.values()]
@@ -5153,9 +5217,11 @@ export class ScriptSystem {
         const mobile = mobileBehind(this);
         return mobile.hue;
       },
-      setHue(hue) {
+      setHue(hue, options) {
         const mobile = mobileBehind(this);
+        if (options?.keep && hue !== undefined && !mobile.npc) mobile.record.hue = hue;
         mobile.hue = hue ?? mobile.record.hue;
+        if (options?.keep && !mobile.npc) world.changes.character(mobile.serial);
       },
       get master() {
         const mobile = mobileBehind(this);
@@ -5283,8 +5349,9 @@ export class ScriptSystem {
           for (const viewer of world.watchersOf(mobile.map, mobile.x, mobile.y))
             viewer.client?.send(bondedStatus(mobile.serial, on));
       },
-      setBody(body) {
+      setBody(body, options) {
         const mobile = mobileBehind(this);
+        if (options?.keep && body !== undefined && !mobile.npc) mobile.record.body = body;
         mobile.body = body ?? mobile.record.body;
         // A creature's people go by its body (a shopkeeper made a gargoyle on Ter Mur is one).
         if (mobile.npc) mobile.race = raceOfBody(mobile.body);
@@ -5382,7 +5449,55 @@ export class ScriptSystem {
       },
       get invulnerable() {
         const mobile = mobileBehind(this);
-        return mobile.npc?.definition.invulnerable === true;
+        return mobile.npc
+          ? mobile.npc.definition.invulnerable === true
+          : mobile.record.blessed === true;
+      },
+      get blessed() {
+        const mobile = mobileBehind(this);
+        return !mobile.npc && mobile.record.blessed === true;
+      },
+      setBlessed(on, by) {
+        const mobile = mobileBehind(this);
+        if (mobile.npc || (mobile.record.blessed === true) === on) return;
+        if (on) mobile.record.blessed = true;
+        else delete mobile.record.blessed;
+        world.changes.character(mobile.serial);
+        // Told here, so each change is told once, whichever way it came ([blessed, [set blessed, the panel).
+        world.events.emit(on ? 'staff.blessed' : 'staff.unblessed', {
+          serial: mobile.serial,
+          name: mobile.name,
+          ...(by ? { by } : {}),
+        });
+        if (!here(mobile)) return;
+        // Their name's colour is told afresh to everyone who can see them, themselves too.
+        for (const viewer of viewers(mobile))
+          if (canSee(viewer, mobile, world))
+            viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+      },
+      seesHidden(other) {
+        const mobile = mobileBehind(this);
+        const them = system.mobileOf(other);
+        return them !== undefined && seesHidden(mobile, them);
+      },
+      get seenBy() {
+        const mobile = mobileBehind(this);
+        return mobile.npc ? [] : [...(mobile.record.seenBy ?? [])];
+      },
+      setSeenBy(serials) {
+        const mobile = mobileBehind(this);
+        if (mobile.npc) return;
+        const kept = [...new Set(serials.filter((one) => Number.isInteger(one) && one > 0))];
+        if (kept.length > 0) mobile.record.seenBy = kept;
+        else delete mobile.record.seenBy;
+        world.changes.character(mobile.serial);
+        // Those near who may now see them, or may no longer, are told so at once.
+        if (here(mobile) && mobile.hidden) showChange(world, mobile);
+      },
+      runCommand(text) {
+        const mobile = mobileBehind(this);
+        const typed = text.trim();
+        return system.runCommand(mobile, typed.startsWith('[') ? typed : `[${typed}`);
       },
       get staffRank() {
         const mobile = mobileBehind(this);
@@ -5891,25 +6006,33 @@ export class ScriptSystem {
             ...(options.mood ? { mood: options.mood } : {}),
           },
           (answer) => {
+            // Every spot says its map: one who has gone to another facet between two clicks (a staff member's two
+            // corners) is not taken to have clicked twice on the same one.
             const them = world.mobiles.get(answer.serial);
             if (them)
               return answered({
                 being: system.being(them),
-                spot: { x: them.x, y: them.y, z: them.z },
+                spot: { map: them.map, x: them.x, y: them.y, z: them.z },
               });
             const it = answer.serial ? world.items.get(answer.serial) : undefined;
             if (it) {
               const root = world.items.rootOf(it);
               return answered({
                 thing: system.thing(it),
+                // Lying on the ground, at its own height (an upper floor's, a table's); in a box on the ground, the box's
+                // spot, its height left to where one can stand there.
                 spot:
-                  root?.kind === 'world'
-                    ? { x: root.x, y: root.y }
-                    : { x: answer.x, y: answer.y, z: answer.z },
+                  it.place.kind === 'world'
+                    ? { map: it.place.map, x: it.place.x, y: it.place.y, z: it.place.z }
+                    : root?.kind === 'world'
+                      ? { map: root.map, x: root.x, y: root.y }
+                      : { map: mobile.map, x: answer.x, y: answer.y, z: answer.z },
               });
             }
             answered(
-              answer.serial ? undefined : { spot: { x: answer.x, y: answer.y, z: answer.z } },
+              answer.serial
+                ? undefined
+                : { spot: { map: mobile.map, x: answer.x, y: answer.y, z: answer.z } },
             );
           },
           () => answered(undefined),
@@ -7359,6 +7482,11 @@ export class ScriptSystem {
   /** A line of speech that begins like a command. True if a scripted system took it. */
   command(mobile: Mobile, speech: string): boolean {
     return this.systems.command(mobile, speech);
+  }
+
+  /** A command run for someone by a script: true only if it was theirs to use and ran (Systems.runCommand). */
+  runCommand(mobile: Mobile, speech: string): boolean {
+    return this.systems.runCommand(mobile, speech);
   }
 
   /** The commands scripted systems add that someone of a rank may use, for the server's own list. */

@@ -29,6 +29,7 @@ const FROM_CLIENT: Readonly<Record<number, number>> = {
   0xc2: 0,
   0xd4: 0,
   0xd6: 0,
+  0xd7: 0,
 };
 
 /**
@@ -233,6 +234,52 @@ describe('the headless client', () => {
     for (const id of [0x99, 0xa5, 0x6f, 0x56, 0x66])
       assert.equal(client.received.get(id), 1, `0x${id.toString(16)} was read as one packet`);
     assert.equal(client.trades.size + client.maps.size + client.books.size, 0);
+  });
+
+  test('keeps who sent a numbered message and the words filled into it, and hands every packet to a tap', async () => {
+    const tapped: number[] = [];
+    client.packetTap = (id) => tapped.push(id);
+    const name = Buffer.alloc(30);
+    name.write('Guard', 'latin1');
+    const message = new PacketWriter(0xc1).u32(0x00000777).u16(0x190).u8(0).u16(0x3b2).u16(3);
+    message.u32(1042_045).bytes(name);
+    server.say(message.bytes(Buffer.from('a\tb\0', 'utf16le')).finish());
+    // A party member's bars (0x2D) and a mahjong table's packet (0xDA) pass without closing the connection.
+    server.say(
+      new PacketWriter(0x2d, 17)
+        .u32(0x00000777)
+        .u16(50)
+        .u16(40)
+        .u16(30)
+        .u16(20)
+        .u16(10)
+        .u16(5)
+        .finish(),
+    );
+    server.say(new PacketWriter(0xda).u32(0x40000020).u8(0).u8(1).finish());
+    await client.ping();
+    client.packetTap = undefined;
+    assert.deepEqual(client.clilocMessages.at(-1), {
+      serial: 0x777,
+      cliloc: 1042_045,
+      type: 0,
+      args: 'a\tb',
+    });
+    assert.equal(client.clilocs.at(-1), 1042_045);
+    assert.deepEqual(tapped, [0xc1, 0x2d, 0xda, 0x73]);
+  });
+
+  test('chooses a weapon special move as the ability icons do (0xD7 0x19)', async () => {
+    const from = server.got.length;
+    await client.chooseMove(5);
+    // Taken back out of what was sent, for the tests after this that read all of it.
+    const sent = server.got.splice(from).find((packet) => packet[0] === 0xd7);
+    assert.ok(sent, 'no 0xD7 was sent');
+    assert.equal(sent.length, 3 + 4 + 2 + 1 + 4);
+    assert.equal(sent.readUInt32BE(3), client.player?.serial);
+    assert.equal(sent.readUInt16BE(7), 0x19);
+    assert.equal(sent.readUInt8(9), 0);
+    assert.equal(sent.readUInt32BE(10), 5);
   });
 
   test('an old ground-item packet with a multi in it is a house, not an item', async () => {
@@ -949,5 +996,29 @@ describe('logging in where the login server lists several shards', () => {
     );
     assert.deepEqual(client.characters, ['New Pat']);
     assert.equal(server.picked.at(-1), 1);
+  });
+});
+
+describe('a client set to keep its connection alive', () => {
+  test('pings while in the world, and stops once disconnected', async () => {
+    const server = new StandIn();
+    await server.listen();
+    const client = new UoClient({ port: server.port, timeoutMs: 2000, keepAliveMs: 40 });
+    try {
+      await client.login('pat', 'secret');
+      await client.until(() => client.inWorld, 'entering the world');
+      const pings = (): number => server.got.filter((p) => p[0] === 0x73 && p[1] === 0).length;
+      // The stand-in does not answer these, so nothing wakes the client's own waits: look every few milliseconds.
+      for (let waited = 0; pings() < 2 && waited < 1000; waited += 10)
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      assert.ok(pings() >= 2, `${pings()} keep-alive pings were sent`);
+      client.disconnect();
+      const after = pings();
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      assert.equal(pings(), after);
+    } finally {
+      client.disconnect();
+      server.close();
+    }
   });
 });

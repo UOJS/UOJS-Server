@@ -132,10 +132,32 @@ describe('potions', () => {
     drink(m, potion(m, 'total refresh potion'));
     assert.equal(m.stam, m.stamMax);
     drink(m, potion(m, 'night sight potion'));
+    assert.equal(m.lightLevel, 13, 'half a dungeon’s light');
     drink(m, potion(m, 'night sight potion'));
     assert.equal(s.clilocs(m).at(-1), 502178);
+    s.clock.advance(40 * 60_000);
+    assert.equal(m.lightLevel, 0, 'dark again once it wears off');
     drink(m, potion(m, 'poison potion'));
     assert.ok(m.poison);
+    drink(m, potion(m, 'night sight potion'));
+    assert.equal(m.lightLevel, 13);
+    s.combat.kill(m);
+    assert.equal(m.lightLevel, 0, 'dark again on dying');
+
+    // A light set since (as a game gives one who watches it) is not Night Sight's to take away.
+    const watcher = s.person(2, 'W', 31, 30);
+    drink(watcher, potion(watcher, 'night sight potion'));
+    s.scripts.being(watcher).setLight(22);
+    s.combat.kill(watcher);
+    assert.equal(watcher.lightLevel, 22, 'the later light is kept on dying');
+
+    // The scripts read again end Night Sight, its light with it.
+    const reader = s.person(3, 'R', 32, 30);
+    drink(reader, potion(reader, 'night sight potion'));
+    assert.equal(reader.lightLevel, 13);
+    await s.scripts.load(null);
+    assert.equal(s.scripts.being(reader).wards.nightSight, false, 'Night Sight ended');
+    assert.equal(reader.lightLevel, 0, 'dark again once the scripts are read again');
   });
 
   test('no free hand, no drink: a two-handed weapon fills both', async () => {

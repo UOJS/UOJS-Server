@@ -23,6 +23,11 @@ export interface UoClientOptions {
   /** How long to wait for the server before a call fails. */
   timeoutMs?: number;
   clock?: Clock;
+  /**
+   * Sends a ping this often while in the world, as a real client does, so a long wait (a fight left to run)
+   * is not taken for a dead connection: the server drops a client that has sent nothing for 5 minutes.
+   */
+  keepAliveMs?: number;
 }
 
 export interface Shard {
@@ -286,6 +291,10 @@ export class UoClient {
   readonly menus = new Map<number, MenuEntry[]>();
   /** Messages the server sent by number, for the client to put into words. */
   readonly clilocs: number[] = [];
+  /** The same messages with who sent them and the words filled into them, oldest first (0xC1). */
+  readonly clilocMessages: { serial: number; cliloc: number; type: number; args: string }[] = [];
+  /** Set to be handed every packet from the server as it comes, whole, after this client has read it. */
+  packetTap: ((id: number, packet: Buffer) => void) | undefined;
   /**
    * Set to be handed every staff-channel packet from the server as it comes (what follows the subcommand),
    * in place of this client putting the answers together itself: for carrying them on to a tool elsewhere.
@@ -411,6 +420,8 @@ export class UoClient {
   private readonly spellWindows = new Set<number>();
   private lastPong: number | undefined;
   private nextPing = 1;
+  private readonly keepAliveMs: number | undefined;
+  private keepAlive: ReturnType<typeof setInterval> | undefined;
   private readonly watchers = new Set<() => void>();
   private readonly handlers: ReadonlyMap<number, Handler>;
 
@@ -421,6 +432,7 @@ export class UoClient {
     this.timeoutMs = options.timeoutMs ?? 5000;
     this.clock = options.clock ?? realClock;
     this.walker = new Walker(this.clock, (packet) => this.send(packet));
+    this.keepAliveMs = options.keepAliveMs;
     this.handlers = this.buildHandlers();
   }
 
@@ -581,6 +593,12 @@ export class UoClient {
       taken++;
     }
     return taken;
+  }
+
+  /** Chooses a weapon's special move by its number, as the ability book or its icons would (0 lets it go). */
+  async chooseMove(index: number): Promise<void> {
+    this.send(out.specialMove(this.player?.serial ?? 0, index));
+    await this.ping();
   }
 
   /** Round trip to the server in milliseconds. */
@@ -1212,6 +1230,8 @@ export class UoClient {
   }
 
   disconnect(): void {
+    clearInterval(this.keepAlive);
+    this.keepAlive = undefined;
     this.walker.stop();
     this.dropOutbox();
     this.stream?.close();
@@ -1227,6 +1247,8 @@ export class UoClient {
         this.closed = true;
         this.closedError = error;
         this.inWorld = false;
+        clearInterval(this.keepAlive);
+        this.keepAlive = undefined;
         this.walker.stop();
         this.notify();
       },
@@ -1248,6 +1270,7 @@ export class UoClient {
   private dispatch(id: number, packet: Buffer, headerSize: number): void {
     this.received.set(id, (this.received.get(id) ?? 0) + 1);
     this.handlers.get(id)?.(new PacketReader(packet, headerSize));
+    this.packetTap?.(id, packet);
     this.notify();
   }
 
@@ -1429,7 +1452,16 @@ export class UoClient {
         this.menus.set(serial, entries);
       }
     });
-    on(0x55, () => (this.inWorld = true));
+    on(0x55, () => {
+      this.inWorld = true;
+      // Started on entering the world, since a login closes the login server's connection on its way.
+      if (this.keepAliveMs && !this.keepAlive) {
+        this.keepAlive = setInterval(() => {
+          if (this.inWorld && !this.closed) this.send(out.ping(0));
+        }, this.keepAliveMs);
+        this.keepAlive.unref();
+      }
+    });
 
     // The player
     on(0x20, (r) => {
@@ -1777,8 +1809,11 @@ export class UoClient {
       r.skip(2 + 2);
       const cliloc = r.u32();
       // A label names something; anything else is a message in the client's own words.
-      if (type === 6) this.labels.set(serial, cliloc);
-      else this.clilocs.push(cliloc);
+      if (type === 6) return void this.labels.set(serial, cliloc);
+      this.clilocs.push(cliloc);
+      r.skip(Math.min(30, r.remaining));
+      const args = r.remaining >= 2 ? r.bytes().toString('utf16le').replace(/\0.*$/s, '') : '';
+      this.clilocMessages.push({ serial, cliloc, type, args });
     });
     on(0x17, (r) => {
       // Each entry is a bar's colour (1 green for poison, 2 yellow) and whether it is on.

@@ -1,4 +1,4 @@
-import { system, type Being, type Engine, type Spot, type Thing } from '@uojs/server/scripting';
+import { system, type Being, type Spot, type Thing } from '@uojs/server/scripting';
 import { sparedByArea } from './_indirect.ts';
 
 /**
@@ -83,17 +83,20 @@ const FIELDS: Readonly<Record<FieldKind, FieldLook>> = {
   },
 };
 
-/** How a spell reaches the fields of the server it is cast in: there may be more than one server in a program. */
-const layers = new WeakMap<Engine, (caster: Being, at: Spot, kind: FieldKind) => void>();
-
-/** Lays a row of a field across the line from the caster to a spot. */
+/**
+ * Lays a row of a field across the line from the caster to a spot. It goes by the server's own "fields" system,
+ * not by anything kept in this file: the scripts are read with a number of the reading, so the spell that imports
+ * this file and the system read from it are not the same copy of it.
+ */
 export function layField(caster: Being, at: Spot, kind: FieldKind): void {
-  layers.get(caster.engine)?.(caster, at, kind);
+  caster.engine
+    .service<{ lay(caster: Being, at: Spot, kind: FieldKind): void }>('fields')
+    ?.lay(caster, at, kind);
 }
 
 export default system(
   'fields',
-  ({ engine, shard, onArrive, after, use }) => {
+  ({ engine, shard, onArrive, after, use, provide }) => {
     /** From Age of Shadows on, a poison field is as strong as its maker's Magery and Poisoning, halved together: deadly for a master of both. */
     function poisonLevel(maker: Being | undefined): number {
       if (!maker) return 1;
@@ -181,7 +184,7 @@ export default system(
       after(0.5, tick);
     }
 
-    layers.set(engine, (caster, at, kind) => {
+    function layRow(caster: Being, at: Spot, kind: FieldKind): void {
       const look = FIELDS[kind];
       const magery = caster.skill('Magery');
       // Which way the row runs: across whichever way the caster is facing the spot.
@@ -216,7 +219,8 @@ export default system(
         if (delay === 0) lay();
         else after(delay, lay);
       }
-    });
+    }
+    provide('fields', { lay: layRow });
 
     // Someone has stepped somewhere: a field lying there burns, poisons or holds them.
     onArrive((who) => {

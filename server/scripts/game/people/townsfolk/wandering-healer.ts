@@ -6,6 +6,7 @@ import {
   type CreatureScript,
 } from '@uojs/server/scripting';
 import { bePerson, clothesToCorpse, hue, wear } from '../_people.ts';
+import { healTheYoung } from './_heal-young.ts';
 
 /**
  * The healers who wander the roads, good and evil: unlike a town's healer
@@ -102,6 +103,7 @@ export const goodHealer: CreatureScript = {
   name: 'a wandering healer',
   notoriety: 'innocent',
   onThink(self) {
+    healTheYoung(self);
     offer(self, (ghost) => {
       if (ghost.criminal) return { refuse: 'Thou art a criminal.  I shall not resurrect thee.' }; // 501222
       if (ghost.murderer)
@@ -123,6 +125,7 @@ export default [
     notoriety: 'murderer',
     onThink(self) {
       retitle(self);
+      healTheYoung(self);
       offer(self, (ghost) =>
         self.engine.era.atLeast('aos') && ghost.criminal
           ? { refuse: 'Thou art a criminal.  I shall not resurrect thee.' }

@@ -132,11 +132,11 @@ describe('staff commands and creatures', () => {
     await gm.openContainer(pack);
     const daggers = gm.contentsOf(pack).filter((i) => i.itemId === DAGGER).length;
 
-    assert.match((await command(gm, '[add dagger'))[0] ?? '', /Made item 0xf52/);
+    assert.match((await command(gm, '[add dagger'))[0] ?? '', /Made item 3922 /);
     assert.match((await command(gm, '[add 0xeed 500'))[0] ?? '', /x500/);
     assert.equal(gm.contentsOf(pack).filter((i) => i.itemId === DAGGER).length, daggers + 1);
     assert.ok(gm.contentsOf(pack).some((i) => i.itemId === GOLD && i.amount === 500));
-    assert.match((await command(gm, '[add nonsense'))[0] ?? '', /Usage/);
+    assert.match((await command(gm, '[add nonsense'))[0] ?? '', /Nothing is called "nonsense"/);
     // By the name of a plain thing or a scripted kind, of however many words, with how many after it.
     assert.match((await command(gm, '[add black pearl 20'))[0] ?? '', /^Made black pearl /);
     assert.match((await command(gm, '[add recall rune'))[0] ?? '', /^Made recall rune/);
@@ -170,7 +170,10 @@ describe('staff commands and creatures', () => {
 
     assert.match((await command(gm, '[clear 10'))[0] ?? '', /Removed 4 creatures/);
     assert.equal(creatures(gm, RABBIT).length, 0);
-    assert.match((await command(gm, '[spawn dragonfly'))[0] ?? '', /Unknown creature/);
+    assert.match(
+      (await command(gm, '[spawn dragonfly'))[0] ?? '',
+      /There is no creature "dragonfly"/,
+    );
     gm.disconnect();
   });
 

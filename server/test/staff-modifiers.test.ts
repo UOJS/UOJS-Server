@@ -121,6 +121,26 @@ describe('commands done to many', () => {
     assert.ok(!alive(cow) && alive(pat) && !s.world.items.get(plain.serial));
   });
 
+  test('[area takes its corners, and [contained its container, typed in place of clicks', async () => {
+    const { gm, pat, run, s, ground } = await setUp();
+    ground(0x1363, 34, 32, 0x21);
+    ground(0x1363, 50, 50, 0x21);
+    assert.deepEqual(run(gm, '[area 40 35 29 29 count where item'), [
+      'There is 1: 0 mobiles and 1 item.',
+    ]);
+    assert.equal(gm.targetRequest, undefined, 'no cursor was handed out');
+    const pack = s.world.items.equippedOn(pat.serial, 21)!;
+    const dagger = s.give(pat, 0x0f52);
+    assert.deepEqual(
+      run(gm, `[contained 0x${pack.serial.toString(16)} set hue 0x22 where itemid == 0xf52`),
+      ['Property has been set.'],
+    );
+    assert.equal(dagger.hue, 0x22);
+    assert.deepEqual(run(gm, `[contained 0x${dagger.serial.toString(16)} count`), [
+      'That is not a container.',
+    ]);
+  });
+
   test('[range and [screen gather around you; [count and [list are for many alone', async () => {
     const { gm, run, s, ground } = await setUp();
     s.npcs.spawn('cow', { map: 0, x: 33, y: 30, z: 0 }, 0);
@@ -191,12 +211,12 @@ describe('commands done to many', () => {
     ]);
     assert.match(run(gm, '[inc name 1', pat)[0] ?? '', /not a number property/);
     assert.deepEqual(run(gm, '[kind', pat), ['Pat is a player.']);
-    assert.match(run(gm, '[gettype', gold)[0] ?? '', /^That is a plain item 0xeed/);
+    assert.match(run(gm, '[gettype', gold)[0] ?? '', /^That is a plain item 3821/);
     // Into a player's pack: every player in the game at once.
     const kim = s.person(4, 'Kim', 33, 31);
     assert.deepEqual(run(gm, '[everyone addtopack 0x0f52').sort(), [
-      "Added item 0xf52 to Kim's pack.",
-      "Added item 0xf52 to Pat's pack.",
+      "Added item 3922 to Kim's pack.",
+      "Added item 3922 to Pat's pack.",
     ]);
     const daggers = (who: Mobile) =>
       s.world.items

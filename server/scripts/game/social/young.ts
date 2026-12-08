@@ -21,9 +21,8 @@ import { Sheet, previews, windowKind } from '../_ui/index.ts';
  * they wore goes into their pack), and as a ghost on Trammel, Ilshenar,
  * Malas or Tokuno is carried to the nearest healer (but for the samurai's and
  * ninja's quest grounds on Malas, from Samurai Empire on). They may not help older players (their pets they
- * may), nor travel to Felucca by magic or moongate (1049543). A healer (or
- * one that mends the young as one, `healsYoung`: Mondain's Legacy's
- * escortable healer) mends a young player's wounds, once every five minutes. They are called
+ * may), nor travel to Felucca by magic or moongate (1049543). A healer mends
+ * a young player's wounds, once every five minutes (people/townsfolk/_heal-young.ts). They are called
  * so after their name: "(Young)".
  *
  * As they come into the world they are told how many hours of it they have
@@ -36,8 +35,6 @@ import { Sheet, previews, windowKind } from '../_ui/index.ts';
  */
 
 const ADULT_SECONDS = 40 * 3600;
-const HEAL_EVERY = 5 * 60;
-const HEALER_REACH = 4;
 /** Where a young ghost on Trammel is carried: the nearest of these. */
 const TRAMMEL_HEALERS: readonly [number, number, number][] = [
   [1481, 1612, 20],
@@ -256,8 +253,6 @@ export default system(
       store.get<Account>(`account:${name}`) ?? { seconds: 0 };
     const trammelRules = (map: number): boolean =>
       engine.maps().find((one) => one.id === map)?.trammelRules === true;
-    /** When each was last healed, by serial, in the engine's seconds. */
-    const healed = new Map<number, number>();
     /** When each was last told a monster held back, so as to say it once a minute. */
     const spared = new Map<number, number>();
     /** Where each young player last stood where monsters do not spare them: a dungeon's name, or a champion's spawn. */
@@ -267,7 +262,6 @@ export default system(
     onLogout(({ serial }) => {
       spared.delete(serial);
       unsparedAt.delete(serial);
-      if (engine.now() - (healed.get(serial) ?? -Infinity) >= HEAL_EVERY) healed.delete(serial);
     });
 
     // A new character on a young account is young.
@@ -368,28 +362,6 @@ export default system(
         }
         // A murderer is no longer young.
         if ((engine.character(who.serial)?.kills ?? 0) > 0) grownUp(who);
-      }
-    });
-
-    // A healer mends the young: once every five minutes.
-    every(2, () => {
-      const now = engine.now();
-      for (const who of shard.players()) {
-        if (!isYoung(who) || who.dead || who.hits >= who.hitsMax) continue;
-        const healer = who
-          .nearby(HEALER_REACH)
-          .find(
-            (one) =>
-              !one.isPlayer &&
-              (one.kind === 'healer' || one.data['healsYoung'] === true) &&
-              !one.dead,
-          );
-        if (!healer) continue;
-        if (now - (healed.get(who.serial) ?? -Infinity) < HEAL_EVERY) continue;
-        healed.set(who.serial, now);
-        who.tellCliloc(501229, healer); // You look like you need some healing my child.
-        who.sound(0x1f2);
-        who.setHits(who.hitsMax);
       }
     });
 

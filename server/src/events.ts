@@ -84,6 +84,9 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'staff.unfrozen': 'Staff let a frozen player move again.',
   'staff.squelched': 'Staff squelched a player: their words go nowhere until unsquelched.',
   'staff.unsquelched': 'Staff let a squelched player speak again.',
+  'staff.blessed':
+    'A character was blessed ([blessed, [set blessed, the Staff window or the panel): nothing can harm them and they can harm nothing. `by` is who did it, where known.',
+  'staff.unblessed': 'A character is no longer blessed.',
   'staff.kicked':
     'Staff put a player out of the game ([kick, or the panel): `serial`, `name`, `by`, and `reason` where one was given.',
   'staff.warned':

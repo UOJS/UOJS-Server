@@ -80,10 +80,28 @@ describe("ServUO's staff commands", () => {
 
   test('[hide and [unhide, [freeze and [unfreeze', async () => {
     const { gm, pat, run, s } = await setUp();
+    const shown = () => [...s.packets(gm, 0x70), ...s.packets(gm, 0xc0)].length;
+    const before = shown();
     run(gm, '[hide', pat);
     assert.equal(pat.hidden, true);
+    assert.ok(shown() > before, 'a puff of smoke where they stood');
+    const heard = () => s.packets(gm, 0x54).map((p) => p.readUInt16BE(2));
+    assert.deepEqual(
+      heard().filter((id) => id === 0x1fe),
+      [0x1fe],
+      'the teleport sound going, once',
+    );
     run(gm, '[unhide', pat);
     assert.equal(pat.hidden, false);
+    assert.ok(heard().includes(0x1fd), 'the reveal sound coming back');
+    // Staff too, themselves: what the game does to reveal someone leaves staff hidden, but [unhide does not.
+    run(gm, '[hide', gm);
+    assert.equal(gm.hidden, true);
+    run(gm, '[unhide', gm);
+    assert.equal(gm.hidden, false);
+    run(gm, '[self hide');
+    run(gm, '[self unhide');
+    assert.equal(gm.hidden, false);
     run(gm, '[freeze', pat);
     assert.equal(pat.frozen, true);
     assert.equal(pat.paralyzed, true, 'held as by a spell: no step and no casting');
@@ -93,6 +111,64 @@ describe("ServUO's staff commands", () => {
     assert.ok(s.events.some((e) => e.type === 'staff.frozen'));
     run(gm, '[unfreeze', pat);
     assert.equal(pat.paralyzed, false);
+  });
+
+  test('[blessed: nothing can harm them, they harm nothing, a yellow name; saved, and set by [set', async () => {
+    const { gm, pat, run, s } = await setUp();
+    assert.deepEqual(run(gm, '[blessed'), [
+      'You are blessed: nothing can harm you, and you can harm nothing.',
+    ]);
+    assert.equal(s.world.characters.get(1)?.blessed, true, 'saved with the character');
+    assert.equal(s.scripts.being(gm).invulnerable, true);
+    assert.equal(s.world.law.notoriety(pat, gm), 7, 'a yellow name');
+    assert.ok(s.world.forbidden?.('harm', pat, gm), 'they cannot be harmed');
+    assert.ok(s.world.forbidden?.('harm', gm, pat), 'nor can they harm');
+    assert.ok(s.events.some((e) => e.type === 'staff.blessed'));
+    run(gm, '[blessed off');
+    assert.equal(s.world.characters.get(1)?.blessed, undefined);
+    assert.equal(s.world.forbidden?.('harm', pat, gm), undefined);
+    assert.notEqual(s.world.law.notoriety(pat, gm), 7);
+    // Through [set, on a player only.
+    assert.deepEqual(run(gm, '[set blessed true', pat), ['Property has been set.']);
+    assert.equal(s.scripts.being(pat).blessed, true);
+    assert.deepEqual(run(gm, '[get blessed', pat), ['blessed = true']);
+  });
+
+  test("a blessing is told once whichever way it comes; a blessed owner's pet keeps its own standing", async () => {
+    const { gm, pat, run, s } = await setUp();
+    const told = () => s.events.filter((e) => e.type === 'staff.blessed').length;
+    run(gm, '[set blessed true', pat);
+    assert.equal(told(), 1, '[set blessed is told');
+    run(gm, '[set blessed true', pat);
+    assert.equal(told(), 1, 'nothing changed, nothing told');
+    run(gm, '[set blessed false', pat);
+    assert.ok(s.events.some((e) => e.type === 'staff.unblessed'));
+    run(gm, '[blessed on');
+    const mine = s.events.filter((e) => e.type === 'staff.blessed').at(-1);
+    assert.equal(mine?.data['by'], 'GM', 'who did it, where known');
+    run(gm, '[blessed off');
+    // Pat's pet: not yellow when Pat is blessed, and striking it is the crime it would be.
+    run(gm, '[spawn horse');
+    const horse = [...s.world.mobiles.values()].find((one) => one.npc?.kind === 'horse');
+    assert.ok(horse?.npc);
+    horse.npc.master = pat.serial;
+    const other = s.person(3, 'Other', 31, 30);
+    const before = s.world.law.notoriety(other, horse);
+    run(gm, '[set blessed true', pat);
+    assert.equal(s.world.law.notoriety(other, pat), 7, 'Pat is yellow');
+    assert.equal(s.world.law.notoriety(other, horse), before, 'the pet is not');
+    s.world.law.harmful(other, horse);
+    assert.equal(s.scripts.being(other).criminal, true, 'harming an innocent pet is a crime');
+  });
+
+  test('runCommand says whether the command was theirs and ran', async () => {
+    const { gm, s } = await setUp();
+    const being = s.scripts.being(gm);
+    assert.equal(being.runCommand('where'), true);
+    assert.equal(being.runCommand('nosuchcommand'), false, 'no such command');
+    s.world.staffMay = (_mobile, permission) => permission !== 'command:where';
+    assert.equal(being.runCommand('where'), false, 'one their rank may not use');
+    assert.equal(s.scripts.command(gm, '[where'), true, 'typed, it is still taken as a command');
   });
 
   test("[squelch stops a player's words, and is saved; staff cannot act on their equals", async () => {
@@ -266,6 +342,77 @@ describe("ServUO's staff commands", () => {
     assert.equal(s.world.mobiles.has(far.serial) && !far.dead, true);
   });
 
+  test('[area keeps the map each corner was clicked on: corners on two maps are refused', async () => {
+    const s = scene([TEST_MAPS[0]!, { ...TEST_MAPS[0]!, id: 1, name: 'Trammel' }]);
+    await s.scripts.load(null);
+    const gm = s.person(1, 'GM', 30, 30);
+    gm.accessLevel = 1;
+    const cow = s.npcs.spawn('cow', { map: 0, x: 32, y: 32, z: 0 }, 0)!;
+    assert.equal(s.scripts.command(gm, '[area kill'), true);
+    s.pick(gm, { x: 29, y: 29 });
+    s.world.relocate(gm, { map: 1, x: 30, y: 30, z: 0 });
+    const from = s.told(gm).length;
+    s.pick(gm, { x: 35, y: 35 });
+    assert.deepEqual(s.told(gm).slice(from), ['Both corners must be on the same map.']);
+    assert.equal(cow.dead, false, 'nothing was done on either map');
+  });
+
+  test('[champions status says so when no spawns are raised', async () => {
+    const { gm, run } = await setUp();
+    assert.deepEqual(run(gm, '[champions status'), [
+      'There are no champion spawns. Say [champions to raise them.',
+    ]);
+  });
+
+  test('[shavehead and [shavebeard take off hair and beard; the API does both', async () => {
+    const { s, gm, pat, run } = await setUp();
+    const grow = () => {
+      s.world.items.create(0x203b, { kind: 'equipped', parent: pat.serial, layer: 11 }); // short hair
+      s.world.items.create(0x203e, { kind: 'equipped', parent: pat.serial, layer: 16 }); // long beard
+    };
+    const on = (layer: number) => s.world.items.equippedOn(pat.serial, layer);
+    grow();
+    assert.deepEqual(run(gm, '[shavehead', pat), ["Pat's head is shaved."]);
+    assert.equal(on(11), undefined);
+    assert.ok(on(16), 'the beard is left');
+    assert.deepEqual(run(gm, '[shavehead', pat), ['Pat has no hair to shave.']);
+    assert.deepEqual(run(gm, '[shavebeard', pat), ["Pat's beard is shaved off."]);
+    assert.equal(on(16), undefined);
+    assert.ok(
+      s.events.some((e) => e.type === 'staff.shaved' && e.data['which'] === 'beard'),
+      'staff.shaved sent',
+    );
+    // Not one of a higher rank.
+    const admin = s.person(3, 'Admin', 31, 31);
+    admin.accessLevel = 3;
+    assert.deepEqual(run(gm, '[shavehead', admin), [
+      'You do not have the required access level to do this.',
+    ]);
+    // The API: both at once; what is not there, refused.
+    grow();
+    const may = () => true;
+    const both = s.scripts.callApi(
+      'action',
+      'staff',
+      'shave',
+      { serial: pat.serial, hair: true, beard: true },
+      may,
+    );
+    assert.ok('value' in both, JSON.stringify(both));
+    assert.equal(on(11), undefined);
+    assert.equal(on(16), undefined);
+    const again = s.scripts.callApi(
+      'action',
+      'staff',
+      'shave',
+      { serial: pat.serial, hair: true },
+      may,
+    );
+    assert.ok(!('value' in again), 'nothing left to shave');
+    const nothing = s.scripts.callApi('action', 'staff', 'shave', { serial: pat.serial }, may);
+    assert.ok(!('value' in nothing), 'nothing said to shave');
+  });
+
   test('[bc broadcasts, [sm reaches staff alone, [tell one player', async () => {
     const { gm, pat, run, s } = await setUp();
     run(gm, '[bc The server restarts soon.');
@@ -328,6 +475,11 @@ describe('the staff commands that reach accounts and the server', () => {
     ctx.world.addCharacter(record);
     await api.actions['/api/characters/squelch']!.run({ serial: 77 }, 'boss');
     assert.equal(ctx.world.characters.get(77)?.props?.['squelched'], true);
+    // Blessed out of the game too: written to the saved character.
+    await api.actions['/api/characters/blessed']!.run({ serial: 77 }, 'boss');
+    assert.equal(ctx.world.characters.get(77)?.blessed, true);
+    await api.actions['/api/characters/blessed']!.run({ serial: 77, blessed: false }, 'boss');
+    assert.equal(ctx.world.characters.get(77)?.blessed, undefined);
     await assert.rejects(
       Promise.resolve().then(() =>
         api.actions['/api/characters/freeze']!.run({ serial: 77 }, 'boss'),

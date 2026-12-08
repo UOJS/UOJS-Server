@@ -1032,12 +1032,12 @@ export default system(
       if (form.stealth) {
         // Twenty points of Stealth, as far as the cap allows (ObeyCap).
         const room = Math.max(0, who.skillCap('Stealth') - who.skill('Stealth'));
-        who.setSkillMod('animal form', 'Stealth', Math.min(20, room));
+        who.setSkillMod('animal form: Stealth', 'Stealth', Math.min(20, room));
       }
       if (form.stealing) {
         // The ferret's ten points of Stealing, as far as the cap allows.
         const room = Math.max(0, who.skillCap('Stealing') - who.skill('Stealing'));
-        who.setSkillMod('animal form', 'Stealing', Math.min(10, room));
+        who.setSkillMod('animal form: Stealing', 'Stealing', Math.min(10, room));
       }
       layOn(who, form);
       who.save('animalForm', state);
@@ -1075,8 +1075,8 @@ export default system(
       use<BuffIcons>('buff-icons')?.hide(who, 'animal form');
       if (who.gone) return;
       if (form?.speed) who.setSpeed('normal');
-      who.setSkillMod('animal form', 'Stealth', undefined);
-      who.setSkillMod('animal form', 'Stealing', undefined);
+      who.setSkillMod('animal form: Stealth', 'Stealth', undefined);
+      who.setSkillMod('animal form: Stealing', 'Stealing', undefined);
       formTicks.delete(who.serial);
       delete who.data['laid animal form'];
       use<{ refresh(who: Being): void }>('item-properties')?.refresh(who);

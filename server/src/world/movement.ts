@@ -39,7 +39,17 @@ export interface Gait {
   swims?: boolean;
   waterOnly?: boolean;
   cutsCorners?: boolean;
+  /** Walks through doors, shut or open: a ghost, a dead bonded pet, or one in the staff's grey body. */
+  passesDoors?: boolean;
 }
+
+/**
+ * Doors, for those who pass them: what the client's data flags a door, and
+ * the few door graphics it does not (ServUO's Movement has the same list).
+ */
+const UNFLAGGED_DOORS = new Set([0x692, 0x846, 0x873, 0x6f5, 0x6f6]);
+const isDoor = (data: TileData, id: number): boolean =>
+  (data.itemFlag(id) & TileFlag.door) !== 0 || UNFLAGGED_DOORS.has(id);
 
 const ON_FOOT: Gait = {};
 
@@ -97,9 +107,11 @@ function isClear(
   statics: readonly StaticTile[],
   ourZ: number,
   ourTop: number,
+  gait: Gait = ON_FOOT,
 ): boolean {
   for (const tile of statics) {
     if ((data.itemFlag(tile.id) & IMPASSABLE_OR_SURFACE) === 0) continue;
+    if (gait.passesDoors && isDoor(data, tile.id)) continue;
     const checkTop = tile.z + data.itemCalcHeight(tile.id);
     if (checkTop > ourZ && ourTop > tile.z) return false;
   }
@@ -237,13 +249,13 @@ function checkTile(
     const landCheck = tile.z + Math.min(height, STEP_HEIGHT);
     if (considerLand && landCheck < land.center && land.center > ourZ && testTop > land.low)
       continue;
-    if (isClear(data, statics, ourZ, testTop)) newZ = ourZ;
+    if (isClear(data, statics, ourZ, testTop, gait)) newZ = ourZ;
   }
 
   if (considerLand && !landBlocks && stepTop >= land.low) {
     const ourZ = land.center;
     const testTop = Math.max(checkTop, ourZ + PERSON_HEIGHT);
-    if (!worseThanCurrent(ourZ) && isClear(data, statics, ourZ, testTop)) newZ = ourZ;
+    if (!worseThanCurrent(ourZ) && isClear(data, statics, ourZ, testTop, gait)) newZ = ourZ;
   }
   return newZ;
 }

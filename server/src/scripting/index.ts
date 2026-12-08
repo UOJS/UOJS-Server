@@ -20,6 +20,7 @@ export { art, fonts } from './metrics.ts';
 export type { FontOptions, Insets, MeasuredLine } from './metrics.ts';
 export type {
   CharacterBooks,
+  CreatureInfo,
   Engine,
   EquipmentLabel,
   EraInfo,

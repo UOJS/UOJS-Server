@@ -151,12 +151,21 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
       value.length > 30 ? 'A name is 30 characters at most.' : (who.setName(value), undefined),
   },
   body: {
-    get: (who) => hex(who.body),
-    set: (who, value) => whole(value, 1, 0xffff, (n) => who.setBody(n)),
+    get: (who) => String(who.body),
+    // Their own body from now on, kept over a restart, and shown at once.
+    set: (who, value) =>
+      whole(value, 1, 0xffff, (n) => {
+        who.setBody(n, { keep: true });
+        who.redraw();
+      }),
   },
   hue: {
-    get: (who) => hex(who.hue),
-    set: (who, value) => whole(value, 0, 0xffff, (n) => who.setHue(n)),
+    get: (who) => String(who.hue),
+    set: (who, value) =>
+      whole(value, 0, 0xffff, (n) => {
+        who.setHue(n, { keep: true });
+        who.redraw();
+      }),
   },
   str: stat('str'),
   dex: stat('dex'),
@@ -207,9 +216,14 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
         ? yesNo(value, (on) => who.save('squelched', on || undefined))
         : 'Only a player can be squelched.',
   },
+  blessed: {
+    get: (who) => who.blessed,
+    set: (who, value) =>
+      who.isPlayer ? yesNo(value, (on) => who.setBlessed(on)) : 'Only a character can be blessed.',
+  },
   hidden: {
     get: (who) => who.hidden,
-    set: (who, value) => yesNo(value, (on) => (on ? who.hide() : who.reveal())),
+    set: (who, value) => yesNo(value, (on) => (on ? who.hide() : who.unhide())),
   },
   serial: { get: (who) => hex(who.serial) },
   account: { get: (who) => who.account ?? '' },
@@ -238,7 +252,7 @@ export const THING_PROPS: Readonly<Record<string, ThingProp>> = {
       value.length > 60 ? 'A name is 60 characters at most.' : (thing.rename(value), undefined),
   },
   hue: {
-    get: (thing) => hex(thing.hue),
+    get: (thing) => String(thing.hue),
     set: (thing, value) => whole(value, 0, 0xffff, (n) => thing.setHue(n)),
   },
   amount: {
@@ -246,7 +260,7 @@ export const THING_PROPS: Readonly<Record<string, ThingProp>> = {
     set: (thing, value) => whole(value, 1, 60000, (n) => thing.setAmount(n)),
   },
   itemid: {
-    get: (thing) => hex(thing.graphic),
+    get: (thing) => String(thing.graphic),
     set: (thing, value) => whole(value, 1, 0xffff, (n) => thing.engine.setGraphic(thing, n)),
   },
   movable: {

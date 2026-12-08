@@ -31,7 +31,7 @@ export interface Afflictions {
   wardEnded(who: Being): void;
   protect(who: Being, chance: number, seconds: number): void;
   armour(who: Being, bonus: number, seconds: number): boolean;
-  nightSight(who: Being, seconds: number, ended: () => void): boolean;
+  nightSight(who: Being, seconds: number, light: number): boolean;
   liftCurses(who: Being): boolean;
   clear(who: Being): void;
 }
@@ -107,8 +107,8 @@ export class AfflictionSystem {
     return this.ask(mobile, false, (script, who) => script.armour(who, bonus, ms / 1000));
   }
 
-  nightSight(mobile: Mobile, ms: number, ended: () => void): boolean {
-    return this.ask(mobile, false, (script, who) => script.nightSight(who, ms / 1000, ended));
+  nightSight(mobile: Mobile, ms: number, light: number): boolean {
+    return this.ask(mobile, false, (script, who) => script.nightSight(who, ms / 1000, light));
   }
 
   liftCurses(mobile: Mobile): boolean {

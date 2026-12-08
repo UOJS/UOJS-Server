@@ -10,6 +10,8 @@ export const TileFlag = {
   /** Windows and walls: what a line of sight cannot pass. */
   window: 0x1000,
   noShoot: 0x2000,
+  /** A door: what ghosts and the staff's grey body walk through. */
+  door: 0x20000000,
   /** Stygian Abyss's: a tile a gargoyle in the air may cross, where nobody could stand (a flight path). */
   hoverOver: 0x02000000,
 } as const;

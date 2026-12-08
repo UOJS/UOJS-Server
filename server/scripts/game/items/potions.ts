@@ -268,7 +268,7 @@ interface Afflictions {
     offsets: number,
     seconds: number,
   ): boolean;
-  nightSight(who: Being, seconds: number, ended: () => void): boolean;
+  nightSight(who: Being, seconds: number, light: number): boolean;
   poison(who: Being, level: number, by: Being | undefined): boolean;
   cure(who: Being, by?: Being): boolean;
 }
@@ -454,9 +454,8 @@ export default system(
       }
 
       if (potion.nightSight) {
-        // Fifteen minutes and up to twenty-four more.
-        if (!afflictions?.nightSight(by, between(15, 39) * 60, () => undefined))
-          return by.tellCliloc(502178); // You are already affected by this type of potion.
+        // Fifteen minutes and up to twenty-four more, at half a dungeon's light (26): 13.
+        if (!afflictions?.nightSight(by, between(15, 39) * 60, 13)) return by.tellCliloc(502178); // You are already affected by this type of potion.
         engine.glow(by, 0x376a, 9, 32, 0x1e3);
         return drank(by, thing);
       }

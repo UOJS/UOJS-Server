@@ -674,7 +674,7 @@ export default system(
           energy: effect,
         });
         for (const name of skills)
-          target.setSkillMod('discordance', name, target.skill(name) * (effect / 100));
+          target.setSkillMod(`discordance: ${name}`, name, target.skill(name) * (effect / 100));
         setDiscord(target, { bard: by.serial, skills, resists: true });
         return;
       }
@@ -688,7 +688,11 @@ export default system(
       // Its own lowering, beside a curse spell's: neither replaces nor weakens the other.
       lowerer()?.lower(target, 'discordance', stats);
       for (const name of skills)
-        target.setSkillMod('discordance', name, Math.max(100, target.skill(name)) * scalar);
+        target.setSkillMod(
+          `discordance: ${name}`,
+          name,
+          Math.max(100, target.skill(name)) * scalar,
+        );
       setDiscord(target, { bard: by.serial, stats, skills, resists: false });
     }
 
@@ -742,7 +746,7 @@ export default system(
       delete target.data[DISCORDED];
       if (entry.pvp) return regear(target);
       if (entry.resists) target.setResistMod('discordance', undefined);
-      for (const name of entry.skills) target.setSkillMod('discordance', name, undefined);
+      for (const name of entry.skills) target.setSkillMod(`discordance: ${name}`, name, undefined);
       if (entry.stats) lowerer()?.lower(target, 'discordance', undefined);
     }
 

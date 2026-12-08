@@ -81,6 +81,7 @@ export const GROUPS = [
   ['vitals', 'Stats'],
   ['combat', 'Combat'],
   ['skills', 'Skills'],
+  ['worn', 'Worn'],
   ['status', 'Status'],
   ['place', 'Place'],
   ['relations', 'Relations'],
@@ -90,6 +91,68 @@ export const GROUPS = [
   ['more', 'More'],
 ] as const;
 export type GroupKey = (typeof GROUPS)[number][0];
+
+/**
+ * Where on the body each layer is, in the order the Worn group shows them:
+ * its name for [props and its words. What is above the mount (the bank box, a
+ * shop's shelves) is not worn and not shown.
+ */
+const WORN_LAYERS: readonly (readonly [layer: number, key: string, label: string])[] = [
+  [1, 'rightHand', 'Right hand'],
+  [2, 'leftHand', 'Left hand'],
+  [6, 'head', 'Head'],
+  [15, 'face', 'Face'],
+  [18, 'earrings', 'Earrings'],
+  [10, 'neck', 'Neck'],
+  [5, 'shirt', 'Shirt'],
+  [13, 'chest', 'Chest'],
+  [17, 'tunic', 'Tunic'],
+  [22, 'robe', 'Robe'],
+  [20, 'cloak', 'Cloak'],
+  [19, 'arms', 'Arms'],
+  [7, 'gloves', 'Gloves'],
+  [14, 'bracelet', 'Bracelet'],
+  [8, 'ring', 'Ring'],
+  [9, 'talisman', 'Talisman'],
+  [12, 'waist', 'Waist'],
+  [4, 'pants', 'Pants'],
+  [24, 'legs', 'Legs'],
+  [23, 'skirt', 'Skirt or kilt'],
+  [3, 'shoes', 'Shoes'],
+  [11, 'hair', 'Hair'],
+  [16, 'beard', 'Beard'],
+  [21, 'backpack', 'Backpack'],
+  [25, 'mount', 'Mount'],
+];
+const LAST_WORN_LAYER = 25;
+
+/** What someone wears and holds, a line for each layer in the order of WORN_LAYERS, each to be opened in turn. */
+function wornLines(engine: Engine, being: Being): PropLine[] {
+  const on = new Map<number, Thing>();
+  for (const { thing, layer } of being.worn())
+    if (layer >= 1 && layer <= LAST_WORN_LAYER && !on.has(layer)) on.set(layer, thing);
+  const known = new Set(WORN_LAYERS.map(([layer]) => layer));
+  const order = [
+    ...WORN_LAYERS,
+    ...[...on.keys()]
+      .filter((layer) => !known.has(layer))
+      .map((layer) => [layer, `layer${layer}`, `Layer ${layer}`] as const),
+  ];
+  const lines: PropLine[] = [];
+  for (const [layer, key, label] of order) {
+    const thing = on.get(layer);
+    if (!thing) continue;
+    const name = thing.name || engine.tileInfo(thing.graphic).name || hex(thing.serial);
+    lines.push({
+      name: `worn.${key}`,
+      label,
+      value: `${name} (${hex(thing.serial)})`,
+      type: 'link',
+      links: [{ serial: thing.serial, name }],
+    });
+  }
+  return lines;
+}
 
 /** Never read, though a handle has them: one makes what it reads (a player's bank box), one is the engine itself. */
 const NEVER_READ = new Set(['bankBox', 'engine']);
@@ -327,10 +390,8 @@ export const labelOf = (name: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
-/** Properties whose number is a look, said in hex. */
-const IN_HEX = new Set(['serial', 'body', 'graphic', 'ghostBody', 'label']);
-/** Hues, said as the number dye tubes and art tools use with the hex beside it: 1153 (0x481). */
-const HUES = new Set(['hue', 'shownHue']);
+/** Serials, said in hex as the client says them; every other number (a body, a graphic, a hue) in decimal. */
+const IN_HEX = new Set(['serial']);
 /** Properties whose number is a time on the game's clock, in milliseconds. */
 const CLOCK_MS = new Set(['spellReadyAt', 'skillReadyAt', 'movingUntil']);
 
@@ -392,7 +453,6 @@ function line(
     const short = name.slice(name.lastIndexOf('.') + 1);
     let said = words(value);
     if (IN_HEX.has(short)) said = hex(value);
-    else if (HUES.has(short)) said = `${value} (${hex(value)})`;
     else if (short === 'map' && options.engine)
       said = `${options.engine.mapName(value)} (${value})`;
     else if (short === 'playedMs') said = duration(value);
@@ -422,9 +482,9 @@ export function duration(ms: number): string {
 /** What may be set, and what to type for it: the properties [set knows. */
 const SET_HINTS: Readonly<Record<string, string>> = {
   name: 'a name',
-  body: 'a number, as 0x190',
-  hue: 'a number, as 1153 or 0x481',
-  itemid: 'a number, as 0xf52',
+  body: 'a number, as 400',
+  hue: 'a number, as 1153',
+  itemid: 'a number, as 3922',
   str: 'a number from 1 to 65000',
   dex: 'a number from 1 to 65000',
   int: 'a number from 1 to 65000',
@@ -883,6 +943,7 @@ export function describe(engine: Engine, of: Being | Thing, inside?: string): Pr
         set: 'points, as 85.5',
       });
     }
+    for (const one of wornLines(engine, being)) add('worn', one);
     // What its kind's script says of it: the numbers and words, one by one.
     const natural = being.natural as unknown as Record<string, unknown> | undefined;
     if (natural)

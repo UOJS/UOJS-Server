@@ -302,20 +302,24 @@ describe('[props: everything someone or something is', () => {
     assert.match(props.set(pat.serial, 'dead', 'yes') ?? '', /cannot be set/);
   });
 
-  test('a hue is said as dye tubes say it, with its hex beside it; set as either, or as it is shown', async () => {
-    const { pat, props } = await setUp();
+  test('numbers are said in decimal, serials alone in hex; set in either', async () => {
+    const { s, pat, props } = await setUp();
     pat.hue = 0x481;
-    assert.equal(lineOf(props.describe(pat.serial), 'hue')?.value, '1153 (0x481)');
-    assert.match(lineOf(props.describe(pat.serial), 'hue')?.set ?? '', /1153 or 0x481/);
+    const view = () => props.describe(pat.serial);
+    assert.equal(lineOf(view(), 'hue')?.value, '1153');
+    assert.match(lineOf(view(), 'hue')?.set ?? '', /1153/);
+    assert.doesNotMatch(lineOf(view(), 'hue')?.set ?? '', /0x/);
     assert.equal(props.set(pat.serial, 'hue', '33'), undefined);
     assert.equal(pat.hue, 33);
     assert.equal(props.set(pat.serial, 'hue', '0x22'), undefined);
     assert.equal(pat.hue, 0x22);
-    // The box is filled in with what it is now: left as it is, it sets the same.
+    // As it was once shown, "1347 (0x543)", is still taken.
     assert.equal(props.set(pat.serial, 'hue', '1347 (0x543)'), undefined);
     assert.equal(pat.hue, 1347);
-    // Serials and bodies stay in hex.
-    assert.equal(lineOf(props.describe(pat.serial), 'body')?.value, '0x190');
+    assert.equal(lineOf(view(), 'body')?.value, '400');
+    assert.equal(lineOf(view(), 'serial')?.value, `0x${pat.serial.toString(16)}`);
+    const sword = s.give(pat, 0x13ff, 1);
+    assert.equal(lineOf(props.describe(sword.serial), 'graphic')?.value, '5119');
   });
 
   test('the window: its groups, a search over all, Set from a box filled in, Open and Back, and gold for what changed', async () => {
@@ -368,6 +372,43 @@ describe('[props: everything someone or something is', () => {
     assert.equal(s.told(gm).at(-1), 'Nobody and nothing has that serial now.');
   });
 
+  test('Worn: what someone wears and holds, a line for each layer from head to foot, each to be opened; [props opens at it', async () => {
+    const { s, gm, pat, props } = await setUp();
+    const on = (graphic: number, layer: number) =>
+      s.world.items.create(graphic, { kind: 'equipped', parent: pat.serial, layer });
+    const shoes = on(0x170f, 3);
+    const sword = on(0x13ff, 1);
+    const helm = on(0x1412, 6);
+    const view = props.describe(pat.serial)!;
+    const worn = view.groups.find((group) => group.key === 'worn');
+    assert.ok(worn, 'a Worn group');
+    // Head to foot, the hands first; the pack the scene gives them among them.
+    assert.deepEqual(
+      worn.lines.map((one) => one.label),
+      ['Right hand', 'Head', 'Shoes', 'Backpack'],
+    );
+    const right = lineOf(view, 'worn.rightHand')!;
+    assert.equal(right.type, 'link');
+    assert.equal(right.links?.[0]?.serial, sword.serial);
+    assert.ok(right.value.endsWith(`(0x${sword.serial.toString(16)})`), right.value);
+    assert.equal(lineOf(view, 'worn.head')?.links?.[0]?.serial, helm.serial);
+    assert.equal(lineOf(view, 'worn.shoes')?.links?.[0]?.serial, shoes.serial);
+    // A thing wears nothing: no Worn group.
+    assert.equal(
+      props.describe(sword.serial)!.groups.some((group) => group.key === 'worn'),
+      false,
+    );
+    // [props <serial> worn opens the window at it, as does [props worn on whoever is clicked.
+    s.scripts.command(gm, `[props 0x${pat.serial.toString(16)} worn`);
+    assert.match(windowOf(s, gm).text, /Right hand/);
+    assert.doesNotMatch(windowOf(s, gm).text, /Hit points/);
+    s.scripts.command(gm, '[props worn');
+    s.pick(gm, pat);
+    assert.match(windowOf(s, gm).text, /Right hand/);
+    s.scripts.command(gm, '[props 0x2 worn extra');
+    assert.match(s.told(gm).at(-1) ?? '', /^Usage: \[props/);
+  });
+
   test('[get and [set know every property [props shows, by name or label', async () => {
     const { s, gm, pat } = await setUp();
     const told = (text: string, pick: Mobile) => {
@@ -380,6 +421,26 @@ describe('[props: everything someone or something is', () => {
     assert.match(told('[get fire resistance', pat).at(-1) ?? '', /^resists\.fire = /);
     assert.deepEqual(told('[set skill.magery 60', pat), ['Property has been set.']);
     assert.equal(pat.skills[25], 600);
+  });
+
+  test('[set body and [set hue show at once and are kept: the staff grey body on oneself', async () => {
+    const { s, gm, pat } = await setUp();
+    const before = s.packets(gm, 0x20).length;
+    s.scripts.command(gm, '[set body 987');
+    s.pick(gm, gm);
+    assert.equal(gm.body, 987);
+    // The client is sent its new look: the player's own update carries the body.
+    const update = s.packets(gm, 0x20).slice(before).at(-1);
+    assert.ok(update, 'their own look sent again');
+    assert.equal(update.readUInt16BE(5), 987);
+    // Kept: their own body is it now, so what gives them their own back gives this one.
+    assert.equal(gm.record.body, 987);
+    s.scripts.being(gm).setBody();
+    assert.equal(gm.body, 987);
+    s.scripts.command(gm, '[set hue 0x83ea');
+    s.pick(gm, pat);
+    assert.equal(pat.hue, 0x83ea);
+    assert.equal(pat.record.hue, 0x83ea);
   });
 });
 

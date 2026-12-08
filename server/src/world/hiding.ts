@@ -11,7 +11,8 @@ import { type World } from './world.ts';
  *
  * A hidden mobile is simply not told about to anyone who cannot see it: they
  * are sent its removal when it hides, and nothing about it after. Staff see
- * everyone. The rules for what gives a hider away are the pre-AOS game's:
+ * the hidden of their own rank and below, and those of a higher rank who
+ * have let them (`seenBy`). The rules for what gives a hider away are the pre-AOS game's:
  * speaking, casting, swinging a weapon, a step taken without stealth or at a
  * run, and being found. Being hurt does not.
  *
@@ -20,14 +21,26 @@ import { type World } from './world.ts';
  */
 
 /**
- * Whether `viewer` is told about `target` at all: not if it is hidden
- * (unless the viewer is staff), nor if it is a player's ghost the shard's
+ * Whether someone's hiding keeps them from a viewer: never from themselves; from
+ * every player; from staff of a lower rank, unless they have let that one see
+ * them (`seenBy`). Staff of the same rank or higher see them.
+ */
+export function seesHidden(viewer: Mobile, target: Mobile): boolean {
+  if (viewer === target || !target.hidden) return true;
+  if (viewer.npc || viewer.accessLevel === 0) return false;
+  if (viewer.accessLevel >= target.accessLevel) return true;
+  return !target.npc && (target.record.seenBy?.includes(viewer.serial) ?? false);
+}
+
+/**
+ * Whether `viewer` is told about `target` at all: not if it is hidden from
+ * them (`seesHidden`), nor if it is a player's ghost the shard's
  * rules keep from the viewer's sight (world.ghostSeen, the "ghosts"
  * system's: the living see a ghost only while it shows itself).
  */
 export function canSee(viewer: Mobile, target: Mobile, world: World): boolean {
   if (viewer === target) return true;
-  if (target.hidden && viewer.accessLevel === 0) return false;
+  if (!seesHidden(viewer, target)) return false;
   return !(target.dead && !target.npc) || (world.ghostSeen?.(viewer, target) ?? true);
 }
 
@@ -69,6 +82,25 @@ export function refreshView(world: World, viewer: Mobile): void {
     if (canSee(viewer, other, world)) showMobile(world, viewer, other);
     else viewer.client.send(removeObject(other.serial));
   }
+}
+
+/**
+ * Someone's staff rank has changed while they are in the game: which hidden staff near them they see, and who
+ * near them sees them while they are hidden, both follow the rank at once (`seesHidden`).
+ */
+export function rankChanged(world: World, mobile: Mobile): void {
+  if (mobile.client)
+    for (const other of world.mobilesInRange(
+      mobile.map,
+      mobile.x,
+      mobile.y,
+      world.viewRangeOf(mobile),
+    )) {
+      if (other === mobile || !other.hidden) continue;
+      if (canSee(mobile, other, world)) showMobile(world, mobile, other);
+      else mobile.client.send(removeObject(other.serial));
+    }
+  if (mobile.hidden) showChange(world, mobile);
 }
 
 /** Hides a mobile. They put up their weapons and drop out of sight of everyone who cannot see the hidden. */

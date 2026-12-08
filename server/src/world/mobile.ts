@@ -40,6 +40,13 @@ export interface CharacterRecord {
   shortMurders?: number;
   /** Whether they left the world as a criminal. */
   criminal?: boolean;
+  /** Blessed by staff: nothing can harm them and they can harm nothing, and their name shows yellow. Absent when not. */
+  blessed?: boolean;
+  /**
+   * Staff of a lower rank who may see them while they are hidden, by their characters' serials:
+   * those of the same rank or higher always may. Absent when there are none.
+   */
+  seenBy?: number[];
   /** When the character was made, in milliseconds since 1970; absent on characters made before it was kept. */
   createdAt?: number;
   /** Time spent in the game, in milliseconds, and the played time at which each murder count next fades. */

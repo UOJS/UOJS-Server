@@ -125,6 +125,11 @@ export function ping(sequence: number): Buffer {
   return new PacketWriter(0x73, 2).u8(sequence).finish();
 }
 
+/** 0xD7 0x19: choose a weapon's special move by its number (0 lets the chosen one go). */
+export function specialMove(serial: number, index: number): Buffer {
+  return new PacketWriter(0xd7).u32(serial).u16(0x19).u8(0).u32(index).finish();
+}
+
 /** 0x72 */
 export function warMode(enabled: boolean): Buffer {
   return new PacketWriter(0x72, 5)

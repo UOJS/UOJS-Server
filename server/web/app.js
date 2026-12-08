@@ -4899,6 +4899,59 @@ async function runMine(b) {
   }
 }
 
+/**
+ * The In game page's "Many at once": the ways a staff command is done to many, as the game's
+ * [range, [area and the rest gather them, and the commands done to them. Each is offered where the
+ * account may use it in the game (/api/commands); the server asks its access level again.
+ */
+const MANY_HOW = [
+  ['range', 'Within so many tiles of me'],
+  ['screen', 'On my screen'],
+  ['area', 'Between two corners I click'],
+  ['region', 'In the region I stand in'],
+  ['contained', 'Inside a container I click'],
+  ['everyone', 'Every player in the game'],
+  ['facet', 'On the map I am on'],
+  ['world', 'Everywhere in the world'],
+  ['ipaddress', 'One player of each address'],
+];
+const MANY_DO = [
+  { name: 'count', label: 'Count them' },
+  { name: 'list', label: 'List them' },
+  { name: 'tell', label: 'Tell them', words: 'What to tell them', only: 'Only players are told.' },
+  {
+    name: 'addtopack',
+    label: 'Add an item to their packs',
+    words: 'Item number or name, then how many',
+    only: 'Players and creatures get it in their packs, containers inside them.',
+  },
+  { name: 'set', label: 'Set a property', words: 'Property and value: hue 0x21' },
+  { name: 'inc', label: 'Raise a property', words: 'Property and by how much: z 5' },
+  { name: 'bringtopack', label: 'Bring them to my pack', only: 'Only items are brought.' },
+  { name: 'hide', label: 'Hide them' },
+  { name: 'unhide', label: 'Reveal them' },
+  { name: 'freeze', label: 'Freeze them' },
+  { name: 'unfreeze', label: 'Unfreeze them' },
+  { name: 'squelch', label: 'Squelch them', only: 'Only players are squelched.' },
+  { name: 'unsquelch', label: 'Unsquelch them', only: 'Only players are.' },
+  { name: 'res', label: 'Resurrect them' },
+  { name: 'kill', label: 'Kill them', danger: true },
+  { name: 'kick', label: 'Disconnect them', danger: true, only: 'Only players are put out.' },
+  {
+    name: 'delete',
+    label: 'Delete them',
+    danger: true,
+    only: 'Players are never deleted. It cannot be taken back.',
+  },
+];
+const MANY_SORTS = [
+  ['', 'Anyone and anything'],
+  ['item', 'Items'],
+  ['mobile', 'Mobiles'],
+  ['creature', 'Creatures'],
+  ['player', 'Players'],
+];
+
 /** The commands you may use, as suggestions where a command is typed; asked for once. */
 let myCommands = null;
 async function loadMyCommands() {
@@ -15832,6 +15885,204 @@ const sections = {
         );
       }
 
+      // A staff command done to many at once, as [range, [area and the rest do: shown where the account may use one.
+      {
+        const how = el('select', {
+          'aria-label': 'Who and what',
+          onchange: () => {
+            game.manyHow = how.value;
+            tiles.hidden = how.value !== 'range';
+          },
+        });
+        const tiles = el('input', {
+          type: 'number',
+          min: 0,
+          max: 128,
+          value: game.manyTiles ?? 10,
+          'aria-label': 'Tiles',
+          oninput: () =>
+            (game.manyTiles = Math.max(0, Math.min(128, Math.round(Number(tiles.value) || 0)))),
+        });
+        const doing = el('select', {
+          'aria-label': 'Do',
+          onchange: () => {
+            game.manyDo = doing.value;
+            showWords();
+          },
+        });
+        const words = el('input', { maxlength: 200, 'aria-label': 'What to say or set' });
+        const sort = el(
+          'select',
+          {
+            'aria-label': 'Only',
+            onchange: () => (game.manySort = sort.value),
+          },
+          ...MANY_SORTS.map(([value, label]) =>
+            el('option', { value, selected: (game.manySort ?? '') === value }, label),
+          ),
+        );
+        const condition = el('input', {
+          maxlength: 200,
+          placeholder: 'hue == 0x21 and amount > 5',
+          value: game.manyWhere ?? '',
+          'aria-label': 'Where',
+          title:
+            'Tests of what [get reads, and kind: == != < <= > >= starts ends contains, joined by and and or, with not before one to turn it round. Words in quotes when several.',
+          oninput: () => (game.manyWhere = condition.value),
+        });
+        const limit = el('input', {
+          type: 'number',
+          min: 1,
+          placeholder: 'all',
+          value: game.manyLimit ?? '',
+          'aria-label': 'At most',
+          oninput: () => (game.manyLimit = limit.value),
+        });
+        const said = el('p', { class: 'muted', hidden: true });
+        const showWords = () => {
+          const one = MANY_DO.find((d) => d.name === doing.value);
+          words.hidden = !one?.words;
+          words.placeholder = one?.words ?? '';
+        };
+        /** What follows the command: the condition and the limit, as typed after it in the game. */
+        const tail = () => {
+          const where = [sort.value, condition.value.trim()].filter(Boolean).join(' ');
+          const most = Math.round(Number(limit.value));
+          return `${where ? ` where ${where}` : ''}${most >= 1 ? ` limit ${most}` : ''}`;
+        };
+        /** Who and what, with the clicks [area and [contained ask for made first: the command's first words. */
+        const gather = async () => {
+          if (how.value === 'range') return `range ${game.manyTiles ?? 10}`;
+          if (how.value === 'area') {
+            const first = await pickSpot('put the first corner');
+            const second = first && (await pickSpot('put the second corner'));
+            if (!second) return null;
+            if (second.map !== first.map)
+              return (notice('Both corners must be on the same map.', true), null);
+            return `area ${first.x} ${first.y} ${second.x} ${second.y}`;
+          }
+          if (how.value === 'contained') {
+            const box = await pickInGame('Now click the container, in the game.');
+            if (!box) return null;
+            if (box.kind !== 'item') return (notice('That is not a container.', true), null);
+            return `contained 0x${box.serial.toString(16)}`;
+          }
+          return how.value;
+        };
+        /** Runs one command as your character: what the game said, or nothing where it failed. */
+        const runText = async (text) => {
+          try {
+            const done = await api('/api/staff/command', { text });
+            if (!done.ran)
+              return void notice(`The game did not take ${done.command} as a command.`, true);
+            return done.replies;
+          } catch (problem) {
+            if (problem instanceof SignedOut) void showSignIn();
+            else notice(problem.message, true);
+            return undefined;
+          }
+        };
+        const tell = (text, replies) => {
+          said.hidden = false;
+          said.textContent = `[${text}: ${replies.length > 0 ? replies.join(' · ') : 'the game said nothing back.'}`;
+        };
+        /** Counts, lists, or does the command chosen, asking first with how many it reaches. */
+        const go = async (what) => {
+          const one = MANY_DO.find((d) => d.name === (what ?? doing.value));
+          if (!one || !how.value) return;
+          const extra = one.words ? words.value.trim() : '';
+          if (one.words && !extra) return notice(`Say ${one.words.toLowerCase()} first.`, true);
+          const start = await gather();
+          if (!start) return;
+          const counted = `${start} count${tail()}`;
+          if (one.name === 'count' || one.name === 'list') {
+            const text = `${start} ${one.name}${tail()}`;
+            const replies = await runText(text);
+            if (replies)
+              tell(
+                text,
+                one.name === 'list' && replies.length === 0
+                  ? ['the list is open in the game.']
+                  : replies,
+              );
+            return;
+          }
+          const reach = await runText(counted);
+          if (!reach) return;
+          if (reach.some((line) => /^There is no(body|thing)/.test(line)))
+            return tell(counted, reach);
+          const text = `${start} ${one.name}${extra ? ` ${extra}` : ''}${tail()}`;
+          const sure = await ask({
+            title: `${one.label}?`,
+            text: `[${text}. ${reach.join(' ')} ${one.only ?? ''}`.trim(),
+            ok: 'Do it',
+            danger: one.danger === true,
+          });
+          if (!sure) return;
+          const replies = await runText(text);
+          if (replies) tell(text, replies);
+        };
+        const manyCard = card(
+          { class: 'pad', hidden: true },
+          el('h2', null, 'Many at once'),
+          el(
+            'p',
+            { class: 'muted' },
+            'Does a staff command to everyone and everything gathered, as [range, [area and the rest do in the game. Each command is only done to what it is for, and asks first with how many it reaches.',
+          ),
+          el(
+            'div',
+            { class: 'row deco-line' },
+            el('label', { class: 'inline' }, 'Who', how),
+            tiles,
+          ),
+          el(
+            'div',
+            { class: 'row deco-line' },
+            el('label', { class: 'inline' }, 'Do', doing),
+            words,
+          ),
+          el(
+            'div',
+            { class: 'row deco-line' },
+            el('label', { class: 'inline' }, 'Only', sort),
+            el('label', { class: 'inline grow' }, 'Where', condition),
+            el('label', { class: 'inline' }, 'At most', limit),
+          ),
+          el(
+            'div',
+            { class: 'actions' },
+            button('Count', () => go('count'), 'quiet'),
+            button('List in the game', () => go('list'), 'quiet'),
+            button('Do it', () => go(), 'primary'),
+          ),
+          said,
+        );
+        right.push(manyCard);
+        // Only what this account may use: the ways of gathering, and the commands done to them.
+        void loadMyCommands().then((commands) => {
+          const mine = new Set(commands.map((c) => c.name));
+          const ways = MANY_HOW.filter(([name]) => mine.has(name));
+          const deeds = MANY_DO.filter(
+            (d) => mine.has(d.name) && d.name !== 'count' && d.name !== 'list',
+          );
+          if (ways.length === 0 || deeds.length === 0) return;
+          how.replaceChildren(
+            ...ways.map(([value, label]) =>
+              el('option', { value, selected: game.manyHow === value }, label),
+            ),
+          );
+          doing.replaceChildren(
+            ...deeds.map((d) =>
+              el('option', { value: d.name, selected: game.manyDo === d.name }, d.label),
+            ),
+          );
+          tiles.hidden = how.value !== 'range';
+          showWords();
+          manyCard.hidden = false;
+        });
+      }
+
       root.append(
         (parts.you = el('p', { class: 'callout' })),
         // A touch screen shows no tooltips: what each button does can be written under it instead.
@@ -16574,6 +16825,7 @@ const sections = {
           s.charged?.ward &&
             tag(`warded against ${s.charged.ward === 'spell' ? 'spells' : 'blows'}`, 'info'),
           s.squelched && tag('squelched', 'warn'),
+          s.blessed && tag('blessed', 'info'),
           c.help?.pagingSquelched && tag('may not page', 'warn'),
           c.ethic && tag(c.ethic.ethic === 'hero' ? 'Hero' : 'Evil', 'info'),
           tag(c.account ? `account ${c.account}` : 'no account'),
@@ -16630,6 +16882,14 @@ const sections = {
                   'quiet',
                   !c.online ? 'They are not in the game.' : c.dead && 'They are dead.',
                 ),
+            does(
+              s.blessed ? 'Take away blessing' : 'Bless',
+              s.blessed
+                ? 'They can be harmed again, and harm others.'
+                : 'Nothing can harm them and they can harm nothing, as [blessed does. Their name shows yellow. Saved with them.',
+              () => act('/api/characters/blessed', { serial: c.serial, blessed: !s.blessed }),
+              'quiet',
+            ),
             s.disguise &&
               does('End disguise', 'Take off the disguise they wear.', () =>
                 act('/api/characters/undisguise', { serial: c.serial }),

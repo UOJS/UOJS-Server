@@ -89,7 +89,7 @@ const permaFlagged = (thief: Being): number[] =>
   );
 
 /**
- * How \`target\` appears to \`viewer\`: the colour of its name, and whether
+ * How `target` appears to \`viewer\`: the colour of its name, and whether
  * harming it is a crime. It is always worked out for a particular viewer,
  * because some of it is between two people: someone who attacked you is fair
  * game to you and innocent to everyone else. One's view of oneself follows
@@ -152,7 +152,11 @@ function helpForbidden(by: Being, target: Being): boolean {
   return false;
 }
 
-function notoriety(viewer: Being, target: Being): number {
+/**
+ * How `viewer` sees `target`. `ownerOfPet` is set when `target` is asked about for a pet it owns: the pet is
+ * not blessed with its owner, so it takes the owner's standing as it would be without the blessing.
+ */
+function notoriety(viewer: Being, target: Being, ownerOfPet = false): number {
   // A paladin's chosen enemy is seen as one (Enemy of One, from Age of Shadows on).
   if (
     !viewer.is(target) &&
@@ -170,7 +174,7 @@ function notoriety(viewer: Being, target: Being): number {
       if (viewer.is(master) && target.quarrels.aggressors.has(viewer.serial))
         return Noto.attackable;
     }
-    return viewer.is(master) ? Noto.innocent : notoriety(viewer, master);
+    return viewer.is(master) ? Noto.innocent : notoriety(viewer, master, true);
   }
   // One whose standing is its own, not its kind's: a creature of Despise's armies, by the side it is on now (game/features/despise/index.ts).
   const own = target.data['notoriety'];
@@ -178,6 +182,8 @@ function notoriety(viewer: Being, target: Being): number {
   // A creature is what its kind is: an animal may be attacked, a monster is an enemy, townsfolk cannot be harmed.
   const kind = target.kindNotoriety;
   if (kind !== undefined) return kind;
+  // One blessed cannot be harmed, and is named so: in yellow, as the invulnerable are ([blessed). Not their pets.
+  if (target.blessed && !ownerOfPet) return Noto.invulnerable;
   // Staff are nobody's victim: harming one is never a crime.
   if (target.isStaff) return Noto.attackable;
   // In a duel being fought, the other side are enemies and one's own allies (game/features/arenas/index.ts, from High Seas).
@@ -361,7 +367,7 @@ export default system(
         attacker.isPlayer &&
         !attacker.isStaff &&
         (target.isPlayer || (!target.invulnerable && !freelyFought(target))) &&
-        notoriety(attacker, target) === Noto.innocent;
+        notoriety(attacker, target, !target.is(to)) === Noto.innocent;
       if (criminal) criminalAction(attacker, false);
       aggression(attacker, target, criminal);
       engine.reportHarm(attacker, target);

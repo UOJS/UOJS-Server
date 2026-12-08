@@ -8,6 +8,7 @@ import {
 } from '@uojs/server/scripting';
 import { escort, mlQuest, mlQuester } from './_ml-quests.ts';
 import { HAIR, bePerson, clothesToCorpse, hue, oneOf, wear } from '../people/_people.ts';
+import { healTheYoung } from '../people/townsfolk/_heal-young.ts';
 
 /**
  * Mondain's Legacy's town escorts: Britannia's townsfolk who give a quest of
@@ -352,11 +353,9 @@ const KINDS: readonly [string, CreatureScript][] = [
           { item: 'heal potion' },
           { item: 'cure potion' },
         ],
-        onSpawn(self) {
-          // It mends the young as a town's healer does (game/social/young.ts).
-          self.data['healsYoung'] = true;
-        },
         onThink(self) {
+          // It mends the young as a town's healer does.
+          healTheYoung(self);
           // It raises the virtuous ghosts who come near, with a word for each.
           self.engine
             .service<{

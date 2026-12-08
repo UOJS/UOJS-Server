@@ -53,6 +53,8 @@ export const MAX_UPDATE_RANGE = 24;
 const SECTOR_SHIFT = 4;
 /** The graphic of a wall of stone, which the client data marks as impassable. */
 const BARRIER = 0x80;
+/** The staff's grey body: whoever wears it walks through doors. */
+const GM_BODY = 0x3db;
 
 /** Everything that is live in the game. Only touched from the main thread. */
 /** Where what the world says of itself is kept, with what scripts keep: its era, and its moves between eras. */
@@ -704,13 +706,16 @@ export class World {
    * is made to be flown over (Mobile's flying); a creature goes over water
    * if its kind swims, and over nothing else if it lives in water; and a
    * creature takes a diagonal with one side clear where a player needs both.
+   * The dead (a ghost, a dead bonded pet) and one in the staff's grey body
+   * (0x3db) walk through doors, as the client lets them.
    * A bare spot is someone on foot. A way found for a creature from spot to
    * spot (pathfinding.ts) is asked with the creature's own gait.
    */
   gaitOf(from: object): Gait {
-    const mover = from as { flying?: boolean; npc?: Mobile['npc'] };
+    const mover = from as { flying?: boolean; npc?: Mobile['npc']; dead?: boolean; body?: number };
     const kind = mover.npc?.definition;
     return {
+      ...(mover.dead === true || mover.body === GM_BODY ? { passesDoors: true } : {}),
       ...(mover.flying === true ? { flying: true } : {}),
       ...(kind?.swims || kind?.waterOnly ? { swims: true } : {}),
       ...(kind?.waterOnly ? { waterOnly: true } : {}),

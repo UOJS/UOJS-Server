@@ -442,6 +442,9 @@ describe('hirelings, healers and hair', () => {
     s.scripts.engine.creatureThinks(healer);
     assert.equal(child.hits, 10);
     assert.ok(s.clilocs(child).includes(501228));
+    // Nothing else mends them meanwhile: the young are healed by healers this one way only.
+    s.clock.advance(10_000);
+    assert.equal(child.hits, 10, 'not healed a second time within the five minutes');
     assert.deepEqual(s.scripts.errors, []);
   });
 });

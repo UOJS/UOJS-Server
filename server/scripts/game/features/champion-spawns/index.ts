@@ -1467,7 +1467,10 @@ export default system(
       run(by: Being, args) {
         if (args[0] === 'remove') return by.tell(`Took away ${remove()} champion spawns.`);
         if (args[0] === 'status') {
-          for (const line of status())
+          const lines = status();
+          if (!lines.length)
+            return by.tell('There are no champion spawns. Say [champions to raise them.');
+          for (const line of lines)
             by.tell(
               `${line.id}: ${line.type}, ${line.active ? `level ${line.level}, ${line.kills} kills` : 'resting'}`,
             );

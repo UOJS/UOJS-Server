@@ -2053,6 +2053,8 @@ export function buildApi(deps: AdminDeps): {
           })(),
           // Their words go nowhere ([squelch): saved with them.
           squelched: record.props?.['squelched'] === true,
+          // Nothing can harm them and they harm nothing ([blessed): saved with them.
+          blessed: record.blessed === true,
           casting: mobile !== undefined && (mobile.castTimer !== undefined || mobile.spellTarget),
           poison: mobile?.poison
             ? { level: mobile.poison.level, name: POISON_NAMES[mobile.poison.level] ?? '' }
@@ -6353,6 +6355,29 @@ export function buildApi(deps: AdminDeps): {
         return on
           ? `${record.name} is squelched: nobody hears them.`
           : `${record.name} may speak again.`;
+      },
+    },
+
+    '/api/characters/blessed': {
+      run: (body, admin) => {
+        const { record, mobile } = character(body);
+        const on = body['blessed'] !== false;
+        // In the game, through the one setter, which shows their yellow name at once; out of it, on their record.
+        // The setter tells listeners of it; out of the game it is told here, and only a change is told.
+        if (mobile) ctx.scripts.being(mobile).setBlessed(on, admin);
+        else if ((record.blessed === true) !== on) {
+          if (on) record.blessed = true;
+          else delete record.blessed;
+          world.changes.character(record.serial);
+          world.events.emit(on ? 'staff.blessed' : 'staff.unblessed', {
+            serial: record.serial,
+            name: record.name,
+            by: admin,
+          });
+        }
+        return on
+          ? `${record.name} is blessed: nothing can harm them, and they can harm nothing.`
+          : `${record.name} is no longer blessed.`;
       },
     },
 

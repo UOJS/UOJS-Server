@@ -1,4 +1,4 @@
-import { client, item, system, type Being, type Engine, type Thing } from '@uojs/server/scripting';
+import { client, item, system, type Being, type Thing } from '@uojs/server/scripting';
 import type { Specials } from '../combat/_specials.ts';
 import { confirmSheet, previews, sample, windowKind } from '../_ui/index.ts';
 
@@ -124,17 +124,19 @@ const WAIST = 12;
 /** An enhanced bandage's ten points of the healer's skill, to heal with (not to raise or cure). */
 export const ENHANCED_BONUS = 10;
 
-/** How a bandage reaches the bandaging of the server it is in: there may be more than one server in a program. */
-const bandagers = new WeakMap<Engine, (healer: Being, bandage: Thing) => void>();
-
-/** A bandage used: who it is for is asked, as any bandage asks (an enhanced bandage's kind uses this). */
-export const useBandage = (thing: Thing, by: Being): void => bandagers.get(by.engine)?.(by, thing);
+/**
+ * A bandage used: who it is for is asked, as any bandage asks (an enhanced bandage's kind uses this). It goes by
+ * the server's own "bandaging" system: the scripts are read with a number of the reading, so a script elsewhere
+ * that imports this file has a copy of it of its own, not the one the system was set up in.
+ */
+export const useBandage = (thing: Thing, by: Being): void =>
+  by.engine.service<{ use(healer: Being, bandage: Thing): void }>('bandaging')?.use(by, thing);
 
 /** A bandage, used, asks who it is for. Every item with a bandage's graphic is one, however it came to be. */
 export const bandage = item('bandage', {
   graphic: client.bandage,
   everyOne: true,
-  onUse: (thing, by) => bandagers.get(by.engine)?.(by, thing),
+  onUse: (thing, by) => useBandage(thing, by),
 });
 
 const SANCTIFY_WINDOW = windowKind(0x7d4c, import.meta.url, "a pet's resurrection, to sanctify");
@@ -424,7 +426,7 @@ export default system(
     }
 
     // A double-click on a bandage: who is it for?
-    bandagers.set(engine, (healer, thing) => {
+    function askWho(healer: Being, thing: Thing): void {
       healer.reveal();
       healer.tellCliloc(Says.who);
       healer.pickThen(
@@ -445,9 +447,11 @@ export default system(
         undefined,
         { mood: 'helpful' },
       );
-    });
+    }
 
     provide('bandaging', {
+      /** A bandage double-clicked: who is it for? */
+      use: askWho,
       /** Begins work with a bandage on a patient without a cursor, as the client's "bandage self" or "bandage target" does (a creature binding its own wounds): false if it could not. */
       begin: (healer: Being, bandage: Thing, patient: Being): boolean =>
         begin(healer, bandage, patient),

@@ -2,6 +2,7 @@ import { system, type Being, type Thing } from '@uojs/server/scripting';
 import {
   addEntry,
   describe,
+  GROUPS,
   removeEntry,
   setProp,
   type GroupKey,
@@ -278,8 +279,8 @@ export interface Props {
   add(serial: number, name: string, value: string, key?: string): string | undefined;
   /** Takes an entry out of a list or record a script keeps: why not, or nothing when it was. */
   remove(serial: number, name: string): string | undefined;
-  /** Shows one's properties to staff in the [props window, as [props <serial> does: told why not, where they may not see them. */
-  open(by: Being, serial: number): void;
+  /** Shows one's properties to staff in the [props window, as [props <serial> does, at a group if given ("worn"): told why not, where they may not see them. */
+  open(by: Being, serial: number, group?: GroupKey): void;
 }
 
 export default system(
@@ -312,7 +313,7 @@ export default system(
         const one = find(serial);
         return one ? removeEntry(one, name) : GONE;
       },
-      open: (by: Being, serial: number) => show(by, serial),
+      open: (by: Being, serial: number, group?: GroupKey) => show(by, serial, group),
     } satisfies Props);
 
     /** Whether one may be shown to staff, or changed by them: not one of their rank or higher, nor what such a one carries. */
@@ -351,7 +352,7 @@ export default system(
     }
 
     /** Shows one's properties to staff, in a window of its own. */
-    function show(by: Being, serial: number): void {
+    function show(by: Being, serial: number, group: GroupKey = 'overview'): void {
       const one = find(serial);
       if (!one) return by.tell('Nobody and nothing has that serial now.');
       if (!mayHandle(by, one)) return by.tell(NO_ACCESS);
@@ -359,7 +360,7 @@ export default system(
       /** Closed by them, as distinct from stepping aside for a question of its own. */
       let closedByThem = false;
       live<PropsState, PropsPress>(by, {
-        state: { serial, group: 'overview', page: 0, search: '', back: [], watch: false },
+        state: { serial, group, page: 0, search: '', back: [], watch: false },
         draw: (state) => {
           const now = find(state.serial);
           if (!now || !mayHandle(by, now)) {
@@ -570,21 +571,31 @@ export default system(
 
     command('props', {
       access: 'gm',
-      usage: 'props [serial | self]',
-      help: 'shows everything someone or something is, in a window: click them, or give a serial; each property in its group, to search, set, and open what it leads to',
+      usage: 'props [serial | self] [group]',
+      help: 'shows everything someone or something is, in a window: click them, or give a serial; each property in its group, to search, set, and open what it leads to. a group named opens at it: [props worn',
       run(by, args) {
-        const said = (args[0] ?? '').trim().toLowerCase();
-        if (said === 'self' || said === 'me') return show(by, by.serial);
+        const words = args.map((one) => one.trim().toLowerCase()).filter(Boolean);
+        // A group's name, last, opens the window at it: "[props worn", "[props self worn".
+        const asGroup = (said: string | undefined): GroupKey | undefined =>
+          GROUPS.find(
+            ([key, title]) => said === key.toLowerCase() || said === title.toLowerCase(),
+          )?.[0];
+        const group = asGroup(words.at(-1));
+        if (group) words.pop();
+        const said = words[0] ?? '';
+        const usage =
+          'Usage: [props, [props self, or [props <serial>, with a group to open at: [props self worn';
+        if (words.length > 1) return by.tell(usage);
+        if (said === 'self' || said === 'me') return show(by, by.serial, group);
         if (said) {
           const serial = /^0x[0-9a-f]+$/i.test(said) || /^\d+$/.test(said) ? Number(said) : NaN;
-          if (!Number.isFinite(serial))
-            return by.tell('Usage: [props, [props self, or [props <serial>');
-          return show(by, serial);
+          if (!Number.isFinite(serial)) return by.tell(usage);
+          return show(by, serial, group);
         }
         by.pickThen((picked) => {
           const one = picked?.being ?? picked?.thing;
           if (!one) return by.tell('Click someone or something.');
-          show(by, one.serial);
+          show(by, one.serial, group);
         }, 'Whose properties do you wish to see?');
       },
     });
@@ -625,8 +636,8 @@ export function samplePlayer(): PropsView {
           line('name', 'Name', name, { set: 'a name' }),
           line('serial', 'Serial', '0x1a2b', { type: 'number' }),
           line('account', 'Account', 'account1'),
-          line('body', 'Body', '0x190', { type: 'number', set: 'a number, as 0x190' }),
-          line('hue', 'Hue', '0x83ea', { type: 'number', set: 'a number, as 0x21' }),
+          line('body', 'Body', '400', { type: 'number', set: 'a number, as 400' }),
+          line('hue', 'Hue', '33770', { type: 'number', set: 'a number, as 1153' }),
           line('race', 'Race', 'human'),
           line('female', 'Female', 'no', { type: 'yes-no' }),
           line('connected', 'Connected', 'yes', { type: 'yes-no' }),
@@ -671,6 +682,34 @@ export function samplePlayer(): PropsView {
             set: 'points, as 85.5',
           }),
         ],
+      },
+      {
+        key: 'worn',
+        title: 'Worn',
+        lines: (
+          [
+            ['rightHand', 'Right hand', 'a katana', 0x40001a2c],
+            ['leftHand', 'Left hand', 'a heater shield', 0x40001a2e],
+            ['head', 'Head', 'a plate helm', 0x40001a30],
+            ['neck', 'Neck', 'a plate gorget', 0x40001a31],
+            ['chest', 'Chest', 'a plate chest', 0x40001a32],
+            ['robe', 'Robe', 'a robe of the Avatar', 0x40001a33],
+            ['arms', 'Arms', 'plate arms', 0x40001a34],
+            ['gloves', 'Gloves', 'plate gloves', 0x40001a35],
+            ['ring', 'Ring', 'a gold ring', 0x40001a36],
+            ['legs', 'Legs', 'plate legs', 0x40001a37],
+            ['shoes', 'Shoes', 'thigh boots', 0x40001a38],
+            ['hair', 'Hair', 'long hair', 0x40001a39],
+            ['beard', 'Beard', 'a goatee', 0x40001a3a],
+            ['backpack', 'Backpack', 'a backpack', 0x40001a2d],
+            ['mount', 'Mount', 'a horse', 0x40001a3b],
+          ] as const
+        ).map(([key, label, name, serial]) =>
+          line(`worn.${key}`, label, `${name} (0x${serial.toString(16)})`, {
+            type: 'link',
+            links: [{ serial, name }],
+          }),
+        ),
       },
       {
         key: 'relations',
@@ -720,7 +759,7 @@ export function sampleThing(): PropsView {
         title: 'Overview',
         lines: [
           line('name', 'Name', 'a katana', { set: 'a name' }),
-          line('graphic', 'Graphic', '0x13ff', { type: 'number', set: 'a number, as 0xf52' }),
+          line('graphic', 'Graphic', '5119', { type: 'number', set: 'a number, as 3922' }),
           line('hue', 'Hue', '0x0', { type: 'number', set: 'a number, as 0x21' }),
           line('amount', 'Amount', '1', { type: 'number', set: 'a number from 1 to 60000' }),
           line('weight', 'Weight', '6', { type: 'number' }),
@@ -766,6 +805,7 @@ previews(
     'a player': () => propsSheet(samplePlayer(), state(), new Set(['hits'])),
     'a player, searched, watching, after Open': () =>
       propsSheet(samplePlayer(), state({ search: 'a', group: 'all', watch: true, back: [0x99] })),
+    'a player, what they wear': () => propsSheet(samplePlayer(), state({ group: 'worn' })),
     'a thing': () => propsSheet(sampleThing(), state({ serial: 0x40001a2c, group: 'place' })),
     "a book's pages, opened": () =>
       propsSheet(

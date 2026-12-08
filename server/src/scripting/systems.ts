@@ -741,7 +741,22 @@ export class SystemHost {
    * command, and what staff do with a staff command is logged and announced.
    */
   command(mobile: Mobile, speech: string): boolean {
-    if (!speech.startsWith('[') || mobile.npc) return false;
+    return this.commandOutcome(mobile, speech) !== 'not a command';
+  }
+
+  /**
+   * A command run for someone by a script (`being.runCommand`), as if they had typed it: true only if it was
+   * theirs to use and ran without failing, where `command` says only whether the words were taken as one.
+   */
+  runCommand(mobile: Mobile, speech: string): boolean {
+    return this.commandOutcome(mobile, speech) === 'ran';
+  }
+
+  private commandOutcome(
+    mobile: Mobile,
+    speech: string,
+  ): 'not a command' | 'refused' | 'failed' | 'ran' {
+    if (!speech.startsWith('[') || mobile.npc) return 'not a command';
     const [name = '', ...args] = speech.slice(1).trim().split(/\s+/);
     const key = name.toLowerCase();
     const reply = (text: string): void => mobile.client?.send(systemMessage(text));
@@ -755,7 +770,7 @@ export class SystemHost {
     const mine = [...this.commands.values()].filter(mayUse);
 
     if (key === 'help') {
-      if (mine.length === 0 && !staff) return false;
+      if (mine.length === 0 && !staff) return 'not a command';
       if (staff) reply('[help - lists the commands you can use');
       for (const command of mine) reply(`[${command.usage ?? command.name} - ${command.help}`);
       const being = this.scripts.being(mobile);
@@ -764,15 +779,17 @@ export class SystemHost {
           more(being),
         ) ?? [])
           reply(line);
-      return true;
+      return 'ran';
     }
     const command = this.commands.get(key);
     if (!command || !mayUse(command)) {
       if (staff) reply(`Unknown command "${name}". Try [help.`);
-      return staff;
+      return staff ? 'refused' : 'not a command';
     }
     const where = `system ${command.system}, the command ${command.name}`;
+    let outcome: 'failed' | 'ran' = 'ran';
     const failed = (error: unknown): void => {
+      outcome = 'failed';
       this.scripts.fail(where, error);
       if (command.level > 0) reply('That command failed; see the server log.');
     };
@@ -793,7 +810,7 @@ export class SystemHost {
     } catch (error) {
       failed(error);
     }
-    return true;
+    return outcome;
   }
 
   /**
@@ -1120,6 +1137,15 @@ export class SystemHost {
    * throws is reported and forbids nothing.
    */
   forbidden(what: string, by: Mobile, about: unknown): string | undefined {
+    // Blessed: nothing harms them, and they harm nothing, whatever scripts the shard runs (the blows and poisons
+    // that slip past this ask `invulnerable`).
+    if (what === 'harm') {
+      if (!by.npc && by.record.blessed === true)
+        return 'You cannot harm anyone while you are blessed.';
+      const target = about as Mobile;
+      if (target !== by && !target.npc && target.record.blessed === true)
+        return 'They cannot be harmed.';
+    }
     // Only the rules on this are asked: a creature's every step comes here, and its every look at whom it might fight.
     const rules = this.rulesOn.get(what);
     if (!rules) return undefined;

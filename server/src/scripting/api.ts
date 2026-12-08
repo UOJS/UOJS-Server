@@ -613,6 +613,31 @@ export interface Engine {
   placeScenery(graphic: number, where: Being): Thing | undefined;
   /** The names of the kinds of item that scripts describe. */
   itemKindNames(): string[];
+  /**
+   * Every kind of item there is by name, for a staff list to make them from:
+   * the kinds scripts describe (`plain` false), each with its graphic and the
+   * colour it is made in, and the names of the catalogue of plain items
+   * (`plain` true), each the plain item of its graphic.
+   */
+  itemKinds(): { key: string; name: string; graphic: number; hue?: number; plain: boolean }[];
+  /**
+   * What the client's data says of the item of a graphic, for staff lists of
+   * every graphic: its name ('' where it names none), whether it is a weapon or
+   * armour the server knows, the layer it is worn on (0 for none), and whether
+   * it is a container or piles up.
+   */
+  graphicInfo(graphic: number): {
+    name: string;
+    weapon: boolean;
+    armour: boolean;
+    layer: number;
+    container: boolean;
+    stackable: boolean;
+  };
+  /** How many graphics the client's data has: they run from 1 to one less than this. 0 where the server has no client data. */
+  graphicCount(): number;
+  /** What a kind of creature is, for staff lists to make one from: nothing for no such kind. */
+  creatureInfo(kind: string): CreatureInfo | undefined;
   /** Whether items of a graphic pile up as one item with an amount. */
   stacks(graphic: number): boolean;
   /** The spawners on a map, or on every map if none is said: each keeps so many alive around a spot (of its one kind, or as its `spec` says), and is saved. */
@@ -1099,6 +1124,11 @@ export interface CharacterBooks {
    */
   readonly saved: Readonly<Record<string, unknown>>;
   save(key: string, value: unknown): void;
+  /** Their staff rank, as a Being's `staffRank`: in the game as they play now, out of it as their account's role says; 0 for a player. */
+  readonly staffRank: number;
+  /** Staff of a lower rank who may see them while they are hidden, as a Being's `seenBy`, and setting it. */
+  readonly seenBy: readonly number[];
+  setSeenBy(serials: readonly number[]): void;
 }
 
 /** Anyone alive in the world, or lately dead: a player's character or a creature. */
@@ -1307,8 +1337,10 @@ export interface Being {
    * player's is not saved: they come back into the world in their own, so what gave it to them gives
    * it again as they enter if it still holds. For a shape taken for a while (a spell's, a curse's),
    * the "disguises" system does all of that: `use('disguises').polymorph(who, body, seconds)`.
+   * With `keep`, a player's own body is that one from now on, saved, and what gives them their
+   * own back gives them it ([set body does this). Onlookers are not shown it: `redraw()` after.
    */
-  setBody(body?: number): void;
+  setBody(body?: number, options?: { keep?: boolean }): void;
   /**
    * Makes a player one of another race, for good: their body is that race's
    * (a man's or a woman's, alive or a ghost), their skin one of the race's,
@@ -1562,9 +1594,13 @@ export interface Being {
   lookIn(container: Thing): void;
   /** Has them go by another name for now, or by their own again if none is said. It is not saved. */
   setAlias(name?: string): void;
-  /** The colour of their skin, as the client numbers it; and a way to change it for now, or back to their own if none is said. It is not saved. */
+  /**
+   * The colour of their skin, as the client numbers it; and a way to change it for now, or back to
+   * their own if none is said. It is not saved, but with `keep` a player's own skin is that colour
+   * from now on ([set hue does this). Onlookers are not shown it: `redraw()` after.
+   */
   readonly hue: number;
-  setHue(hue?: number): void;
+  setHue(hue?: number, options?: { keep?: boolean }): void;
   /** For a shopkeeper: what it sells and buys, as its kind says. */
   readonly shop:
     | {
@@ -1674,8 +1710,37 @@ export interface Being {
   readonly female: boolean;
   /** What people they are: a human, an elf (from Mondain's Legacy) or a gargoyle (from Stygian Abyss). A creature goes by its body. */
   readonly race: 'human' | 'elf' | 'gargoyle';
-  /** True for one that cannot be attacked or hurt. */
+  /** True for one that cannot be attacked or hurt: a creature of a kind that cannot, or a character who is blessed. */
   readonly invulnerable: boolean;
+  /**
+   * Blessed: a character nothing can harm, who can harm nothing either, named in yellow as the
+   * invulnerable are. What staff put on themselves ([blessed). Saved with them. Never a creature's.
+   */
+  readonly blessed: boolean;
+  /**
+   * Blesses a character or takes it away, shown at once to all who see them, and told as `staff.blessed` or
+   * `staff.unblessed` with who did it (`by`) where given. Does nothing for a creature, or if it is so already.
+   */
+  setBlessed(on: boolean, by?: string): void;
+  /**
+   * Does a command as if they had typed it ("[serial 0x4001 freeze"), held to their access level as
+   * typed ones are, logged and told to listeners as typed ones are. False when it is no command of
+   * theirs (none of that name, or one their rank may not use) or it failed. What a window of staff
+   * tools presses.
+   */
+  runCommand(text: string): boolean;
+  /**
+   * Whether their hiding keeps `other` from them: never if `other` is not hidden, or is them; always
+   * for a player; for staff, not when they are of the same rank or higher, or `other` has let them
+   * (`seenBy`). Where they stand does not matter: `canSee` is for that.
+   */
+  seesHidden(other: Being): boolean;
+  /**
+   * Staff of a lower rank who may see them while they are hidden, by their characters' serials, and
+   * setting that list: saved with them, and told at once to those near. Always empty for a creature.
+   */
+  readonly seenBy: readonly number[];
+  setSeenBy(serials: readonly number[]): void;
   /**
    * 0 for a player; staff higher for each access level up (the shard's levels, in order, Owner at
    * the top), so compare one with another: `by.staffRank > who.staffRank`. What a level may do is
@@ -2067,6 +2132,32 @@ export interface Picked {
   thing?: Thing;
   /** Where it is, or the spot of ground that was clicked. */
   spot?: Spot;
+}
+
+/** What a kind of creature is, as a staff list shows it (`engine.creatureInfo`). */
+export interface CreatureInfo {
+  /** Its name as players see it. */
+  name: string;
+  /** Its first body, and the colour it is made in (0 for its own). */
+  body: number;
+  hue: number;
+  hits: readonly [min: number, max: number];
+  /** How the client colours its name: 1 innocent (blue), 3 may be attacked (grey), 6 hostile (red), 7 invulnerable (yellow). */
+  notoriety: number;
+  /** It attacks those who come near. */
+  hostile: boolean;
+  /** The least Animal Taming it takes, where it may be tamed. */
+  taming?: number;
+  ridable: boolean;
+  /** It sells, heals, keeps a bank, or cannot be hurt: the townsfolk's trades. */
+  vendor: boolean;
+  healer: boolean;
+  banker: boolean;
+  invulnerable: boolean;
+  /** The expansion that brought it, where that is known: a world of an earlier era makes none. */
+  since?: EraKey;
+  /** A script describes it (its own file), rather than the content alone. */
+  scripted: boolean;
 }
 
 /** A creature the server runs. */

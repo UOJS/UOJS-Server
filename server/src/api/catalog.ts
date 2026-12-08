@@ -1618,6 +1618,15 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       reason: 'optional: why, kept in their account history',
     },
   },
+  '/api/characters/blessed': {
+    area: 'characters',
+    summary:
+      'Bless a character, as [blessed does, in or out of the game: nothing can harm them and they can harm nothing, and their name shows yellow. Saved with them (staff.blessed, staff.unblessed).',
+    params: {
+      serial: 'the character serial',
+      blessed: 'optional: false to take it away',
+    },
+  },
   '/api/characters/land': {
     area: 'characters',
     summary:
