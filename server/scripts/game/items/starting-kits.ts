@@ -45,7 +45,8 @@ import { client, system, type Being, type Thing } from '@uojs/server/scripting';
  * on them newbied too. From Age of Shadows on, only the spellbooks are
  * blessed.
  *
- * And where they start, from Age of Shadows on: a necromancer in Umbra, at
+ * And where they start: before Age of Shadows a young player in Haven (Publish 5 offered
+ * them the tutorial or Haven; the tutorial is gone), the rest in the city chosen. From Age of Shadows on: a necromancer in Umbra, at
  * Mardoth's Tower on Malas; a paladin in Haven, by Uzeraan's Mansion; a
  * samurai at Haochi's grounds and a ninja at Emino's residence, by the dojos
  * of Malas, from Samurai Empire on; and a young player (game/social/young.ts) in Haven,
@@ -674,7 +675,8 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
     const chosen = made.skills.length > 0 ? made.skills : client.skills.map((_name, id) => id);
     for (const id of chosen) {
       const name = client.skills[id];
-      if (name && who.skill(name) > 0) SKILL_KITS[name]?.(kit);
+      // Their own points: not the twenty a human counts as having at anything from Mondain's Legacy.
+      if (name && who.baseSkill(name) > 0) SKILL_KITS[name]?.(kit);
     }
   }
 
@@ -685,8 +687,21 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
     // Kept for good: the quests offered a new player go by it (game/quests/quests.ts).
     who.save('profession', made.profession);
     give(who, made);
-    // Where they start is of Age of Shadows on, as are the professions that start elsewhere.
-    if (!engine.era.atLeast('aos')) return;
+    // Before Age of Shadows a young player is offered Haven as they come in (Publish 5, 27 April 2000: "the option
+    // to go through the tutorial or go directly to Haven"); the tutorial gone, they go straight there, to the era's
+    // Haven, the one Help's way to Haven leads to (game/social/help.ts). Everyone else begins in the city chosen.
+    if (!engine.era.atLeast('aos')) {
+      if (use<{ isYoung(who: Being): boolean }>('young')?.isYoung(who) !== true) return;
+      const haven = engine.cities().find((city) => city.name === 'Haven');
+      // Only to a Haven under Trammel's rules: one moved to Felucca, Trammel closed, would leave them unspared.
+      if (
+        haven &&
+        engine.maps().some((one) => one.id === haven.map && one.open && one.trammelRules)
+      )
+        engine.teleport(who, haven);
+      return;
+    }
+    // Where else they start is of Age of Shadows on, as are the professions that start elsewhere.
     // From Mondain's Legacy (Publish 44, 30 April 2007) the professions start where anyone else does: their quests are offered no more.
     const profession = engine.era.atLeast('ml') ? 0 : professionNow(made.profession);
     const samuraiEmpire = engine.era.atLeast('se');

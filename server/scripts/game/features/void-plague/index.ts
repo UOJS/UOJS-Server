@@ -122,9 +122,12 @@ export default system(
       if (Math.random() < ORTANORD_CHANCE) ortanord(creature);
       const into = PATHS[path][of.stage]!;
       const at: Spot = { map: creature.map, x: creature.x, y: creature.y, z: creature.z };
-      const made = engine.makeCreature(into, at, creature.range, creature.spawner);
+      // One placed by hand stays without a home as it grows; any other keeps the home it had.
+      const made = engine.makeCreature(into, at, creature.range, creature.spawner, {
+        roams: creature.roams,
+      });
       if (!made) return undefined;
-      made.setHome(creature.home, creature.range);
+      if (!creature.roams) made.setHome(creature.home, creature.range);
       use<Creatures>('creatures')?.succeed?.(creature, made);
       if (Math.random() < ORTANORD_CHANCE) ortanord(made);
       due.delete(creature.serial);

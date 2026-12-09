@@ -161,6 +161,32 @@ describe('creatures on the test map, in simulated time', () => {
     assert.ok(seen.filter((id) => id === 0x77).length > 100, 'movement was not broadcast');
   });
 
+  test('a creature placed by hand has no home to keep to: it wanders off, keeps so through a save, and keeps to a home once given one', () => {
+    const { clock, world, npcs, watcher } = setup();
+    world.add(watcher);
+    const placed = Array.from({ length: 8 }, () =>
+      npcs.spawn('rabbit', { map: 0, x: 30, y: 30, z: 0 }, 3, undefined, { roams: true }),
+    );
+    let farthest = 0;
+    for (let second = 0; second < 600; second++) {
+      clock.advance(1000);
+      for (const one of placed) {
+        assert.ok(one);
+        farthest = Math.max(farthest, Math.abs(one.x - 30), Math.abs(one.y - 30));
+      }
+    }
+    // A home range of three would keep them within four tiles.
+    assert.ok(farthest > 6, `the farthest any went was ${farthest} tiles`);
+
+    // Saved and made again, it still roams; a spawner's or a script's creature never did.
+    const one = placed[0]!;
+    assert.equal(npcs.saveOf(one).roams, true);
+    const kept = npcs.saveOf(npcs.spawn('rabbit', { map: 0, x: 30, y: 30, z: 0 }, 3)!);
+    assert.equal(kept.roams, undefined);
+    const again = npcs.restore({ ...npcs.saveOf(one), serial: one.serial + 100_000 });
+    assert.equal(again?.npc?.roams, true);
+  });
+
   test('creatures nobody can see stand still', () => {
     const { clock, npcs } = setup();
     const rabbit = npcs.spawn('rabbit', { map: 0, x: 11, y: 11, z: 0 }, 3);

@@ -8,7 +8,7 @@ import {
   type AuthResult,
 } from '../../accounts/account-store.ts';
 import { plainAddress } from '../../accounts/security.ts';
-import { formatVersion, type ClientVersion } from '@uojs/protocol';
+import { ProtocolChange, formatVersion, supports, type ClientVersion } from '@uojs/protocol';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
 import {
   characterList,
@@ -318,7 +318,11 @@ async function gameLogin(conn: Connection, reader: PacketReader): Promise<void> 
   conn.send(
     characterList(
       names,
-      startCitiesNow(ctx.config.startCities, ctx.world),
+      (conn.startCities = startCitiesNow(
+        ctx.config.startCities,
+        ctx.world,
+        supports(conn.version, ProtocolChange.newCharacterList),
+      )),
       // A list of six or seven slots is said to be one, or the client offers five.
       era.listFlags |
         (names.length > 6

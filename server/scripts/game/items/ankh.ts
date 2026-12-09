@@ -10,9 +10,13 @@ import { item, system, type Being, type Thing } from '@uojs/server/scripting';
  * every era; if they take it and there is room to stand there (502391), they
  * live again (sound 0x214).
  *
- * The living use one from its menu alone: Lock or Unlock Karma (locked, it
- * rises no more), in every era, and from Age of Shadows on Tithe Gold for
- * Chivalry. Double-clicked by the living, it does nothing.
+ * The living use one from its menu: Lock or Unlock Karma (locked, it rises
+ * no more), from Third Dawn on, and from Age of Shadows on Tithe Gold for
+ * Chivalry. Double-clicked by the living, it does nothing. Before context
+ * menus (Publish 14) karma was locked by the word of power, as Publish 10
+ * (December 2000, in Renaissance's years) brought it: "bal" spoken at the
+ * Chaos Shrine locks it, and a virtue shrine's own word spoken there unlocks
+ * it. The Second Age's years, before Publish 10, have no karma lock.
  */
 interface Chivalry {
   tithe(who: Being): Promise<void>;
@@ -27,6 +31,24 @@ export const ANKHS: readonly number[] = [
 ];
 const RANGE = 2;
 const NEAR = 1;
+/** How near a shrine's ankh a word of power is heard. */
+const WORD_REACH = 5;
+
+/**
+ * Each shrine's ankh, on Felucca and Trammel alike, and its word of power (Publish 10): Chaos's "bal"
+ * locks karma, a virtue's own word unlocks it.
+ */
+const SHRINE_WORDS: readonly { x: number; y: number; word: string; locks?: true }[] = [
+  { x: 1456, y: 843, word: 'bal', locks: true }, // Chaos
+  { x: 1857, y: 877, word: 'mu' }, // Compassion
+  { x: 4208, y: 563, word: 'ahm' }, // Honesty
+  { x: 1723, y: 3527, word: 'summ' }, // Honor
+  { x: 4272, y: 3696, word: 'lum' }, // Humility
+  { x: 1300, y: 629, word: 'beh' }, // Justice
+  { x: 3354, y: 287, word: 'cah' }, // Sacrifice
+  { x: 1592, y: 2489, word: 'om' }, // Spirituality
+  { x: 2489, y: 3930, word: 'ra' }, // Valor
+];
 const CLILOC = {
   resurrect: 3006195,
   lockKarma: 3006196,
@@ -62,12 +84,12 @@ function offer(ghost: Being, ankh: Thing): void {
   );
 }
 
-function lockKarma(by: Being): void {
+function lockKarma(by: Being, locked?: boolean): void {
   const fame = by.engine.service<Fame>('fame');
   if (!fame) return;
-  const locked = !fame.karmaLocked(by);
-  fame.setKarmaLocked(by, locked);
-  by.tellCliloc(locked ? 1060192 : 1060191); // Your karma has been locked. / unlocked.
+  const now = locked ?? !fame.karmaLocked(by);
+  if (locked !== undefined && fame.karmaLocked(by) === now) return;
+  fame.setKarmaLocked(by, now); // it tells them: "Your karma has been locked." / "...unlocked."
 }
 
 const ankh = item('ankh', {
@@ -83,7 +105,20 @@ const ankh = item('ankh', {
 
 const shrines = system(
   'shrines',
-  ({ engine, provide, onArrive }) => {
+  ({ engine, provide, onArrive, onSpeech }) => {
+    // Before context menus, from Publish 10: the words of power at the shrines (see above).
+    onSpeech((speaker, text) => {
+      if (!engine.era.atLeast('uor') || engine.era.atLeast('td')) return;
+      if (!speaker.isPlayer || speaker.dead || (speaker.map !== 0 && speaker.map !== 1)) return;
+      const said = text.trim().toLowerCase();
+      const shrine = SHRINE_WORDS.find(
+        (one) =>
+          one.word === said &&
+          speaker.distanceTo({ map: speaker.map, x: one.x, y: one.y }) <= WORD_REACH,
+      );
+      if (shrine) lockKarma(speaker, shrine.locks === true);
+    });
+
     /** The ghosts who stood within a pace of an ankh when they last arrived anywhere, to be offered life only on coming near. */
     const near = new Set<number>();
     onArrive((who) => {
@@ -134,7 +169,7 @@ const shrines = system(
       },
     });
   },
-  'Shrines: a ghost near an ankh is offered life; its menu locks karma and, from Age of Shadows on, tithes gold.',
+  "Shrines: a ghost near an ankh is offered life; its menu locks karma and, from Age of Shadows on, tithes gold; in Renaissance's years, before menus, the shrines' words of power lock and unlock karma.",
 );
 
 export default [ankh, shrines];

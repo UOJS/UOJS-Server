@@ -455,6 +455,13 @@ export default system(
             use<{ chop(by: Being, thing: Thing): boolean }>('void-pool')?.chop(by, picked.thing)
           )
             return;
+          // A shovel or pickaxe used on a treasure map digs for its treasure: the way in where there are no
+          // context menus, before Publish 14, and beside the map's Dig for Treasure after (HarvestTarget).
+          if (what === 'ore' && picked?.thing?.kind === 'treasure map')
+            return use<{ beginDig(map: Thing, by: Being): void }>('treasure-maps')?.beginDig(
+              picked.thing,
+              by,
+            );
           const at = { map: by.map, x: spot.x, y: spot.y };
           if (by.distanceTo(at) > RANGE) return by.tell('That is too far away.');
           // From High Seas an axe splits a cracked lava rock that lava fishing brought up (game/skills/sea-fishing.ts).

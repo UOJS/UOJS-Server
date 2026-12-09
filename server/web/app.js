@@ -4787,9 +4787,18 @@ function clicker(label, title, run, kind = 'quiet') {
 }
 
 /** Takes you to a spot: on a map, if said, else Felucca. */
-const goToSpot = async (x, y, map) => {
+/** Takes your character to a spot; `z`, where given, picks the floor (a dungeon level's). */
+const goToSpot = async (x, y, map, z) => {
   const you = await whereIAm();
-  return you ? act('/api/characters/move', { serial: you.serial, map, x, y }) : false;
+  return you
+    ? act('/api/characters/move', {
+        serial: you.serial,
+        map,
+        x,
+        y,
+        ...(z === undefined ? {} : { z }),
+      })
+    : false;
 };
 /** The new guild system's ranks, from Samurai Empire on (guilds-se.ts), by number. */
 const GUILD_RANKS = ['Ronin', 'Member', 'Emissary', 'Warlord', 'Guild Leader'];
@@ -4880,7 +4889,7 @@ async function saveMine(buttons, placesMoved = false) {
 async function runMine(b) {
   if (b.confirm && !(await ask({ title: `${b.label}?`, text: `${describeMine(b)}.`, ok: 'Go' })))
     return;
-  if (b.kind === 'place') return goToSpot(b.place.x, b.place.y, b.place.map);
+  if (b.kind === 'place') return goToSpot(b.place.x, b.place.y, b.place.map, b.place.z);
   if (b.kind === 'action') return act(b.path, b.body ?? {});
   try {
     const done = await api('/api/staff/command', { text: b.text });
@@ -5020,6 +5029,16 @@ async function editMine(at) {
       },
       { name: 'x', label: 'X', type: 'number', min: 0, value: here.x },
       { name: 'y', label: 'Y', type: 'number', min: 0, value: here.y },
+      // The height, which picks the floor where a spot has more than one; empty for the ground.
+      {
+        name: 'z',
+        label: 'Z (empty for the ground)',
+        type: 'number',
+        min: -128,
+        max: 127,
+        optional: true,
+        value: here.z ?? '',
+      },
     );
   if (kind === 'action')
     fields.push(
@@ -5054,7 +5073,12 @@ async function editMine(at) {
   };
   if (kind === 'command') made.text = answer.text.trim().replace(/^\[+/, '');
   if (kind === 'place')
-    made.place = { map: Number(answer.map), x: Number(answer.x), y: Number(answer.y) };
+    made.place = {
+      map: Number(answer.map),
+      x: Number(answer.x),
+      y: Number(answer.y),
+      ...(String(answer.z ?? '').trim() === '' ? {} : { z: Number(answer.z) }),
+    };
   if (kind === 'action') {
     made.path = answer.path.trim();
     try {
@@ -15331,21 +15355,57 @@ const sections = {
           );
       });
       parts.places = el('select', { 'aria-label': 'A place to go to' });
+      parts.placeFilter = el('input', {
+        type: 'search',
+        placeholder: 'Find a place',
+        'aria-label': 'Find a place to go to',
+      });
       const fillPlaces = (towns) => {
         parts.towns = towns ?? parts.towns ?? [];
+        // Only those whose name or groups hold every word typed.
+        const words = parts.placeFilter.value.toLowerCase().split(/\s+/).filter(Boolean);
+        const shown = (place) =>
+          words.every((word) =>
+            `${place.name} ${(place.path ?? []).join(' ')}`.toLowerCase().includes(word),
+          );
+        // Your saved places, the starting cities and towns, then [go's places by their first group.
+        const groups = new Map();
+        const put = (group, option) => {
+          if (!groups.has(group)) groups.set(group, []);
+          groups.get(group).push(option);
+        };
+        game.places.forEach((place, i) => {
+          if (shown(place)) put('Saved', el('option', { value: `mine:${i}` }, place.name));
+        });
+        parts.towns.forEach((place, i) => {
+          if (!shown(place)) return;
+          const label =
+            place.kind === 'place'
+              ? place.path?.length > 1
+                ? `${place.name} (${place.path.slice(1).join(', ')})`
+                : place.name
+              : `${place.name}${place.kind === 'town' && !place.guarded ? ' (no guards)' : ''}`;
+          put(
+            place.kind === 'place' ? (place.path?.[0] ?? 'Other') : 'Starting cities and towns',
+            el('option', { value: `town:${i}` }, label),
+          );
+        });
+        const first = ['Saved', 'Starting cities and towns'];
         parts.places.replaceChildren(
-          ...game.places.map((place, i) =>
-            el('option', { value: `mine:${i}` }, `${place.name} (saved)`),
-          ),
-          ...parts.towns.map((place, i) =>
-            el(
-              'option',
-              { value: `town:${i}` },
-              `${place.name}${place.kind === 'town' && !place.guarded ? ' (no guards)' : ''}`,
-            ),
-          ),
+          ...[...groups]
+            .sort(
+              ([a], [b]) =>
+                (first.includes(a) ? first.indexOf(a) : 9) -
+                  (first.includes(b) ? first.indexOf(b) : 9) || a.localeCompare(b),
+            )
+            .map(([group, options]) => el('optgroup', { label: group }, ...options)),
         );
+        if (words.length > 0 && parts.places.options.length === 0)
+          parts.places.append(
+            el('option', { value: '', disabled: true }, 'No place has those words'),
+          );
       };
+      parts.placeFilter.addEventListener('input', () => fillPlaces());
       const chosenPlace = () => {
         const [from, at] = parts.places.value.split(':');
         return from === 'mine'
@@ -15382,6 +15442,7 @@ const sections = {
             if (spot) await goToSpot(spot.x, spot.y, spot.map);
           }),
         ),
+        el('div', { class: 'row deco-line' }, parts.placeFilter),
         el(
           'div',
           { class: 'row deco-line' },
@@ -15391,7 +15452,7 @@ const sections = {
             () => {
               const place = chosenPlace();
               return place
-                ? goToSpot(place.x, place.y, place.map)
+                ? goToSpot(place.x, place.y, place.map, place.z)
                 : notice('Choose a place first.', true);
             },
             '',

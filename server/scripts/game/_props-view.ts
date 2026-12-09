@@ -501,6 +501,8 @@ const SET_HINTS: Readonly<Record<string, string>> = {
   hidden: 'yes or no',
   movable: 'yes or no',
   location: 'x, y or x, y, z: where to move it to',
+  range:
+    'a whole number of tiles from 0 to 100: where a creature stands becomes its home, to wander so far from',
   x: 'a number of tiles',
   y: 'a number of tiles',
   z: 'a height from -128 to 127',
@@ -842,7 +844,10 @@ export function describe(engine: Engine, of: Being | Thing, inside?: string): Pr
   const settable = (name: string, value: unknown): string | undefined => {
     const key = SETS_AS[name] ?? name;
     const prop = propOf(props, key);
-    if (prop?.set) return SET_HINTS[key] ?? 'a value';
+    if (prop?.set)
+      return being && (prop as BeingProp).settableFor?.(being) === false
+        ? undefined
+        : (SET_HINTS[key] ?? 'a value');
     // Whatever else it has a setter for, as the kind of value it is now.
     return setterOf(of, name) ? typedOf(value)?.set : undefined;
   };

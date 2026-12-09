@@ -61,6 +61,8 @@ export interface NpcState {
   definition: CreatureDefinition;
   home: { x: number; y: number };
   range: number;
+  /** Placed by staff by hand ([add, [spawn, the Add window, the API): it has no home to keep to and wanders where it will, as one added in the game does. Given a home, it keeps to it again. */
+  roams?: true;
   spawner: number | undefined;
   /** Whose it is, by serial, if it has a master: a pet, or something summoned to serve. */
   master?: number;
@@ -165,6 +167,8 @@ export class NpcSystem {
     spawner?: number,
     options: {
       passing?: boolean;
+      /** Placed by staff by hand: no home to keep to, it wanders where it will. */
+      roams?: boolean;
       /** Its resistances as they are to be, rather than rolled within its kind's range: a pet made again keeps its own. */
       resists?: Partial<Record<'physical' | 'fire' | 'cold' | 'poison' | 'energy', number>>;
     } = {},
@@ -220,6 +224,7 @@ export class NpcSystem {
       definition,
       home: { x: at.x, y: at.y },
       range,
+      ...(options.roams ? { roams: true as const } : {}),
       spawner,
       ...(resists ? { resists } : {}),
     };
@@ -292,6 +297,7 @@ export class NpcSystem {
       definition,
       home: { ...saved.home },
       range: saved.range,
+      ...(saved.roams ? { roams: true as const } : {}),
       spawner: saved.spawner,
       ...(saved.master !== undefined ? { master: saved.master } : {}),
       ...(saved.resists ? { resists: saved.resists } : {}),
@@ -342,6 +348,7 @@ export class NpcSystem {
       ...(mobile.hidden ? { hidden: true as const } : {}),
       home: { x: npc.home.x, y: npc.home.y },
       range: npc.range,
+      ...(npc.roams ? { roams: true as const } : {}),
       ...(npc.spawner !== undefined ? { spawner: npc.spawner } : {}),
       ...(npc.master !== undefined ? { master: npc.master } : {}),
       ...(npc.resists ? { resists: npc.resists } : {}),

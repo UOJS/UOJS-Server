@@ -7,6 +7,7 @@ import {
   atLeast,
   eraChangeProblem,
   eraOf,
+  inEra,
   isEraKey,
   spanInWords,
   type EraKey,
@@ -190,17 +191,28 @@ export function buildApi(deps: AdminDeps): {
       throw new HttpError(400, `The world has no map ${String(value)} open.`);
     return id;
   };
-  const spot = (body: Body): { map: number; x: number; y: number; z: number } => {
+  const spot = (
+    body: Body,
+    heightGiven = false,
+  ): { map: number; x: number; y: number; z: number } => {
     const id = mapAsked(body['map']);
     const map = world.map(id);
     const x = whole(body, 'x', 0, map.width - 1, 'X');
     const y = whole(body, 'y', 0, map.height - 1, 'Y');
-    const z = world.standableZ(id, x, y);
-    if (z === undefined)
+    const ground = world.standableZ(id, x, y);
+    if (ground === undefined)
       throw new HttpError(
         400,
         `Nothing can stand at ${x}, ${y}: it is water, a wall or solid rock.`,
       );
+    // For a move, a height given (a dungeon level's, from /api/places) picks the floor where a
+    // tile has more than one. One where nobody has room to stand (mid-air, inside rock) is not
+    // used: the ground there is.
+    const asked = body['z'];
+    if (!heightGiven || asked === undefined || asked === null) return { map: id, x, y, z: ground };
+    if (typeof asked !== 'number' || !Number.isInteger(asked) || asked < -128 || asked > 127)
+      throw new HttpError(400, 'Z must be a whole number from -128 to 127.');
+    const z = world.canFit(id, x, y, asked) ? asked : ground;
     return { map: id, x, y, z };
   };
 
@@ -2988,10 +3000,12 @@ export function buildApi(deps: AdminDeps): {
       };
       const places: {
         name: string;
-        kind: 'start' | 'town';
+        kind: 'start' | 'town' | 'place';
         x: number;
         y: number;
+        z?: number;
         guarded?: boolean;
+        path?: readonly string[];
       }[] = [];
       // The start cities of the world's era, each on the map it is offered on now.
       for (const city of startCitiesNow(config.startCities, world)) {
@@ -3013,6 +3027,21 @@ export function buildApi(deps: AdminDeps): {
         if (rx === undefined || ry === undefined || rw === undefined || rh === undefined) continue;
         const at = standable(Math.floor(rx + rw / 2), Math.floor(ry + rh / 2));
         if (at) places.push({ name: region.name, kind: 'town', ...at, guarded: region.guarded });
+      }
+      // The named places [go knows (content/places.json), of the world's era, each with its groups.
+      for (const place of world.content.places ?? []) {
+        if (place.map !== id || !inEra(place, world.era)) continue;
+        // One with no height of its own (a lake, a mountain) at the nearest ground about it.
+        const at = place.z === undefined ? standable(place.x, place.y) : place;
+        if (!at) continue;
+        places.push({
+          name: place.name,
+          kind: 'place',
+          x: at.x,
+          y: at.y,
+          ...(place.z === undefined ? {} : { z: place.z }),
+          path: place.path,
+        });
       }
       return { places: places.sort((a, b) => a.name.localeCompare(b.name)) };
     },
@@ -5909,7 +5938,7 @@ export function buildApi(deps: AdminDeps): {
     '/api/characters/move': {
       run: (body) => {
         const { record, mobile } = character(body);
-        const to = spot(body);
+        const to = spot(body, true);
         if (mobile) teleport(world, mobile, to);
         else {
           Object.assign(record, { map: to.map, x: to.x, y: to.y, z: to.z });
@@ -7538,8 +7567,16 @@ export function buildApi(deps: AdminDeps): {
           throw new HttpError(400, `There is no creature called "${kind}".`);
         const at = spot(body);
         const count = whole(body, 'count', 1, 50, 'The number to spawn');
-        for (let i = 0; i < count; i++) npcs.spawn(kind, at);
-        return `Spawned ${count} ${kind} at ${at.x}, ${at.y}. They are saved with the world, as any creature is.`;
+        // Placed by hand, they have no home to keep to and wander where they will, as those added in the game do.
+        const serials: number[] = [];
+        for (let i = 0; i < count; i++) {
+          const made = npcs.spawn(kind, at, undefined, undefined, { roams: true });
+          if (made) serials.push(made.serial);
+        }
+        return {
+          message: `Spawned ${serials.length} ${kind} at ${at.x}, ${at.y}. They are saved with the world, as any creature is, and wander where they will.`,
+          data: { serials },
+        };
       },
     },
 
@@ -8485,6 +8522,17 @@ export function buildApi(deps: AdminDeps): {
         const x = whole(body, 'x', 0, map.width - 1, 'X');
         const y = whole(body, 'y', 0, map.height - 1, 'Y');
         const range = whole(body, 'range', 0, 30, 'The range');
+        // Only these, of what is there: what a test or a tool made, taken away without touching anything else.
+        const asked = body['serials'];
+        if (
+          asked !== undefined &&
+          (!Array.isArray(asked) ||
+            asked.length > 200 ||
+            !asked.every((one) => Number.isSafeInteger(one) && one > 0))
+        )
+          throw new HttpError(400, 'serials is a list of up to 200 serials.');
+        const only = asked === undefined ? undefined : new Set(asked as number[]);
+        const listed = (serial: number): boolean => only === undefined || only.has(serial);
         // What is a player's stays: a creature serving a player (a pet, a hireling), one standing in a house or on a
         // ship (a player vendor with its stock, a barkeeper, a mannequin), and whatever is of a house or ship: its
         // doors and sign, what lies in it locked down, secure or loose, its add-ons, strongboxes and trash barrel,
@@ -8494,7 +8542,7 @@ export function buildApi(deps: AdminDeps): {
         const players = (mobile: Mobile): boolean =>
           (mobile.npc?.master !== undefined && world.characters.has(mobile.npc.master)) ||
           houses.houseAt(mobile.map, mobile.x, mobile.y) !== undefined;
-        const near = world.mobilesInRange(id, x, y, range).filter((m) => m.npc);
+        const near = world.mobilesInRange(id, x, y, range).filter((m) => m.npc && listed(m.serial));
         const creatures = near.filter((m) => !players(m));
         for (const creature of creatures) npcs.remove(creature);
         const ofHouse = (item: ItemRecord): boolean =>
@@ -8503,7 +8551,7 @@ export function buildApi(deps: AdminDeps): {
             ? housing.ofHouse(ctx.scripts.thing(item)) !== undefined
             : item.place.kind === 'world' &&
               houses.houseAt(item.place.map, item.place.x, item.place.y) !== undefined);
-        const lying = world.items.inRange(id, x, y, range);
+        const lying = world.items.inRange(id, x, y, range).filter((item) => listed(item.serial));
         const items = lying.filter((item) => !ofHouse(item));
         for (const item of items) removeItem(world, item);
         const keptCreatures = near.length - creatures.length;

@@ -57,7 +57,9 @@ export default creature('minion of scelestus', {
     self.engine.glow(target, 0x3728, 10, 15, 0);
   },
   onThink(self) {
-    if (self.dead || self.masterSerial !== undefined || (self.home.map ?? 0) !== self.map) return;
+    // One placed by hand has no home to be taken back to.
+    if (self.dead || self.roams || self.masterSerial !== undefined) return;
+    if ((self.home.map ?? 0) !== self.map) return;
     if (self.distanceTo(self.home) <= 45) return;
     if (self.fighting && Math.random() >= 0.01) return;
     for (const one of self.nearby(10))

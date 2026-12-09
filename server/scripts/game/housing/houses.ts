@@ -1725,10 +1725,13 @@ export default system(
 
     // ---- who is who ---------------------------------------------------------
 
-    const sameAccount = (a: number, b: number): boolean => {
-      const account = shard.being(a)?.account;
-      return account !== undefined && engine.charactersOf(account).includes(b);
+    // The characters on someone's account, they in the game or not. Looked up from the one acting, mostly in the
+    // game, so the other may be logged out: an owner away still has their other characters.
+    const accountMates = (serial: number): readonly number[] => {
+      const account = shard.being(serial)?.account ?? engine.accountOfCharacter(serial);
+      return account === undefined ? [] : engine.charactersOf(account);
     };
+    const sameAccount = (a: number, b: number): boolean => accountMates(b).includes(a);
     const isOwner = (who: Being, house: { owner: number }): boolean =>
       who.isStaff || who.serial === house.owner || (aos() && sameAccount(house.owner, who.serial));
     const isCoOwner = (who: Being, house: { owner: number }, data: HouseData): boolean =>
@@ -1738,10 +1741,13 @@ export default system(
       data.coOwners.some((one) => sameAccount(one, who.serial));
     const isFriend = (who: Being, house: { owner: number }, data: HouseData): boolean =>
       isCoOwner(who, house, data) || data.friends.includes(who.serial);
-    const isBanned = (who: Being, house: { owner: number }, data: HouseData): boolean =>
-      !who.isStaff &&
-      who.serial !== house.owner &&
-      (data.bans.includes(who.serial) || data.bans.some((one) => sameAccount(one, who.serial)));
+    const isBanned = (who: Being, house: { owner: number }, data: HouseData): boolean => {
+      if (who.isStaff || who.serial === house.owner) return false;
+      if (data.bans.includes(who.serial)) return true;
+      // Their account looked up once, however long the list.
+      const mates = data.bans.length > 0 ? accountMates(who.serial) : [];
+      return data.bans.some((one) => mates.includes(one));
+    };
     const hasAccess = (who: Being, house: { owner: number }, data: HouseData): boolean =>
       isFriend(who, house, data) || data.access.includes(who.serial);
     /** Whether someone may come in: before Age of Shadows anyone not banned; from it, a private house only to those with access. */
@@ -4840,13 +4846,16 @@ export default system(
         const found = houseOf(house);
         if (!found) return undefined;
         const { data } = found;
-        // Someone not in the game is judged by the house's lists alone.
+        // Someone not in the game is judged by the house's lists and the accounts of its owner and co-owners.
         const who = shard.being(serial);
+        const mates = who ? [] : accountMates(serial); // their account looked up once
         const friend = who
           ? isFriend(who, found.house, data)
           : serial === found.house.owner ||
             data.coOwners.includes(serial) ||
-            data.friends.includes(serial);
+            data.friends.includes(serial) ||
+            mates.includes(found.house.owner) ||
+            data.coOwners.some((one) => mates.includes(one));
         if (friend) return 1060750; // That person is a friend, co-owner, or owner of this house, and therefore cannot be banished!
         if (data.bans.length >= listLimit()) return 501355; // The ban limit for this house has been reached!
         if (who ? isBanned(who, found.house, data) : data.bans.includes(serial)) return 501356; // This person is already banned!

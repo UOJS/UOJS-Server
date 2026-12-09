@@ -120,6 +120,8 @@ export interface PacketSink {
   readonly version: ClientVersion | undefined;
   /** Closes the connection, as if the player had quit. */
   close?(): void;
+  /** Closes the connection once what was sent has reached the client, ending it as a normal close rather than a reset. */
+  closeAfterSend?(): void;
 }
 
 /** [dx, dy] for the eight facings, starting north and going clockwise. */

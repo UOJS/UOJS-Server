@@ -648,8 +648,16 @@ export default system(
     /** Who is digging now, by serial. */
     const digging = new Set<number>();
 
+    /** Whether someone has a map to dig by: in their own pack, or lying loose on the ground near them and not behind a wall. */
+    const handles = (map: Thing, by: Being): boolean =>
+      (by.pack !== undefined && map.isWithin(by.pack)) ||
+      (map.container === undefined && map.holder === undefined && by.canReach(map));
+
     function beginDig(map: Thing, by: Being): void {
+      if (!handles(map, by)) return by.tellCliloc(500446); // That is too far away.
       if (moveIfOld(map)) return by.tellCliloc(503031); // You did not decode this map and have no clue where to look for the treasure.
+      // Not yet decoded by anyone: there is nothing to dig by (a shovel used on it, as its menu offers no Dig).
+      if (decoderOf(map) === undefined) return by.tellCliloc(503031);
       if (completed(map)) return by.tellCliloc(503028); // The treasure for this map has already been found.
       const refused = questOf(map)?.mayDigQuestMap?.(map, by);
       if (refused !== undefined) return by.tellCliloc(refused);
@@ -662,6 +670,9 @@ export default system(
         (picked) => {
           const spot = picked?.thing?.holder ?? picked?.spot ?? picked?.being;
           if (!spot || !map.exists) return;
+          if (!handles(map, by)) return by.tellCliloc(500446); // That is too far away.
+          // It may have gone out of date, and been moved and forgotten, while the cursor was open.
+          if (moveIfOld(map) || decoderOf(map) === undefined) return by.tellCliloc(503031);
           // A spot within six tiles and in sight, as any target of the shovel's.
           if (Math.max(Math.abs(spot.x - by.x), Math.abs(spot.y - by.y)) > 6)
             return by.tellCliloc(500446); // That is too far away.
@@ -1231,7 +1242,7 @@ export default system(
           {
             cliloc: 3006148,
             range: 2,
-            enabled: diggingTool(viewer),
+            enabled: diggingTool(viewer) && handles(thing, viewer),
             run: () =>
               diggingTool(viewer)
                 ? beginDig(thing, viewer)

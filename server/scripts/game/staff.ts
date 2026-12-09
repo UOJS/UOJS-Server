@@ -22,6 +22,8 @@ import { passes, splitCondition, type Condition, type Tested } from './_conditio
 import type { Props } from './props.ts';
 import type { HairStylists } from './people/hair-stylists.ts';
 import type { AddWindow } from './add-window.ts';
+import type { GoWindow } from './go-window.ts';
+import { placeInWords as placeWords, spotAtPlace, type NamedPlace } from './_places.ts';
 import { playHideEffect } from './_hide-effects.ts';
 import {
   button,
@@ -85,6 +87,12 @@ const BROADCAST_HUE = 0x482;
 const WHO_WINDOW = windowKind(0x5309, import.meta.url, 'who');
 
 /** A player in the game as [who lists them: name, staff or not, account, where, facet, hidden or not. */
+
+/** Skills as clients of The Second Age name them, where that differs from the name used since. */
+const OLDER_SKILL_NAMES: Record<string, string> = {
+  enticement: 'Discordance',
+  itemid: 'Item Identification',
+};
 export interface WhoRow {
   name: string;
   staff: boolean;
@@ -917,29 +925,52 @@ export default system(
       },
     });
 
+    /** The shard's maps, by name without spaces: one that is not there is read as the first, so a name met again is no map. */
+    const mapsByName = (): Map<string, number> => {
+      const maps = new Map<string, number>();
+      for (let id = 0; id < 6; id++) {
+        const name = engine.mapName(id).toLowerCase().replaceAll(' ', '');
+        if (!maps.has(name)) maps.set(name, id);
+      }
+      return maps;
+    };
+    /** The words with a map named at their end taken off, in one word or two ("ter mur"), and that map. */
+    const mapAtEnd = (args: readonly string[]): { words: readonly string[]; map?: number } => {
+      const maps = mapsByName();
+      for (const take of [2, 1]) {
+        if (args.length <= take) continue;
+        const named = maps.get(args.slice(-take).join('').toLowerCase());
+        if (named !== undefined) return { words: args.slice(0, -take), map: named };
+      }
+      return { words: args };
+    };
+    /** The words to look for a place by: little words ("shrine of valor") need not be in its name. */
+    const searchWords = (words: readonly string[]): string[] =>
+      words
+        .map((word) => word.toLowerCase())
+        .filter((word) => !['of', 'the', 'a', 'an'].includes(word));
+    /** The named places whose name and groups hold every word asked for, on the map named if one is. */
+    const placesMatching = (words: readonly string[], map: number | undefined): NamedPlace[] => {
+      const wanted = searchWords(words);
+      if (wanted.length === 0) return [];
+      return engine
+        .places()
+        .filter(
+          (place) =>
+            (map === undefined || place.map === map) &&
+            wanted.every((word) =>
+              `${place.name} ${place.path.join(' ')}`.toLowerCase().includes(word),
+            ),
+        );
+    };
+    const placeInWords = (place: NamedPlace): string => placeWords(engine, place);
+
     command('go', {
       access: 'gm',
-      usage: 'go <x> <y> [z] [map] | go <city> [map] | go <player>',
-      help: 'moves you there; name a map (felucca, trammel, ilshenar, malas, tokuno, ter mur) to go to another',
+      usage: 'go <x> <y> [z] [map] | go <place> [map] | go <player>',
+      help: 'moves you there: a place by name or a few words of it (despise level 2, britain bank, shrine of valor), a starting city, or a player; name a map (felucca, trammel, ilshenar, malas, tokuno, ter mur) to go to another. [places lists the places',
       run(by, args) {
-        // The shard's maps, by name without spaces: one that is not there is read as the first, so a name met again is no map.
-        const maps = new Map<string, number>();
-        for (let id = 0; id < 6; id++) {
-          const name = engine.mapName(id).toLowerCase().replaceAll(' ', '');
-          if (!maps.has(name)) maps.set(name, id);
-        }
-        // A map named at the end, in one word or two ("ter mur").
-        let words = args;
-        let map: number | undefined;
-        for (const take of [2, 1]) {
-          if (words.length <= take) continue;
-          const named = maps.get(words.slice(-take).join('').toLowerCase());
-          if (named !== undefined) {
-            map = named;
-            words = words.slice(0, -take);
-            break;
-          }
-        }
+        const { words, map } = mapAtEnd(args);
         const x = int(words[0]);
         const y = int(words[1]);
         if (x !== undefined && y !== undefined) {
@@ -949,6 +980,20 @@ export default system(
           return;
         }
         const wanted = words.join(' ').toLowerCase();
+        // Said alone (or with only a map): the Go window, every place by its groups.
+        // A map named alone opens the window there, unless a player in the game is called that.
+        const onlyMap =
+          args.length > 0 &&
+          !shard.players().some((one) => one.name.toLowerCase() === wanted && mayFind(by, one))
+            ? mapsByName().get(args.join('').toLowerCase())
+            : undefined;
+        if (!wanted || onlyMap !== undefined) {
+          const window = use<GoWindow>('go-window');
+          if (window) return window.open(by, onlyMap ?? map);
+          return by.tell(
+            'Usage: [go <x> <y> [z] [map], [go <place> [map] or [go <player>. [places lists the places.',
+          );
+        }
         // A town: on the map named, else on this one, else on any.
         const towns = engine.cities().filter((c) => c.name.toLowerCase() === wanted);
         const city =
@@ -965,11 +1010,75 @@ export default system(
           const there = { map: player.map, x: player.x, y: player.y, z: player.z };
           return void (engine.teleport(by, there) || by.tell('That is off the map.'));
         }
+        // No name left to look for a place by (none, or only little words): how to use it.
+        if (searchWords(words).length === 0)
+          return by.tell(
+            'Usage: [go <x> <y> [z] [map], [go <place> [map] or [go <player>. [places lists the places.',
+          );
+        // A named place: one called just that (on this map before another), else the one place
+        // whose name and groups hold every word.
+        const found = placesMatching(words, map);
+        // Called just that, or all of one name (Felucca's and Trammel's alike).
+        const exact = found.filter((place) => place.name.toLowerCase() === wanted);
+        const one =
+          exact.length > 0 || new Set(found.map((p) => p.name.toLowerCase())).size !== 1
+            ? exact
+            : found;
+        const place = one.find((p) => p.map === by.map) ?? one[0];
+        if (place) {
+          const to = spotAtPlace(engine, place);
+          if (!to) return by.tell(`There is nowhere to stand at ${placeInWords(place)}.`);
+          if (!engine.teleport(by, to)) return by.tell('That is off the map.');
+          return by.tell(`You go to ${placeInWords(place)}.`);
+        }
+        if (found.length > 1) {
+          by.tell(`${found.length} places answer to that. Say more of the name, or one of these:`);
+          for (const one of found.slice(0, 10)) by.tell(placeInWords(one));
+          if (found.length > 10) by.tell(`[places ${words.join(' ')} lists them all.`);
+          return;
+        }
         by.tell(
-          `Usage: [go <x> <y> [z] [map], a player's name, or a town and a map: ${[
-            ...new Set(engine.cities().map((c) => c.name)),
-          ].join(', ')}`,
+          `No place, starting city or player here is called that. [places ${words.join(' ')} looks for places.`,
         );
+      },
+    });
+
+    command('places', {
+      access: 'gm',
+      usage: 'places [words] [map]',
+      help: 'lists the places [go knows: with words, those whose name or group holds them all (britain, despise level, shrine); with none, the groups on this map',
+      run(by, args) {
+        const { words, map } = mapAtEnd(args);
+        if (searchWords(words).length === 0) {
+          // The groups of the map, each with how many places it has.
+          const here = map ?? by.map;
+          const counts = new Map<string, number>();
+          for (const place of engine.places())
+            if (place.map === here) {
+              const group = place.path[0] ?? 'Other';
+              counts.set(group, (counts.get(group) ?? 0) + 1);
+            }
+          if (counts.size === 0) return by.tell(`${engine.mapName(here)} has no named places.`);
+          by.tell(
+            `Places on ${engine.mapName(here)}: ${[...counts]
+              .sort((a, b) => a[0].localeCompare(b[0]))
+              .map(([group, n]) => `${group} (${n})`)
+              .join(', ')}. [places <words> finds some, [go <name> goes there.`,
+          );
+          return;
+        }
+        const found = placesMatching(words, map);
+        if (found.length === 0) return by.tell('No place answers to that.');
+        // This map's first.
+        const sorted = [...found].sort(
+          (a, b) => Number(b.map === by.map) - Number(a.map === by.map),
+        );
+        const MOST = 30;
+        by.tell(
+          `${found.length} ${found.length === 1 ? 'place' : 'places'}${found.length > MOST ? `, the first ${MOST}` : ''}:`,
+        );
+        for (const one of sorted.slice(0, MOST))
+          by.tell(`${placeInWords(one)} at ${one.x}, ${one.y}`);
       },
     });
 
@@ -1043,7 +1152,9 @@ export default system(
               return by.tell('Your rank cannot spawn creatures ([spawn).');
             const count = counted ? Math.min(50, Math.max(1, last ?? 1)) : 1;
             let spawned = 0;
-            for (let i = 0; i < count; i++) if (engine.spawnAt(kind, by)) spawned++;
+            // Placed by hand, it has no home to keep to and wanders where it will.
+            for (let i = 0; i < count; i++)
+              if (engine.spawnAt(kind, by, undefined, { roams: true })) spawned++;
             return by.tell(
               spawned > 0 ? `Spawned ${spawned} ${kind}.` : `${kind} could not be spawned here.`,
             );
@@ -1099,7 +1210,8 @@ export default system(
           return by.tell('Unknown creature. See [help for some names.');
         }
         const count = Math.min(50, Math.max(1, int(args[1]) ?? 1));
-        for (let i = 0; i < count; i++) engine.spawnAt(kind, by);
+        // Placed by hand, they have no home to keep to and wander where they will.
+        for (let i = 0; i < count; i++) engine.spawnAt(kind, by, undefined, { roams: true });
         by.tell(`Spawned ${count} ${kind}.`);
       },
     });
@@ -1878,14 +1990,33 @@ export default system(
         help: own ? 'sets one of your skills' : 'sets a skill of someone you click',
         run(by, args) {
           const names = engine.skillNames();
-          const short = engine.shortSkillNames();
-          const id = int(args[0]) ?? short[args[0] ?? ''];
-          const points = Number(args[1]);
+          // The skill is every word before the points: its number, or its name as the client
+          // has it in any case and with or without its spaces ("camping", "animal taming",
+          // "animaltaming"), or one of the server's short names ("evaluatingintelligence").
+          const asked = args.slice(0, -1).join(' ');
+          const plain = (text: string): string => text.toLowerCase().replace(/\s+/g, '');
+          const byName = (): number | undefined => {
+            if (plain(asked) === '') return undefined;
+            // The client's skill list writes "Bowcraft/Fletching" where the server has "Bowcraft and Fletching".
+            const full = names.findIndex(
+              (one) =>
+                plain(one) === plain(asked) || plain(one.replace(' and ', '/')) === plain(asked),
+            );
+            if (full >= 0) return full;
+            // Clients of The Second Age name two skills by their older names.
+            const older = OLDER_SKILL_NAMES[plain(asked)];
+            if (older !== undefined) return names.indexOf(older);
+            return Object.entries(engine.shortSkillNames()).find(
+              ([key]) => plain(key) === plain(asked),
+            )?.[1];
+          };
+          const id = int(asked) ?? byName();
+          const points = Number(args.at(-1));
           const name = id === undefined ? undefined : names[id];
           if (id === undefined || name === undefined || !(points >= 0 && points <= 250))
             return say(
               by,
-              `Usage: [${word} <number 0-${names.length - 1} or one of ${Object.keys(short).join(', ')}> <points>`,
+              `Usage: [${word} <skill's number 0-${names.length - 1} or name, such as camping or animal taming> <points>`,
             );
           const set = (who: Being): void => {
             who.setSkill(name, points);

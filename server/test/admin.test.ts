@@ -1259,6 +1259,25 @@ describe('admin panel', () => {
       200,
     );
     assert.equal(mobile?.y, 50);
+    // A height picks the floor where someone has room to stand; one in mid-air is not used (the
+    // ground is), and one that is not a whole height is refused.
+    const ground = mobile?.z ?? 0;
+    assert.equal(
+      (await call('/api/characters/move', { body: { serial, x: 51, y: 50, z: ground } })).status,
+      200,
+    );
+    assert.deepEqual([mobile?.x, mobile?.z], [51, ground]);
+    assert.equal(
+      (await call('/api/characters/move', { body: { serial, x: 52, y: 50, z: ground + 60 } }))
+        .status,
+      200,
+    );
+    assert.deepEqual([mobile?.x, mobile?.z], [52, ground]);
+    assert.equal(
+      (await call('/api/characters/move', { body: { serial, x: 53, y: 50, z: 'up' } })).status,
+      400,
+    );
+    assert.equal(mobile?.x, 52);
     sheet = await json(await call(`/api/character?serial=${serial}`));
     assert.deepEqual([sheet['online'], sheet['y']], [true, 50]);
 
@@ -1302,20 +1321,31 @@ describe('admin panel', () => {
         .status,
       400,
     );
-    assert.equal(
-      (await call('/api/creatures/spawn', { body: { kind: 'rabbit', x: 50, y: 30, count: 3 } }))
-        .status,
-      200,
-    );
+    const spawned = await call('/api/creatures/spawn', {
+      body: { kind: 'rabbit', x: 50, y: 30, count: 3 },
+    });
+    assert.equal(spawned.status, 200);
+    // The answer names the creatures made, so they can be taken away again and nothing else.
+    const rabbits = (await json(spawned))['serials'] as number[];
+    assert.equal(rabbits.length, 3);
     let world = (await (await call('/api/world')).json()) as {
       spawners: { id: number; kind: string; count: number }[];
       creatures: number[];
     };
     assert.equal(world.creatures.length, 6);
+    assert.equal(
+      (await call('/api/world/clear', { body: { x: 50, y: 30, range: 30, serials: ['x'] } }))
+        .status,
+      400,
+    );
+    const one = await json(
+      await call('/api/world/clear', { body: { x: 50, y: 30, range: 30, serials: [rabbits[0]] } }),
+    );
+    assert.match(String(one['message']), /^Removed 1 creatures/);
     const cleared = await json(
       await call('/api/world/clear', { body: { x: 50, y: 30, range: 30 } }),
     );
-    assert.match(String(cleared['message']), /^Removed 3 creatures/);
+    assert.match(String(cleared['message']), /^Removed 2 creatures/);
 
     assert.equal(
       (

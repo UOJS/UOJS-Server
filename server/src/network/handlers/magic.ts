@@ -6,7 +6,7 @@ import { directionOffset, type Mobile } from '../../world/mobile.ts';
 import { isDoor } from '../../world/doors.ts';
 import { Layer, seesItem } from '../../world/item.ts';
 import { canSee } from '../../world/hiding.ts';
-import { atLeast } from '../../world/eras.ts';
+import { atLeast, hasContextMenus } from '../../world/eras.ts';
 import { isGargoyleBody, isPersonBody } from '../../world/body-types.ts';
 import { ANIMATION_TYPES, animation, newAnimation } from '../outgoing/combat.ts';
 import { clilocMessage } from '../outgoing/items.ts';
@@ -90,7 +90,8 @@ function extendedCommand(conn: Connection, reader: PacketReader): void {
     if (reader.u16() === 1) reader.skip(4);
     conn.ctx.magic.cast(mobile, reader.u16());
   } else if (kind === 0x13) {
-    conn.ctx.trade.showMenu(mobile, reader.u32());
+    // Not in an era before context menus, whatever a client sends.
+    if (hasContextMenus(conn.ctx.world.era)) conn.ctx.trade.showMenu(mobile, reader.u32());
   } else if (kind === 0x1e && reader.remaining >= 4) {
     // A client asking for the design of a house built to one.
     designQuery(conn, reader.u32());
@@ -99,7 +100,8 @@ function extendedCommand(conn: Connection, reader: PacketReader): void {
     answerRequest(conn.ctx.world, mobile, [reader.u32()]);
   } else if (kind === 0x15) {
     const serial = reader.u32();
-    conn.ctx.trade.chooseMenu(mobile, serial, reader.u16());
+    const index = reader.u16();
+    if (hasContextMenus(conn.ctx.world.era)) conn.ctx.trade.chooseMenu(mobile, serial, index);
   } else if (kind === 0x1a && reader.remaining >= 2) {
     // A stat's lock changed in the status window: 0 strength, 1 dexterity, 2 intelligence; to rise, fall or be held.
     const [stat, lock] = [reader.u8(), reader.u8()];

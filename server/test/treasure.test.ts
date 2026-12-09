@@ -283,6 +283,36 @@ describe('treasure maps', () => {
     );
   });
 
+  test('a shovel used on a decoded map digs for its treasure, the way in before context menus', async () => {
+    const { s, service } = await field();
+    s.world.setEra('uor', { by: 'a test', backup: null });
+    const hunter = s.person(1, 'Hunter', 36, 30, {
+      [skill('Cartography')]: 100,
+      [skill('Mining')]: 100,
+    });
+    const map = service<TreasureMaps>('treasure-maps').make(s.scripts.being(hunter).pack!, 3, 0);
+    assert.ok(map);
+    const shovel = s.give(hunter, SHOVEL);
+    // Not yet decoded, there is nothing to dig by, however much Cartography.
+    s.scripts.use(hunter, shovel);
+    s.pick(hunter, s.world.items.get(map.serial)!);
+    assert.equal(s.clilocs(hunter).at(-1), 503031);
+    withLuck(0, () => s.scripts.use(hunter, s.world.items.get(map.serial)!));
+    // Another's map, out of reach, is not dug by.
+    const other = s.person(2, 'Other', 30, 34);
+    const theirs = service<TreasureMaps>('treasure-maps').make(s.scripts.being(other).pack!, 3, 0);
+    assert.ok(theirs);
+    s.scripts.use(hunter, shovel);
+    s.pick(hunter, s.world.items.get(theirs.serial)!);
+    assert.equal(s.clilocs(hunter).at(-1), 500446, 'That is too far away.');
+    s.scripts.use(hunter, shovel);
+    s.pick(hunter, s.world.items.get(map.serial)!);
+    assert.equal(s.clilocs(hunter).at(-1), 503033, 'Where do you wish to dig?');
+    s.pick(hunter, { x: 38, y: 30 });
+    for (let i = 0; i < 30; i++) s.clock.advance(1000);
+    assert.equal(map.data['completed'], true, 'the chest has risen');
+  });
+
   test('a dig stops when someone comes to stand where the chest rises', async () => {
     const { s, service } = await field();
     const hunter = s.person(1, 'Hunter', 36, 30, {

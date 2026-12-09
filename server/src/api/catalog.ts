@@ -272,7 +272,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/places': {
     area: 'world',
     summary:
-      'Places worth going to on a map (Felucca if not said): the starting cities offered on it and each town, with a spot in it where someone can stand.',
+      'Places worth going to on a map (Felucca if not said): the starting cities offered on it, each town with a spot in it where someone can stand, and the named places staff go to with [go (kind `place`: dungeon levels, shops, shrines, moongates, landmarks, islands), each with the groups it is listed under (`path`) and its height (`z`) where known.',
     params: { ...map },
   },
   '/api/character/items': {
@@ -1567,7 +1567,11 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/characters/move': {
     area: 'characters',
     summary: 'Move a character, online or not, to a spot on any map the world has open.',
-    params: { serial: 'the character serial', ...spot },
+    params: {
+      serial: 'the character serial',
+      ...spot,
+      z: 'optional: the height to stand at, which picks the floor where a spot has more than one (a named place from /api/places gives it); without it, or where nobody has room at that height, the ground there',
+    },
   },
   '/api/characters/pardon': {
     area: 'characters',
@@ -1895,7 +1899,8 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/creatures/spawn': {
     area: 'world',
-    summary: 'Spawn creatures once.',
+    summary:
+      'Spawn creatures once, not kept by a spawner. Like those placed in the game with [add or [spawn, they have no home to keep to and wander where they will, unless their kind keeps to a spot of its own. The answer gives their serials.',
     params: { kind: 'creature name', ...spot, count: '1 to 50' },
   },
   '/api/world/news': {
@@ -2160,8 +2165,12 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/world/clear': {
     area: 'world',
     summary:
-      "Remove creatures and loose items around a spot, leaving players, what serves a player, what stands in a house, and anything of a house or a player's.",
-    params: { ...spot, range: '0 to 30 tiles' },
+      "Remove creatures and loose items around a spot, leaving players, what serves a player, what stands in a house, and anything of a house or a player's. With serials, only those of them (an item with what it holds, a creature with what it wears and carries).",
+    params: {
+      ...spot,
+      range: '0 to 30 tiles',
+      serials: 'optional: a list of creature and item serials, the only ones to take away',
+    },
   },
   '/api/items/create': {
     area: 'items',

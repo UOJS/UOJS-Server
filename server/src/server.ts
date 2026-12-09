@@ -85,6 +85,8 @@ export interface ServerOptions {
 export class UoServer {
   private readonly server: Server;
   private readonly connections = new Set<Connection>();
+  /** Every socket still open, those of connections that were ended and are still sending what was left included. */
+  private readonly sockets = new Set<Socket>();
   private timers: (() => void)[] = [];
   /** The web admin panel, when one is configured. */
   admin: AdminServer | undefined;
@@ -739,6 +741,8 @@ export class UoServer {
       socket.destroy();
       return;
     }
+    this.sockets.add(socket);
+    socket.once('close', () => this.sockets.delete(socket));
     const conn = new Connection(socket, this.ctx, (closed) => {
       this.connections.delete(closed);
       this.ctx.log.debug(`${closed} disconnected`);
@@ -898,6 +902,8 @@ export class UoServer {
       reportStorageError(this.ctx.log, `saving api keys failed: ${String(error)}`);
     }
     for (const conn of [...this.connections]) conn.close();
+    // A connection ended a moment ago (a kick, a bedroll) may still be sending: it does not hold the server up.
+    for (const socket of [...this.sockets]) socket.destroy();
     // Nobody lingers past the server's going down: they leave the world now, saved where they stand.
     for (const mobile of lingerers(this.ctx.world))
       leaveWorld(this.ctx, mobile, mobile.lingering?.account ?? '');

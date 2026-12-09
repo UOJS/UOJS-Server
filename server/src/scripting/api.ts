@@ -515,6 +515,19 @@ export interface Engine {
   /** The cities a new character may start in now, in the world's era (Haven before Mondain's Legacy, New Haven from it), which are also places staff go to by name. */
   cities(): { name: string; map: number; x: number; y: number; z: number }[];
   /**
+   * The named places staff can go to on the maps the world has open, of its era: dungeons and
+   * their levels, towns and their shops, shrines, moongates, landmarks, islands. `path` is the
+   * groups each is listed under ("Dungeons", "Despise"); `z` is there where the height is known.
+   */
+  places(): readonly {
+    name: string;
+    path: readonly string[];
+    map: number;
+    x: number;
+    y: number;
+    z?: number;
+  }[];
+  /**
    * The world's maps: each by its number and name, its size, whether it has
    * Trammel's rules (no harming other players, free movement), and whether it
    * is open in the world's era.
@@ -578,7 +591,12 @@ export interface Engine {
     kind: string,
     where: Being,
     range?: number,
-    options?: { passing?: boolean; resists?: Partial<Record<ResistKind, number>> },
+    options?: {
+      passing?: boolean;
+      resists?: Partial<Record<ResistKind, number>>;
+      /** Placed by staff by hand ([add, [spawn): no home to keep to, it wanders where it will. */
+      roams?: boolean;
+    },
   ): Creature | undefined;
   /** Takes a creature out of the world: no corpse, no loot. Does nothing to a player. */
   remove(creature: Being): void;
@@ -661,7 +679,12 @@ export interface Engine {
     at: Spot,
     range: number,
     spawner?: number,
-    options?: { passing?: boolean; resists?: Partial<Record<ResistKind, number>> },
+    options?: {
+      passing?: boolean;
+      resists?: Partial<Record<ResistKind, number>>;
+      /** Placed by staff by hand: no home to keep to, it wanders where it will. */
+      roams?: boolean;
+    },
   ): Creature | undefined;
   /** Every creature in the world. */
   creatures(): Creature[];
@@ -1648,7 +1671,7 @@ export interface Being {
   readonly kindNotoriety: number | undefined;
   /** Sets what one of their stats is before anything raises or lowers it. It is saved with them. */
   setBaseStat(stat: Stat, value: number): void;
-  /** Shows them afresh to everyone who can see them, since how they look to each may have changed. */
+  /** Shows them afresh to everyone who can see them, since how they look to each may have changed: where they stand, and what their tooltip says. */
   showAfresh(): void;
   /** Shows them afresh to one who is near enough to see them. */
   showTo(viewer: Being): void;
@@ -2168,6 +2191,8 @@ export interface Creature extends Being {
   readonly home: Spot;
   /** How many tiles from home it may wander. */
   readonly range: number;
+  /** Placed by staff by hand ([add, [spawn, the Add window, the API), it has no home to keep to: it wanders where it will and follows a fight as far as it goes, as one added in the game does. Given a home (`setHome`), it keeps to it again. */
+  readonly roams: boolean;
   /** The spawner that made it, by its number, if one did. */
   readonly spawner: number | undefined;
   /** Gives it a master, or none: whose it is, and nothing more. What a master may ask of it is a script's (game/creatures/pets.ts). One with a master is no longer its spawner's. */
@@ -2209,7 +2234,7 @@ export interface Creature extends Being {
    * `natural.abilities` names. Not saved.
    */
   setAbilities(abilities: readonly Ability[] | undefined): void;
-  /** Makes where it stands (or a spot) its home, to wander so many tiles from. */
+  /** Makes where it stands (or a spot) its home, to wander so many tiles from: one that roamed keeps to it from now on. */
   setHome(at?: Spot, range?: number): void;
   /**
    * Gives it a name of its own: its name alone ("Bertram"), with what it is known as given apart
@@ -3241,7 +3266,15 @@ export interface Shard {
   /** A line of text everyone in the game sees. */
   broadcast(text: string, hue?: number): void;
   /** Makes a creature at a spot, on the lowest place to stand there whatever height is said; nothing where nobody could stand, or for no such kind. With `passing`, it is not saved: gone at a restart with all it wears and carries (what is called up for an event, a fight or a spell). */
-  spawn(kind: string, at: Spot, options?: { passing?: boolean }): Creature | undefined;
+  spawn(
+    kind: string,
+    at: Spot,
+    options?: {
+      passing?: boolean;
+      /** Placed by staff by hand: no home to keep to, it wanders where it will. */
+      roams?: boolean;
+    },
+  ): Creature | undefined;
   /**
    * Makes an item on the ground at a spot: at the spot's height where the
    * map has somewhere to stand at just that height (the upper floor of a

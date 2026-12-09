@@ -136,7 +136,7 @@ interface Law {
 
 export default system(
   'fame',
-  ({ engine, shard, settings, provide, use, onDeath, on }) => {
+  ({ engine, shard, settings, provide, use, onDeath, on, nameAs }) => {
     const mine = settings({
       feluccaMap: {
         label: 'The map where kills are worth three tenths more fame and karma',
@@ -240,6 +240,12 @@ export default system(
     /** "Lord" or "Lady" for the famed, nothing for others. */
     const lordly = (who: Being): string =>
       fameOf(who) >= 10000 ? (who.female ? 'Lady' : 'Lord') : '';
+    // A famed player is named so wherever they are named: clicked (the name over their head, every era) and in the
+    // tooltip from Age of Shadows (game/items/tooltips.ts).
+    nameAs((who) => {
+      const lord = who.isPlayer ? lordly(who) : '';
+      return lord ? { before: lord } : undefined;
+    });
 
     /** The fame and karma title's place in the table: its column by fame and its row by karma. */
     const placeOf = (who: Being): { column: number; row: number } => {

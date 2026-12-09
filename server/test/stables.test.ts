@@ -115,4 +115,22 @@ describe("a pet's menu", () => {
     trade.chooseMenu(s.scripts.being(friend), horse.serial, 0); // Command: Follow
     assert.equal(service().order, 'follow');
   });
+
+  test('a friend is made by the word too, "name friend", as before context menus; only by its master', async () => {
+    const { s, master } = await yard();
+    const horse = s.npcs.spawn('horse', { map: 0, x: 32, y: 30, z: 0 }, 0);
+    assert.ok(horse);
+    s.pets().adopt(s.scripts.being(horse), s.scripts.being(master));
+    const friends = (): number[] | undefined =>
+      (s.scripts.being(horse).data['service'] as { friends?: number[] }).friends;
+    const friend = s.person(2, 'Friend', 31, 31);
+    s.say(master, `${horse.name} friend`);
+    assert.equal(s.clilocs(master).at(-1), 502020, 'Whom do you wish to make a friend?');
+    s.pick(master, friend);
+    assert.deepEqual(friends(), [friend.serial]);
+    // A friend may not make friends of it.
+    s.say(friend, `${horse.name} friend`);
+    assert.ok(!s.clilocs(friend).includes(502020), 'not asked whom');
+    assert.deepEqual(friends(), [friend.serial]);
+  });
 });

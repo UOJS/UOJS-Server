@@ -1,8 +1,12 @@
-import type { PacketReader } from '@uojs/protocol';
+import { ProtocolChange, supports, type PacketReader } from '@uojs/protocol';
 import { dressNewCharacter, outfitIfBare } from '../../world/inventory.ts';
 import { who } from '../../events.ts';
 import { plainAddress } from '../../accounts/security.ts';
-import { GARGOYLE_START_CITY, startCitiesNow } from '../../world/definitions.ts';
+import {
+  configuredStartCity,
+  GARGOYLE_START_CITY,
+  startCitiesNow,
+} from '../../world/definitions.ts';
 import { disrupt, reveal } from '../../world/hiding.ts';
 import { sendStatus } from '../../world/status.ts';
 import { stepCost } from '../../world/weight.ts';
@@ -232,6 +236,43 @@ const PROFESSIONS: Readonly<Record<number, Profession & { since: EraKey }>> = {
   },
 };
 
+/**
+ * The first three professions as a client of four starting skills (7.0.16.0 on) offers them: their
+ * stats and skills are the server's to say too, as ServUO's SetStats and SetSkills have them. What
+ * the client sends for them is not trusted: ClassicUO, for one, cannot match the "Evaluate
+ * Intelligence" of the client's Prof.txt to a skill, and sends a mage only three of their four.
+ * A client of three starting skills sends its own templates, which are checked as any choice is.
+ */
+const FOUR_SKILL_PROFESSIONS: Readonly<Record<number, Profession>> = {
+  1: {
+    stats: [45, 35, 10],
+    skills: [
+      [Skill.anatomy, 30],
+      [Skill.healing, 30],
+      [Skill.swordsmanship, 30],
+      [Skill.tactics, 30],
+    ],
+  },
+  2: {
+    stats: [25, 20, 45],
+    skills: [
+      [Skill.evaluatingIntelligence, 30],
+      [Skill.wrestling, 30],
+      [Skill.magery, 30],
+      [Skill.meditation, 30],
+    ],
+  },
+  3: {
+    stats: [60, 15, 15],
+    skills: [
+      [Skill.mining, 30],
+      [Skill.armsLore, 30],
+      [Skill.blacksmithy, 30],
+      [Skill.tinkering, 30],
+    ],
+  },
+};
+
 /** 0x00 (three starting skills) and 0xF8 (four, from 7.0.16.0): create a character and play it. */
 function createCharacter(skillCount: 3 | 4) {
   return async (conn: Connection, reader: PacketReader): Promise<void> => {
@@ -273,7 +314,12 @@ function createCharacter(skillCount: 3 | 4) {
     }
     // From Age of Shadows on there are two professions more, and from Samurai Empire two more again, whose stats and skills are the server's to say, as ServUO has them.
     const fixed = PROFESSIONS[asked];
-    const given = fixed && atLeast(ctx.world.era, fixed.since) ? fixed : undefined;
+    const given =
+      fixed && atLeast(ctx.world.era, fixed.since)
+        ? fixed
+        : skillCount === 4
+          ? FOUR_SKILL_PROFESSIONS[asked]
+          : undefined;
     // One the world's era does not have is no profession (advanced), as ServUO's VerifyProfession has it.
     const profession = asked <= 3 || given ? asked : 0;
     if (given) {
@@ -315,15 +361,35 @@ function createCharacter(skillCount: 3 | 4) {
     // A name the game refuses (a title at its start, an offensive word, a rank's or the game's own word) becomes "Generic Player", as the game has it.
     const name = acceptableName(chosenName) ? chosenName : REFUSED_NAME;
 
-    // The list the client was shown: the world's era's, each on a map that is open.
-    const cities = startCitiesNow(ctx.config.startCities, ctx.world);
+    // The cities as the world offers them now: the world's era's, each on a map that is open, in the order
+    // such a client is sent them.
+    const now = startCitiesNow(
+      ctx.config.startCities,
+      ctx.world,
+      supports(conn.version, ProtocolChange.newCharacterList),
+    );
+    // The one chosen is by its place in the list the client was shown, kept as it was sent, and begun in
+    // where the world has that city now (Trammel's, once it opens); where the cities were set anew since (an
+    // era moved on), one of its name set at the same place, or else the one of its name, when it is one
+    // city. One the world offers no more is not begun in: the first it offers now is.
+    const shown = (conn.startCities ?? now)[cityIndex];
+    const from = shown && configuredStartCity(shown);
+    const named = shown
+      ? now.filter((one) => one.city === shown.city && one.building === shown.building)
+      : [];
+    const placed = named.filter((one) => {
+      const set = configuredStartCity(one);
+      return set.map === from?.map && set.x === from.x && set.y === from.y && set.z === from.z;
+    });
+    const only = (some: typeof now) => (some.length === 1 ? some[0] : undefined);
+    const kept = now.find((one) => configuredStartCity(one) === from) ?? placed[0] ?? only(named);
     const [str = 10, dex = 10, int = 10] = stats;
     const { body, female, race } = bodyFor(genderRace, ctx.world.era);
     // A gargoyle begins in the Royal City, the gargoyles' own, where it is offered (Ter Mur open), whichever it chose.
     const city =
-      (race === 'gargoyle' ? cities.find((one) => one.city === GARGOYLE_START_CITY) : undefined) ??
-      cities[cityIndex] ??
-      cities[0];
+      (race === 'gargoyle' ? now.find((one) => one.city === GARGOYLE_START_CITY) : undefined) ??
+      kept ??
+      now[0];
     if (!city) throw new Error('no start cities defined');
 
     const character: CharacterRecord = {

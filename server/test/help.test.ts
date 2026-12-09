@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { PacketReader, PacketWriter } from '@uojs/protocol';
 import { buildHandlers } from '../src/network/handlers/index.ts';
+import type { ServerServices } from '../src/scripting/runtime.ts';
 import { answerGump } from '../src/world/interaction.ts';
+import { DEFAULT_START_CITIES } from '../src/world/definitions.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { scene } from './support/scene.ts';
 import { recordWindows } from './support/window-goldens.ts';
@@ -361,6 +363,24 @@ describe('the windows', () => {
     assert.ok(open(pat, KIND.help) !== undefined);
     press(pat, KIND.help, BUTTON.close);
     assert.ok(s.clilocs(pat).includes(501235), 'Help request aborted.');
+  });
+
+  test("one already in Haven is told so, by the Haven of the era: the client's words (1041529) name New Haven, so before Mondain's Legacy the Haven of then is named", async () => {
+    const { s, helpButton, press } = await setUp();
+    s.scripts.attach({ server: { cities: DEFAULT_START_CITIES } as unknown as ServerServices });
+    // Trammel not open here: Haven is offered on Felucca, where the young one stands.
+    const pat = s.person(1, 'Pat', 3668, 2626);
+    s.scripts.being(pat).save('young', true);
+    helpButton(pat);
+    press(pat, KIND.help, 2); // The way to Haven
+    assert.equal(s.told(pat).at(-1), "You're already in Haven.");
+    assert.ok(!s.clilocs(pat).includes(1041529));
+    assert.deepEqual([pat.x, pat.y], [3668, 2626]);
+    s.world.setEra('ml', { by: 'a test', backup: null });
+    s.world.relocate(pat, { x: 3504, y: 2575, z: 0 });
+    helpButton(pat);
+    press(pat, KIND.help, 2);
+    assert.equal(s.clilocs(pat).at(-1), 1041529, "You're already in New Haven.");
   });
 
   test('the queue goes over pages of five; a page another handles offers the way to its handler', async () => {

@@ -58,7 +58,9 @@ describe('New Haven: the era it is of', () => {
     assert.deepEqual(named('ej'), [['New Haven', 'New Haven Bank', 3503, 2574, 14]]);
     const ml = startCitiesNow(DEFAULT_START_CITIES, { era: 'ml', mapOpen: () => true });
     assert.equal(ml.length, 10, 'the nine cities and New Haven');
-    assert.equal(ml.at(-1)?.description, 1150168);
+    assert.equal(ml.at(-1)?.description, 1150168, 'last, to a client that places cities by order');
+    const placed = startCitiesNow(DEFAULT_START_CITIES, { era: 'ml', mapOpen: () => true }, true);
+    assert.equal(placed[0]?.description, 1150168, 'first, to one told where each is');
   });
 
   test('regions: New Haven’s town, island and moongate from Mondain’s Legacy, the Haven of before’s until it', async () => {

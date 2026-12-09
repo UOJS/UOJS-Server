@@ -70,12 +70,19 @@ export function readForwardHeader(
   return { address: parsed.address, rest: input.subarray(end) };
 }
 
+/** How long what a shard sent last may take to reach a player whose connection it ended. */
+const DRAIN_MS = 30_000;
+/** How long a player may go without taking what their shard sends before their connection is let go of. */
+const STALL_MS = 60_000;
+
 export class Forwarder {
   private log: Logger;
   private readonly pipes = new Set<{ client: Socket; shard: Socket }>();
+  private readonly stallMs: number;
 
-  constructor(log: Logger) {
+  constructor(log: Logger, options: { stallMs?: number } = {}) {
     this.log = log;
+    this.stallMs = options.stallMs ?? STALL_MS;
   }
 
   /** The service restarted in its process has a log of its own. */
@@ -103,11 +110,28 @@ export class Forwarder {
     const pipe = { client, shard };
     this.pipes.add(pipe);
     client.pause();
+    let stalled: NodeJS.Timeout | undefined;
+    let draining: NodeJS.Timeout | undefined;
     const end = (): void => {
+      clearTimeout(stalled);
+      clearTimeout(draining);
       if (!this.pipes.delete(pipe)) return;
       client.destroy();
       shard.destroy();
     };
+    // The shard's side is paused while the player is not taking what it sends. A player who
+    // stays that way is let go of: until then nothing more is read from the shard, so not even
+    // its closing the connection would be noticed.
+    shard.on('pause', () => {
+      stalled ??= setTimeout(() => {
+        this.log.info(`${player} stopped taking what ${to.name} sent: let go of`);
+        end();
+      }, this.stallMs).unref();
+    });
+    shard.on('resume', () => {
+      clearTimeout(stalled);
+      stalled = undefined;
+    });
     shard.on('connect', () => {
       shard.setNoDelay(true);
       shard.write(Buffer.concat([forwardHeader(player, secret), sent]));
@@ -120,7 +144,17 @@ export class Forwarder {
       end();
     });
     client.on('error', () => end());
-    shard.on('close', end);
+    shard.on('close', (hadError) => {
+      if (hadError || client.destroyed) return end();
+      // The shard ended the connection (a kick, a bedroll): what it sent last still reaches the
+      // player, and their connection ends once it has, or after a while if they stop reading.
+      client.end();
+      // What the player still sends has nowhere to go: it is read and let fall, so their
+      // closing their side is noticed.
+      client.unpipe(shard);
+      client.resume();
+      draining = setTimeout(end, DRAIN_MS).unref();
+    });
     client.on('close', end);
     // A forwarded player plays for as long as they like: the login's idle limit is not theirs.
     client.setTimeout(0);

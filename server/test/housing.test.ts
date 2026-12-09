@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import type { ServerServices } from '../src/scripting/runtime.ts';
 import { HouseSystem } from '../src/world/houses.ts';
 import { MultiData } from '../src/world/multis.ts';
 import type { Mobile } from '../src/world/mobile.ts';
@@ -159,5 +160,32 @@ describe('housing', () => {
     const door = fitting(DOOR_CLOSED)!;
     s.scripts.use(stranger, door);
     assert.equal(s.clilocs(stranger).at(-1), 1061637, 'You are not allowed to access this.');
+
+    // Another character on the owner's account is let in, the owner logged out or not.
+    const accounts = new Map([
+      [owner.serial, 'owners'],
+      [3, 'owners'],
+      [4, 'owners'],
+    ]);
+    s.scripts.attach({
+      server: {
+        cities: [],
+        accountOf: (serial: number) => accounts.get(serial),
+        accounts: (account: string) =>
+          [...accounts].filter(([, one]) => one === account).map(([serial]) => serial),
+      } as unknown as ServerServices,
+    });
+    s.world.remove(owner);
+    const alt = s.person(3, 'Alt', 41, 43);
+    s.scripts.use(alt, door);
+    assert.ok(!s.clilocs(alt).includes(1061637), 'let in');
+    assert.notEqual(s.world.items.get(door.serial)?.itemId, DOOR_CLOSED, 'the door opens');
+    // Nor may the owner's other character be banished while it is logged out.
+    const houses = s.world.services.get('houses') as unknown as {
+      banish(house: number, serial: number): number | undefined;
+    };
+    const house = [...s.world.houses.values()][0]!;
+    assert.equal(houses.banish(house.serial, 4), 1060750, 'a friend, co-owner or owner');
+    assert.equal(houses.banish(house.serial, 2), undefined, 'the stranger may be');
   });
 });

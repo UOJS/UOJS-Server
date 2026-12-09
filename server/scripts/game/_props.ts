@@ -23,6 +23,8 @@ export interface BeingProp {
   get(who: Being): string | number | boolean;
   /** Sets it from what was typed: why not, or nothing when it was set. */
   set?(who: Being, value: string): string | undefined;
+  /** Whether this one may have it set, where only some may: offered for setting only to them. */
+  settableFor?(who: Being): boolean;
 }
 export interface ThingProp {
   get(thing: Thing): string | number | boolean;
@@ -220,6 +222,16 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
     get: (who) => who.blessed,
     set: (who, value) =>
       who.isPlayer ? yesNo(value, (on) => who.setBlessed(on)) : 'Only a character can be blessed.',
+  },
+  range: {
+    get: (who) => (who as { range?: number }).range ?? 0,
+    settableFor: (who) => !who.isPlayer,
+    // A creature's home becomes where it stands now, to wander so many tiles from: one placed by hand keeps to it from then on.
+    set: (who, value) => {
+      const creature = who as { setHome?(at?: undefined, range?: number): void };
+      if (who.isPlayer || !creature.setHome) return 'Only a creature keeps to a home.';
+      return whole(value, 0, 100, (n) => creature.setHome!(undefined, n));
+    },
   },
   hidden: {
     get: (who) => who.hidden,

@@ -9,7 +9,7 @@ import { UoClient } from '@uojs/client';
 import { creature, system } from '../src/scripting/index.ts';
 import { defaultConfig, loadConfig, type Config } from '../src/config.ts';
 import { UoServer } from '../src/server.ts';
-import { ERAS, eraChangeProblem, eraOf, inEra } from '../src/world/eras.ts';
+import { ERAS, eraChangeProblem, eraOf, hasContextMenus, inEra } from '../src/world/eras.ts';
 import { scene } from './support/scene.ts';
 import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
 import { lapseConfirmation } from './support/panel-session.ts';
@@ -40,10 +40,17 @@ describe('the eras', () => {
       ),
       [0x01, 0x03, 0x07, 0x0f, 0x801f, 0x805f, 0x82df, 0xff82df],
     );
+    // Context menus (0x08) came with Publish 14, in Third Dawn's years: The Second Age and Renaissance have none.
     assert.deepEqual(
-      [eraOf('lbr').listFlags, eraOf('aos').listFlags, eraOf('ml').listFlags],
-      [0x08, 0x28, 0x1a8],
+      ['t2a', 'uor', 'td', 'lbr', 'aos', 'ml'].map((key) => eraOf(key as 'lbr').listFlags),
+      [0, 0, 0x08, 0x08, 0x28, 0x1a8],
     );
+    assert.deepEqual((['t2a', 'uor', 'td', 'ej'] as const).map(hasContextMenus), [
+      false,
+      false,
+      true,
+      true,
+    ]);
     assert.deepEqual(
       [eraOf('lbr').state, eraOf('aos').state, eraOf('se').state, eraOf('ml').state],
       ['built', 'built', 'built', 'built'],

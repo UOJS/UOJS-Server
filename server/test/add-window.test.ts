@@ -236,6 +236,21 @@ describe('the Add window: [add said alone', () => {
     );
   });
 
+  test('a creature placed by hand roams, with no home to keep to, until [set range gives it one where it stands', async () => {
+    const { s, gm, say } = await setUp();
+    const horses = () => [...s.world.mobiles.values()].filter((one) => one.npc?.kind === 'horse');
+    say(gm, '[spawn horse');
+    say(gm, '[add horse');
+    assert.equal(horses().length, 2);
+    assert.ok(horses().every((one) => one.npc?.roams === true));
+    const horse = horses()[0]!;
+    say(gm, '[set range 5');
+    s.pick(gm, horse);
+    assert.equal(horse.npc?.roams, undefined);
+    assert.equal(horse.npc?.range, 5);
+    assert.deepEqual(horse.npc?.home, { x: horse.x, y: horse.y });
+  });
+
   test('a click on something lying higher up places it at that height', async () => {
     const { s, gm, say } = await setUp();
     const crate = s.world.items.create(

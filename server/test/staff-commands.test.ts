@@ -61,6 +61,60 @@ describe("ServUO's staff commands", () => {
     assert.deepEqual([gm.map, gm.x, gm.y], [0, 20, 21]);
   });
 
+  test("[go <place> by its name or a few words of it, of the world's era; [places finds them", async () => {
+    const s = scene([
+      { ...TEST_MAPS[0]!, name: 'Felucca' },
+      { ...TEST_MAPS[0]!, id: 1, name: 'Trammel' },
+    ]);
+    await s.scripts.load(null);
+    // The places as content/places.json gives them, once the scripts have loaded the content.
+    Object.assign(s.world.content, {
+      places: [
+        { name: 'Despise Level 2', path: ['Dungeons', 'Despise'], map: 0, x: 40, y: 41, z: 0 },
+        { name: 'Despise Level 2', path: ['Dungeons', 'Despise'], map: 1, x: 42, y: 43, z: 0 },
+        { name: 'Despise Entrance', path: ['Dungeons', 'Despise'], map: 0, x: 44, y: 45, z: 0 },
+        { name: 'Valor', path: ['Shrines'], map: 0, x: 50, y: 51 },
+        { name: 'Elf Garden', path: ['Landmarks'], map: 0, x: 52, y: 53, since: 'ml' },
+      ],
+    });
+    const gm = s.person(1, 'GM', 30, 30);
+    gm.accessLevel = 1;
+    const told = (text: string): string[] => {
+      const before = s.told(gm).length;
+      s.scripts.command(gm, text);
+      return s.told(gm).slice(before);
+    };
+    // By its name: this map's before another's.
+    assert.match(
+      told('[go despise level 2')[0] ?? '',
+      /You go to Despise Level 2 \(Dungeons, Despise, Felucca\)/,
+    );
+    assert.deepEqual([gm.map, gm.x, gm.y], [0, 40, 41]);
+    told('[go despise level 2 trammel');
+    assert.deepEqual([gm.map, gm.x, gm.y], [1, 42, 43]);
+    // A few words, little ones not needed; a place with no height stands on the ground.
+    told('[go shrine of valor');
+    assert.deepEqual([gm.map, gm.x, gm.y], [0, 50, 51]);
+    // More than one answers: they are listed, and nobody moves.
+    const listed = told('[go despise');
+    assert.match(listed[0] ?? '', /^3 places answer to that/);
+    assert.equal(listed.length, 4);
+    assert.deepEqual([gm.map, gm.x, gm.y], [0, 50, 51]);
+    // Not of the world's era.
+    assert.match(told('[go elf garden')[0] ?? '', /No place, starting city or player/);
+    assert.deepEqual([gm.x, gm.y], [50, 51]);
+    // Said alone, the Go window (go-window.test.ts); only little words: how to use it, not every place.
+    assert.deepEqual(told('[go'), []);
+    assert.match(told('[go of the')[0] ?? '', /^Usage: \[go/);
+    // [places: words, or the groups of this map.
+    const found = told('[places despise felucca');
+    assert.equal(found[0], '2 places:');
+    assert.ok(
+      found.some((line) => line === 'Despise Entrance (Dungeons, Despise, Felucca) at 44, 45'),
+    );
+    assert.match(told('[places')[0] ?? '', /^Places on Felucca: Dungeons \(2\), Shrines \(1\)\./);
+  });
+
   test('[who lists the players in the game', async () => {
     const { gm, run } = await setUp();
     run(gm, '[who');
@@ -284,6 +338,26 @@ describe("ServUO's staff commands", () => {
       /^Skill 25 set to 100, the most they may have of it\.$/,
     );
     assert.match(run(gm, '[setskill magery 300')[0] ?? '', /^Usage: \[setskill/);
+    // Any skill by its name as the client has it, in any case and with or without its spaces, or by number.
+    assert.deepEqual(run(gm, '[skill camping 80'), ['Skill 10 set to 80.']);
+    assert.equal(s.scripts.being(gm).baseSkill('Camping'), 80);
+    assert.deepEqual(run(gm, '[setskill Animal Taming 70', pat), ['Skill 35 set to 70.']);
+    assert.equal(s.scripts.being(pat).baseSkill('Animal Taming'), 70);
+    assert.deepEqual(run(gm, '[skill animaltaming 60'), ['Skill 35 set to 60.']);
+    assert.deepEqual(run(gm, '[skill 21 40'), ['Skill 21 set to 40.']);
+    assert.deepEqual(run(gm, '[skill Bowcraft/Fletching 55'), ['Skill 8 set to 55.']);
+    assert.equal(s.scripts.being(gm).baseSkill('Hiding'), 40);
+    assert.deepEqual(run(gm, '[skill evaluatingintelligence 30'), ['Skill 16 set to 30.']);
+    // The Second Age's client calls Discordance "Enticement" and Item Identification "Item ID".
+    assert.deepEqual(run(gm, '[skill Enticement 50'), ['Skill 15 set to 50.']);
+    assert.deepEqual(run(gm, '[skill Item ID 45'), ['Skill 3 set to 45.']);
+    assert.deepEqual(run(gm, '[skill Item Identification 40'), ['Skill 3 set to 40.']);
+    assert.deepEqual(run(gm, '[skill discordance 55'), ['Skill 15 set to 55.']);
+    assert.match(run(gm, '[skill flying 50')[0] ?? '', /^Usage: \[skill .*camping/);
+    assert.match(run(gm, '[skill 80')[0] ?? '', /^Usage: \[skill/);
+    // A stray number is not read as part of the name: the points are never mistaken.
+    assert.match(run(gm, '[setskill magery 80 0')[0] ?? '', /^Usage: \[setskill/);
+    assert.equal(s.scripts.being(pat).baseSkill('Magery'), 100);
     const other = s.person(3, 'Other GM', 31, 31);
     other.accessLevel = 1;
     assert.deepEqual(run(gm, '[setskill magery 50', other), [

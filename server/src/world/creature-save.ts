@@ -38,6 +38,8 @@ export interface SavedCreature {
   /** Where it keeps to, how far it wanders, and the spawner it came from. */
   home: { x: number; y: number };
   range: number;
+  /** Placed by staff by hand: no home to keep to. */
+  roams?: true;
   spawner?: number;
   master?: number;
   resists?: Partial<Record<'physical' | 'fire' | 'cold' | 'poison' | 'energy', number>>;

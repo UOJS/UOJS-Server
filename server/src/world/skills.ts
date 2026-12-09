@@ -20,6 +20,7 @@ export const Skill = {
   mining: 45,
   anatomy: 1,
   animalLore: 2,
+  armsLore: 4,
   parrying: 5,
   detectingHidden: 14,
   evaluatingIntelligence: 16,

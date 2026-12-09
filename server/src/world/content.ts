@@ -178,6 +178,26 @@ export interface Teleporter {
 }
 
 /**
+ * A named place staff can go to ([go, the panel's Go to list): a dungeon's level, a town's shop,
+ * a shrine, an island. `path` is the groups it is listed under ("Dungeons", "Despise").
+ */
+export interface Place {
+  name: string;
+  path: readonly string[];
+  map: number;
+  x: number;
+  y: number;
+  /** The height to stand at, where it is known; otherwise the ground's there. */
+  z?: number;
+  /** Which Haven or Magincia it is of, where it is of one alone: left out of a world whose map has the other. */
+  place?: Haven | Magincia;
+  /** The expansion the region it lies in came with: not offered in a world of an earlier era. */
+  since?: EraKey;
+  /** The expansion that took the region it lies in away. */
+  until?: EraKey;
+}
+
+/**
  * One of ServUO's lists of decoration (Data/Decoration): a kind of thing by
  * ServUO's class name, its graphic, its settings ("Hue" "0x835", "Unlit"
  * true), the maps it is for, the expansion it came with where that is later
@@ -238,6 +258,8 @@ export interface Content {
   teleporters?: readonly Teleporter[];
   /** Where treasure lies buried in Britannia, which treasure maps lead to. None are built in. */
   treasure?: readonly { x: number; y: number }[];
+  /** The places staff can go to by name, on every map and of every era. None are built in. */
+  places?: readonly Place[];
   /** What bulk order deeds ask for, by trade: the small orders' lists and the large orders' sets, each a class and its graphic. */
   bulkOrders?: Readonly<
     Record<
@@ -985,6 +1007,17 @@ export function loadContent(
     (readJson<{ x: number; y: number }>(join(dir, 'treasure.json')) as unknown as
       { x: number; y: number }[] | undefined) ?? []
   ).filter((t) => Number.isInteger(t?.x) && Number.isInteger(t?.y));
+  const places = here(
+    ((readJson<Place>(join(dir, 'places.json')) as unknown as Place[] | undefined) ?? []).filter(
+      (p) =>
+        typeof p?.name === 'string' &&
+        Array.isArray(p.path) &&
+        ['map', 'x', 'y'].every((k) =>
+          Number.isInteger((p as unknown as Record<string, unknown>)[k]),
+        ),
+    ),
+  );
+  log.info(`${places.length} named places`);
   const spawns = here(
     (
       (readJson<SpawnPoint>(join(dir, 'spawns.json')) as unknown as SpawnPoint[] | undefined) ?? []
@@ -1038,6 +1071,7 @@ export function loadContent(
     regions,
     teleporters,
     treasure,
+    places,
     bulkOrders,
     spawns,
     decoration,

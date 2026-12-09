@@ -307,3 +307,20 @@ describe('the context menu packet', () => {
     assert.equal(newer.readUInt16BE(26), 1, 'greyed out');
   });
 });
+
+describe('Lord and Lady', () => {
+  test('a famed player is named Lord or Lady when clicked, before Age of Shadows as after it', async () => {
+    for (const era of ['t2a', 'lbr', 'aos'] as const) {
+      const { s, being } = await world(era);
+      const lord = s.person(1, 'Hero', 30, 30);
+      const lady = s.person(2, 'Heroine', 31, 30);
+      lady.female = true;
+      const plain = s.person(3, 'Plain', 32, 30);
+      being(lord).save('fame', 12000);
+      being(lady).save('fame', 10000);
+      being(plain).save('fame', 9999);
+      const before = (m: Mobile): string => s.scripts.engine.nameParts(being(m)).before;
+      assert.deepEqual([before(lord), before(lady), before(plain)], ['Lord', 'Lady', ''], era);
+    }
+  });
+});

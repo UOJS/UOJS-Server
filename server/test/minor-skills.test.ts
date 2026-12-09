@@ -326,7 +326,13 @@ describe('camping', () => {
     const s = await world();
     const camper = s.person(1, 'Camper', 10, 20, { [skill('Camping')]: 100 });
     let closed = 0;
-    camper.client = { version: undefined, send: camper.client!.send, close: () => void closed++ };
+    camper.client = {
+      version: undefined,
+      send: camper.client!.send,
+      // Ended as a normal close, so the client is not reset mid-packet.
+      closeAfterSend: () => void closed++,
+      close: () => assert.fail('a camper is let go of gently, not cut off'),
+    };
     const kindling = s.scripts.createItem(
       'kindling',
       {

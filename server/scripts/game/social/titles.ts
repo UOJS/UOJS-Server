@@ -925,14 +925,15 @@ export default system(
       });
     }
 
-    // One's own menu: the titles menu from Stygian Abyss; before it, the champion titles' toggle.
+    // One's own menu: the titles menu from Stygian Abyss; before it, from Lord Blackthorn's Revenge, whose champion
+    // spawns earn the titles, the champion titles' toggle.
     function menu(
       viewer: Being,
       target: Being,
     ): { cliloc: number; range: number; run: () => void }[] {
       if (!viewer.is(target) || !viewer.isPlayer) return [];
       if (sa()) return [{ cliloc: MENU_ENTRY, range: 0, run: () => open(viewer) }];
-      if (viewer.dead || !engine.era.atLeast('uor')) return [];
+      if (viewer.dead || !engine.era.atLeast('lbr')) return [];
       return [
         {
           cliloc: TOGGLE_ENTRY,

@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { UoClient } from '@uojs/client';
+import { clientVersion, type ClientVersion } from '@uojs/protocol';
 import { defaultConfig } from '../src/config.ts';
 import { UoServer } from '../src/server.ts';
-import { DEFAULT_MAPS } from '../src/world/definitions.ts';
+import { DEFAULT_MAPS, DEFAULT_START_CITIES } from '../src/world/definitions.ts';
+import type { ServerServices } from '../src/scripting/runtime.ts';
 import type { EraKey } from '../src/world/eras.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
@@ -268,8 +270,9 @@ describe('making a character', () => {
   const make = async (
     account: string,
     options: Parameters<UoClient['createCharacter']>[0],
+    version?: ClientVersion,
   ): Promise<Mobile> => {
-    const client = new UoClient({ port: server.ctx.listenPort, timeoutMs: 20_000 });
+    const client = new UoClient({ port: server.ctx.listenPort, timeoutMs: 20_000, version });
     clients.push(client);
     await client.login(account, 'secret');
     await client.createCharacter(options);
@@ -336,6 +339,86 @@ describe('making a character', () => {
     }
   });
 
+  test("a mage is given a mage's four skills, whatever the client sends, and from Mondain's Legacy a human nothing for the twenty they count as having at anything", async () => {
+    const world = server.ctx.world;
+    const was = world.era;
+    world.setEra('ej', { by: 'a test', backup: null });
+    try {
+      // As ClassicUO sends the Mage profession: three of its four skills, the "Evaluate
+      // Intelligence" of the client's Prof.txt matching no skill it knows.
+      const one = await make(
+        'magely',
+        {
+          name: 'Magely',
+          profession: 2,
+          str: 25,
+          dex: 20,
+          int: 45,
+          skills: [
+            [skill('Magery'), 30],
+            [skill('Meditation'), 30],
+            [skill('Wrestling'), 30],
+          ],
+        },
+        clientVersion(7, 0, 95, 0),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const chosen = Object.fromEntries(
+        Object.entries(one.record.skills ?? {}).filter(([, points]) => points > 0),
+      );
+      assert.deepEqual(chosen, {
+        [skill('Evaluating Intelligence')]: 300,
+        [skill('Magery')]: 300,
+        [skill('Wrestling')]: 300,
+        [skill('Meditation')]: 300,
+      });
+      const pack = world.items.equippedOn(one.serial, 21)!;
+      const graphics = world.items.childrenOf(pack.serial).map((item) => item.itemId);
+      // A mage's bag of reagents and scrolls, but no smith's ingots, no bow, no lockpicks.
+      assert.ok(graphics.includes(BAG));
+      for (const graphic of [0x1bf2, 0x13b2, 0x14fc])
+        assert.ok(!graphics.includes(graphic), `no ${graphic.toString(16)}`);
+      assert.ok(graphics.length < 20, `a pack of ${graphics.length} things`);
+    } finally {
+      world.setEra(was, { by: 'a test', backup: null });
+    }
+  });
+
+  test("from Mondain's Legacy a human whose choice of skills is refused is given nothing for the twenty they count as having at anything", async () => {
+    const world = server.ctx.world;
+    const was = world.era;
+    world.setEra('ej', { by: 'a test', backup: null });
+    try {
+      // Ninety points among four skills, where a client of four starting skills spends 120.
+      const one = await make(
+        'unskilled',
+        {
+          name: 'Unskilled',
+          str: 30,
+          dex: 30,
+          int: 30,
+          skills: [
+            [skill('Magery'), 30],
+            [skill('Meditation'), 30],
+            [skill('Wrestling'), 30],
+          ],
+        },
+        clientVersion(7, 0, 95, 0),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.deepEqual(
+        Object.values(one.record.skills ?? {}).filter((points) => points > 0),
+        [],
+      );
+      const pack = world.items.equippedOn(one.serial, 21)!;
+      const things = world.items.childrenOf(pack.serial).length;
+      // A book, gold, a candle and a dagger: nothing for any skill.
+      assert.equal(things, 4, `a pack of ${things} things`);
+    } finally {
+      world.setEra(was, { by: 'a test', backup: null });
+    }
+  });
+
   test('nobody but a ninja starts with Stealth', async () => {
     const one = await make('sneaky', {
       name: 'Sneaky',
@@ -367,6 +450,10 @@ describe('where a new character starts', () => {
       s.world.maps.set(id, { ...map, tiles: undefined });
     }
     s.world.setEra(era, { by: 'a test', backup: null });
+    // The start cities a shard offers, as the server hands them to its scripts.
+    s.scripts.attach({
+      server: { cities: DEFAULT_START_CITIES } as unknown as ServerServices,
+    });
     await s.scripts.load(null);
     s.world.remove(s.person(1, 'New', 30, 30));
     s.world.events.emit('character.created', {
@@ -405,8 +492,14 @@ describe('where a new character starts', () => {
       assert.deepEqual(at(await youngMade(era)), [0, 30, 30], era);
   });
 
-  test('before Age of Shadows nobody is sent anywhere: Haven is one of the cities to choose', async () => {
-    assert.deepEqual(at(await youngMade('lbr')), [0, 30, 30]);
+  test("before Age of Shadows the young go straight to the Haven of then, Buckler's Hideaway, whatever city they chose (Publish 5's offer of Haven); one not young begins in the city chosen", async () => {
+    for (const era of ['uor', 'td', 'lbr'] as const) {
+      assert.deepEqual(at(await youngMade(era)), [1, 3667, 2625], era);
+      assert.deepEqual(at(await youngMade(era, { young: false }), false), [0, 30, 30], era);
+    }
+    // Young by Ilshenar alone, Trammel closed: Haven is on Felucca then, where they would not be
+    // spared, so they begin in the city chosen.
+    assert.deepEqual(at(await youngMade('lbr', { maps: [0, 2] })), [0, 30, 30]);
   });
 
   test("from Age of Shadows to Mondain's Legacy one not young begins in the city chosen", async () => {

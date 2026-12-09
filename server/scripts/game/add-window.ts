@@ -979,7 +979,8 @@ export default system(
         if (!spot) return { words: 'Nobody could stand there.', good: false };
         const made: Creature[] = [];
         for (let i = 0; i < amount; i++) {
-          const one = shard.spawn(String(chosen.makes), spot);
+          // Placed by hand, it has no home to keep to and wanders where it will.
+          const one = shard.spawn(String(chosen.makes), spot, { roams: true });
           if (!one) break;
           made.push(one);
           if (state.tame) use<Pets>('pets')?.adopt(one, by);

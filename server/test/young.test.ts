@@ -91,6 +91,27 @@ describe('young players', () => {
     assert.equal(young.isYoung(s.scripts.being(another)), false, 'the account is grown up');
   });
 
+  test('renounced, their tooltip is told to have changed, and no longer says "(Young)"', async () => {
+    const { s, made } = await haven();
+    // Tooltips are from Age of Shadows on.
+    s.world.setEra('ej', { by: 'a test', backup: null });
+    const fresh = made(1, 'Fresh', 'newcomer');
+    s.world.relocate(fresh, { x: 30, y: 30, z: 0, map: 1 });
+    const revisions = (): number[] =>
+      s
+        .packets(fresh, 0xdc)
+        .filter((p) => p.readUInt32BE(1) === fresh.serial)
+        .map((p) => p.readUInt32BE(5));
+    const before = revisions().length;
+    s.scripts.heard(fresh, 'I renounce my young player status');
+    const [serial, open] = [...fresh.gumps.entries()].at(-1) ?? [];
+    assert.ok(serial !== undefined && open);
+    s.answer(fresh, serial, open.typeId, 1);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(revisions().length > before, 'their client is told their tooltip changed');
+    assert.equal(s.scripts.engine.nameParts(s.scripts.being(fresh)).after, '');
+  });
+
   test('forty hours played grows the account up', async () => {
     const { s, made, young } = await haven();
     const fresh = made(1, 'Fresh', 'newcomer');

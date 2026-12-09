@@ -178,6 +178,7 @@ export function seededLevels(): LevelDefinition[] {
           'where',
           'who',
           'go',
+          'places',
           'tele',
           'pages',
           'stuck',

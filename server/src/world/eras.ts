@@ -46,6 +46,11 @@ export interface Era {
 
 const PRE_AOS =
   "The pre-AOS rules, which every era up to Lord Blackthorn's Revenge shares here; the eras differ in what the client is told to show.";
+/**
+ * The character list's word that the server has context menus. They came with Publish 14 (30 November 2001,
+ * in Third Dawn's years): before it, in The Second Age's and Renaissance's, a client opens none, and
+ * everything is done by speech, double-click or the game's windows.
+ */
 const CONTEXT_MENUS = 0x08;
 
 const TOL_ABOUT =
@@ -67,7 +72,7 @@ export const ERAS: readonly Era[] = [
     state: 'built',
     about: PRE_AOS,
     features: 0x01,
-    listFlags: CONTEXT_MENUS,
+    listFlags: 0,
   },
   {
     key: 'uor',
@@ -76,7 +81,7 @@ export const ERAS: readonly Era[] = [
     state: 'built',
     about: PRE_AOS,
     features: 0x03,
-    listFlags: CONTEXT_MENUS,
+    listFlags: 0,
   },
   {
     key: 'td',
@@ -178,6 +183,10 @@ const BY_KEY = new Map(ERAS.map((era, at) => [era.key, { era, at }]));
 
 export const isEraKey = (value: unknown): value is EraKey =>
   typeof value === 'string' && BY_KEY.has(value as EraKey);
+
+/** Whether an era has context menus: the client is told so, and the server answers asking for one only then. */
+export const hasContextMenus = (key: EraKey): boolean =>
+  (eraOf(key).listFlags & CONTEXT_MENUS) !== 0;
 
 export function eraOf(key: EraKey): Era {
   const found = BY_KEY.get(key);

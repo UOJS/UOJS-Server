@@ -1413,6 +1413,13 @@ export default system(
       } else if (!all && said === 'release') {
         // Only a pet that heeds its master this time takes the word.
         for (const pet of willing()) releaseAsked(speaker, pet);
+      } else if (!all && said === 'friend') {
+        // "Name friend", as the game had it from the first (Publish 3, 1998's "pet friend" command); the menu's
+        // Add Friend came with context menus (Publish 14).
+        const [pet] = willing();
+        if (!pet) return;
+        if (pet.summoned) return speaker.tellCliloc(1005481); // Summoned creatures are loyal only to their summoners.
+        befriend(speaker, pet);
       } else if (!all && said === 'transfer') {
         const [pet] = told;
         if (!pet) return;

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { DEFAULT_MAPS } from '../src/world/definitions.ts';
 import { answerHue } from '../src/world/interaction.ts';
 import { drop, lift } from '../src/world/inventory.ts';
 import type { ItemRecord } from '../src/world/item.ts';
@@ -388,6 +389,39 @@ describe('shrine ankhs', () => {
         [3006195, false],
       ],
     );
+  });
+
+  test("in Renaissance's years, before context menus, karma is locked by \"bal\" at the Chaos Shrine and unlocked by a virtue shrine's word (Publish 10); in The Second Age's years there is no lock", async () => {
+    const { s } = await home();
+    s.world.maps.set(0, { ...DEFAULT_MAPS[0]!, tiles: undefined });
+    const fame = s.world.services.get('fame') as unknown as {
+      karmaLocked(who: unknown): boolean;
+    };
+    const pat = s.person(1, 'Pat', 1458, 843);
+    const locked = (): boolean => fame.karmaLocked(s.scripts.being(pat));
+    s.world.setEra('t2a', { by: 'a test', backup: null });
+    s.say(pat, 'bal');
+    assert.equal(locked(), false, 'no karma lock before Publish 10');
+    s.world.setEra('uor', { by: 'a test', backup: null });
+    s.say(pat, 'ra');
+    assert.equal(locked(), false, "Valor's word means nothing at Chaos");
+    s.say(pat, 'bal');
+    assert.equal(locked(), true);
+    assert.equal(s.clilocs(pat).at(-1), 1060192, 'Your karma has been locked.');
+    assert.equal(s.clilocs(pat).filter((one) => one === 1060192).length, 1, 'told once');
+    // Far from any shrine, a word does nothing; at Justice's, its word unlocks.
+    s.world.relocate(pat, { x: 1700, y: 1700, z: 0 });
+    s.say(pat, 'beh');
+    assert.equal(locked(), true);
+    s.world.relocate(pat, { x: 1302, y: 630, z: 0 });
+    s.say(pat, 'beh');
+    assert.equal(locked(), false);
+    assert.equal(s.clilocs(pat).at(-1), 1060191, 'Your karma has been unlocked.');
+    // From Third Dawn's years, the ankh's menu does it, and the words are only words.
+    s.world.setEra('td', { by: 'a test', backup: null });
+    s.world.relocate(pat, { x: 1458, y: 843, z: 0 });
+    s.say(pat, 'bal');
+    assert.equal(locked(), false);
   });
 });
 

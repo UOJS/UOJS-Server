@@ -3085,6 +3085,7 @@ describe('scripts on a running server', () => {
       'tele',
       'move',
       'go',
+      'places',
       'add',
       'static',
       'spawn',

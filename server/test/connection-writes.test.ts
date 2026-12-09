@@ -4,7 +4,7 @@ import type { Socket } from 'node:net';
 import { Connection, type ServerContext } from '../src/network/connection.ts';
 
 /** A socket that keeps what it is written, and how it was closed. */
-function fakeSocket(): { socket: Socket; writes: Buffer[]; ended: string[] } {
+function fakeSocket(drains = true): { socket: Socket; writes: Buffer[]; ended: string[] } {
   const writes: Buffer[] = [];
   const ended: string[] = [];
   const socket = {
@@ -13,9 +13,12 @@ function fakeSocket(): { socket: Socket; writes: Buffer[]; ended: string[] } {
     setNoDelay: () => undefined,
     setTimeout: () => undefined,
     on: () => undefined,
+    once: () => undefined,
     write: (bytes: Buffer) => void writes.push(Buffer.from(bytes)),
-    end() {
+    end(finished?: () => void) {
       ended.push('end');
+      // What was written has gone at once, unless the client is not reading.
+      if (drains) finished?.();
     },
     destroy() {
       ended.push('destroy');
@@ -90,5 +93,24 @@ describe("a connection's packets, written a turn at a time", () => {
     );
     await turn();
     assert.equal(closing.writes.length, 1);
+  });
+
+  test('a connection ended from this side is let go of if the client never closes its own', (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const ending = fakeSocket();
+    const conn = new Connection(ending.socket, ctx, () => undefined);
+    conn.closeAfterSend();
+    t.mock.timers.tick(4_999);
+    assert.deepEqual(ending.ended, ['end'], 'the client is given time to close');
+    t.mock.timers.tick(1);
+    assert.deepEqual(ending.ended, ['end', 'destroy']);
+
+    // One that stops reading is given longer, for what is left to go, and then let go of.
+    const stuck = fakeSocket(false);
+    new Connection(stuck.socket, ctx, () => undefined).closeAfterSend();
+    t.mock.timers.tick(29_999);
+    assert.deepEqual(stuck.ended, ['end'], 'what is left is given time to go');
+    t.mock.timers.tick(1);
+    assert.deepEqual(stuck.ended, ['end', 'destroy']);
   });
 });

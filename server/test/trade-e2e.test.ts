@@ -327,14 +327,15 @@ describe('vendors and the bank', () => {
     // Nothing to offer: no menu at all, for a creature, or for something that is not there.
     const rabbit = server.ctx.npcs.spawn('rabbit', { map: 0, x: 12, y: 10, z: 0 }, 0)?.serial ?? 0;
     for (const serial of [rabbit, 0x7ffffff]) assert.deepEqual(await pat.contextMenu(serial), []);
-    // Oneself: the champion titles' toggle (6210) from Renaissance, and from Stygian Abyss the titles
-    // menu in its place (game/social/titles.ts), in the newer layout for its number.
+    // Oneself: the champion titles' toggle (6210), and from Stygian Abyss the titles menu in its place
+    // (game/social/titles.ts), in the newer layout for its number; the toggle from Lord Blackthorn's Revenge,
+    // whose champion spawns earn the titles. Before Third Dawn's years, no menu at all.
     const era = server.ctx.world.era;
     assert.deepEqual(
       await pat.contextMenu(pat.player?.serial ?? 0),
       atLeast(era, 'sa')
         ? [{ index: 0, cliloc: 1115022, enabled: true }]
-        : atLeast(era, 'uor')
+        : atLeast(era, 'lbr')
           ? [{ index: 0, cliloc: 3006210, enabled: true }]
           : [],
     );
@@ -364,6 +365,31 @@ describe('vendors and the bank', () => {
     pat.chooseMenu(serialOf('mage'), 7);
     await pat.ping();
     assert.equal(pat.shop, undefined);
+
+    // Before context menus (Publish 14), in The Second Age's and Renaissance's years, the server answers
+    // none asked for, and does nothing for an entry chosen, whatever a client sends.
+    const before = server.ctx.world.era;
+    try {
+      for (const early of ['t2a', 'uor'] as const) {
+        server.ctx.world.setEra(early, { by: 'a test', backup: null });
+        assert.deepEqual(await pat.contextMenu(serialOf('banker')), [], early);
+        assert.deepEqual(await pat.contextMenu(pat.player?.serial ?? 0), [], early);
+        pat.shop = undefined;
+        pat.chooseMenu(serialOf('mage'), 0);
+        await pat.ping();
+        assert.equal(pat.shop, undefined, early);
+      }
+      // Third Dawn has menus, but no champion spawns yet, so no champion titles' toggle.
+      server.ctx.world.setEra('td', { by: 'a test', backup: null });
+      assert.equal((await pat.contextMenu(serialOf('banker'))).length, 3, 'td');
+      assert.deepEqual(await pat.contextMenu(pat.player?.serial ?? 0), [], 'td');
+      server.ctx.world.setEra('lbr', { by: 'a test', backup: null });
+      assert.deepEqual(await pat.contextMenu(pat.player?.serial ?? 0), [
+        { index: 0, cliloc: 3006210, enabled: true },
+      ]);
+    } finally {
+      server.ctx.world.setEra(before, { by: 'a test', backup: null });
+    }
     pat.disconnect();
   });
 

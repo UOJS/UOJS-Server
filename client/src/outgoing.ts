@@ -52,7 +52,13 @@ export interface NewCharacter {
    * do. The server gives no skill at all to a choice that is not so. Left out, none are asked for.
    */
   skills?: readonly (readonly [number, number])[];
-  /** The profession chosen: 0 advanced (the default), 1 warrior, 2 mage, 3 blacksmith, 4 necromancer, 5 paladin, 6 samurai, 7 ninja. */
+  /**
+   * The profession chosen: 0 advanced (the default), 1 warrior, 2 mage, 3 blacksmith, 4 necromancer,
+   * 5 paladin, 6 samurai, 7 ninja. A profession the shard's era has takes the server's own stats and
+   * skills in place of `str`, `dex`, `int` and `skills`: from the necromancer on always, and the
+   * warrior, mage and blacksmith where four starting skills are chosen (7.0.16.0 on). What is said
+   * above of stats and skills not so being refused is for the rest.
+   */
   profession?: number;
   /** The race asked for: a human (the default), an elf or a gargoyle. */
   race?: 'human' | 'elf' | 'gargoyle';

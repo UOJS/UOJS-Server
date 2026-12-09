@@ -285,7 +285,13 @@ import {
 import { startCitiesNow } from '../world/definitions.ts';
 import { checkSpawnerSpec, type SpawnerSpec } from '../world/spawner-spec.ts';
 import { creatureSettings, withCreatureSettings } from './creature-settings.ts';
-import { forgetLists, sendLists, sendRevisions, tooltipsOn } from '../world/tooltips.ts';
+import {
+  forgetLists,
+  mobileChanged,
+  sendLists,
+  sendRevisions,
+  tooltipsOn,
+} from '../world/tooltips.ts';
 
 type AnyKind = CreatureKind | ItemKind | SystemKind | SpellKind | SkillKind | KernelKind;
 const MADE: readonly string[] = ['creature', 'item', 'system', 'spell', 'skill', 'kernel'];
@@ -2015,6 +2021,17 @@ export class ScriptSystem {
           trammelRules: map.trammelRules === true,
           open: world.mapOpen(map.id),
         })),
+      places: () =>
+        (world.content.places ?? [])
+          .filter((place) => inEra(place, world.era) && world.mapOpen(place.map))
+          .map((place) => ({
+            name: place.name,
+            path: place.path,
+            map: place.map,
+            x: place.x,
+            y: place.y,
+            ...(place.z === undefined ? {} : { z: place.z }),
+          })),
       teleport: (who, to) => {
         const mobile = this.mobileOf(who);
         if (!mobile) return false;
@@ -4700,6 +4717,8 @@ export class ScriptSystem {
         for (const viewer of world.watchersOf(mobile.map, mobile.x, mobile.y))
           if (canSee(viewer, mobile, world))
             viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+        // And what their tooltip says, which may be what changed ("(Young)" after their name).
+        mobileChanged(world, mobile);
       },
       showTo(viewer) {
         const mobile = mobileBehind(this);
@@ -5838,7 +5857,12 @@ export class ScriptSystem {
       },
       logOut() {
         const mobile = mobileBehind(this);
-        if (!mobile.npc && here(mobile)) mobile.client?.close?.();
+        if (mobile.npc || !here(mobile)) return;
+        // Ended normally once what was last sent (a kick's words, the camping message) has gone,
+        // rather than reset, so the client is not cut off mid-packet.
+        const client = mobile.client;
+        if (client?.closeAfterSend) client.closeAfterSend();
+        else client?.close?.();
       },
       showMap(map, view) {
         const mobile = mobileBehind(this);
@@ -6055,6 +6079,9 @@ export class ScriptSystem {
         const mobile = mobileBehind(this);
         return mobile.npc?.range ?? 0;
       },
+      get roams() {
+        return mobileBehind(this).npc?.roams === true;
+      },
       get spawner() {
         const mobile = mobileBehind(this);
         return mobile.npc?.spawner;
@@ -6146,6 +6173,7 @@ export class ScriptSystem {
         if (!npc) return;
         npc.home = { x: at?.x ?? mobile.x, y: at?.y ?? mobile.y };
         if (range !== undefined) npc.range = Math.max(0, Math.floor(range));
+        delete npc.roams;
         npcs.mark(mobile);
       },
       rename(name) {

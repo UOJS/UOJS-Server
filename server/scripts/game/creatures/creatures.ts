@@ -339,11 +339,13 @@ export default system(
       const roamUntil = self.data['roamUntil'];
       const roaming = typeof roamUntil === 'number' && roamUntil > engine.now();
       if (!roaming && roamUntil !== undefined) delete self.data['roamUntil'];
-      // Just run from a fight, it does not yet head home: it roams where it is.
-      const strayed = !roaming && (Math.abs(dx) > self.range || Math.abs(dy) > self.range);
+      // Just run from a fight, it does not yet head home: it roams where it is. One staff placed by hand has no home
+      // to keep to, and always wanders where it will (as one added in the game does).
+      const free = roaming || self.roams;
+      const strayed = !free && (Math.abs(dx) > self.range || Math.abs(dy) > self.range);
       // A home range of nought keeps it on its spot: it turns about there, and walks back to it when moved off it (the
       // game's spawners: a creature with a home and no range to wander goes only home).
-      if (self.range === 0 && !strayed && !roaming) {
+      if (self.range === 0 && !strayed && !free) {
         if (Math.random() < 0.4) self.face(rand(8));
         return thinkAfter(self, between(1500, 5000));
       }
@@ -351,7 +353,7 @@ export default system(
       if (strayed) facing = directionTowards(dx, dy);
       else if (Math.random() < 0.4) facing = rand(8);
       // Within its range, it does not step out of it: it turns back about (towards home) instead.
-      if (!strayed && !roaming) {
+      if (!strayed && !free) {
         const [ox, oy] = STEP_OFFSETS[facing & 7]!;
         if (Math.abs(dx - ox) > self.range || Math.abs(dy - oy) > self.range) {
           self.face(directionTowards(dx, dy));
@@ -407,12 +409,12 @@ export default system(
 
       const target = self.fighting;
       if (!target) return false;
-      // A creature dragged too far from home gives up and goes back.
+      // A creature dragged too far from home gives up and goes back; one with no home to keep to follows the fight.
       const leash = self.range + 12;
       if (
         !combat.canFight(self, target) ||
-        Math.abs(self.x - self.home.x) > leash ||
-        Math.abs(self.y - self.home.y) > leash
+        (!self.roams &&
+          (Math.abs(self.x - self.home.x) > leash || Math.abs(self.y - self.home.y) > leash))
       ) {
         self.stopFighting();
         return false;

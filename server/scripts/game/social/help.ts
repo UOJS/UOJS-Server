@@ -423,39 +423,40 @@ function helpMenu(view: { young: boolean }): Sheet<HelpPress> {
     kind: KIND.help,
     at: [50, 25],
   });
+  // The game's window is drawn from (50, 25): every place here is the game's, less that.
   const option = (y: number, height: number, value: HelpPress, words: string): void =>
-    void sheet.button(80, y, value, ROUND).html(110, y, 450, height, words, { scroll: true });
+    void sheet.button(30, y, value, ROUND).html(60, y, 450, height, words, { scroll: true });
   const turnTo = (y: number, height: number, page: number, words: string): void =>
-    void sheet.turn(80, y, page, ROUND).html(110, y, 450, height, words, { scroll: true });
+    void sheet.turn(30, y, page, ROUND).html(60, y, 450, height, words, { scroll: true });
   sheet
     .cliloc(100, 25, 360, 40, 1001002) // <CENTER><U>Ultima Online Help Menu</U></CENTER>
     .button(375, 390, 'close', [2073, 2072])
     .page(1);
   if (view.young) {
-    option(75, 58, 'haven', CHOICE.haven);
-    option(140, 58, 'question', CHOICE.question);
-    option(205, 58, 'stuck', CHOICE.stuck);
-    turnTo(270, 58, 3, CHOICE.harassed);
-    turnTo(335, 58, 2, CHOICE.other);
+    option(50, 58, 'haven', CHOICE.haven);
+    option(115, 58, 'question', CHOICE.question);
+    option(180, 58, 'stuck', CHOICE.stuck);
+    turnTo(245, 58, 3, CHOICE.harassed);
+    turnTo(310, 58, 2, CHOICE.other);
   } else {
-    option(90, 74, 'question', CHOICE.question);
-    option(170, 74, 'stuck', CHOICE.stuck);
-    turnTo(250, 74, 3, CHOICE.harassed);
-    turnTo(330, 74, 2, CHOICE.other);
+    option(65, 74, 'question', CHOICE.question);
+    option(145, 74, 'stuck', CHOICE.stuck);
+    turnTo(225, 74, 3, CHOICE.harassed);
+    turnTo(305, 74, 2, CHOICE.other);
   }
   sheet.page(2);
-  option(90, 74, 'bug', CHOICE.bug);
-  option(170, 74, 'suggestion', CHOICE.suggestion);
-  option(250, 74, 'account', CHOICE.account);
-  option(330, 74, 'other', CHOICE.otherInGame);
+  option(65, 74, 'bug', CHOICE.bug);
+  option(145, 74, 'suggestion', CHOICE.suggestion);
+  option(225, 74, 'account', CHOICE.account);
+  option(305, 74, 'other', CHOICE.otherInGame);
   return sheet
     .page(3)
-    .button(80, 90, 'verbal', ROUND)
-    .cliloc(110, 90, 450, 145, 1062572, { back: true, scroll: true }) // Another player is harassing me (or Exploiting). VERBAL HARASSMENT ...
-    .button(80, 240, 'physical', ROUND)
-    .cliloc(110, 240, 450, 145, 1062573, { back: true, scroll: true }) // PHYSICAL HARASSMENT ...
-    .turn(100, 390, 1, ROUND)
-    .cliloc(130, 390, 335, 40, 1001015); // NO  - I meant to ask for help with another matter.
+    .button(30, 65, 'verbal', ROUND)
+    .cliloc(60, 65, 450, 145, 1062572, { back: true, scroll: true }) // Another player is harassing me (or Exploiting). VERBAL HARASSMENT ...
+    .button(30, 215, 'physical', ROUND)
+    .cliloc(60, 215, 450, 145, 1062573, { back: true, scroll: true }) // PHYSICAL HARASSMENT ...
+    .turn(100, 365, 1, ROUND)
+    .cliloc(130, 365, 335, 40, 1001015); // NO  - I meant to ask for help with another matter.
 }
 
 /** Asks for a description of what is wrong: OKAY sends it, typed in `text`. */
@@ -1148,7 +1149,10 @@ export default system(
         engine.inPlace(name === 'New Haven' ? 'Haven Island' : 'Haven', here) ||
         (by.map === haven.map && by.distanceTo(haven) <= 40)
       )
-        return by.tellCliloc(1041529); // You're already in Haven
+        // The client's words (1041529) were reworded for New Haven: before it, the Haven of then is named.
+        return name === 'New Haven'
+          ? by.tellCliloc(1041529) // You're already in New Haven.
+          : by.tell("You're already in Haven.");
       engine.teleport(by, haven);
     }
 

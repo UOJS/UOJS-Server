@@ -370,13 +370,10 @@ export default system(
     }
 
     function being(who: Being): TooltipLine[] {
-      // A paragon is named so after its name; a famed player is Lord or Lady before it.
-      const lord = who.isPlayer
-        ? (engine.service<{ lordly(who: Being): string }>('fame')?.lordly(who) ?? '')
-        : '';
-      // And what the shard's systems add: "(Young)", a guild's abbreviation.
+      // A paragon is named so after its name; and what the shard's systems add: a famed player's Lord or
+      // Lady before it (game/social/fame.ts), "(Young)", a guild's abbreviation.
       const parts = engine.nameParts(who);
-      const before = [lord, parts.before].filter(Boolean).join(' ');
+      const before = parts.before;
       const after = [who.data['paragon'] ? '(Paragon)' : '', parts.after].filter(Boolean).join(' ');
       // A pirate captain is named in the client's words, as the bounty board names him (game/features/npc-ships/index.ts).
       const pirate = who.isPlayer

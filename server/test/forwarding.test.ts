@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { connect, createServer, type AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { PacketWriter, clientVersion } from '@uojs/protocol';
@@ -191,5 +192,134 @@ describe('a game login come back to the login port is passed to its shard', () =
     game.send(new PacketWriter(0x73, 2).u8(7).finish());
     assert.equal((await game.expect(0x73)).reader.u8(), 7);
     game.close();
+  });
+});
+
+describe('a shard that ends a forwarded connection', () => {
+  test('has what it sent last reach the player, though it was still waiting to go', async (t) => {
+    const total = 8 * 1024;
+    // A shard that sends a little and ends the connection at once, as a kick does.
+    const shard = createServer((socket) => {
+      socket.on('error', () => undefined);
+      socket.end(Buffer.alloc(total, 7));
+    });
+    const forwarder = new Forwarder(createLogger('silent'));
+    const front = createServer((socket) => {
+      socket.on('error', () => undefined);
+      // What is written to the player is held back, so it is still waiting when the shard goes.
+      socket.cork();
+      forwarder.forward(
+        socket,
+        Buffer.alloc(0),
+        { name: 'test', address: '127.0.0.1', port: (shard.address() as AddressInfo).port },
+        '127.0.0.1',
+        SECRET,
+      );
+    });
+    t.after(() => {
+      forwarder.closeAll();
+      front.close();
+      shard.close();
+    });
+    await Promise.all(
+      [shard, front].map(
+        (one) => new Promise<void>((resolve) => one.listen(0, '127.0.0.1', resolve)),
+      ),
+    );
+    const player = connect((front.address() as AddressInfo).port, '127.0.0.1');
+    t.after(() => player.destroy());
+    let got = 0;
+    player.on('data', (chunk: Buffer) => void (got += chunk.length));
+    await new Promise<void>((resolve, reject) => {
+      player.on('error', reject);
+      player.on('close', () => resolve());
+    });
+    assert.equal(got, total, 'every byte the shard sent arrived');
+  });
+
+  test('is let go of once the player closes, though they sent more after the shard went', async (t) => {
+    // A shard that ends the connection a moment after the player arrives.
+    const shard = createServer((socket) => {
+      socket.on('error', () => undefined);
+      setTimeout(() => socket.end(), 50);
+    });
+    const forwarder = new Forwarder(createLogger('silent'));
+    const front = createServer((socket) => {
+      socket.on('error', () => undefined);
+      forwarder.forward(
+        socket,
+        Buffer.alloc(0),
+        { name: 'test', address: '127.0.0.1', port: (shard.address() as AddressInfo).port },
+        '127.0.0.1',
+        SECRET,
+      );
+    });
+    t.after(() => {
+      forwarder.closeAll();
+      front.close();
+      shard.close();
+    });
+    await Promise.all(
+      [shard, front].map(
+        (one) => new Promise<void>((resolve) => one.listen(0, '127.0.0.1', resolve)),
+      ),
+    );
+    const player = connect({
+      port: (front.address() as AddressInfo).port,
+      host: '127.0.0.1',
+      allowHalfOpen: true,
+    });
+    player.on('error', () => undefined);
+    // The forwarder ends the player's side once the shard has ended theirs.
+    const ended = new Promise<void>((resolve) => player.once('end', () => resolve()));
+    player.resume();
+    t.after(() => player.destroy());
+    await until('the player is passed through', () => forwarder.count === 1);
+    await ended;
+    // A last packet, then the player closes their side.
+    player.end(Buffer.from([0x73, 1, 2, 3]));
+    const closedAt = performance.now();
+    await until('the forwarder lets the player go', () => forwarder.count === 0);
+    assert.ok(performance.now() - closedAt < 5_000, 'at once, not after the drain limit');
+  });
+
+  test('lets go of a player who stops taking what the shard sends', async (t) => {
+    // A shard that keeps sending and never ends the connection itself.
+    const shard = createServer((socket) => {
+      socket.on('error', () => undefined);
+      const more = (): void => {
+        while (socket.write(Buffer.alloc(64 * 1024, 7)));
+      };
+      socket.on('drain', more);
+      more();
+    });
+    const forwarder = new Forwarder(createLogger('silent'), { stallMs: 300 });
+    const front = createServer((socket) => {
+      socket.on('error', () => undefined);
+      forwarder.forward(
+        socket,
+        Buffer.alloc(0),
+        { name: 'test', address: '127.0.0.1', port: (shard.address() as AddressInfo).port },
+        '127.0.0.1',
+        SECRET,
+      );
+    });
+    t.after(() => {
+      forwarder.closeAll();
+      front.close();
+      shard.close();
+    });
+    await Promise.all(
+      [shard, front].map(
+        (one) => new Promise<void>((resolve) => one.listen(0, '127.0.0.1', resolve)),
+      ),
+    );
+    const player = connect((front.address() as AddressInfo).port, '127.0.0.1');
+    player.on('error', () => undefined);
+    t.after(() => player.destroy());
+    // The player reads nothing at all.
+    player.pause();
+    await until('the player is passed through', () => forwarder.count === 1);
+    await until('the forwarder lets the player go', () => forwarder.count === 0);
   });
 });

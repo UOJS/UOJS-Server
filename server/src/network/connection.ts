@@ -38,6 +38,7 @@ import { compress } from '@uojs/protocol';
 import { incomingPacketLength } from './packet-lengths.ts';
 import { PacketReader } from '@uojs/protocol';
 import { performance } from 'node:perf_hooks';
+import type { StartCity } from '../world/definitions.ts';
 
 /**
  * seed       - waiting for the connection seed
@@ -126,6 +127,10 @@ export { ProtocolError };
 const MAX_BUFFERED_INPUT = 0x10000;
 const PRE_GAME_IDLE_MS = 60_000;
 const IN_GAME_IDLE_MS = 5 * 60_000;
+/** How long a connection closed from this side waits, once all it was sent has gone, for the client to close its own. */
+const CLOSE_GRACE_MS = 5_000;
+/** How long what is left to send to a closing connection may take to go. */
+const CLOSE_DRAIN_MS = 30_000;
 const PRE_AUTH_PACKETS: readonly number[] = [0x80, 0x91, 0xcf];
 /**
  * The most a client may leave unread of what it has been sent: one that takes nothing in (a dead
@@ -179,6 +184,8 @@ export class Connection {
   account: AccountRecord | undefined;
   /** The shards a login was shown, where the login service lists them: the one picked is by its place here. */
   shardChoices: ShardListing[] | undefined;
+  /** The start cities the character list offered: the one a new character is made in is by its place here. */
+  startCities: StartCity[] | undefined;
   mobile: Mobile | undefined;
   /** Huffman-compress outgoing packets. Turned on by the game login packet. */
   compression = false;
@@ -280,7 +287,17 @@ export class Connection {
     if (this.closed) return;
     this.cleanup();
     this.writeNow();
-    this.socket.end();
+    const letGo = (): void => {
+      if (!this.socket.destroyed) this.socket.destroy();
+    };
+    // A client that stops reading is let go of before all it was sent has gone.
+    let waiting: NodeJS.Timeout | undefined = setTimeout(letGo, CLOSE_DRAIN_MS).unref();
+    this.socket.once('close', () => clearTimeout(waiting));
+    this.socket.end(() => {
+      // All of it has gone: a client that never closes its side is let go of after a while.
+      clearTimeout(waiting);
+      waiting = this.socket.destroyed ? undefined : setTimeout(letGo, CLOSE_GRACE_MS).unref();
+    });
   }
 
   close(): void {
