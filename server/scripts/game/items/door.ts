@@ -19,6 +19,10 @@ import { hasKeyFor } from './keys.ts';
  * (game/items/keys.ts): locked, it opens to whoever carries the key, and to
  * staff.
  *
+ * The two halves of a double door (`link`, each the other's serial: a town's,
+ * hung with the decoration, or one built into a house's design) swing
+ * together.
+ *
  * Offered to the rest of the game as "doors": `swing(door)`, which swings a
  * door as using it does, with its shutting again after a while.
  */
@@ -27,6 +31,8 @@ const SHUTS_AFTER_SECONDS = 20;
 export interface Doors {
   /** Swings a door; one that is now open shuts itself after a while, unless it is swung again first. False if it is no door. */
   swing(door: Thing): boolean;
+  /** The other half of a double door, where it has one that still stands. */
+  partner(door: Thing): Thing | undefined;
 }
 
 const [first = 0x675, ...rest] = client.doors;
@@ -56,12 +62,14 @@ const door = item('door', {
     const doors = engine.service<Doors>('doors');
     const swing = (one: Thing): boolean =>
       doors ? doors.swing(one) : engine.swingDoor(one) !== undefined;
-    // The other half of a double door built into a house's design (house-design.ts) swings with it.
+    // The other half of a double door swings with it: one built into a house's design (house-design.ts), or a town's.
     const linked = door.data['link'];
     const link =
-      typeof linked === 'number' && house
-        ? engine.fittingsOf(house.serial).find((one) => one.serial === linked)
-        : undefined;
+      typeof linked !== 'number'
+        ? undefined
+        : house
+          ? engine.fittingsOf(house.serial).find((one) => one.serial === linked)
+          : doors?.partner(door);
     if (link && engine.doorIsOpen(link) === engine.doorIsOpen(door)) swing(link);
     swing(door);
   },
@@ -118,7 +126,14 @@ const doors = system(
       shutLater(found, swung);
     }
 
-    provide('doors', { swing } satisfies Doors);
+    function partner(door: Thing): Thing | undefined {
+      const linked = door.data['link'];
+      if (typeof linked !== 'number') return undefined;
+      const other = shard.thing(linked);
+      return other?.exists && client.doors.includes(other.graphic) ? other : undefined;
+    }
+
+    provide('doors', { swing, partner } satisfies Doors);
   },
   {
     about:

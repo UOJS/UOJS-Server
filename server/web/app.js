@@ -1636,6 +1636,7 @@ const SYSTEM_TOOL_GROUPS = {
   doom: 'Dungeons and lairs',
   dungeons: 'Dungeons and lairs',
   laterDungeons: 'Dungeons and lairs',
+  khaldun: 'Dungeons and lairs',
   mlDungeons: 'Dungeons and lairs',
   terMur: 'Dungeons and lairs',
   peerless: 'Dungeons and lairs',
@@ -19406,7 +19407,7 @@ const sections = {
         ),
         decoration: tool(
           "Place the world's decoration",
-          "The game's decoration, for every map the world has and the expansions its era includes: signs, lamps, furniture, doors, ankhs, books, dungeon traps and teleporters. What already stands is left, so after moving to a later era this adds what the era brings.",
+          "The game's decoration, for every map the world has and the expansions its era includes: signs, lamps, furniture, doors, ankhs, books, dungeon traps and teleporters, and a door in every doorway of the towns (the map has only their frames). What already stands is left, so after moving to a later era this adds what the era brings.",
           [
             {
               name: 'what',
@@ -20175,6 +20176,33 @@ const sections = {
               action: values.action,
               ...(values.city ? { city: values.city } : {}),
             }),
+        ),
+        khaldun: tool(
+          "Khaldun's moving parts",
+          "In Felucca's Khaldun: the hidden passage's walls, floors and steps that change as someone comes near, the braziers and torches that light so, the great teleporter's glowing corners, the sounds heard on coming up to places, and its way in: a switch seen only up close that raises the stone over a lever, and the lever that raises the great door for five minutes. The pit in Khaldun's floor is the decoration's.",
+          [
+            {
+              name: 'what',
+              label: 'Do',
+              options: [
+                ['place', 'Place them'],
+                ['remove', 'Take them away'],
+              ],
+            },
+          ],
+          'Go',
+          (values) =>
+            values.what === 'remove'
+              ? act(
+                  '/api/world/khaldun',
+                  { remove: true },
+                  {
+                    title: "Take Khaldun's moving parts away?",
+                    text: "The changing walls and floors, the lights, the sounds, the switch, lever, stone and great door go. Khaldun's decoration stays.",
+                    ok: 'Take them away',
+                  },
+                )
+              : act('/api/world/khaldun', {}),
         ),
         mlDungeons: tool(
           "Mondain's Legacy's dungeons",
@@ -22121,7 +22149,7 @@ const sections = {
             : `${world.factions.factions.map((one) => `${one.name}: ${one.members} members, ${one.treasury} silver`).join('; ')}. Towns: ${world.factions.towns.map((one) => `${one.name} ${one.owner ?? 'neutral'}`).join(', ')}.`;
       const decoration = parts.toolForms?.decoration?.querySelector('p.status');
       if (decoration && world.decoration)
-        decoration.textContent = `Stands at ${world.decoration.standing.toLocaleString()} of the ${plural(world.decoration.open, 'place', 'places')} it has for this world, ${plural(world.decoration.placed, 'thing', 'things')} in all; the content has ${plural(world.decoration.pieces, 'place', 'places')} for every map and era.`;
+        decoration.textContent = `Stands at ${world.decoration.standing.toLocaleString()} of the ${plural(world.decoration.open, 'place', 'places')} it has for this world, ${plural(world.decoration.placed, 'thing', 'things')} in all; the content has ${plural(world.decoration.pieces, 'place', 'places')} for every map and era.${world.decoration.doors ? ` ${plural(world.decoration.doors, "of the towns' doors hangs", "of the towns' doors hang")} in the map's doorways.` : ''}`;
       const questsSaid = parts.toolForms?.quests?.querySelector('p.status');
       if (questsSaid && world.quests) {
         const on = world.quests.players.length;
@@ -22921,6 +22949,17 @@ const sections = {
             ? off('Vendor search is', 'vendor-search')
             : `${v.goods} goods on ${v.vendors} vendors. ${v.maps.length === 0 ? 'No vendor maps out.' : `Vendor maps out: ${v.maps.map((m) => `${m.holderName ?? 'nobody'}'s to ${m.vendorName}${m.forSale ? '' : ' (sold)'}`).join(', ')}.`}`,
         );
+      }
+      const khaldun = parts.toolForms?.khaldun?.querySelector('p.status');
+      if (khaldun) {
+        const k = world.khaldun;
+        khaldun.textContent = !k
+          ? "Khaldun's moving parts are offered by the khaldun script, which is switched off."
+          : !k.open
+            ? 'Khaldun is in Felucca, which this world does not have open.'
+            : k.placed === 0
+              ? 'Not placed yet.'
+              : `${k.placed} of its ${k.pieces} moving parts stand. The stone over the lever is ${k.stoneUp ? 'up' : 'down'}, the great door ${k.doorUp ? 'up' : 'down'}.`;
       }
       const mlDungeons = parts.toolForms?.mlDungeons?.querySelector('p.status');
       if (mlDungeons) {

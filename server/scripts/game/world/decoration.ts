@@ -13,6 +13,7 @@ import type { FillableContainers } from './fillable-containers.ts';
 import type { Locks } from '../items/locks.ts';
 import type { PuzzleChests } from '../items/puzzle-chests.ts';
 import type { SacredQuest } from '../quests/sacred-quest.ts';
+import { DOOR_AREAS, darkWoodDoor, findDoorways, type Doorway } from './_door-frames.ts';
 
 /**
  * The world's decoration, from the decoration files (the content folder's
@@ -78,9 +79,18 @@ import type { SacredQuest } from '../quests/sacred-quest.ts';
  * fillable containers system (fillable-containers.ts), which fills it with
  * what its shop keeps, or the content its file says, and fills it again.
  *
+ * And the towns' doors: the map files hold the frames of their doorways but
+ * not their doors, which are hung here in each doorway the map's frames make
+ * (game/world/_door-frames.ts), a dark wood door, or a double door, whose
+ * halves swing together. Where a door of the files stands in a doorway
+ * already, it is left as it is.
+ *
  * Staff do it with [decorate (or "remove" to take it all away again), or
  * from the World page of the panel.
  */
+
+/** Where the towns' doors are kept among what was placed, as a file's things are. */
+const TOWN_DOORS = 'town doors';
 
 /** The types of the files that are placed by other systems, belong to what this server does not have, or are of later eras. */
 const LEFT_OUT: ReadonlySet<string> = new Set([
@@ -97,7 +107,6 @@ const LEFT_OUT: ReadonlySet<string> = new Set([
   'WhiteNinjaQuestTeleporter',
   'GreenNinjaQuestTeleporter',
   'BlueNinjaQuestTeleporter',
-  'KhaldunPitTeleporter',
   'TeleportRope',
   'VaultOfSecretsBarrier',
   'CrystalCaveBarrier',
@@ -350,8 +359,8 @@ const yes = (text: string | true | undefined): boolean =>
   text === true || (typeof text === 'string' && text.toLowerCase() === 'true');
 
 export interface Decoration {
-  /** Places what is not yet placed: how many things, and the types left out with how many of each. */
-  generate(): { placed: number; leftOut: { type: string; count: number }[] };
+  /** Places what is not yet placed: how many things (`doors` of them the towns' doors), and the types left out with how many of each. */
+  generate(): { placed: number; doors: number; leftOut: { type: string; count: number }[] };
   /** Takes away everything placed from the decoration. How many things. */
   remove(): number;
   /**
@@ -359,8 +368,9 @@ export interface Decoration {
    * content has, how many this world places (for its maps and era, less what
    * is left out or built over), and at how many of those it stands. And how
    * many things stand from it: a place may be several, as a bed's pieces.
+   * And how many of the towns' doors hang in their doorways.
    */
-  status(): { pieces: number; open: number; standing: number; placed: number };
+  status(): { pieces: number; open: number; standing: number; placed: number; doors: number };
 }
 
 export default system(
@@ -517,6 +527,12 @@ export default system(
       } else if (DONATION_BOXES[type]) {
         if (standing(graphic, at, false)) return [];
         add(DONATION_BOXES[type]!, at);
+      } else if (type === 'KhaldunPitTeleporter') {
+        // Khaldun's pit, which lets one down to the level below (game/features/khaldun/items.ts).
+        if (standing(graphic, at, false)) return [];
+        const pit = add('khaldun pit', at, graphic);
+        pit?.set('cliloc', 1016511); // the floor of the cavern seems to have collapsed here - a faint light is visible at the bottom of the pit
+        pit?.setHue(1);
       } else if (type === 'LocalizedStatic' || type === 'LocalizedSign') {
         if (standing(graphic, at, false)) return [];
         add('localized decoration', at, graphic)?.set(
@@ -718,7 +734,80 @@ export default system(
       store.set('placed', left);
     }
 
-    function generate(): { placed: number; leftOut: { type: string; count: number }[] } {
+    /**
+     * Each open map's doorways by its frames, found once (the map's files do not change while the
+     * shard runs). Whether a door fits in each is asked as it is hung, as what stands there may change.
+     */
+    const doorways = new Map<number, Doorway[]>();
+    function doorwaysOf(map: number): Doorway[] {
+      let found = doorways.get(map);
+      if (!found) {
+        found = (DOOR_AREAS[map] ?? []).flatMap((area) =>
+          findDoorways(area, (part, each) => engine.eachStatic(map, part, each)),
+        );
+        doorways.set(map, found);
+      }
+      return found;
+    }
+
+    /**
+     * Hangs a door in every doorway of the open maps that has none, where it fits: how many, with
+     * their serials kept. A doorway with a door in it already (one of the files', or hung before) is
+     * left. A double door's two halves go up together or not at all, but one of them hung before and
+     * standing alone has its other half hung again beside it.
+     */
+    function hangDoors(serials: number[]): number {
+      const ours = new Set(serials);
+      let hung = 0;
+      for (const map of engine
+        .maps()
+        .filter((one) => one.open)
+        .map((one) => one.id)) {
+        for (const doorway of doorwaysOf(map)) {
+          const spots = doorway.doors.map((door) => ({ map, x: door.x, y: door.y, z: door.z }));
+          const looks = doorway.doors.map((door) => darkWoodDoor(door.facing));
+          const there = spots.map((at, i) => standing(looks[i]!, at, true));
+          if (there.every(Boolean)) continue;
+          // Half a double door: only one this hung, still in its doorway, has its other half again.
+          const kept = there.map((is, i) =>
+            is
+              ? shard
+                  .thingsAt(spots[i]!)
+                  .find(
+                    (one) =>
+                      ours.has(one.serial) &&
+                      one.graphic === looks[i] &&
+                      one.spot?.z === spots[i]!.z,
+                  )
+              : undefined,
+          );
+          if (there.some((is, i) => is && !kept[i])) continue;
+          if (spots.some((at, i) => !there[i] && !engine.canFit(at))) continue;
+          const made = spots.map((at, i) => kept[i] ?? make(looks[i]!, at));
+          if (made.some((door) => !door)) {
+            for (const [i, door] of made.entries()) if (!kept[i]) door?.remove();
+            continue;
+          }
+          const [first, second] = made as Thing[];
+          if (first && second) {
+            first.set('link', second.serial);
+            second.set('link', first.serial);
+          }
+          for (const [i, door] of (made as Thing[]).entries())
+            if (!kept[i]) {
+              serials.push(door.serial);
+              hung++;
+            }
+        }
+      }
+      return hung;
+    }
+
+    function generate(): {
+      placed: number;
+      doors: number;
+      leftOut: { type: string; count: number }[];
+    } {
       retire();
       const done = { ...placed() };
       const missing = new Map<string, number>();
@@ -740,12 +829,16 @@ export default system(
           }
         done[list.file] = serials;
       }
+      const hung = done[TOWN_DOORS] ?? [];
+      const doors = hangDoors(hung);
+      done[TOWN_DOORS] = hung;
+      count += doors;
       store.set('placed', done);
       const leftOut = [...missing]
         .sort((a, b) => b[1] - a[1])
         .map(([type, n]) => ({ type, count: n }));
-      engine.announce('world.decorated', { placed: count, leftOut: leftOut.slice(0, 50) });
-      return { placed: count, leftOut };
+      engine.announce('world.decorated', { placed: count, doors, leftOut: leftOut.slice(0, 50) });
+      return { placed: count, doors, leftOut };
     }
 
     function remove(): number {
@@ -763,7 +856,13 @@ export default system(
       return taken;
     }
 
-    function status(): { pieces: number; open: number; standing: number; placed: number } {
+    function status(): {
+      pieces: number;
+      open: number;
+      standing: number;
+      placed: number;
+      doors: number;
+    } {
       const pieces = engine
         .decoration()
         .lists.reduce((sum, list) => sum + list.spots.length * list.maps.length, 0);
@@ -800,7 +899,10 @@ export default system(
           }
         }
       }
-      return { pieces, open, standing, placed: things };
+      const doors = (placed()[TOWN_DOORS] ?? []).filter(
+        (serial) => shard.thing(serial)?.exists === true,
+      ).length;
+      return { pieces, open, standing, placed: things, doors };
     }
 
     // ---- what the fittings do ----------------------------------------------------------
@@ -1164,7 +1266,9 @@ export default system(
         if (args[0] === 'remove')
           return by.tell(`Took away ${remove()} pieces of the world's decoration.`);
         const made = generate();
-        by.tell(`Placed ${made.placed} pieces of the world's decoration.`);
+        by.tell(
+          `Placed ${made.placed} pieces of the world's decoration${made.doors > 0 ? `, ${made.doors} of them the towns' doors` : ''}.`,
+        );
         if (made.leftOut.length > 0)
           by.tell(
             `Left out, as this server has nothing of theirs or another system places them: ${made.leftOut

@@ -938,6 +938,16 @@ export class World {
       : needs;
   }
 
+  /** Every one of the map's own statics in an area (`x0, y0` to short of `x1, y1`), by its tile, graphic and height: none without terrain. */
+  eachStatic(
+    mapId: number,
+    area: readonly [number, number, number, number],
+    each: (x: number, y: number, graphic: number, z: number) => void,
+  ): void {
+    // Only the map asked for: none of another's where the world lacks it.
+    this.maps.get(mapId)?.tiles?.eachStatic(area[0], area[1], area[2], area[3], each);
+  }
+
   /** How many of the map's own statics lie on a tile: none without terrain. */
   staticCount(mapId: number, x: number, y: number): number {
     const map = this.map(mapId);

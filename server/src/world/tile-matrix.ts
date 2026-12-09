@@ -350,6 +350,34 @@ export class TileMatrix {
     return found;
   }
 
+  /**
+   * Every static in an area, from `x0, y0` to short of `x1, y1`, each told once with its tile: read
+   * a block at a time, for work that looks over a whole stretch of the map (far quicker than
+   * asking of it tile by tile).
+   */
+  eachStatic(
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    each: (x: number, y: number, id: number, z: number) => void,
+  ): void {
+    const left = Math.max(0, x0);
+    const top = Math.max(0, y0);
+    const right = Math.min(this.width, x1);
+    const bottom = Math.min(this.height, y1);
+    for (let column = left >> 3; column << 3 < right; column++)
+      for (let row = top >> 3; row << 3 < bottom; row++) {
+        const statics = this.blockStatics(column, row);
+        for (let at = 0; at + STATIC_ENTRY <= statics.length; at += STATIC_ENTRY) {
+          const x = (column << 3) + statics.readUInt8(at + 2);
+          const y = (row << 3) + statics.readUInt8(at + 3);
+          if (x < left || y < top || x >= right || y >= bottom) continue;
+          each(x, y, statics.readUInt16LE(at), statics.readInt8(at + 4));
+        }
+      }
+  }
+
   staticsAt(x: number, y: number): readonly StaticTile[] {
     if (!this.contains(x, y)) return NO_STATICS;
     const statics = this.blockStatics(x >> 3, y >> 3);

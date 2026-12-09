@@ -883,6 +883,14 @@ export interface Engine {
   wallAt(at: Spot): boolean;
   /** How many of the map's own statics lie on a tile (a built floor, a rock), not counting things placed there: none where the server has no map files. */
   staticCount(at: Spot): number;
+  /** Every one of a map's own statics in an area, `[x0, y0, x1, y1]` (to short of the second corner), each told by its tile, graphic and height: read a block at a time, for looking over a whole stretch of the map. */
+  eachStatic(
+    map: number,
+    area: readonly [number, number, number, number],
+    each: (x: number, y: number, graphic: number, z: number) => void,
+  ): void;
+  /** Whether a body so high (sixteen, a person's, unless said) has room at the spot's height, on something to stand on, by the map alone: anywhere where the server has no map files. */
+  canFit(at: Spot, height?: number): boolean;
   /** Raises a house centred on a spot, with its doors and sign, owned by someone (or, by serial, by one not yet in the world: a pirate's galleon, whose captain is put aboard after). Asks no questions: whether one may stand there is the caller's to have asked. `bare` raises the structure alone, without the fittings the client's data marks (a ship, whose script makes its own). */
   raiseHouse(
     owner: Being | number,

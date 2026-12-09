@@ -92,6 +92,15 @@ describe("a shard's first setup", () => {
     assert.equal(alone.runByService, false);
   });
 
+  test("Khaldun's moving parts are offered where Felucca is open, and greyed out where it is not", async () => {
+    const server = await shard();
+    const khaldun = () => read(server).world.pieces.find((piece) => piece.key === 'khaldun');
+    assert.equal(khaldun()?.offered, true);
+    server.ctx.world.maps.delete(0);
+    assert.equal(khaldun()?.offered, false);
+    assert.equal(khaldun()?.why, 'It is on Felucca, which this world does not have open.');
+  });
+
   test('a piece a later era ended says why in its own words', async () => {
     const server = await shard();
     server.ctx.world.setEra('hs', { by: 'a test', backup: null });

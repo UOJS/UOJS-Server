@@ -1034,6 +1034,9 @@ export function buildApi(deps: AdminDeps): {
         (
           world.services.get('treasures-of-tokuno') as { status?(): unknown } | undefined
         )?.status?.() ?? null,
+      // Khaldun's moving parts in Felucca: whether Felucca is open, how many of them stand, and whether the stone over the lever and the great door are up.
+      khaldun:
+        (world.services.get('khaldun') as { status?(): unknown } | undefined)?.status?.() ?? null,
       // From Mondain's Legacy on: each of its dungeons open or shut, with its ways in placed and the world's teleporters that are its way in, and the Citadel's secret walls and switches.
       mlDungeons:
         (world.services.get('ml-dungeons') as { status?(): unknown } | undefined)?.status?.() ??
@@ -7754,7 +7757,11 @@ export function buildApi(deps: AdminDeps): {
       run: (body) => {
         const decoration = world.services.get('decoration') as
           | {
-              generate(): { placed: number; leftOut: { type: string; count: number }[] };
+              generate(): {
+                placed: number;
+                doors?: number;
+                leftOut: { type: string; count: number }[];
+              };
               remove(): number;
             }
           | undefined;
@@ -7771,7 +7778,7 @@ export function buildApi(deps: AdminDeps): {
           .map((one) => `${one.type} (${one.count})`)
           .join(', ');
         return raised(
-          `Placed ${made.placed} pieces of the world's decoration.${left ? ` Left out, as this server has nothing of theirs or another system places them: ${left}${made.leftOut.length > 10 ? ', and more' : ''}.` : ''}`,
+          `Placed ${made.placed} pieces of the world's decoration${made.doors ? `, ${made.doors} of them the towns' doors` : ''}.${left ? ` Left out, as this server has nothing of theirs or another system places them: ${left}${made.leftOut.length > 10 ? ', and more' : ''}.` : ''}`,
           made.placed,
         );
       },
@@ -8237,6 +8244,29 @@ export function buildApi(deps: AdminDeps): {
             'Ihara Soko is in Zento, on Tokuno, which this world does not have open: it comes with Samurai Empire.',
           );
         return raised(`Placed ${made} blockers about Ihara Soko.`, made);
+      },
+    },
+
+    '/api/world/khaldun': {
+      run: (body) => {
+        const khaldun = world.services.get('khaldun') as
+          | { generate(): number; remove(): number; status(): { open: boolean; placed: number } }
+          | undefined;
+        if (!khaldun)
+          throw new HttpError(
+            409,
+            "Khaldun's moving parts are not offered: the khaldun script is switched off.",
+          );
+        if (body['remove'] === true)
+          return `Took away ${khaldun.remove()} of Khaldun's moving parts.`;
+        if (!khaldun.status().open)
+          throw new HttpError(
+            409,
+            'Nothing was placed: Khaldun is in Felucca, which this world does not have open.',
+          );
+        const made = khaldun.generate();
+        if (made > 0) return raised(`Placed ${made} of Khaldun's moving parts.`, made);
+        return raised("Khaldun's moving parts are already placed.", 0, true);
       },
     },
 

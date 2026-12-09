@@ -2414,6 +2414,8 @@ export class ScriptSystem {
         ),
       wallAt: (at) => world.wallAt(at.map ?? 0, at.x, at.y, at.z ?? 0),
       staticCount: (at) => world.staticCount(at.map ?? 0, at.x, at.y),
+      eachStatic: (map, area, each) => world.eachStatic(map, area, each),
+      canFit: (at, height) => world.canFit(at.map ?? 0, at.x, at.y, at.z ?? 0, height ?? 16),
       raiseHouse: (owner, multi, centre, name, options) => {
         const mobile =
           typeof owner === 'number'

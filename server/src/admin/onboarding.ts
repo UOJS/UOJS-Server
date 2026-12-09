@@ -64,6 +64,8 @@ const PIECES: readonly {
   gone?: string;
   /** Placed from the content folder (its decoration and spawn files): nothing without it. */
   content?: true;
+  /** Placed on this one map only: nothing where the world does not have it open. */
+  map?: { id: number; name: string };
 }[] = [
   {
     key: 'decoration',
@@ -81,6 +83,15 @@ const PIECES: readonly {
       "The world's spawn points: creatures in the wild and dungeons, vendors, healers and guards in the towns.",
     service: 'world-spawns',
     path: '/api/world/spawns',
+  },
+  {
+    key: 'khaldun',
+    label: "Khaldun's moving parts",
+    about:
+      "In Felucca's Khaldun: the hidden passage's walls and floors that change as someone comes near, its lights and sounds, and the switch, lever, stone and great door of its way in.",
+    service: 'khaldun',
+    map: { id: 0, name: 'Felucca' },
+    path: '/api/world/khaldun',
   },
   {
     key: 'champions',
@@ -516,6 +527,7 @@ export function buildOnboardingApi(deps: {
             const offered = inEra && world.services.get(piece.service) !== undefined;
             // The decoration and spawns of the content folder, which the shard read as it started.
             const noContent = piece.content === true && world.content.decoration === undefined;
+            const noMap = piece.map !== undefined && !world.mapOpen(piece.map.id);
             // Uzeraan's mansion stands only in the Haven of before; the map tells which it has.
             const newHaven = piece.key === 'haven' && world.haven !== 'old haven' && !gone;
             return {
@@ -524,7 +536,7 @@ export function buildOnboardingApi(deps: {
               about: piece.about,
               path: piece.path,
               body: piece.body ?? {},
-              offered: offered && !newHaven && !noContent,
+              offered: offered && !newHaven && !noContent && !noMap,
               raised: state().raised.includes(piece.key),
               ...(newHaven
                 ? { why: "This world's map has New Haven, where Uzeraan's mansion stood." }
@@ -542,7 +554,11 @@ export function buildOnboardingApi(deps: {
                         }
                       : !offered
                         ? { why: 'Its script is switched off.' }
-                        : {}),
+                        : noMap
+                          ? {
+                              why: `It is on ${piece.map!.name}, which this world does not have open.`,
+                            }
+                          : {}),
             };
           }),
         },

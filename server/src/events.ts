@@ -215,7 +215,9 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'jail.jailed': 'Staff sent a player to jail (by).',
   'jail.released': 'Staff let a player out of jail (by).',
   'world.decorated':
-    "Staff placed the world's decoration: how many things (placed), and the ServUO classes left out.",
+    "Staff placed the world's decoration: how many things (placed), how many of them the towns' doors (doors), and the ServUO classes left out.",
+  'khaldun.placed':
+    "Staff placed Khaldun's moving parts in Felucca (placed, how many things), or took them away (removed).",
   'ml-dungeons.placed':
     "From Mondain's Legacy on: staff placed the ways into its dungeons and the Citadel's secret walls (placed, how many things), or took them away (removed).",
   'player.revealed': 'A hidden player came back into sight.',
