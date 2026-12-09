@@ -1420,6 +1420,12 @@ td.detail {
   overflow-wrap: anywhere;
   color: var(--muted);
 }
+/* A stall's word on the machine, under what took its time: in words, not a label. */
+td.detail .machine {
+  margin-top: 0.375rem;
+  font: 0.8125rem/1.45 var(--sans);
+  overflow-wrap: normal;
+}
 
 td .link + .link {
   margin-left: 0.75rem;

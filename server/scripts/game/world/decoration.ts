@@ -856,18 +856,66 @@ export default system(
       return taken;
     }
 
-    function status(): {
+    /**
+     * How many places the files list, and the places this world has now, by file, where each one's
+     * first thing stands (with how many times it is listed there). These change only with the
+     * content, the era, the maps open and the systems that say a place is gone, so they are worked
+     * out again only when one of those changes: the panel asks for the status every few seconds.
+     */
+    let placesWorked:
+      | {
+          from: { decoration: object; era: string; maps: string; spots: readonly unknown[] };
+          pieces: number;
+          places: ReadonlyMap<string, ReadonlyMap<PlaceKey, number>>;
+          open: number;
+        }
+      | undefined;
+    /** A spot as one number where it fits in one (every spot of a map does), or as words where not: quicker to look up. */
+    type PlaceKey = number | string;
+    const placeKey = (map: number, x: number, y: number, z: number): PlaceKey =>
+      Number.isInteger(map) &&
+      Number.isInteger(x) &&
+      Number.isInteger(y) &&
+      Number.isInteger(z) &&
+      map >= 0 &&
+      map < 256 &&
+      x >= 0 &&
+      x < 16384 &&
+      y >= 0 &&
+      y < 16384 &&
+      z >= -1024 &&
+      z < 1024
+        ? ((map * 16384 + x) * 16384 + y) * 2048 + (z + 1024)
+        : `${map},${x},${y},${z}`;
+    function placesNow(): {
       pieces: number;
+      places: ReadonlyMap<string, ReadonlyMap<PlaceKey, number>>;
       open: number;
-      standing: number;
-      placed: number;
-      doors: number;
     } {
-      const pieces = engine
-        .decoration()
-        .lists.reduce((sum, list) => sum + list.spots.length * list.maps.length, 0);
-      // Each place this world has, by file, where its first thing stands; a place stands where a thing placed from its file is there.
-      const places = new Map<string, Map<string, number>>();
+      const from = {
+        decoration: engine.decoration(),
+        era: engine.era.key,
+        maps: engine
+          .maps()
+          .filter((map) => map.open)
+          .map((map) => map.id)
+          .join(','),
+        spots: SPOT_SYSTEMS.map((name) => use(name)),
+      };
+      const was = placesWorked?.from;
+      if (
+        placesWorked &&
+        was!.decoration === from.decoration &&
+        was!.era === from.era &&
+        was!.maps === from.maps &&
+        was!.spots.every((one, i) => one === from.spots[i])
+      )
+        return placesWorked;
+      const pieces = from.decoration.lists.reduce(
+        (sum, list) => sum + list.spots.length * list.maps.length,
+        0,
+      );
+      const places = new Map<string, Map<PlaceKey, number>>();
       let open = 0;
       for (const { list, maps } of openLists()) {
         if (notPlaced(list)) continue;
@@ -877,31 +925,50 @@ export default system(
           for (const map of maps) {
             if (gone(list.file, map, spot[0], spot[1])) continue;
             const [x, y, z] = headAt(list, spot);
-            const key = `${map},${x},${y},${z}`;
+            const key = placeKey(map, x, y, z);
             ofFile.set(key, (ofFile.get(key) ?? 0) + 1);
             open++;
           }
       }
+      placesWorked = { from, pieces, places, open };
+      return placesWorked;
+    }
+
+    function status(): {
+      pieces: number;
+      open: number;
+      standing: number;
+      placed: number;
+      doors: number;
+    } {
+      const { pieces, places, open } = placesNow();
+      // A place stands where a thing placed from its file is there; each place is counted as many times as it is listed.
+      const taken = new Map<string, Map<PlaceKey, number>>();
       let standing = 0;
       let things = 0;
+      let doors = 0;
       for (const [file, serials] of Object.entries(placed())) {
         const ofFile = places.get(file);
+        let takenOfFile = taken.get(file);
         for (const serial of serials) {
           const thing = shard.thing(serial);
           if (!thing?.exists) continue;
           things++;
+          if (file === TOWN_DOORS) doors++;
+          if (!ofFile) continue;
           const at = thing.spot;
-          const key = at && `${thing.map},${at.x},${at.y},${at.z ?? 0}`;
-          const left = key ? (ofFile?.get(key) ?? 0) : 0;
-          if (left > 0) {
-            ofFile!.set(key!, left - 1);
+          if (!at) continue;
+          const key = placeKey(thing.map!, at.x, at.y, at.z ?? 0);
+          const listed = ofFile.get(key) ?? 0;
+          if (listed === 0) continue;
+          if (!takenOfFile) taken.set(file, (takenOfFile = new Map()));
+          const used = takenOfFile.get(key) ?? 0;
+          if (used < listed) {
+            takenOfFile.set(key, used + 1);
             standing++;
           }
         }
       }
-      const doors = (placed()[TOWN_DOORS] ?? []).filter(
-        (serial) => shard.thing(serial)?.exists === true,
-      ).length;
       return { pieces, open, standing, placed: things, doors };
     }
 

@@ -7875,7 +7875,7 @@ export class ScriptSystem {
       root?.kind === 'world' &&
       root.map === by.map &&
       Math.max(Math.abs(root.x - by.x), Math.abs(root.y - by.y)) <= reach &&
-      this.deps.world.sees(by, item);
+      (kind.script.needsSight === false || this.deps.world.sees(by, item));
     // A player vendor's customer may use some of its goods, out of reach in its pack: a bulk order book, to buy its deeds (game/economy/player-vendors.ts).
     const wares = (): boolean =>
       root?.kind === 'mobile' &&
@@ -7886,9 +7886,19 @@ export class ScriptSystem {
             { mayUse?(by: Being, thing: Thing): boolean } | undefined
         )?.mayUse?.(this.being(by), this.thing(item)),
       ) === true;
-    if (!fromAfar && !canReach(this.deps.world, by, item) && !wares()) {
+    const within = canReach(this.deps.world, by, item);
+    if (!fromAfar && !within && !wares()) {
       by.client?.send(systemMessage('That is too far away.'));
       return true;
+    }
+    // The shard's rules on using things, asked of what is within reach before it comes here, are asked of what is used
+    // from further off too: through a wall, where it needs no clear line to it, as much as in plain sight.
+    if (!within && fromAfar && !by.dead) {
+      const forbidden = this.deps.world.forbidden?.('use', by, item);
+      if (forbidden !== undefined) {
+        this.being(by).tell(forbidden);
+        return true;
+      }
     }
     this.run(`item ${kind.key}, onUse`, () =>
       kind.script.onUse?.(this.thing(item), this.being(by)),

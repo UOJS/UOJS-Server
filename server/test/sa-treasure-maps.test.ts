@@ -380,7 +380,7 @@ describe('treasure maps from Stygian Abyss on (Publish 67)', () => {
       /No spot of open country/,
     );
     await assert.rejects(act({ serial: m.serial, level: 9 }), /level/);
-    const read = api.reads['/api/world']!('boss', new URLSearchParams()) as {
+    const read = (await api.reads['/api/world']!('boss', new URLSearchParams())) as {
       treasureMaps: { revamped: boolean; facets: { name: string }[]; chests: number };
     };
     assert.equal(read.treasureMaps.revamped, true);

@@ -607,7 +607,9 @@ export default system(
     // ---- the officers -------------------------------------------------------------------
 
     const isOfficer = (who: Being): boolean => !who.isPlayer && who.kind === OFFICER;
-    const officers = (): Being[] => engine.creatures().filter(isOfficer);
+    // Only officers are looked at, not every creature in the world.
+    const officers = (): Being[] =>
+      engine.creaturesOfKind((kind) => kind === OFFICER).filter(isOfficer);
 
     /** Where an officer of a town stands: a few tiles from its bank's banker, where one could stand. */
     function officerSpot(town: string, map: number): Required<Spot> | undefined {
@@ -1070,7 +1072,9 @@ export default system(
       change(copy);
       keep(id, copy);
     };
-    const stewards = (): Creature[] => engine.creatures().filter((one) => idOf(one) !== undefined);
+    // A steward is only ever raised as a steward creature, so only those are looked at.
+    const stewards = (): Creature[] =>
+      engine.creaturesOfKind((kind) => kind === STEWARD).filter((one) => idOf(one) !== undefined);
     interface Houses {
       coOwns(by: Being, house: number): boolean;
       isPublic(house: number): boolean;
@@ -1387,9 +1391,12 @@ export default system(
     }
 
     function status(): Record<string, unknown> {
+      // The officers and standing stewards are gathered once, not once per town or record.
+      const officersNow = officers();
+      const standing = new Set(stewards().map((one) => idOf(one)));
       return {
         officersOn: mine.officers,
-        officers: officers().map((one) => ({
+        officers: officersNow.map((one) => ({
           serial: one.serial,
           name: one.name,
           town: one.data['cleanupTown'] ?? null,
@@ -1402,7 +1409,7 @@ export default system(
           maps.map((map) => ({
             town,
             map,
-            placed: officers().some((one) => one.map === map && one.data['cleanupTown'] === town),
+            placed: officersNow.some((one) => one.map === map && one.data['cleanupTown'] === town),
           })),
         ),
         barrels: store
@@ -1439,7 +1446,7 @@ export default system(
           x: record.x,
           y: record.y,
           z: record.z,
-          standing: stewards().some((one) => idOf(one) === Number(id)),
+          standing: standing.has(Number(id)),
         })),
         players: shard
           .players()

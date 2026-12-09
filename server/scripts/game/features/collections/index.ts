@@ -1069,6 +1069,16 @@ export default system(
     }
 
     function status(): unknown {
+      // What keeps each collection, looked up once for the whole report: the boxes remembered,
+      // and only the creatures of the representatives' kinds, not every creature in the world.
+      const boxesNow = boxes();
+      const repKinds = new Set(COLLECTIONS.flatMap((def) => (def.rep ? [def.rep] : [])));
+      const repsStanding = new Set(
+        engine
+          .creaturesOfKind((kind) => repKinds.has(kind))
+          .filter((one) => !one.gone)
+          .map((one) => `${one.map}:${one.kind}`),
+      );
       return {
         publicDonations: mine.publicDonations,
         decays: mine.decays,
@@ -1077,12 +1087,10 @@ export default system(
           COLLECTIONS.map((def) => {
             const state = stateOf(def.key, map);
             const keepers = def.box
-              ? boxes().some(
+              ? boxesNow.some(
                   (box) => box.map === map && collectionOfBox(box.kind ?? box.madeAs) === def,
                 )
-              : engine
-                  .creatures()
-                  .some((one) => !one.gone && one.map === map && one.kind === def.rep);
+              : def.rep !== undefined && repsStanding.has(`${map}:${def.rep}`);
             return {
               key: def.key,
               title: def.title,

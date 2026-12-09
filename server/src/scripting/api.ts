@@ -3020,6 +3020,11 @@ export interface ItemScript extends ItemHooks {
   meditation?: number;
   /** How far off, lying on the ground, it may be used from, where that is more than the two paces of anything: an archery butte is shot at from six. */
   reach?: number;
+  /**
+   * False for what may be used from within its `reach` with no clear line to it, its script saying
+   * who is near enough: Khaldun's lever, which the stone before it hides. Seen, by default.
+   */
+  needsSight?: boolean;
   /** Other graphics that are this kind too: a door open and shut, each scroll of a set. They matter only with everyOne. */
   alsoGraphics?: readonly number[];
   /**

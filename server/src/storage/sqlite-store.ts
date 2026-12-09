@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
+import type { CheckpointAsk, CheckpointDone } from './checkpoint-worker.ts';
 import { copyBackup, keptName, pendingRestore } from './backups.ts';
 import { TABLE_KEYS, type Journal, type JournalRow } from './journal.ts';
 import { securityOf, type AccountRecord } from '../accounts/account-store.ts';
@@ -230,8 +232,48 @@ export interface FlushStats {
   rows: number;
   lastMs: number;
   maxMs: number;
+  /**
+   * Where the last flush's time went, in milliseconds, and how many of each it wrote: `check`
+   * (finding changed creatures and held items), then each kind of row, then `commit`.
+   */
+  lastParts?: Record<string, number>;
+  lastCounts?: Record<string, number>;
   /** What could not be saved and is tried again at every save (SqliteStore.unsaved). */
   unsaved?: ReadonlyMap<string, { message: string; since: string }>;
+  /** How the database's checkpoints on their own thread are going (SqliteStore.checkpoints). */
+  checkpoints?: CheckpointStats;
+}
+
+/** How often the world database is checkpointed on its own thread (`checkpointApart`). */
+export const CHECKPOINT_EVERY_MS = 10_000;
+/** SQLite's own limit, in pages of the -wal file, for checkpointing inside a commit: put back if the thread fails. */
+const SQLITE_AUTOCHECKPOINT_PAGES = 1000;
+
+/**
+ * Whether this SQLite may checkpoint from another connection while this one commits. Those
+ * without the fix for SQLite's WAL-reset bug could reset the -wal file under a commit and damage
+ * the database: it came in 3.51.3, and was put back into 3.50.7 and 3.44.6.
+ */
+export const walResetFixed = (version: string): boolean => {
+  const [major = 0, minor = 0, patch = 0] = version.split('.').map(Number);
+  if (major !== 3) return major > 3;
+  if (minor > 51 || (minor === 51 && patch >= 3)) return true;
+  return (minor === 50 && patch >= 7) || (minor === 44 && patch >= 6);
+};
+/** How the checkpoints on their own thread have gone. */
+export interface CheckpointStats {
+  /** True while they are done on their own thread; false if SQLite does them inside saves. */
+  running: boolean;
+  /** How often they are done, in milliseconds, while running. */
+  everyMs: number;
+  runs: number;
+  lastMs: number;
+  maxMs: number;
+  /** Pages in the -wal file at the last checkpoint, and how many of them it copied. */
+  walPages: number;
+  copiedPages: number;
+  /** Why they are no longer done on their own thread, if they are not. */
+  stopped: string | undefined;
 }
 
 export class SqliteStore {
@@ -299,6 +341,7 @@ export class SqliteStore {
     this.path = path;
     this.isNew = isNew;
     this.upgrade = upgrade;
+    this.stats.checkpoints = this.checkpoints;
     const upsert = (table: string, key: string, columns: readonly string[]): StatementSync =>
       db.prepare(
         `INSERT INTO ${table} (${[key, ...columns].join(', ')}) VALUES (${[key, ...columns].map(() => '?').join(', ')})
@@ -716,6 +759,15 @@ export class SqliteStore {
    */
   flush(world: World, jsonArchiveMask?: number): number {
     const changes = world.changes;
+    const began = performance.now();
+    const parts: Record<string, number> = {};
+    let lapAt = began;
+    /** The time since the last lap, counted to one part of the flush. */
+    const lap = (part: string): void => {
+      const now = performance.now();
+      parts[part] = (parts[part] ?? 0) + (now - lapAt);
+      lapAt = now;
+    };
     // Creatures that changed since they were last written are found a few at a time.
     world.creatureKeeper?.check(false);
     // A cursor's saved destination can change when its origin is deleted or filled between saves.
@@ -728,7 +780,13 @@ export class SqliteStore {
     const clock = world.gameClockMs?.();
     const clockDue = clock !== undefined && clock - this.clockWritten >= CLOCK_WRITE_MS;
     if (rows === 0 && !clockDue && jsonArchiveMask === undefined) return 0;
-    const started = performance.now();
+    lap('check');
+    const counts = {
+      items: changes.items.size + changes.deletedItems.size,
+      characters: changes.characters.size + changes.deletedCharacters.size,
+      creatures: changes.creatures.size + changes.deletedCreatures.size,
+      scriptData: changes.scriptData.size,
+    };
 
     if (jsonArchiveMask !== undefined) this.db.exec('PRAGMA synchronous = FULL');
     this.db.exec('BEGIN IMMEDIATE');
@@ -745,6 +803,7 @@ export class SqliteStore {
           this.passedOver(`item ${item.serial}`, error, () => changes.item(item));
         }
       }
+      lap('items');
       for (const serial of changes.deletedItems) {
         // One that is in the world and saved (it left a place that is not saved, or was made again) keeps its row.
         const live = world.items.get(serial);
@@ -753,6 +812,7 @@ export class SqliteStore {
           this.dropItem.run(serial);
         }
       }
+      lap('items');
       for (const serial of changes.characters) {
         // A player who is online has their live position on the mobile, not yet on the record.
         world.mobiles.get(serial)?.writeBack();
@@ -769,6 +829,7 @@ export class SqliteStore {
         this.noted('characters', serial);
         this.dropCharacter.run(serial);
       }
+      lap('characters');
       for (const serial of changes.creatures) {
         let text: string | undefined;
         try {
@@ -795,6 +856,7 @@ export class SqliteStore {
         this.noted('creatures', serial);
         this.dropCreature.run(serial);
       }
+      lap('creatures');
       for (const account of changes.accounts) {
         try {
           this.noted('accounts', account.username.toLowerCase());
@@ -876,6 +938,7 @@ export class SqliteStore {
         this.noted('corpses', serial);
         this.dropCorpse.run(serial);
       }
+      lap('other');
       for (const { system, key } of changes.scriptData.values()) {
         const value = world.scriptData.get(system)?.get(key);
         this.noted('script_data', system, key);
@@ -919,7 +982,9 @@ export class SqliteStore {
           );
         this.putMeta.run('legacy_json_archive', jsonArchiveMask);
       }
+      lap('scriptData');
       this.db.exec('COMMIT');
+      lap('commit');
       if (clock !== undefined) this.clockWritten = clock;
     } catch (error) {
       // Nothing is cleared, so the same changes are tried again on the next flush.
@@ -945,7 +1010,9 @@ export class SqliteStore {
     }
     for (const [what, entry] of this.unreadable) this.unsaved.set(what, entry);
 
-    const elapsed = performance.now() - started;
+    const elapsed = performance.now() - began;
+    this.stats.lastParts = parts;
+    this.stats.lastCounts = counts;
     this.stats.flushes++;
     this.stats.rows += rows;
     this.stats.lastMs = elapsed;
@@ -1176,7 +1243,137 @@ export class SqliteStore {
     return target;
   }
 
+  /** A failed checkpoint thread being ended, until it has let go of the database. */
+  private leaving: Promise<void> | undefined;
+  /** The thread checkpointing the database, once asked for. */
+  private checkpointer: { worker: Worker; timer: NodeJS.Timeout; asked: boolean } | undefined;
+  readonly checkpoints: CheckpointStats = {
+    runs: 0,
+    lastMs: 0,
+    maxMs: 0,
+    walPages: 0,
+    copiedPages: 0,
+    stopped: undefined,
+    running: false,
+    everyMs: 0,
+  };
+
+  /**
+   * Checkpoints the database on a thread of its own every so often, rather than inside a save's
+   * commit on the game's thread (see checkpoint-worker.ts). Should the thread fail, or SQLite be
+   * too old to checkpoint safely from another connection while this one commits, SQLite is left
+   * to checkpoint as it does by itself, and `trouble` is told why.
+   */
+  checkpointApart(
+    everyMs = CHECKPOINT_EVERY_MS,
+    trouble: (message: string) => void = () => undefined,
+  ): void {
+    // Not again while a failed thread is still being ended: stopping waits only for the one running.
+    if (this.checkpointer || this.leaving) return;
+    const version = (this.db.prepare('SELECT sqlite_version() AS v').get() as { v: string }).v;
+    if (!walResetFixed(version)) {
+      this.checkpoints.stopped = `SQLite ${version} could damage the database checkpointing from another thread while saving (fixed in 3.51.3, 3.50.7 and 3.44.6)`;
+      return trouble(this.checkpoints.stopped);
+    }
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./checkpoint-worker.ts', import.meta.url), {
+        workerData: { path: this.path },
+      });
+    } catch (error) {
+      this.checkpoints.stopped = `the checkpoint thread could not be started: ${error instanceof Error ? error.message : String(error)}`;
+      return trouble(this.checkpoints.stopped);
+    }
+    this.db.exec('PRAGMA wal_autocheckpoint = 0');
+    this.checkpoints.stopped = undefined;
+    this.checkpoints.running = true;
+    this.checkpoints.everyMs = everyMs;
+    const timer = setInterval(() => this.checkpointNow(), everyMs);
+    timer.unref();
+    const quit = (why: string): void => {
+      if (this.checkpointer?.worker !== worker) return;
+      clearInterval(timer);
+      this.checkpointer = undefined;
+      this.checkpoints.stopped = why;
+      this.checkpoints.running = false;
+      try {
+        this.db.exec(`PRAGMA wal_autocheckpoint = ${SQLITE_AUTOCHECKPOINT_PAGES}`);
+      } catch {
+        // The database is closed: there is nothing left to checkpoint.
+      }
+      // Awaited by stopCheckpointing, so the world is not unlocked while the thread still holds the database.
+      this.leaving = worker.terminate().then(
+        () => {
+          this.leaving = undefined;
+        },
+        () => {
+          this.leaving = undefined;
+        },
+      );
+      trouble(why);
+    };
+    worker.on('message', (done: CheckpointDone) => {
+      if (this.checkpointer?.worker !== worker) return;
+      this.checkpointer.asked = false;
+      if (done.error) return quit(`checkpointing the world database failed: ${done.error}`);
+      const stats = this.checkpoints;
+      stats.runs++;
+      stats.lastMs = done.ms;
+      stats.maxMs = Math.max(stats.maxMs, done.ms);
+      stats.walPages = done.log;
+      stats.copiedPages = done.checkpointed;
+    });
+    worker.on('error', (error) => quit(`the checkpoint thread failed: ${error.message}`));
+    worker.on('exit', (code) => quit(`the checkpoint thread stopped (exit code ${code})`));
+    // After the listeners, which would hold the process open again: the thread never keeps it running.
+    worker.unref();
+    this.checkpointer = { worker, timer, asked: false };
+  }
+
+  /** Asks the checkpoint thread for a checkpoint now, unless one is under way; false if there is no thread. */
+  checkpointNow(): boolean {
+    const checkpointer = this.checkpointer;
+    if (!checkpointer) return false;
+    // One at a time: a slow disk does not pile them up.
+    if (checkpointer.asked) return true;
+    checkpointer.asked = true;
+    checkpointer.worker.postMessage('checkpoint' satisfies CheckpointAsk);
+    return true;
+  }
+
+  /**
+   * Has the checkpoint thread finish what it is doing and let go of the database, then copies
+   * what it had not yet into the database: for a server stopping, before it unlocks the world.
+   */
+  async stopCheckpointing(waitMs = 5_000): Promise<void> {
+    const checkpointer = this.checkpointer;
+    if (!checkpointer) return void (await this.leaving);
+    clearInterval(checkpointer.timer);
+    this.checkpointer = undefined;
+    this.checkpoints.running = false;
+    const { worker } = checkpointer;
+    const exited = new Promise<void>((resolve) => worker.once('exit', () => resolve()));
+    worker.postMessage('close' satisfies CheckpointAsk);
+    const late = setTimeout(() => void worker.terminate(), waitMs);
+    await exited;
+    clearTimeout(late);
+    this.db.exec(`PRAGMA wal_autocheckpoint = ${SQLITE_AUTOCHECKPOINT_PAGES}`);
+    try {
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch {
+      // Left in the -wal file, it is read from there when the database is next opened.
+    }
+  }
+
   close(): void {
+    const checkpointer = this.checkpointer;
+    if (checkpointer) {
+      // Closed without stopCheckpointing (a server that failed to start): the thread is ended at once.
+      clearInterval(checkpointer.timer);
+      this.checkpointer = undefined;
+      this.checkpoints.running = false;
+      void checkpointer.worker.terminate();
+    }
     this.db.close();
   }
 }

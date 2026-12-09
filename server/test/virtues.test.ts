@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
+import { PacketReader, PacketWriter } from '@uojs/protocol';
+import { buildHandlers } from '../src/network/handlers/index.ts';
 import type { Being } from '../src/scripting/index.ts';
 import { scene } from './support/scene.ts';
+
+const handlers = buildHandlers();
 
 interface Virtues {
   points(who: Being, virtue: string): number;
@@ -40,6 +44,36 @@ describe('virtues', () => {
     const layout = window.toString('ascii', 21, 21 + window.readUInt16BE(19));
     assert.ok(layout.includes('gumppic 123 46 112 hue=2117'), `Valor as a Follower: ${layout}`);
     assert.equal(virtues.level(s.scripts.being(who), 'valor'), 2);
+  });
+
+  test("a virtue pressed in the window, as the client answers it without switches or text, is taken, and the window's own replies still are", async () => {
+    const { s } = await world();
+    const who = s.person(1, 'Who', 30, 30);
+    const conn = {
+      mobile: who,
+      account: 'tester',
+      version: undefined,
+      ctx: s,
+      send: () => undefined,
+    };
+    const reply = (body: (w: PacketWriter) => void): void => {
+      const w = new PacketWriter(0xb1);
+      body(w);
+      void handlers.get(0xb1)!.handle(conn as never, new PacketReader(w.finish(), 3));
+    };
+    // ClassicUO's reply to a virtue's picture: whose, the window's number and the picture, and nothing more.
+    assert.doesNotThrow(() => reply((w) => w.u32(who.serial).u32(461).u32(105)));
+    assert.ok(
+      s.clilocs(who).includes(1053001),
+      'Compassion: not activated through the virtue menu',
+    );
+    // The paperdoll's request, with its one switch and no text, opens the window.
+    reply((w) => w.u32(who.serial).u32(461).u32(1).u32(1).u32(who.serial).u32(0));
+    assert.equal(s.packets(who, 0xb0).at(-1)?.readUInt32BE(7), 461);
+    // A reply cut short after the button, or after its switches, is refused, as is one claiming more switches than it holds.
+    assert.throws(() => reply((w) => w.u32(who.serial).u32(461).u32(105).u8(0)));
+    assert.throws(() => reply((w) => w.u32(who.serial).u32(461).u32(1).u32(1).u32(who.serial)));
+    assert.throws(() => reply((w) => w.u32(who.serial).u32(461).u32(1).u32(5).u32(who.serial)));
   });
 
   test('a Justice protector is dealt a scroll beside the one they protect; killing a murderer earns Justice', async () => {

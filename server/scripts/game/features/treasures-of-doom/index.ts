@@ -897,8 +897,9 @@ export default system(
 
     // ---- for staff ------------------------------------------------------------------------------
 
+    // Only the creatures of that kind are looked at, not everyone in the world.
     const standing = (kind: string): boolean =>
-      shard.everyone().some((one) => !one.isPlayer && one.kind === kind && !one.dead);
+      engine.creaturesOfKind((one) => one === kind).some((one) => !one.isPlayer && !one.dead);
 
     function status(): DoomStatus {
       const due = store.get<number>('nextVase');

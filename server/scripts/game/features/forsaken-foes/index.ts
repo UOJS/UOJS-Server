@@ -733,8 +733,11 @@ export default system(
     // ---- placing the Fellowship and the Cooperative -----------------------------------------------
 
     const placed = (): Placed | undefined => store.get<Placed>('placed');
+    // Only the creatures of that kind are looked at, not everyone in the world.
     const peopleOf = (kind: string): Being[] =>
-      shard.everyone().filter((who) => !who.isPlayer && !who.dead && bare(who.kind) === bare(kind));
+      engine
+        .creaturesOfKind((one) => bare(one) === bare(kind))
+        .filter((who) => !who.isPlayer && !who.dead);
 
     const standAt = (map: number, spot: { x: number; y: number; z: number }) => ({
       map,
@@ -835,6 +838,8 @@ export default system(
     function status(): ForsakenFoesStatus {
       const s = season();
       const bought = store.get<Record<string, number>>('sandBought') ?? {};
+      const adepts = peopleOf('fellowship adept');
+      const merchants = peopleOf('mining cooperative merchant');
       return {
         setting: mine.running,
         running: running(),
@@ -844,14 +849,12 @@ export default system(
         },
         fellowship: (placed()?.fellowship ?? []).map((one) => ({
           map: one.map,
-          adept: peopleOf('fellowship adept').find((who) => who.map === one.map)?.serial ?? null,
+          adept: adepts.find((who) => who.map === one.map)?.serial ?? null,
           cleanser: shard.thing(one.cleanser)?.exists ? one.cleanser : null,
         })),
         cooperative: (store.get<Cooperative>('cooperative')?.spawners ?? []).map((one) => ({
           map: one.map,
-          merchant:
-            peopleOf('mining cooperative merchant').find((who) => who.map === one.map)?.serial ??
-            null,
+          merchant: merchants.find((who) => who.map === one.map)?.serial ?? null,
         })),
         sandBought: Object.entries(bought).map(([account, amount]) => ({ account, amount })),
         rewards: FELLOWSHIP_REWARDS.map((one) => ({ key: one.key, cost: one.cost })),

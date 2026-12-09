@@ -22,12 +22,14 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'server.backup': 'A backup of the world was written.',
   'server.unsaved':
     'Something in the world could not be saved for what it is (`what`, `message`), such as a value a script keeps that cannot be written. The rest was saved; it is tried again at every save, and told once.',
+  'server.checkpoints':
+    "The world database's checkpoints (copying its -wal file into it) could not be kept on their own thread (`reason`), so SQLite does them inside saves again, which can make saves slower until the shard restarts.",
   'server.slow-tick':
     'A tick of the game loop took longer than the profiler allows (`ms`), with the work that took most of it (`within`: `label`, `ms`); the same again within a minute is counted (`repeats`, `worstMs`) and not announced again.',
   'server.slow-call':
     "One piece of work took longer of its own time than the profiler allows: a script's call, a packet, an event's listeners, a timer, a save (`label`, `ms`, and `about`, where it is known, such as the connection a packet came from).",
   'server.stall':
-    'The whole server was held for longer than the profiler allows (`ms`) between ticks, with what ran meanwhile (`within`); garbage collection is among what it names.',
+    "The whole server was held for longer than the profiler allows (`ms`) between ticks, with what ran meanwhile (`within`); garbage collection is among what it names. With the processor time the game\'s thread used over the span checked (`cpuMs` over `sampledMs`: far less when it was waiting on the machine, not working) and the machine's memory free (`freeMemoryMb`).",
   'server.profile':
     'A CPU profile recording is done (`name`, `seconds`, `busyPercent`, and the five functions that took the most time of their own, `top`).',
   'server.restore':

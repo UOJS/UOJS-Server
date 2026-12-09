@@ -15,13 +15,18 @@ import { KHALDUN_KINDS, type Khaldun } from './index.ts';
 
 const khaldun = (by: Being): Khaldun | undefined => by.engine.service<Khaldun>('khaldun');
 
-/** Used from as far as it is seen: the khaldun system says who is near enough, and tells who is not "I can't reach that." */
+/**
+ * Used from anywhere in view, with no clear line needed: the khaldun system says who is near enough
+ * (the lever and switches within two tiles, the pit within three), and tells who is not "I can't
+ * reach that.", as the game did; the lever stands behind the stone that hides it.
+ */
 const SEEN = 18;
 
 const hiddenSwitch = item(KHALDUN_KINDS.hiddenSwitch, {
   name: 'a switch',
   graphic: HIDDEN_SWITCH.graphic,
   reach: SEEN,
+  needsSight: false,
   onUse: (thing, by) => khaldun(by)?.useSwitch(thing, by),
 });
 
@@ -29,6 +34,7 @@ const lever = item(KHALDUN_KINDS.lever, {
   name: 'a lever',
   graphic: LEVER.graphic,
   reach: SEEN,
+  needsSight: false,
   onUse: (thing, by) => khaldun(by)?.useSwitch(thing, by),
 });
 
@@ -36,6 +42,7 @@ const lever = item(KHALDUN_KINDS.lever, {
 const pit = item(KHALDUN_KINDS.pit, {
   graphic: 0x53b,
   reach: SEEN,
+  needsSight: false,
   ghosts: true,
   onLook: (thing) => ({ cliloc: thing.label }),
   onUse: (thing, by) => khaldun(by)?.usePit(thing, by),

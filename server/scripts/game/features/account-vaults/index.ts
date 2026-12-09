@@ -746,10 +746,9 @@ const accountVaults = system(
       return near ? locationOfKey(near.vault.data['location']) : undefined;
     }
     const isManager = (who: Being): boolean => !who.isPlayer && who.kind === 'vaultmanager';
-    const managersAt = (location: VaultLocation): Creature[] =>
-      engine
-        .creatures()
-        .filter((one) => isManager(one) && locationOfManager(one)?.key === location.key);
+    /** Every vault manager in the world: only vault managers are looked at, not every creature. */
+    const allManagers = (): Creature[] =>
+      engine.creaturesOfKind((kind) => kind === 'vaultmanager').filter(isManager);
 
     // ---- renting -------------------------------------------------------------------------
 
@@ -1650,6 +1649,12 @@ const accountVaults = system(
 
     function status() {
       const vaults = allVaults();
+      // Each manager's location is worked out once, not once for every location.
+      const managersBy = new Map<string, number>();
+      for (const manager of allManagers()) {
+        const key = locationOfManager(manager)?.key;
+        if (key !== undefined) managersBy.set(key, (managersBy.get(key) ?? 0) + 1);
+      }
       const tokens = store
         .keys()
         .filter((key) => key.startsWith('tokens:'))
@@ -1669,9 +1674,11 @@ const accountVaults = system(
           name: location.name,
           map: location.map,
           laidOut: location.vaults !== undefined,
-          managers: managersAt(location).length,
+          managers: managersBy.get(location.key) ?? 0,
           vaults: vaults.filter((vault) => vault.data['location'] === location.key).length,
-          free: freeAt(location.key).length,
+          free: vaults.filter(
+            (vault) => vault.data['location'] === location.key && !accountOfVault(vault),
+          ).length,
         })),
         vaults: vaults.map(describeVault),
         auctionVaults: auctionVaults().map((safe) => {

@@ -846,7 +846,7 @@ describe('Endless Journey accounts: the later publishes', () => {
     );
     assert.match(await act('/api/accounts/kind', { account: 'pat', kind: 'trial' }), /^400/);
     assert.match(await act('/api/accounts/kind', { account: 'nobody', kind: 'full' }), /^404/);
-    const world = api.reads['/api/world']!('boss', new URLSearchParams()) as Record<
+    const world = (await api.reads['/api/world']!('boss', new URLSearchParams())) as Record<
       string,
       unknown
     >;

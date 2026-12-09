@@ -1509,14 +1509,28 @@ export default system(
 
     function status(): KhaldunStatus {
       const s = season();
-      const kinds = (kind: string) =>
-        shard.everyone().some((one) => !one.isPlayer && !one.dead && bare(one.kind ?? '') === kind);
+      // Only the creatures of the kinds asked about are looked at, the living ones, in one pass:
+      // the panel asks this every few seconds, and a world holds tens of thousands of creatures.
+      const asked = new Set([
+        RESEARCHER_KIND,
+        INVESTIGATOR_KIND,
+        TINKER_KIND,
+        GUARD_KIND,
+        'khalankur',
+      ]);
+      const living = new Map<string, Being[]>();
+      for (const one of engine.creaturesOfKind((kind) => asked.has(bare(kind)))) {
+        if (one.dead) continue;
+        const kind = bare(one.kind ?? '');
+        let ofKind = living.get(kind);
+        if (!ofKind) living.set(kind, (ofKind = []));
+        ofKind.push(one);
+      }
+      const kinds = (kind: string) => (living.get(kind)?.length ?? 0) > 0;
       const raised = new Set(
         (use<ChampionSpawns>('champion-spawns')?.status() ?? []).map((one) => one.id),
       );
-      const ankur = shard
-        .everyone()
-        .filter((one) => !one.isPlayer && !one.dead && bare(one.kind ?? '') === 'khalankur');
+      const ankur = living.get('khalankur') ?? [];
       return {
         setting: mine.running,
         running: running(),
@@ -1527,7 +1541,7 @@ export default system(
         researcher: kinds(RESEARCHER_KIND),
         investigator: kinds(INVESTIGATOR_KIND),
         tinker: kinds(TINKER_KIND),
-        guards: shard.everyone().filter((one) => isGuard(one) && !one.dead).length,
+        guards: living.get(GUARD_KIND)?.length ?? 0,
         champions: CHAMPION_IDS.map((id) => {
           const one = ankur.find((a) => a.data['championOf'] === id);
           const state = one ? ankurOf(one) : undefined;

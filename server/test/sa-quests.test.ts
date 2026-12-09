@@ -873,7 +873,7 @@ describe('the panel and the API', () => {
     };
     assert.deepEqual(sheet.mlQuests.tiers, [{ quest: 'tasty treats', done: 5 }]);
     assert.match(await act('/api/world/ter-mur', { part: 'underworld' }), /Placed \d+/);
-    const read = api.reads['/api/world']!('boss', new URLSearchParams()) as {
+    const read = (await api.reads['/api/world']!('boss', new URLSearchParams())) as {
       terMur: { underworld: { placed: boolean; navrey: { alive: boolean } }; quests: unknown };
     };
     assert.equal(read.terMur.underworld.placed, true);

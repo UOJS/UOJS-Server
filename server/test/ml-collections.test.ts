@@ -719,7 +719,7 @@ describe('the Community Collections: for staff', () => {
       }),
       /tier 2 of 10/,
     );
-    const status = w.api.reads['/api/world']!('boss', new URLSearchParams()) as {
+    const status = (await w.api.reads['/api/world']!('boss', new URLSearchParams())) as {
       collections: {
         collections: { key: string; map: number; tier: number; toNextTier: number }[];
       };

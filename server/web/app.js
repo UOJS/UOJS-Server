@@ -263,6 +263,26 @@ const otherwise =
     return fallback;
   };
 
+/**
+ * GET /api/world with what to ask (`query`). The spawners, most of what it sends, come only when
+ * they have changed since those last read (`spawnersSince`); otherwise, or when left out
+ * (`spawners=0`), those last read are kept, with the version they were read at.
+ */
+const readWorld = (api, query) => {
+  const known = state.world?.spawners && state.world.spawnersVersion != null;
+  return api(
+    `/api/world?${query}${known ? `&spawnersSince=${state.world.spawnersVersion}` : ''}`,
+  ).then((world) =>
+    world.spawners
+      ? world
+      : {
+          ...world,
+          spawners: state.world?.spawners ?? [],
+          spawnersVersion: state.world?.spawnersVersion,
+        },
+  );
+};
+
 /** What pages read only now and then, by what it is and the shard it is of. */
 const slowReads = new Map();
 /**
@@ -7880,7 +7900,7 @@ function collectionRows(c) {
 async function giveMlArtifact(c) {
   let artifacts = [];
   try {
-    artifacts = (await api('/api/world')).mlArtifacts?.artifacts ?? [];
+    artifacts = (await api('/api/world?spawners=0&kept=1')).mlArtifacts?.artifacts ?? [];
   } catch (problem) {
     return void notice(problem.message, true);
   }
@@ -7914,7 +7934,7 @@ async function giveMlArtifact(c) {
 async function giveVirtueArtifact(c) {
   let artifacts = [];
   try {
-    artifacts = (await api('/api/world')).virtueArtifacts?.artifacts ?? [];
+    artifacts = (await api('/api/world?spawners=0&kept=1')).virtueArtifacts?.artifacts ?? [];
   } catch (problem) {
     return void notice(problem.message, true);
   }
@@ -7945,7 +7965,7 @@ async function giveVirtueArtifact(c) {
 async function giveSetPiece(c) {
   let sets = [];
   try {
-    sets = (await api('/api/world')).itemSets?.sets ?? [];
+    sets = (await api('/api/world?spawners=0&kept=1')).itemSets?.sets ?? [];
   } catch (problem) {
     return void notice(problem.message, true);
   }
@@ -14284,7 +14304,7 @@ const sections = {
     fetch: async (api) => ({
       players: await api('/api/players'),
       // The map and its lists only, shared with others asking within five seconds.
-      world: await api(`/api/world?map=${state.mapId}&systems=0&kept=1`),
+      world: await readWorld(api, `map=${state.mapId}&systems=0&kept=1`),
       metrics: await api('/api/metrics'),
       // On the login service, the API covers every shard: its events are every shard's.
       events: await api(state.service ? '/api/service/events' : '/api/events/recent'),
@@ -22077,7 +22097,11 @@ const sections = {
       const [world, guilds, instances, encounters, schedule, currencies] = await Promise.all([
         // An answer up to five seconds old will do.
         page === 'map' || page === 'systems' || !state.world
-          ? api(`/api/world?map=${state.mapId}${page === 'systems' ? '' : '&systems=0'}&kept=1`)
+          ? // The systems' part does not show the spawners: those last read are kept for the map's tools.
+            readWorld(
+              api,
+              `map=${state.mapId}${page === 'systems' ? '&spawners=0' : '&systems=0'}&kept=1`,
+            )
           : state.world,
         wanted('guilds', '/api/guilds', { system: null, guilds: [], alliances: [] }),
         wanted('instances', '/api/instances', { available: false, kinds: [], open: [] }),
@@ -26030,6 +26054,22 @@ const sections = {
           ],
           ['Ticks missed', data.tick.missed.toLocaleString()],
           ['Last save', ms(data.save.lastMs), `worst ${ms(data.save.worstMs)}`],
+          // The world database's copying from its -wal file: on its own thread, or back inside saves and why.
+          ...(data.save.checkpoints
+            ? [
+                data.save.checkpoints.apart
+                  ? [
+                      'Database copied',
+                      data.save.checkpoints.runs ? ms(data.save.checkpoints.lastMs) : 'Not yet',
+                      `every ${Math.round(data.save.checkpoints.everyMs / 1000)} s on its own thread; worst ${ms(data.save.checkpoints.worstMs)}`,
+                    ]
+                  : [
+                      'Database copied',
+                      'During saves',
+                      data.save.checkpoints.stopped ?? 'not on its own thread',
+                    ],
+              ]
+            : []),
           [
             'Event loop late',
             ms(data.eventLoop.p99Ms),
@@ -26177,6 +26217,24 @@ const sections = {
                         ...labelled(part.label, ` ${ms(part.ms)}`),
                       ])
                     : el('span', { class: 'muted' }, 'nothing measured: record a CPU profile'),
+                // A stall's processor time and free memory: whether the shard was working, or waiting on the machine.
+                one.kind === 'stall' && one.freeMemoryMb !== undefined
+                  ? el(
+                      'div',
+                      { class: 'machine' },
+                      [one, ...(one.worst ? [one.worst] : [])]
+                        .map(
+                          (seen, i) =>
+                            `${i ? 'The worst again: ' : ''}${
+                              seen.cpuMs === undefined
+                                ? ''
+                                : `${seen.cpuMs < seen.sampledMs * 0.25 ? 'waiting on the machine, not working' : 'working'}: ${ms(seen.cpuMs)} of processor time over ${ms(seen.sampledMs)}, `
+                            }${seen.freeMemoryMb.toLocaleString()} MB of memory free.`,
+                        )
+                        .join(' ')
+                        .replace(/^./, (first) => first.toUpperCase()),
+                    )
+                  : '',
               ),
               el(
                 'td',
@@ -30496,8 +30554,7 @@ sections.spawners = {
     }
     const limit = tab === 'list' ? pageSize : 1;
     const query = new URLSearchParams(spawnerQuery(filter, { limit }));
-    const worldRead =
-      filter.where === 'view' ? `/api/world?map=${state.mapId}&systems=0&kept=1` : null;
+    const worldRead = filter.where === 'view' ? `map=${state.mapId}&systems=0&kept=1` : null;
     let offset = spawnersPage.offset;
     const list = (offset) => {
       query.set('offset', String(offset));
@@ -30510,7 +30567,7 @@ sections.spawners = {
       listed = await list(offset);
     }
     return {
-      world: worldRead ? await api(worldRead) : null,
+      world: worldRead ? await readWorld(api, worldRead) : null,
       tab,
       offset,
       total: listed.total,

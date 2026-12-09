@@ -2310,22 +2310,29 @@ export default system(
             ? [{ serial: who.serial, name: who.name, quests: held(who).map((q) => q.key) }]
             : [],
         );
+      // The givers standing in the world now, where the world's spawns put them: only the creatures
+      // of the givers' kinds are looked at, once, not every creature in the world three times.
+      let inWorld = 0;
+      let escortsIn = 0;
+      let escortsLed = 0;
+      for (const one of engine.creaturesOfKind((kind) => ML_QUESTERS.has(kindKey(kind)))) {
+        if (one.gone) continue;
+        const quester = questerOf(one);
+        if (!quester) continue;
+        inWorld++;
+        if (quester.escort !== true) continue;
+        escortsIn++;
+        if (one.masterSerial !== undefined) escortsLed++;
+      }
       return {
         quests: [...ML_QUESTS.keys()].filter((key) => defOf(key)).length,
         tieredGivers: [...ML_QUESTERS.values()].filter((q) => q.tiers).length,
         chains: ML_CHAINS.size,
         givers: ML_QUESTERS.size,
-        // The givers standing in the world now, where the world's spawns put them.
-        inWorld: engine.creatures().filter((one) => !one.gone && questerOf(one) !== undefined)
-          .length,
+        inWorld,
         // Of them, the escorts (the town escorts and the quests' own), and how many are being led now.
-        escorts: engine.creatures().filter((one) => !one.gone && questerOf(one)?.escort === true)
-          .length,
-        escortsLed: engine
-          .creatures()
-          .filter(
-            (one) => !one.gone && questerOf(one)?.escort === true && one.masterSerial !== undefined,
-          ).length,
+        escorts: escortsIn,
+        escortsLed,
         starters: ML_STARTERS.size,
         players,
       };

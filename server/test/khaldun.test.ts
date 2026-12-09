@@ -172,16 +172,18 @@ describe("Khaldun's moving parts", () => {
     assert.equal(button.hidden, true, 'not seen again once nobody is near');
   });
 
-  test('the lever, from two tiles, raises the great door for five minutes and springs back', async () => {
+  test('the lever, from two tiles, raises the great door for five minutes and springs back, though the stone hides it', async () => {
     const { s, service, step, piece, thing } = await khaldun();
     service.generate();
+    // The stone before the lever stands between it and whoever would throw it: nothing there is in a clear line.
+    s.world.sees = () => false;
     const m = s.person(0x100, 'Delver', 5403, 1365);
     step(m, 5403, 1365);
     s.scripts.use(m, piece('lever'));
     assert.equal(thing('lever').graphic, 0x1093, 'out of reach: nothing');
     assert.ok(s.clilocs(m).includes(1019045), "I can't reach that.");
     s.clock.advance(1000);
-    step(m, 5404, 1361);
+    step(m, 5403, 1361);
     s.scripts.use(m, piece('lever'));
     const lever = thing('lever');
     const door = thing('door');
@@ -196,6 +198,18 @@ describe("Khaldun's moving parts", () => {
     assert.equal(lever.graphic, 0x1093, 'the lever springs back as the door comes down');
     s.clock.advance(31_000);
     assert.equal(door.spot?.z, 0);
+  });
+
+  test("a shard's rule against using things holds for the lever too, though it is used with no clear line to it", async () => {
+    const { s, service, step, piece, thing } = await khaldun();
+    service.generate();
+    s.world.sees = () => false;
+    s.world.forbidden = (what) => (what === 'use' ? 'Not here.' : undefined);
+    const m = s.person(0x100, 'Delver', 5403, 1361);
+    step(m, 5403, 1361);
+    s.scripts.use(m, piece('lever'));
+    assert.equal(thing('lever').graphic, 0x1093, 'not thrown');
+    assert.equal(thing('door').spot?.z, 0);
   });
 });
 

@@ -61,7 +61,7 @@ import { armourRating } from '../world/armour.ts';
 import { lingerers } from '../world/departure.ts';
 import { hide, unhide } from '../world/hiding.ts';
 import { systemMessage } from '../network/outgoing/world.ts';
-import { SCHEMA_VERSION, type SqliteStore } from '../storage/sqlite-store.ts';
+import { SCHEMA_VERSION, type CheckpointStats, type SqliteStore } from '../storage/sqlite-store.ts';
 import { baseFor, reach } from '../storage/journal.ts';
 import { lookBack, type LookedItem } from '../storage/look-back.ts';
 import { loadContent, type WeaponDefinition } from '../world/content.ts';
@@ -127,6 +127,21 @@ export interface Asked {
   session?: string;
   staff?: StaffPrincipal;
 }
+
+/** The world database's checkpoints as the Performance page and the API show them; null for a store that keeps none. */
+const checkpointsNow = (stats: CheckpointStats | undefined) =>
+  stats
+    ? {
+        apart: stats.running,
+        everyMs: stats.running ? stats.everyMs : null,
+        runs: stats.runs,
+        lastMs: stats.lastMs,
+        worstMs: stats.maxMs,
+        walPages: stats.walPages,
+        copiedPages: stats.copiedPages,
+        stopped: stats.stopped ?? null,
+      }
+    : null;
 
 /** A moment as a message says it: to the minute, in UTC, since the reader's time zone is not known here. */
 const saidMoment = (iso: string): string => `${iso.slice(0, 16).replace('T', ' ')} UTC`;
@@ -851,10 +866,10 @@ export function buildApi(deps: AdminDeps): {
   const worldRead = new Map<string, { at: number; answer: unknown }>();
 
   /**
-   * What /api/world answers for a map, gathered afresh: with `systems` false, only what the live map
-   * and its lists show, without asking the seventy-odd scripts how they stand (the costly part).
+   * What /api/world answers for a map without the systems' reports: what the live map and its lists
+   * show, gathered afresh. The reports (`systemReports`) are the costly part, asked for apart.
    */
-  const worldNow = (mapId: number, systems = true): unknown => {
+  const worldNow = (mapId: number, withBoats = false): Record<string, unknown> => {
     // The live map's positions are of one map: Felucca's, unless another is asked for.
     const creatures: number[] = [];
     for (const npc of npcs.npcs) {
@@ -864,10 +879,14 @@ export function buildApi(deps: AdminDeps): {
     // Ships are multis as houses are, but are listed as ships (the boats script).
     const boats = world.services.get('boats') as
       { status?(): { ships: { serial: number }[] } } | undefined;
-    const shipList = boats?.status?.();
+    const shipList = boats?.status?.() as
+      ({ ships: { serial: number }[] } & Record<string, unknown>) | undefined;
     const shipSerials = new Set((shipList?.ships ?? []).map((ship) => ship.serial));
     const onTheMap = {
+      // Every spawner in the world, with its spec: much the largest part of the answer, left out for a caller that does not show them (`spawners=0`).
       spawners: [...world.spawners.values()],
+      // Which spawners these are: a caller sends it back as spawnersSince, to be sent them only once changed.
+      spawnersVersion: spawnersVersion(),
       // What the world's spawns keep that is not a creature, seen as spawners are: the dungeons' treasure chests and the fields' crops, each a point's kind with its own id.
       itemSpawners: itemSpawnerServices.flatMap(
         (name) =>
@@ -996,53 +1015,98 @@ export function buildApi(deps: AdminDeps): {
             { status?(): { standing: boolean; solvedBy: string | null } } | undefined
         )?.status?.() ?? null,
     };
-    if (!systems) return { ...onTheMap, ...forTheTools };
-    return {
-      ...onTheMap,
-      ...forTheTools,
-      // Treasure hunting: whether it is Publish 67's (from Stygian Abyss), the facets maps are for, and how many dug-up chests stand.
-      treasureMaps:
-        (world.services.get('treasure-maps') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // The factions: whether they are raised, each faction's standing, and who holds each town.
-      factions:
-        (world.services.get('factions') as { status?(): unknown } | undefined)?.status?.() ??
-        // From High Seas on there are none: Publish 86 ended them.
-        (atLeast(world.era, 'hs') ? { ended: true } : null),
-      // Dungeon Doom: whether it is raised, which of the Gauntlet's rooms is being fought, and how many of its bosses stand.
-      doom: (world.services.get('doom') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Time of Legends, Doom's rework (Publish 96): the Gauntlet's fifteen rewards and how many of each were given, the blood of the Dark Father given, and Vrulkax.
-      doomRework:
-        (world.services.get('doom-rework') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Age of Shadows, the dungeons' stealable artifacts of the era, by dungeon: whether placed (Doom's with Doom), how many stand, and each one's kind, era, map, place, whether it stands and the hours before one stolen is back.
-      stealableArtifacts:
-        (
-          world.services.get('stealable-artifacts') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Mondain's Legacy on, the peerless altars: each one's facet, whether it is raised, how its encounter stands (idle, offering, awake, slain), its owner, its master's health, its fighters, the minutes left and the master keys out.
-      peerless:
-        (world.services.get('peerless') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Stygian Abyss on, its instanced lairs (Medusa's and the Stygian Dragon's): whether raised, the summoner and keys laid on the braziers, the parties queued, and each of the three copies' state (available, reserved, fighting, looting), its party and fighters, its master's health and the minutes left; and its bosses' artifacts (each boss's own and shared lists, and how many of each have been given since the server started).
-      saPeerless:
-        (world.services.get('sa-peerless') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      saBosses:
-        (world.services.get('sa-bosses') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // The Treasures of Tokuno: whether Tokuno's creatures give them, whether Ihara Soko stands and his blockers are placed, and who has points or treasures handed in.
-      tokunoTreasures:
-        (
-          world.services.get('treasures-of-tokuno') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // Khaldun's moving parts in Felucca: whether Felucca is open, how many of them stand, and whether the stone over the lever and the great door are up.
-      khaldun:
-        (world.services.get('khaldun') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Mondain's Legacy on: each of its dungeons open or shut, with its ways in placed and the world's teleporters that are its way in, and the Citadel's secret walls and switches.
-      mlDungeons:
-        (world.services.get('ml-dungeons') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Stygian Abyss on, Ter Mur's places: the Shrine of Singularity and who has done the Sacred Quest, the Tomb of Kings, and the Abyss's mini-champions with each one's wave (the sacred-quest, tomb-of-kings and mini-champs scripts); null before.
-      terMur: world.services.get('sacred-quest')
+    if (!withBoats) return { ...onTheMap, ...forTheTools };
+    // The boats' report beside the ships, read at once with them: a ship dry docked between the two would be in neither, or both.
+    const { ships: _ships, ...boatsReport } = shipList ?? {};
+    return { ...onTheMap, ...forTheTools, boats: shipList ? boatsReport : null };
+  };
+
+  /** How long the systems' reports are asked for at a go before the shard is let get on (about a tick's worth of a tick). */
+  const REPORTS_SLICE_MS = 8;
+  /**
+   * Each report in turn, the shard let get on whenever they have taken a slice's time: the slower
+   * reports still cost what they cost, but no more than a few milliseconds of it holds the world.
+   */
+  const gatherReports = async (
+    reports: Record<string, () => unknown>,
+  ): Promise<Record<string, unknown>> => {
+    const answer: Record<string, unknown> = {};
+    let since = performance.now();
+    for (const [key, report] of Object.entries(reports)) {
+      if (performance.now() - since >= REPORTS_SLICE_MS) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        since = performance.now();
+      }
+      answer[key] = report();
+    }
+    return answer;
+  };
+  /** The systems' reports being gathered, and when that began: callers asking meanwhile share the one gathering. */
+  let reportsGathering:
+    { generation: number; began: number; reports: Promise<Record<string, unknown>> } | undefined;
+  /** Each answer with the systems' reports being put together, by its key: callers asking for the same at once share it. */
+  const worldAnswering = new Map<string, { generation: number; answer: Promise<unknown> }>();
+  /** Counted up as the kept answers are forgotten: a gathering begun before is not kept after. */
+  let worldReadGeneration = 0;
+  /**
+   * Which spawners the world has: the spawner edits counted, after a tag of this start, so a
+   * version a panel kept from before a restart is never taken for one now.
+   */
+  const startTag = Date.now().toString(36);
+  const spawnersVersion = (): string => `${startTag}.${world.changes.spawnerEdits}`;
+  const forgetWorldRead = (): void => {
+    worldRead.clear();
+    worldReadGeneration++;
+  };
+
+  /**
+   * What some seventy scripts report of how they stand, for /api/world, each asked only when its
+   * turn comes (`gatherReports`): asked all at once, the slower of them walk the world, and the lot
+   * held the shard for a second at a time.
+   */
+  const systemReports = (): Record<string, () => unknown> => ({
+    // Treasure hunting: whether it is Publish 67's (from Stygian Abyss), the facets maps are for, and how many dug-up chests stand.
+    treasureMaps: () =>
+      (world.services.get('treasure-maps') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // The factions: whether they are raised, each faction's standing, and who holds each town.
+    factions: () =>
+      (world.services.get('factions') as { status?(): unknown } | undefined)?.status?.() ??
+      // From High Seas on there are none: Publish 86 ended them.
+      (atLeast(world.era, 'hs') ? { ended: true } : null),
+    // Dungeon Doom: whether it is raised, which of the Gauntlet's rooms is being fought, and how many of its bosses stand.
+    doom: () =>
+      (world.services.get('doom') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Time of Legends, Doom's rework (Publish 96): the Gauntlet's fifteen rewards and how many of each were given, the blood of the Dark Father given, and Vrulkax.
+    doomRework: () =>
+      (world.services.get('doom-rework') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Age of Shadows, the dungeons' stealable artifacts of the era, by dungeon: whether placed (Doom's with Doom), how many stand, and each one's kind, era, map, place, whether it stands and the hours before one stolen is back.
+    stealableArtifacts: () =>
+      (
+        world.services.get('stealable-artifacts') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    // From Mondain's Legacy on, the peerless altars: each one's facet, whether it is raised, how its encounter stands (idle, offering, awake, slain), its owner, its master's health, its fighters, the minutes left and the master keys out.
+    peerless: () =>
+      (world.services.get('peerless') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Stygian Abyss on, its instanced lairs (Medusa's and the Stygian Dragon's): whether raised, the summoner and keys laid on the braziers, the parties queued, and each of the three copies' state (available, reserved, fighting, looting), its party and fighters, its master's health and the minutes left; and its bosses' artifacts (each boss's own and shared lists, and how many of each have been given since the server started).
+    saPeerless: () =>
+      (world.services.get('sa-peerless') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    saBosses: () =>
+      (world.services.get('sa-bosses') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // The Treasures of Tokuno: whether Tokuno's creatures give them, whether Ihara Soko stands and his blockers are placed, and who has points or treasures handed in.
+    tokunoTreasures: () =>
+      (
+        world.services.get('treasures-of-tokuno') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    // Khaldun's moving parts in Felucca: whether Felucca is open, how many of them stand, and whether the stone over the lever and the great door are up.
+    khaldun: () =>
+      (world.services.get('khaldun') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Mondain's Legacy on: each of its dungeons open or shut, with its ways in placed and the world's teleporters that are its way in, and the Citadel's secret walls and switches.
+    mlDungeons: () =>
+      (world.services.get('ml-dungeons') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Stygian Abyss on, Ter Mur's places: the Shrine of Singularity and who has done the Sacred Quest, the Tomb of Kings, and the Abyss's mini-champions with each one's wave (the sacred-quest, tomb-of-kings and mini-champs scripts); null before.
+    terMur: () =>
+      world.services.get('sacred-quest')
         ? {
             shrine:
               (world.services.get('sacred-quest') as { status?(): unknown }).status?.() ?? null,
@@ -1086,19 +1150,21 @@ export function buildApi(deps: AdminDeps): {
               )?.status?.() ?? null,
           }
         : null,
-      // Who is on which quest, and whether Haven's, Dark Tides', Haochi's and Emino's people and fittings are raised (the quests' scripts).
-      quests:
-        (world.services.get('quests') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Mondain's Legacy on: how many quests, chains, givers and starting items are described, how many givers stand in the world, and who holds which.
-      mlQuests:
-        (world.services.get('ml-quests') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From High Seas on: Vice vs Virtue (the vvv script): members, participants, the Silver Traders placed, the cities and which are set aside, the battle being fought (its city, times, sides with their scores and silver, the lit altar, the sigil, traps, turrets and last news) or the rest before the next, and the ten best members; null before.
-      vvv: (world.services.get('vvv') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // New Haven (the new-haven script): whether the era has it and which Haven the map has, its trainers standing, the apprentices' areas, and who is an apprentice now, in their area or not.
-      newHaven:
-        (world.services.get('new-haven') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From High Seas on: the loyalty cities (the city-loyalty script): whether their stones and people stand, the election months, and each city's governor, governor-elect, term, treasury, trade deal, trade orders delivered, citizens, announcement and election with its candidates; and the trade orders being carried and Slim the Fence (city-trades).
-      cityLoyalty: (() => {
+    // Who is on which quest, and whether Haven's, Dark Tides', Haochi's and Emino's people and fittings are raised (the quests' scripts).
+    quests: () =>
+      (world.services.get('quests') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Mondain's Legacy on: how many quests, chains, givers and starting items are described, how many givers stand in the world, and who holds which.
+    mlQuests: () =>
+      (world.services.get('ml-quests') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From High Seas on: Vice vs Virtue (the vvv script): members, participants, the Silver Traders placed, the cities and which are set aside, the battle being fought (its city, times, sides with their scores and silver, the lit altar, the sigil, traps, turrets and last news) or the rest before the next, and the ten best members; null before.
+    vvv: () =>
+      (world.services.get('vvv') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // New Haven (the new-haven script): whether the era has it and which Haven the map has, its trainers standing, the apprentices' areas, and who is an apprentice now, in their area or not.
+    newHaven: () =>
+      (world.services.get('new-haven') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From High Seas on: the loyalty cities (the city-loyalty script): whether their stones and people stand, the election months, and each city's governor, governor-elect, term, treasury, trade deal, trade orders delivered, citizens, announcement and election with its candidates; and the trade orders being carried and Slim the Fence (city-trades).
+    cityLoyalty: () =>
+      (() => {
         const cities = (
           world.services.get('city-loyalty') as { status?(): Record<string, unknown> } | undefined
         )?.status?.();
@@ -1107,13 +1173,13 @@ export function buildApi(deps: AdminDeps): {
         )?.status?.();
         return cities ? { ...cities, trades: trades ?? null } : null;
       })(),
-      // From High Seas on: New Magincia (the new-magincia and magincia-bazaar scripts): its housing lottery's plots on each facet and how each stands, its gardeners and messages waiting; the bazaar's stalls, renters, brokers and bids, the next-available bids and what the warehouse keeps.
-      // From High Seas on: Clean Up Britannia (the cleanup-britannia script): its officers and the towns they stand in, the barrels with things waiting to be counted, its stewards, and the players in the game with points.
-      cleanup:
-        (
-          world.services.get('cleanup-britannia') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      newMagincia: (() => {
+    // From High Seas on: New Magincia (the new-magincia and magincia-bazaar scripts): its housing lottery's plots on each facet and how each stands, its gardeners and messages waiting; the bazaar's stalls, renters, brokers and bids, the next-available bids and what the warehouse keeps.
+    // From High Seas on: Clean Up Britannia (the cleanup-britannia script): its officers and the towns they stand in, the barrels with things waiting to be counted, its stewards, and the players in the game with points.
+    cleanup: () =>
+      (world.services.get('cleanup-britannia') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    newMagincia: () =>
+      (() => {
         const lottery = (
           world.services.get('new-magincia') as { status?(): unknown } | undefined
         )?.status?.();
@@ -1122,29 +1188,18 @@ export function buildApi(deps: AdminDeps): {
         )?.status?.();
         return lottery || bazaar ? { lottery: lottery ?? null, bazaar: bazaar ?? null } : null;
       })(),
-      // From Mondain's Legacy on: the heritage givers standing, whose race window is open, and the lessons each asks (the heritage script).
-      heritage:
-        (world.services.get('heritage') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Mondain's Legacy on: each Community Collection on each facet, with its points, tier and what it wants for the next, and whether its box or representative stands (the collections script).
-      collections:
-        (world.services.get('collections') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // Ships (the boats script): whether High Seas' rules are on, the kinds of ship the era has (each with its hit points, price, cannons and hold), and how many are dry docked.
-      boats: (() => {
-        const status = (
-          world.services.get('boats') as
-            { status?(): { ships?: unknown } & Record<string, unknown> } | undefined
-        )?.status?.();
-        if (!status) return null;
-        const { ships: _ships, ...rest } = status;
-        return rest;
-      })(),
-      // From High Seas on: the Sea Market's people placed, whether its docking time limit is on, the dockmaster's shipping crates and the ships moored there now (the sea-market script).
-      seaMarket:
-        (world.services.get('sea-market') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From High Seas on: the sea's fishing and its bosses: lobster traps in the water, who is under a fish pie (the sea-fishing script); the Charybdis search, Corgul's altars and island, Osiredon (the sea-bosses script); the fishmongers placed and the orders out (the professional-fishing script).
-      seaFishing: world.services.get('sea-fishing')
+    // From Mondain's Legacy on: the heritage givers standing, whose race window is open, and the lessons each asks (the heritage script).
+    heritage: () =>
+      (world.services.get('heritage') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Mondain's Legacy on: each Community Collection on each facet, with its points, tier and what it wants for the next, and whether its box or representative stands (the collections script).
+    collections: () =>
+      (world.services.get('collections') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From High Seas on: the Sea Market's people placed, whether its docking time limit is on, the dockmaster's shipping crates and the ships moored there now (the sea-market script).
+    seaMarket: () =>
+      (world.services.get('sea-market') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From High Seas on: the sea's fishing and its bosses: lobster traps in the water, who is under a fish pie (the sea-fishing script); the Charybdis search, Corgul's altars and island, Osiredon (the sea-bosses script); the fishmongers placed and the orders out (the professional-fishing script).
+    seaFishing: () =>
+      world.services.get('sea-fishing')
         ? {
             ...((
               world.services.get('sea-fishing') as { status?(): Record<string, unknown> }
@@ -1159,234 +1214,220 @@ export function buildApi(deps: AdminDeps): {
               )?.status?.() ?? null,
           }
         : null,
-      // From High Seas on: the ship cannons' kinds and ammunition, and how many stand on galleons (the cannons script; each ship lists its own under ships).
-      cannons:
-        (world.services.get('cannons') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From High Seas on, the account and town systems of its years (part 9b), each null where its script is not running: the arenas (Publish 73: each arena raised, its duel, those waiting and its rankings), Fortune's Fire Casino (Publish 78: placed, its people, who holds chips, the ledger), the Huntmaster's Challenge (Publish 88: this month's leaders by species, unclaimed points), the Treasures of Doom (Publish 87: running, the camp, the vases, players' points), vendor search (Publish 85.4: the vendor maps out), Honesty's lost items and boxes (Publish 72), the Ritual's puzzle and givers, and the bulk order vendors' greed and scrutiny (Publish 74).
-      ...Object.fromEntries(
-        (
-          [
-            ['arenas', 'arenas'],
-            ['fireCasino', 'fire-casino'],
-            ['huntmaster', 'huntmaster'],
-            ['treasuresOfDoom', 'treasures-of-doom'],
-            ['vendorSearch', 'vendor-search'],
-            ['honesty', 'honesty'],
-            ['theRitual', 'the-ritual'],
-          ] as const
-        ).map(([key, name]) => [
-          key,
-          (world.services.get(name) as { status?(): unknown } | undefined)?.status?.() ?? null,
-        ]),
-      ),
-      bulkOrders: atLeast(world.era, 'hs')
+    // From High Seas on: the ship cannons' kinds and ammunition, and how many stand on galleons (the cannons script; each ship lists its own under ships).
+    cannons: () =>
+      (world.services.get('cannons') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From High Seas on, the account and town systems of its years (part 9b), each null where its script is not running: the arenas (Publish 73: each arena raised, its duel, those waiting and its rankings), Fortune's Fire Casino (Publish 78: placed, its people, who holds chips, the ledger), the Huntmaster's Challenge (Publish 88: this month's leaders by species, unclaimed points), the Treasures of Doom (Publish 87: running, the camp, the vases, players' points), vendor search (Publish 85.4: the vendor maps out), Honesty's lost items and boxes (Publish 72), the Ritual's puzzle and givers, and the bulk order vendors' greed and scrutiny (Publish 74).
+    ...Object.fromEntries(
+      (
+        [
+          ['arenas', 'arenas'],
+          ['fireCasino', 'fire-casino'],
+          ['huntmaster', 'huntmaster'],
+          ['treasuresOfDoom', 'treasures-of-doom'],
+          ['vendorSearch', 'vendor-search'],
+          ['honesty', 'honesty'],
+          ['theRitual', 'the-ritual'],
+        ] as const
+      ).map(([key, name]) => [
+        key,
+        () => (world.services.get(name) as { status?(): unknown } | undefined)?.status?.() ?? null,
+      ]),
+    ),
+    bulkOrders: () =>
+      atLeast(world.era, 'hs')
         ? ((world.services.get('bulk-orders') as { status?(): unknown } | undefined)?.status?.() ??
           null)
         : null,
-      // From High Seas on: the revamped dungeons. Shame's Guardian's Altars (each one's state, summoner and minutes left) and cave troll walls (the shame script); Wrong's prison, treasure room, bedrolls and stealables (the wrong script); the Void Pool's battles on each facet (wave, stage, army, walls, scores, records), the third level's areas, Cora and Vela's rewards (the void-pool script).
-      shame:
-        (world.services.get('shame') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      wrong:
-        (world.services.get('wrong') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      voidPool:
-        (world.services.get('void-pool') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From High Seas on, the later revamps: Despise's armies, orbs, Call to Arms and battle and the wisp's shop (the despise script); Clockwork Exodus, the join gate, the summoning tome out, the caches and the Nexus (the exodus-encounter script); Exploring the Deep's fixtures, lockers, plates, winch, creatures and players by step (the exploring-the-deep script); Castle Blackthorn's dungeon's invasions on each facet, the agents and players' points (the blackthorn-dungeon script).
-      despise:
-        (world.services.get('despise') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      exodusEncounter:
-        (
-          world.services.get('exodus-encounter') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      exploringTheDeep:
-        (
-          world.services.get('exploring-the-deep') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      blackthornDungeon:
-        (
-          world.services.get('blackthorn-dungeon') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Mondain's Legacy on: whether Gareth and the humble citizens of the Cloak of Humility are placed, how many stand, and who is on its last step (the humility script).
-      humility:
-        (world.services.get('humility') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Mondain's Legacy on: its minor artifacts (each with how many have been given since the server started), the named creatures and peerless bosses that give them, and the settings (the ml-artifacts script).
-      mlArtifacts:
-        (world.services.get('ml-artifacts') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Mondain's Legacy on: the virtue artifacts, whether the seven dungeons give them, and how many of each have been given since the server started (the virtue-artifacts script).
-      virtueArtifacts:
-        (
-          world.services.get('virtue-artifacts') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Time of Legends on, the Valley of Eodon: its bounds, its macaw nests (placed, and bare of their foil sheet for now), its drops so far and what they may be (the eodon script); null before.
-      eodon:
-        (world.services.get('eodon') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Time of Legends on, Shadowguard: whether it is raised, the queue, each of its seventeen instances with its room and its encounter, and how many were bested, failed and gave artifacts (the shadowguard script); null before.
-      shadowguard:
-        (world.services.get('shadowguard') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Time of Legends on (Publish 92), the tribes of Eodon (how many of each tribe's warriors, shamans and chieftains are in the world, how often kin have joined a fight) and the Valley of One (its nests placed of those the spawns keep, fought over and resting; its enclosures; the tiger cubs penned and on their way home; the volcano's lava; the hatchlings, cubs and lava rocks rescued), and Hawkwind's foe of the day (the eodon-tribes, valley-of-one and quest-time-for-legends scripts); each null before.
-      eodonTribes:
-        (world.services.get('eodon-tribes') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      valleyOfOne:
-        (world.services.get('valley-of-one') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Time of Legends (Publish 93), the Myrmidex Threat: whether laid, the players pledged to each side, the battle in the pits (its waves, the credit of those in it, its victories), the Kotl antechamber's chambers and Zipactriotl, the Queen and the villages' myrmidex hills; and the Eodonian potions' plants and drinkers (the myrmidex-threat and eodonian-potions scripts); each null before.
-      myrmidexThreat:
-        (world.services.get('myrmidex-threat') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      eodonianPotions:
-        (
-          world.services.get('eodonian-potions') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Time of Legends (Publish 97), the pets in animal training (the pet-training script); null before.
-      petTraining:
-        (
-          world.services.get('pet-training') as { status?(): { era: boolean } } | undefined
-        )?.status?.() ?? null,
-      timeForLegends:
-        (
-          world.services.get('quest-time-for-legends') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Time of Legends on (Publish 91): every auction safe, where it stands, who may bid, and its auction (the item, its starting bid, Buy Now price, length, seller, the winning bid's bidder and most, the current bid, the bids made, and once ended the winner, price and change and until when it may be claimed); null before (the auction-safe script).
-      // From Mondain's Legacy on: the veterans' house add-ons placed (stumps, carts, sheep and rugs with their stores, cannons and stations with their charges, lockers with their maps, lighthouses with their accounts, gadgetry tables) and the braziers burning (the reward-addons script); null before.
-      rewardAddons:
-        (world.services.get('reward-addons') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      auctionSafes:
-        (world.services.get('auction-safe') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Endless Journey: the contest castles and keeps (Publishes 101 to 107: each design's multi, name, kind, cost, publish, whether the client files have it and how many stand; the contest-houses script) and the fallen houses' fenced sites and barrels (Publish 108: each site's house, owner, place, when it fell and its fence comes down, the barrels standing and what was packed and deleted; the house-collapse script); each null before.
-      contestHouses:
-        (world.services.get('contest-houses') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      houseCollapse:
-        (world.services.get('house-collapse') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Time of Legends on (Publish 94), the Treasures of Kotl City: the setting and its season, whether it runs, the city placed, Hal, the circuit, the Wheels of Time, the energy tiles' safe tiles, the docking stations powered, the battle simulation, the regal chests, the automaton statues and the players with points (the kotl-city script); and the Kotl and blackrock automatons as pets and broken (the kotl-automatons script); each null before.
-      kotlCity:
-        (world.services.get('kotl-city') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      kotlAutomatons:
-        (world.services.get('kotl-automatons') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Time of Legends on (Publish 98), the Treasures of the Sorcerer's Dungeon: the setting and its season, whether it runs, whether placed, the Researcher, the room awake (its leader, kills, troops, the leader come, when the next wakes), the nine rooms, the jack o' lanterns lying and the players with points (the sorcerers-dungeon script); null before.
-      sorcerersDungeon:
-        (
-          world.services.get('sorcerers-dungeon') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Time of Legends on (Publish 95, with Endless Journey's additions), the Artisan Festival: the setting and its season, whether it runs, the city it begins in and the gold taken from each city's treasury; its round (the city it is in, its tree's stage, the points given and those the next stage needs, the cities still to come, who gave and how much, the winners and whether each has claimed, the elf and Santa's Gift Bag), the cities it has been to and each city's treasury (the artisan-festival script); null before.
-      artisanFestival:
-        (
-          world.services.get('artisan-festival') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Endless Journey on (Publish 101), the Treasures of Khaldun: the setting and its season, whether it runs, the camp's facet and whether it is laid, whether placed, the Researcher, Lead Investigator, Krett the Tinker and the guards standing, Khal Ankur's two spawns (whether raised, Khal Ankur's hits, whether shielded and his Generals), the hidden chests, the pets fed a Caddellite treat and the players with points (the treasures-of-khaldun script); and Going Gumshoe (its facet, whether placed, its people standing, the trap doors found and the players on it, by step, clues, headstones read and whether they found the cipher text; the going-gumshoe script); null before.
-      treasuresOfKhaldun:
-        (
-          world.services.get('treasures-of-khaldun') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      goingGumshoe:
-        (world.services.get('going-gumshoe') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Endless Journey on (Publish 104), Rising Tide: its setting, whether it runs and is placed, the Black Market Merchants standing, the doubloon cap, the beacon zones and each plunderbeacon (its place, hit points, gunners, whether it may be harmed, its creatures, whether sinking), the rewards and the players with doubloons (the rising-tide script); null before.
-      risingTide:
-        (world.services.get('rising-tide') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Endless Journey on (Publish 101), astronomy: the constellations and how many are discovered, each period's, whether Willebrord's tent is placed (its facet) and he stands, and the ledger's discoveries (the astronomy script); null before.
-      astronomy:
-        (world.services.get('astronomy') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Endless Journey on (Publish 103), the Krampus encounter: its setting and season, whether it runs, the trade orders to each wave, the orders counted and the wave, each trader's orders, where Krampus is coming and when, and Krampus standing (his hits, guardians and the minions he called; the krampus-encounter script); null before.
-      krampusEncounter:
-        (
-          world.services.get('krampus-encounter') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Endless Journey on (Publish 106), Forsaken Foes: its setting and season, whether it runs, where the Fellowship stands (its Adept and soulcleanser on each facet), the Mining Cooperative's merchants, the ethereal sand bought by each account since Corgul last fell, and the Fellowship Shop's rewards and prices (the forsaken-foes script); null before.
-      forsakenFoes:
-        (world.services.get('forsaken-foes') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Mondain's Legacy on, the aquariums: each tank (its deed, where it stands, its food and water, live and dead creatures, what it holds, vacation days, events waiting, a reward and its next reckoning) and from Endless Journey the elegant aquariums' recipes and prices (the aquariums script); null before.
-      aquariums:
-        (world.services.get('aquariums') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      // From Endless Journey on (Publish 107), Jolly Roger: its setting, whether it runs and is placed, the fragments laid at each shrine and its battle (each master's army, specialty, blessing, henchmen and hits), the ghosts walking, how the castle hall is dressed, and the players in the game with a part in it (the jolly-roger script); null before.
-      jollyRoger:
-        (world.services.get('jolly-roger') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Endless Journey on (Publish 99), the Town Cryer: its News articles with their quests, the greetings, the EM, city and guild posts, the guilds barred from posting, its limits and the criers' spots (the town-cryer script); null before.
-      townCryer:
-        (world.services.get('town-cryer') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Endless Journey on (Publish 99), Britain Commons on Trammel: its region, people and the decoration of before gone (the britain-commons script); null before.
-      britainCommons:
-        (world.services.get('britain-commons') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Endless Journey on (Publish 99), the Town Cryer's quests: their givers, the paladin's remains and Bennet Yardley's corpse placed, and who is under the mysterious potion (the town-cryer-quests script); null before.
-      townCryerQuests:
-        (
-          world.services.get('town-cryer-quests') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Endless Journey on: the account vaults (its settings, each location with its managers and free vaults, every vault with its renter, rent and contents, the auction gazebo's auction vaults, prizes put by for their winners and the accounts' vault tokens; the account-vaults script); null before.
-      accountVaults:
-        (world.services.get('account-vaults') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // Endless Journey's free accounts (the endless-accounts script, in every era): whether the world heeds their limits (`heeded`, from Endless Journey on), what new accounts are, the days before a lapse, the limits' numbers and the Endless Journey accounts by name; null where its script is not running.
-      endlessAccounts:
-        (
-          world.services.get('endless-accounts') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Endless Journey on: the books of lore, its stories with how many pages each, and how many pages and books staff have given (the books-of-lore script); null before.
-      booksOfLore:
-        (world.services.get('books-of-lore') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Mondain's Legacy on: the heritage items, the collection's choices, the Heritage Tokens redeemed, the decorations placed that do something and the Roses of Trinsic growing (the heritage-items script); null before.
-      heritageItems:
-        (world.services.get('heritage-items') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // The holiday gifts, each year's: its setting, season, whether given now, how many have been given and how many tokens redeemed, and its choices (the holiday-gifts script); null where it is not running.
-      holidayGifts:
-        (world.services.get('holiday-gifts') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // From Time of Legends on, the 18th, 19th and 20th anniversary gifts: each one's setting, season, whether given now and how many have been given (the anniversary-gifts script); null before.
-      anniversaryGifts:
-        (
-          world.services.get('anniversary-gifts') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From Mondain's Legacy on: the veterans' character statues standing, each with its id, name, stone, house, place, pose and who sculpted it when (the veteran-reward-items script); null where it is not running.
-      veteranRewardItems:
-        (
-          world.services.get('veteran-reward-items') as { status?(): unknown } | undefined
-        )?.status?.() ?? null,
-      // From High Seas on: the mannequins standing in houses, each with its serial, owner, house, body, description and what it wears (the mannequins script); null before.
-      mannequins:
-        (
-          world.services.get('mannequins') as { status?(): { mannequins?: unknown } } | undefined
-        )?.status?.().mannequins ?? null,
-      // From High Seas on: whether Salis the Ophidian Cook's spawners stand in the Lost Lands' temple (the dish-best-served-cold script); null before.
-      dishBestServedCold: (() => {
+    // From High Seas on: the revamped dungeons. Shame's Guardian's Altars (each one's state, summoner and minutes left) and cave troll walls (the shame script); Wrong's prison, treasure room, bedrolls and stealables (the wrong script); the Void Pool's battles on each facet (wave, stage, army, walls, scores, records), the third level's areas, Cora and Vela's rewards (the void-pool script).
+    shame: () =>
+      (world.services.get('shame') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    wrong: () =>
+      (world.services.get('wrong') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    voidPool: () =>
+      (world.services.get('void-pool') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From High Seas on, the later revamps: Despise's armies, orbs, Call to Arms and battle and the wisp's shop (the despise script); Clockwork Exodus, the join gate, the summoning tome out, the caches and the Nexus (the exodus-encounter script); Exploring the Deep's fixtures, lockers, plates, winch, creatures and players by step (the exploring-the-deep script); Castle Blackthorn's dungeon's invasions on each facet, the agents and players' points (the blackthorn-dungeon script).
+    despise: () =>
+      (world.services.get('despise') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    exodusEncounter: () =>
+      (world.services.get('exodus-encounter') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    exploringTheDeep: () =>
+      (
+        world.services.get('exploring-the-deep') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    blackthornDungeon: () =>
+      (
+        world.services.get('blackthorn-dungeon') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    // From Mondain's Legacy on: whether Gareth and the humble citizens of the Cloak of Humility are placed, how many stand, and who is on its last step (the humility script).
+    humility: () =>
+      (world.services.get('humility') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Mondain's Legacy on: its minor artifacts (each with how many have been given since the server started), the named creatures and peerless bosses that give them, and the settings (the ml-artifacts script).
+    mlArtifacts: () =>
+      (world.services.get('ml-artifacts') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Mondain's Legacy on: the virtue artifacts, whether the seven dungeons give them, and how many of each have been given since the server started (the virtue-artifacts script).
+    virtueArtifacts: () =>
+      (world.services.get('virtue-artifacts') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends on, the Valley of Eodon: its bounds, its macaw nests (placed, and bare of their foil sheet for now), its drops so far and what they may be (the eodon script); null before.
+    eodon: () =>
+      (world.services.get('eodon') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Time of Legends on, Shadowguard: whether it is raised, the queue, each of its seventeen instances with its room and its encounter, and how many were bested, failed and gave artifacts (the shadowguard script); null before.
+    shadowguard: () =>
+      (world.services.get('shadowguard') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Time of Legends on (Publish 92), the tribes of Eodon (how many of each tribe's warriors, shamans and chieftains are in the world, how often kin have joined a fight) and the Valley of One (its nests placed of those the spawns keep, fought over and resting; its enclosures; the tiger cubs penned and on their way home; the volcano's lava; the hatchlings, cubs and lava rocks rescued), and Hawkwind's foe of the day (the eodon-tribes, valley-of-one and quest-time-for-legends scripts); each null before.
+    eodonTribes: () =>
+      (world.services.get('eodon-tribes') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    valleyOfOne: () =>
+      (world.services.get('valley-of-one') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends (Publish 93), the Myrmidex Threat: whether laid, the players pledged to each side, the battle in the pits (its waves, the credit of those in it, its victories), the Kotl antechamber's chambers and Zipactriotl, the Queen and the villages' myrmidex hills; and the Eodonian potions' plants and drinkers (the myrmidex-threat and eodonian-potions scripts); each null before.
+    myrmidexThreat: () =>
+      (world.services.get('myrmidex-threat') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    eodonianPotions: () =>
+      (world.services.get('eodonian-potions') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends (Publish 97), the pets in animal training (the pet-training script); null before.
+    petTraining: () =>
+      (
+        world.services.get('pet-training') as { status?(): { era: boolean } } | undefined
+      )?.status?.() ?? null,
+    timeForLegends: () =>
+      (
+        world.services.get('quest-time-for-legends') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    // From Time of Legends on (Publish 91): every auction safe, where it stands, who may bid, and its auction (the item, its starting bid, Buy Now price, length, seller, the winning bid's bidder and most, the current bid, the bids made, and once ended the winner, price and change and until when it may be claimed); null before (the auction-safe script).
+    // From Mondain's Legacy on: the veterans' house add-ons placed (stumps, carts, sheep and rugs with their stores, cannons and stations with their charges, lockers with their maps, lighthouses with their accounts, gadgetry tables) and the braziers burning (the reward-addons script); null before.
+    rewardAddons: () =>
+      (world.services.get('reward-addons') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    auctionSafes: () =>
+      (world.services.get('auction-safe') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey: the contest castles and keeps (Publishes 101 to 107: each design's multi, name, kind, cost, publish, whether the client files have it and how many stand; the contest-houses script) and the fallen houses' fenced sites and barrels (Publish 108: each site's house, owner, place, when it fell and its fence comes down, the barrels standing and what was packed and deleted; the house-collapse script); each null before.
+    contestHouses: () =>
+      (world.services.get('contest-houses') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    houseCollapse: () =>
+      (world.services.get('house-collapse') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends on (Publish 94), the Treasures of Kotl City: the setting and its season, whether it runs, the city placed, Hal, the circuit, the Wheels of Time, the energy tiles' safe tiles, the docking stations powered, the battle simulation, the regal chests, the automaton statues and the players with points (the kotl-city script); and the Kotl and blackrock automatons as pets and broken (the kotl-automatons script); each null before.
+    kotlCity: () =>
+      (world.services.get('kotl-city') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    kotlAutomatons: () =>
+      (world.services.get('kotl-automatons') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends on (Publish 98), the Treasures of the Sorcerer's Dungeon: the setting and its season, whether it runs, whether placed, the Researcher, the room awake (its leader, kills, troops, the leader come, when the next wakes), the nine rooms, the jack o' lanterns lying and the players with points (the sorcerers-dungeon script); null before.
+    sorcerersDungeon: () =>
+      (world.services.get('sorcerers-dungeon') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends on (Publish 95, with Endless Journey's additions), the Artisan Festival: the setting and its season, whether it runs, the city it begins in and the gold taken from each city's treasury; its round (the city it is in, its tree's stage, the points given and those the next stage needs, the cities still to come, who gave and how much, the winners and whether each has claimed, the elf and Santa's Gift Bag), the cities it has been to and each city's treasury (the artisan-festival script); null before.
+    artisanFestival: () =>
+      (world.services.get('artisan-festival') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey on (Publish 101), the Treasures of Khaldun: the setting and its season, whether it runs, the camp's facet and whether it is laid, whether placed, the Researcher, Lead Investigator, Krett the Tinker and the guards standing, Khal Ankur's two spawns (whether raised, Khal Ankur's hits, whether shielded and his Generals), the hidden chests, the pets fed a Caddellite treat and the players with points (the treasures-of-khaldun script); and Going Gumshoe (its facet, whether placed, its people standing, the trap doors found and the players on it, by step, clues, headstones read and whether they found the cipher text; the going-gumshoe script); null before.
+    treasuresOfKhaldun: () =>
+      (
+        world.services.get('treasures-of-khaldun') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    goingGumshoe: () =>
+      (world.services.get('going-gumshoe') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey on (Publish 104), Rising Tide: its setting, whether it runs and is placed, the Black Market Merchants standing, the doubloon cap, the beacon zones and each plunderbeacon (its place, hit points, gunners, whether it may be harmed, its creatures, whether sinking), the rewards and the players with doubloons (the rising-tide script); null before.
+    risingTide: () =>
+      (world.services.get('rising-tide') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Endless Journey on (Publish 101), astronomy: the constellations and how many are discovered, each period's, whether Willebrord's tent is placed (its facet) and he stands, and the ledger's discoveries (the astronomy script); null before.
+    astronomy: () =>
+      (world.services.get('astronomy') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Endless Journey on (Publish 103), the Krampus encounter: its setting and season, whether it runs, the trade orders to each wave, the orders counted and the wave, each trader's orders, where Krampus is coming and when, and Krampus standing (his hits, guardians and the minions he called; the krampus-encounter script); null before.
+    krampusEncounter: () =>
+      (world.services.get('krampus-encounter') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey on (Publish 106), Forsaken Foes: its setting and season, whether it runs, where the Fellowship stands (its Adept and soulcleanser on each facet), the Mining Cooperative's merchants, the ethereal sand bought by each account since Corgul last fell, and the Fellowship Shop's rewards and prices (the forsaken-foes script); null before.
+    forsakenFoes: () =>
+      (world.services.get('forsaken-foes') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Mondain's Legacy on, the aquariums: each tank (its deed, where it stands, its food and water, live and dead creatures, what it holds, vacation days, events waiting, a reward and its next reckoning) and from Endless Journey the elegant aquariums' recipes and prices (the aquariums script); null before.
+    aquariums: () =>
+      (world.services.get('aquariums') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Endless Journey on (Publish 107), Jolly Roger: its setting, whether it runs and is placed, the fragments laid at each shrine and its battle (each master's army, specialty, blessing, henchmen and hits), the ghosts walking, how the castle hall is dressed, and the players in the game with a part in it (the jolly-roger script); null before.
+    jollyRoger: () =>
+      (world.services.get('jolly-roger') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Endless Journey on (Publish 99), the Town Cryer: its News articles with their quests, the greetings, the EM, city and guild posts, the guilds barred from posting, its limits and the criers' spots (the town-cryer script); null before.
+    townCryer: () =>
+      (world.services.get('town-cryer') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    // From Endless Journey on (Publish 99), Britain Commons on Trammel: its region, people and the decoration of before gone (the britain-commons script); null before.
+    britainCommons: () =>
+      (world.services.get('britain-commons') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey on (Publish 99), the Town Cryer's quests: their givers, the paladin's remains and Bennet Yardley's corpse placed, and who is under the mysterious potion (the town-cryer-quests script); null before.
+    townCryerQuests: () =>
+      (world.services.get('town-cryer-quests') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey on: the account vaults (its settings, each location with its managers and free vaults, every vault with its renter, rent and contents, the auction gazebo's auction vaults, prizes put by for their winners and the accounts' vault tokens; the account-vaults script); null before.
+    accountVaults: () =>
+      (world.services.get('account-vaults') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // Endless Journey's free accounts (the endless-accounts script, in every era): whether the world heeds their limits (`heeded`, from Endless Journey on), what new accounts are, the days before a lapse, the limits' numbers and the Endless Journey accounts by name; null where its script is not running.
+    endlessAccounts: () =>
+      (world.services.get('endless-accounts') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Endless Journey on: the books of lore, its stories with how many pages each, and how many pages and books staff have given (the books-of-lore script); null before.
+    booksOfLore: () =>
+      (world.services.get('books-of-lore') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Mondain's Legacy on: the heritage items, the collection's choices, the Heritage Tokens redeemed, the decorations placed that do something and the Roses of Trinsic growing (the heritage-items script); null before.
+    heritageItems: () =>
+      (world.services.get('heritage-items') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // The holiday gifts, each year's: its setting, season, whether given now, how many have been given and how many tokens redeemed, and its choices (the holiday-gifts script); null where it is not running.
+    holidayGifts: () =>
+      (world.services.get('holiday-gifts') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Time of Legends on, the 18th, 19th and 20th anniversary gifts: each one's setting, season, whether given now and how many have been given (the anniversary-gifts script); null before.
+    anniversaryGifts: () =>
+      (world.services.get('anniversary-gifts') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // From Mondain's Legacy on: the veterans' character statues standing, each with its id, name, stone, house, place, pose and who sculpted it when (the veteran-reward-items script); null where it is not running.
+    veteranRewardItems: () =>
+      (
+        world.services.get('veteran-reward-items') as { status?(): unknown } | undefined
+      )?.status?.() ?? null,
+    // From High Seas on: the mannequins standing in houses, each with its serial, owner, house, body, description and what it wears (the mannequins script); null before.
+    mannequins: () =>
+      (
+        world.services.get('mannequins') as { status?(): { mannequins?: unknown } } | undefined
+      )?.status?.().mannequins ?? null,
+    // From High Seas on: whether Salis the Ophidian Cook's spawners stand in the Lost Lands' temple (the dish-best-served-cold script); null before.
+    dishBestServedCold: () =>
+      (() => {
         const salis = world.services.get('dish-best-served-cold') as
           { placed?(): boolean } | undefined;
         return salis?.placed ? { placed: salis.placed() } : null;
       })(),
-      // The veterans' rewards program: its settings and every reward of every era with its year, kind, publish and whether this era has it (the veteran-rewards script).
-      veteranRewards:
-        (world.services.get('veteran-rewards') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      // The seasonal events listed together, each as it is set and whether it runs (the seasonal-events script).
-      seasonalEvents:
-        (world.services.get('seasonal-events') as { list?(): unknown } | undefined)?.list?.() ??
-        null,
-      // From Mondain's Legacy on: the item sets, each with its pieces, its colour while whole and what the whole set gives (the item-sets script).
-      itemSets:
-        (world.services.get('item-sets') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      haven:
-        (world.services.get('haven') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      darkTides:
-        (world.services.get('dark-tides') as { status?(): unknown } | undefined)?.status?.() ??
-        null,
-      haochi:
-        (world.services.get('haochi') as { status?(): unknown } | undefined)?.status?.() ?? null,
-      emino:
-        (world.services.get('emino') as { status?(): unknown } | undefined)?.status?.() ?? null,
-    };
-  };
+    // The veterans' rewards program: its settings and every reward of every era with its year, kind, publish and whether this era has it (the veteran-rewards script).
+    veteranRewards: () =>
+      (world.services.get('veteran-rewards') as { status?(): unknown } | undefined)?.status?.() ??
+      null,
+    // The seasonal events listed together, each as it is set and whether it runs (the seasonal-events script).
+    seasonalEvents: () =>
+      (world.services.get('seasonal-events') as { list?(): unknown } | undefined)?.list?.() ?? null,
+    // From Mondain's Legacy on: the item sets, each with its pieces, its colour while whole and what the whole set gives (the item-sets script).
+    itemSets: () =>
+      (world.services.get('item-sets') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    haven: () =>
+      (world.services.get('haven') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    darkTides: () =>
+      (world.services.get('dark-tides') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    haochi: () =>
+      (world.services.get('haochi') as { status?(): unknown } | undefined)?.status?.() ?? null,
+    emino: () =>
+      (world.services.get('emino') as { status?(): unknown } | undefined)?.status?.() ?? null,
+  });
 
   // ---- spawners as staff tend them: their specs, spawn groups, and files of them ----------
   type SpawnerRecord = NonNullable<ReturnType<typeof world.spawners.get>>;
@@ -1754,7 +1795,14 @@ export function buildApi(deps: AdminDeps): {
           worstMs: ctx.loop.stats.maxMs,
           missed: ctx.loop.stats.overruns,
         },
-        save: { lastMs: ctx.saveStats.lastMs, worstMs: ctx.saveStats.maxMs },
+        save: {
+          lastMs: ctx.saveStats.lastMs,
+          worstMs: ctx.saveStats.maxMs,
+          // Where the last save that wrote anything spent its time, and how many changes it had.
+          lastParts: ctx.saveStats.lastParts ?? {},
+          lastCounts: ctx.saveStats.lastCounts ?? {},
+          checkpoints: checkpointsNow(ctx.saveStats.checkpoints),
+        },
         eventLoop: profiler.loopDelay(),
         top: {
           minute: profiler.top('minute'),
@@ -3104,16 +3152,67 @@ export function buildApi(deps: AdminDeps): {
       };
     },
 
-    '/api/world': (_admin, query) => {
+    '/api/world': async (_admin, query) => {
       const asked = mapAsked(query.get('map'));
       // Without the systems' reports (`systems=0`), for the live map and its lists.
       const systems = query.get('systems') !== '0';
+      // Without the spawners (`spawners=0`), for a caller that does not show them: they are most of what is sent.
+      // Nor when the caller has them as the answer has them (`spawnersSince`, the spawnersVersion it was sent).
+      const leftOut = query.get('spawners') === '0';
+      const since = query.get('spawnersSince');
+      /** The answer as this caller is sent it: decided against the spawners it carries, read with the rest. */
+      const sent = (whole: Record<string, unknown>): Record<string, unknown> => {
+        if (!leftOut && (since === null || since !== whole['spawnersVersion'])) return whole;
+        const { spawners: _spawners, ...rest } = whole;
+        return rest;
+      };
+      // Each answer is kept whole, its spawners with it; should they have changed since, the kept
+      // answer is served with them as they are now, and kept so, the rest as old as it was.
       const key = `${asked}:${systems ? 'all' : 'map'}`;
       const kept = query.get('kept') === '1' ? worldRead.get(key) : undefined;
-      if (kept && performance.now() - kept.at < WORLD_READ_KEPT_MS) return kept.answer;
-      const answer = worldNow(asked, systems);
-      worldRead.set(key, { at: performance.now(), answer });
-      return answer;
+      if (kept && performance.now() - kept.at < WORLD_READ_KEPT_MS) {
+        const version = spawnersVersion();
+        if ((kept.answer as Record<string, unknown>)['spawnersVersion'] !== version)
+          kept.answer = {
+            ...(kept.answer as Record<string, unknown>),
+            spawners: [...world.spawners.values()],
+            spawnersVersion: version,
+          };
+        return sent(kept.answer as Record<string, unknown>);
+      }
+      if (!systems) {
+        const answer = worldNow(asked);
+        worldRead.set(key, { at: performance.now(), answer });
+        return sent(answer);
+      }
+      const generation = worldReadGeneration;
+      const answering = worldAnswering.get(key);
+      if (answering?.generation === generation)
+        return sent((await answering.answer) as Record<string, unknown>);
+      const answer = (async () => {
+        // The reports are the same whichever map is asked for: one gathering serves every caller.
+        let gathering = reportsGathering;
+        if (gathering?.generation !== generation) {
+          const begun = {
+            generation,
+            began: performance.now(),
+            reports: gatherReports(systemReports()).finally(() => {
+              if (reportsGathering === begun) reportsGathering = undefined;
+            }),
+          };
+          reportsGathering = gathering = begun;
+        }
+        const reports = await gathering.reports;
+        const whole = { ...reports, ...worldNow(asked, true) };
+        // Kept from when its reports began to be gathered, so none is served older than said.
+        if (generation === worldReadGeneration)
+          worldRead.set(key, { at: gathering.began, answer: whole });
+        return whole;
+      })().finally(() => {
+        if (worldAnswering.get(key)?.answer === answer) worldAnswering.delete(key);
+      });
+      worldAnswering.set(key, { generation, answer });
+      return sent(await answer);
     },
 
     // Every guild, by the guilds script of the world's era: before Samurai Empire with its guildstone, type and wars; from it, with ranks, alliances and wars with their kills and time.
@@ -9175,7 +9274,7 @@ export function buildApi(deps: AdminDeps): {
         {
           ...action,
           run: (body: Body, admin: string, asked?: Asked) => {
-            worldRead.clear();
+            forgetWorldRead();
             return action.run(body, admin, asked);
           },
         },

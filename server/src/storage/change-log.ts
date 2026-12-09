@@ -70,11 +70,19 @@ export class ChangeLog {
     this.deletedAccounts.add(account.username.toLowerCase());
   }
 
+  /**
+   * Counted up at every spawner placed, changed or taken away, and never cleared: the world read
+   * leaves the spawners out for a caller that has them as they were at this count.
+   */
+  spawnerEdits = 0;
+
   spawner(spawner: SpawnerRecord): void {
+    this.spawnerEdits++;
     this.spawners.add(spawner);
   }
 
   spawnerDeleted(id: number): void {
+    this.spawnerEdits++;
     for (const spawner of this.spawners) if (spawner.id === id) this.spawners.delete(spawner);
     this.deletedSpawners.add(id);
   }

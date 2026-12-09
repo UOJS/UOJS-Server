@@ -1,3 +1,4 @@
+import { freemem } from 'node:os';
 import { PerformanceObserver, monitorEventLoopDelay, performance } from 'node:perf_hooks';
 
 /**
@@ -92,7 +93,55 @@ export interface SlowEntry {
   /** How many more times the same thing was slow within a minute of the first, and the longest of them. */
   repeats: number;
   worstMs: number;
+  /**
+   * For a stall, the processor time the game's thread used over the span checked (`sampledMs`, the
+   * stall and the moment before it), in milliseconds: near as long as the span when it was
+   * working, far less when it was waiting on the machine (the disk, memory being paged, other
+   * programs).
+   */
+  cpuMs?: number;
+  sampledMs?: number;
+  /** For a stall, the machine's memory free as it ended, in megabytes. */
+  freeMemoryMb?: number;
+  /** For a stall that came again longer within the minute, the same of the worst of them (its processor time only where it can be read). */
+  worst?: { cpuMs?: number; sampledMs?: number; freeMemoryMb: number };
 }
+
+/** What the machine says of this process and itself, read at each check for stalls. */
+export interface MachineReadings {
+  /**
+   * Processor time the game's thread has used, in microseconds; undefined where Node cannot say a
+   * thread's alone (the whole process's would count the database's checkpoints and other threads'
+   * work as the game's), and the stall is then told without it.
+   */
+  cpuMicros(): number | undefined;
+  /** Memory free on the machine, in bytes. */
+  freeMemory(): number;
+}
+
+const MACHINE: MachineReadings = {
+  cpuMicros: (() => {
+    // Chosen once, so both ends of a span are read alike.
+    const thread = (process as { threadCpuUsage?: () => NodeJS.CpuUsage }).threadCpuUsage;
+    let read: (() => NodeJS.CpuUsage) | undefined;
+    try {
+      if (thread) {
+        thread.call(process);
+        read = () => thread.call(process);
+      }
+    } catch {
+      // Named but not kept on this system.
+    }
+    return () => {
+      const used = read?.();
+      return used ? used.user + used.system : undefined;
+    };
+  })(),
+  freeMemory: () => freemem(),
+};
+
+/** Used less of the processor than this share of the span checked, the game's thread was waiting rather than working. */
+const WAITING_SHARE = 0.25;
 
 interface Frame {
   label: string;
@@ -148,8 +197,11 @@ export class Profiler {
   private gc: PerformanceObserver | undefined;
   private readonly delay = monitorEventLoopDelay({ resolution: 10 });
 
-  constructor(now: () => number = () => performance.now()) {
+  private readonly machine: MachineReadings;
+
+  constructor(now: () => number = () => performance.now(), machine: MachineReadings = MACHINE) {
     this.now = now;
+    this.machine = machine;
   }
 
   /** Runs `run` as work of this label, measured. `about` says what it is about, for a slow call's report. */
@@ -198,14 +250,19 @@ export class Profiler {
     if (this.stallTimer) return;
     this.delay.enable();
     let last = this.now();
+    let cpuLast = this.machine.cpuMicros();
     let checks = 0;
     this.stallTimer = setInterval(() => {
       // The loop's delay is read over the last minute or so: started again each minute.
       if (++checks % (MINUTE_MS / STALL_CHECK_MS) === 0) this.delay.reset();
       const at = this.now();
       const late = at - last - STALL_CHECK_MS;
+      const cpu = this.machine.cpuMicros();
+      const cpuMs = cpu !== undefined && cpuLast !== undefined ? (cpu - cpuLast) / 1000 : undefined;
       last = at;
-      if (this.settings.enabled && late >= this.settings.stallMs) this.stalled(at, late);
+      cpuLast = cpu;
+      if (this.settings.enabled && late >= this.settings.stallMs)
+        this.stalled(at, late, cpuMs, late + STALL_CHECK_MS);
     }, STALL_CHECK_MS);
     this.stallTimer.unref();
     try {
@@ -368,7 +425,7 @@ export class Profiler {
     }
   }
 
-  private stalled(at: number, late: number): void {
+  private stalled(at: number, late: number, cpuMs: number | undefined, sampledMs: number): void {
     const from = at - late - STALL_CHECK_MS;
     // A stall that was a slow tick has been told of as one.
     if (this.lastSlowTickAt >= from) return;
@@ -377,7 +434,14 @@ export class Profiler {
       if (one.at >= from && one.at <= at)
         parts.set(one.label, (parts.get(one.label) ?? 0) + one.ms);
     const within = this.biggest(parts);
-    this.report({ kind: 'stall', ms: late, label: within[0]?.label ?? 'unknown', within });
+    this.report({
+      kind: 'stall',
+      ms: late,
+      label: within[0]?.label ?? 'unknown',
+      within,
+      ...(cpuMs !== undefined ? { cpuMs: round(cpuMs), sampledMs: round(sampledMs) } : {}),
+      freeMemoryMb: Math.round(this.machine.freeMemory() / 2 ** 20),
+    });
   }
 
   private biggest(parts: Map<string, number>): WithinEntry[] {
@@ -393,6 +457,14 @@ export class Profiler {
     const seen = this.lastSeen.get(key);
     if (seen && at - seen.at < MINUTE_MS) {
       seen.entry.repeats++;
+      // The worst's figures from the machine are kept beside the first's: a longer stall may be another kind.
+      if (round(found.ms) > seen.entry.worstMs && found.freeMemoryMb !== undefined)
+        seen.entry.worst = {
+          ...(found.cpuMs !== undefined && found.sampledMs !== undefined
+            ? { cpuMs: found.cpuMs, sampledMs: found.sampledMs }
+            : {}),
+          freeMemoryMb: found.freeMemoryMb,
+        };
       seen.entry.worstMs = Math.max(seen.entry.worstMs, round(found.ms));
       return;
     }
@@ -417,8 +489,20 @@ export function describeSlow(entry: SlowEntry): string {
     : '';
   if (entry.kind === 'tick') return `slow tick, ${entry.ms} ms${within}`;
   if (entry.kind === 'stall')
-    return `the server was held ${entry.ms} ms${within || ' (by nothing measured)'}`;
+    return `the server was held ${entry.ms} ms${within || ' (by nothing measured)'}${machineSaid(entry)}`;
   return `slow call, ${entry.ms} ms: ${entry.label}${entry.about ? ` (${entry.about})` : ''}`;
+}
+
+/** What a stall's figures from the machine say: whether the process was working or waiting, and the memory free. */
+function machineSaid(entry: SlowEntry): string {
+  if (entry.cpuMs === undefined)
+    return entry.freeMemoryMb === undefined ? '' : `; ${entry.freeMemoryMb} MB of memory free`;
+  return `; it used ${entry.cpuMs} ms of processor time over ${entry.sampledMs ?? entry.ms} ms (${waitedOnMachine(entry) ? 'waiting on the machine, not working' : 'working'}), ${entry.freeMemoryMb ?? '?'} MB of memory free`;
+}
+
+/** Whether a stall's game thread used so little of the processor over the span checked that it was waiting, not working. */
+export function waitedOnMachine(entry: SlowEntry): boolean {
+  return entry.cpuMs !== undefined && entry.cpuMs < (entry.sampledMs ?? entry.ms) * WAITING_SHARE;
 }
 
 /** Whose work a label is: the script system, or the kind of work. */

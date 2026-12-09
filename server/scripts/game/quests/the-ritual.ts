@@ -1228,9 +1228,11 @@ const ritual = system(
 
     function status(): ReturnType<TheRitual['status']> {
       const kinds = ['prugyilonus', 'linzrom', 'bexil', 'grubbix', 'oakwhisper'] as const;
+      // Only the creatures of the kinds asked after are looked at, not everyone in the world.
+      const wanted: ReadonlySet<string> = new Set(kinds);
       const standing = new Set(
-        shard
-          .everyone()
+        engine
+          .creaturesOfKind((kind) => wanted.has(kind))
           .filter((one) => !one.dead)
           .map((one) => one.kind),
       );
@@ -1241,14 +1243,9 @@ const ritual = system(
           (typeof kinds)[number],
           boolean
         >,
-        nightTerrors: shard
-          .everyone()
-          .filter(
-            (one) =>
-              !one.dead &&
-              (one.kind ?? '').replace(/ /g, '') === 'nightterror' &&
-              inside(one, [1027, 3311, 197, 203]),
-          ).length,
+        nightTerrors: engine
+          .creaturesOfKind((kind) => kind.replace(/ /g, '') === 'nightterror')
+          .filter((one) => !one.dead && inside(one, [1027, 3311, 197, 203])).length,
         players: shard
           .players()
           .filter((who) => patternsOf(who) > 0 || playing.has(who.serial))

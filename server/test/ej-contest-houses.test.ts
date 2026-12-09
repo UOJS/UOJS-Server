@@ -456,7 +456,7 @@ describe('Endless Journey: a fallen house fenced and its things in barrels (Publ
       endSessionsOf: () => undefined,
       shutdown: undefined,
     });
-    const world = api.reads['/api/world']!('boss', new URLSearchParams()) as {
+    const world = (await api.reads['/api/world']!('boss', new URLSearchParams())) as {
       contestHouses: { designs: unknown[] } | null;
       houseCollapse: {
         sites: { id: number; fencedUntil: string | null; barrels: number }[];

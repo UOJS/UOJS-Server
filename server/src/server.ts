@@ -25,7 +25,7 @@ import { createLogger } from './log.ts';
 import { Connection, type ServerContext } from './network/connection.ts';
 import { buildHandlers } from './network/handlers/index.ts';
 import { importJsonSave } from './storage/json-import.ts';
-import { SCHEMA_VERSION, SqliteStore } from './storage/sqlite-store.ts';
+import { CHECKPOINT_EVERY_MS, SCHEMA_VERSION, SqliteStore } from './storage/sqlite-store.ts';
 import { backupsDir, restoreIfAsked } from './storage/backups.ts';
 import { BATCH_MS, Journal } from './storage/journal.ts';
 import { reportStorageError, scheduleMaintenance } from './storage/maintenance.ts';
@@ -221,6 +221,25 @@ export class UoServer {
     // The change journal: what changed, a minute at a time, so the world can be started from any minute it keeps.
     const journal = config.journalHours > 0 ? Journal.open(config.dataDir) : undefined;
     if (journal) store.startJournal(journal);
+    // The database's checkpoints, which wait on the disk, are done on a thread of their own: never inside a save.
+    // Trouble found while starting is announced once the server has started, when webhooks and the login service listen.
+    let started = false;
+    const checkpointTrouble: string[] = [];
+    const stopWatching = world.events.subscribe((event) => {
+      if (event.type !== 'server.started' || started) return;
+      started = true;
+      stopWatching();
+      // After the start is told: emitted from within its own telling, they would come before it.
+      queueMicrotask(() => {
+        for (const reason of checkpointTrouble.splice(0))
+          world.events.emit('server.checkpoints', { reason });
+      });
+    });
+    store.checkpointApart(CHECKPOINT_EVERY_MS, (why) => {
+      log.warn(`${why}; SQLite checkpoints inside saves instead`);
+      if (started) world.events.emit('server.checkpoints', { reason: why });
+      else checkpointTrouble.push(why);
+    });
     const accounts = new AccountStore(
       accountRecords,
       (account) => world.changes.account(account),
@@ -272,8 +291,11 @@ export class UoServer {
     const save = (): Promise<void> => {
       try {
         // The loop is made below; nothing saves before it is.
-        countPlayed(loop.now());
+        profiler.measure('save: time played', () => countPlayed(loop.now()));
+        const flushesBefore = store.stats.flushes;
         profiler.measure('save', () => store.flush(world));
+        // A save with nothing to write leaves the last one's figures: they are not this one's to tell.
+        const wrote = store.stats.flushes > flushesBefore;
         // What could not be written for what it is: everything else was, it is tried again at every
         // save, and each is said once.
         for (const { what, message } of store.newlyUnsaved) {
@@ -282,8 +304,20 @@ export class UoServer {
           );
           world.events.emit('server.unsaved', { what, message });
         }
-        if (store.stats.lastMs > SLOW_FLUSH_MS)
-          log.warn(`saving took ${store.stats.lastMs.toFixed(0)} ms`);
+        if (wrote && store.stats.lastMs > SLOW_FLUSH_MS) {
+          // Where the time went, and how much was written: what a slow save is to be looked at by.
+          const parts = Object.entries(store.stats.lastParts ?? {})
+            .filter(([, ms]) => ms >= 1)
+            .map(([part, ms]) => `${part} ${ms.toFixed(0)}`)
+            .join(', ');
+          const counts = Object.entries(store.stats.lastCounts ?? {})
+            .filter(([, n]) => n > 0)
+            .map(([what, n]) => `${n} ${what}`)
+            .join(', ');
+          log.warn(
+            `saving took ${store.stats.lastMs.toFixed(0)} ms${parts ? ` (${parts} ms)` : ''}${counts ? `, writing ${counts}` : ''}`,
+          );
+        }
         return Promise.resolve();
       } catch (error) {
         return Promise.reject(error instanceof Error ? error : new Error(String(error)));
@@ -918,6 +952,8 @@ export class UoServer {
       reportStorageError(this.ctx.log, `closing the journal's batch failed: ${String(error)}`);
     }
     this.ctx.journal?.close();
+    // The checkpoint thread lets go of the database before the world is unlocked for another server.
+    await this.store.stopCheckpointing();
     this.store.close();
     this.unlockWorld();
     this.ctx.world.closeMaps();

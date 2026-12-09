@@ -259,6 +259,11 @@ function gumpResponse(conn: Connection, reader: PacketReader): void {
   const typeId = reader.u32();
   const button = reader.u32();
 
+  // A virtue's picture pressed in the client's virtue window is answered with whose, the window and
+  // the picture, and nothing after (ClassicUO's VirtueGumpPic). Any longer reply is read in full.
+  if (typeId === VIRTUE_GUMP && reader.remaining === 0)
+    return void conn.ctx.world.virtueRequest?.(mobile, serial, button, []);
+
   // Counts are held to what the packet itself holds (four bytes a switch, at
   // least four a box), so a window as big as the compressed gump packet allows
   // can be answered and a false count cannot make the server reserve more.

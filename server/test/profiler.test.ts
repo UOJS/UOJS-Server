@@ -13,6 +13,7 @@ import {
   describeSlow,
   ownerOf,
   profilerSettings,
+  waitedOnMachine,
   type SlowEntry,
 } from '../src/profiler.ts';
 import { GameLoop, namedLoop } from '../src/world/game-loop.ts';
@@ -29,6 +30,60 @@ function measured() {
 }
 
 describe('the profiler', () => {
+  test("a stall says the processor time the game's thread used, and the memory free: waiting or working", async () => {
+    const clock = new ManualClock();
+    let cpuMicros = 0;
+    const profiler = new Profiler(() => clock.time, {
+      cpuMicros: () => cpuMicros,
+      freeMemory: () => 512 * 2 ** 20,
+    });
+    const told: SlowEntry[] = [];
+    profiler.onSlow = (entry) => void told.push({ ...entry });
+    const check = () => new Promise((resolve) => setTimeout(resolve, 180));
+    profiler.start();
+    try {
+      // Held a second, having used 30 ms of the processor over the span checked: waiting on the machine.
+      clock.time += 1100;
+      cpuMicros += 30_000;
+      await check();
+      // Held again within the minute, longer, and working the whole time: the worst's figures are kept beside the first's.
+      clock.time += 2100;
+      cpuMicros += 1_900_000;
+      await check();
+    } finally {
+      profiler.stop();
+    }
+    const [first] = told.filter((entry) => entry.kind === 'stall');
+    assert.ok(first, 'a stall was told');
+    assert.deepEqual(
+      [first.ms, first.cpuMs, first.sampledMs, first.freeMemoryMb],
+      [1000, 30, 1100, 512],
+    );
+    assert.equal(waitedOnMachine(first), true);
+    assert.match(
+      describeSlow(first),
+      /used 30 ms of processor time over 1100 ms \(waiting on the machine, not working\), 512 MB of memory free/,
+    );
+    const kept = profiler.slow.find((entry) => entry.kind === 'stall')!;
+    assert.deepEqual([kept.repeats, kept.worstMs, kept.cpuMs, kept.sampledMs], [1, 2000, 30, 1100]);
+    assert.equal(waitedOnMachine(kept), true, 'the first stays as it was told');
+    assert.deepEqual(kept.worst, { cpuMs: 1900, sampledMs: 2100, freeMemoryMb: 512 });
+    assert.equal(waitedOnMachine({ ...kept, ...kept.worst }), false);
+    assert.match(describeSlow({ ...kept, ...kept.worst }), /\(working\)/);
+    // Where the game's thread's own time cannot be read, a stall says the memory alone.
+    assert.equal(
+      describeSlow({ ...kept, cpuMs: undefined, sampledMs: undefined, worst: undefined }).includes(
+        '; 512 MB of memory free',
+      ),
+      true,
+    );
+    // A slow call is told as before, with nothing of the machine.
+    assert.doesNotMatch(
+      describeSlow({ time: '', kind: 'call', ms: 30, label: 'save', repeats: 0, worstMs: 30 }),
+      /processor/,
+    );
+  });
+
   test("a call's own time leaves out what it called, which is counted to the callee", () => {
     const { profiler, work } = measured();
     profiler.measure('system a, a timer', () => {

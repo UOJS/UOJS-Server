@@ -686,7 +686,7 @@ describe("Mondain's Legacy's quests: the panel and the API", () => {
       /taken up again at "chain two"/,
     );
     // The world's line.
-    const world = api.reads['/api/world']!('boss', new URLSearchParams()) as {
+    const world = (await api.reads['/api/world']!('boss', new URLSearchParams())) as {
       mlQuests: { quests: number; players: unknown[] };
     };
     assert.ok(world.mlQuests.quests > 10);

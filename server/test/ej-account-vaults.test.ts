@@ -866,7 +866,7 @@ describe("Endless Journey's account vaults", () => {
       endSessionsOf: () => undefined,
       shutdown: undefined,
     });
-    const world = api.reads['/api/world']!('boss', new URLSearchParams()) as {
+    const world = (await api.reads['/api/world']!('boss', new URLSearchParams())) as {
       accountVaults: { vaults: unknown[]; locations: unknown[] };
     };
     assert.equal(world.accountVaults.vaults.length, 6 * 4 + 7 * 3 * 4);

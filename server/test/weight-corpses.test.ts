@@ -600,7 +600,7 @@ describe('weight and death in play', () => {
 
     // The panel's view of it.
     const listed = (
-      server.actions.reads['/api/world']?.('test', new URLSearchParams()) as {
+      (await server.actions.reads['/api/world']?.('test', new URLSearchParams())) as {
         corpses: { name: string; bones: boolean; items: number }[];
       }
     ).corpses;
