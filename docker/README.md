@@ -107,7 +107,7 @@ For a public Linux VPS or dedicated server:
 
 ## OS & runtime performance tuning
 
-UOJS runs a 50 ms game loop with on-demand UO map block reads and 1-second SQLite WAL flushes with off-thread checkpoints. This template applies the following optimizations (informed by `docs/memory-research.md`):
+UOJS runs a 50 ms game loop with on-demand UO map block reads and 1-second SQLite WAL flushes with off-thread checkpoints. This template applies the following optimizations:
 
 - **Explicit V8 heap ceiling (`NODE_OPTIONS=--max-old-space-size=1536`)**: Inside a memory-limited container, Node defaults to ~50% of the cgroup memory limit, causing premature OOM or GC pauses on populated worlds. Setting `UOJS_HEAP_MB` to ~75–80% of `UOJS_MEMORY_LIMIT` (divided by the number of shards you run) keeps ticks smooth (1–6 ms).
 - **glibc allocator tuning (`MALLOC_ARENA_MAX=2`)**: Prevents glibc from allocating `8 * cores` memory arenas across libuv and SQLite checkpoint worker threads, reducing RSS fragmentation.

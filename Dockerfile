@@ -93,7 +93,7 @@ RUN set -eux; \
 COPY --from=builder --chown=root:root /usr/local/bin/node /usr/local/bin/node
 COPY --from=builder --chown=root:root /app /app
 
-# OS & runtime performance defaults (see docs/memory-research.md and docker/README.md):
+# OS & runtime performance defaults (see docker/README.md):
 # - MALLOC_ARENA_MAX=2 curbs glibc multi-arena RSS fragmentation across worker threads.
 # - NODE_OPTIONS sets an explicit V8 heap ceiling so Node does not default to 50% of cgroup RAM.
 # - UV_THREADPOOL_SIZE=4 keeps libuv I/O + scrypt thread count predictable.
