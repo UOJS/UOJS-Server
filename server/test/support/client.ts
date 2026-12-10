@@ -35,11 +35,13 @@ const SERVER_LENGTHS: Record<number, number> = {
   0x8c: 11,
   0xa8: 0,
   0xa9: 0,
+  0xb0: 0,
   0xb9: 5,
   0xbc: 3,
   0xbf: 0,
   0xc8: 2,
   0xd1: 2,
+  0xdd: 0,
 };
 
 /** A scripted stand-in for the game client. */

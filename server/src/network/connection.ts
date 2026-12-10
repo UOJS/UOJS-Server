@@ -196,6 +196,8 @@ export class Connection {
   private input: Buffer = Buffer.alloc(0);
   /** What has been sent and not yet written to the socket, as it will go: compressed and enciphered. */
   private outgoing: Buffer[] = [];
+  /** Plain packets held back while a character is entering the world so they go out after LoginComplete (0x55). */
+  private deferred: Buffer[] | undefined;
   private pumping = false;
   private closed = false;
   /** When the client last sent anything, and how long it may say nothing before it is let go. */
@@ -233,8 +235,20 @@ export class Connection {
     return this.closed;
   }
 
+  /**
+   * Holds plain packets sent while a character is entering the world so they are compressed,
+   * enciphered and sent only after LoginComplete (0x55), once the client has loaded its game scene.
+   */
+  deferOutgoing(into: Buffer[] | undefined): void {
+    this.deferred = into;
+  }
+
   send(packet: Buffer): void {
     if (this.closed) return;
+    if (this.deferred) {
+      this.deferred.push(Buffer.from(packet));
+      return;
+    }
     const body = this.compression ? compress(packet) : packet;
     const bytes = this.cipher.encrypt(body);
     if (this.outgoing.length === 0) {
@@ -309,6 +323,7 @@ export class Connection {
 
   private cleanup(): void {
     this.closed = true;
+    this.deferred = undefined;
     const { ctx, mobile, account } = this;
     if (mobile) {
       this.mobile = undefined;

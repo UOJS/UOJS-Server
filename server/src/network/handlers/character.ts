@@ -81,13 +81,25 @@ export function enterWorld(conn: Connection, character: CharacterRecord): void {
   // When the account was last in the game here: what an idle account's lapse is counted from.
   if (conn.account) ctx.accounts.seen(conn.account);
   // What the game gives them as they come in reaches their client with the rest, below.
+  // Packets sent by `player.enter` listeners (gumps, buff icons, login notices) are held until
+  // after LoginComplete (0x55), because ClassicUO unloads LoginScene and clears open gumps there.
   mobile.entering = true;
-  ctx.world.events.emit('player.enter', {
-    ...who(mobile),
-    account: conn.account?.username ?? '',
-    address: plainAddress(conn.remoteAddress),
-    ...(lingering ? { rejoined: true } : {}),
-  });
+  const afterLogin: Buffer[] = [];
+  conn.deferOutgoing(afterLogin);
+  try {
+    ctx.world.events.emit('player.enter', {
+      ...who(mobile),
+      account: conn.account?.username ?? '',
+      address: plainAddress(conn.remoteAddress),
+      ...(lingering ? { rejoined: true } : {}),
+    });
+  } finally {
+    conn.deferOutgoing(undefined);
+  }
+  if (conn.isClosed) {
+    mobile.entering = false;
+    return;
+  }
 
   conn.send(out.loginConfirm(mobile, ctx.world.map(mobile.map)));
   conn.send(out.mapChange(mobile.map));
@@ -114,6 +126,7 @@ export function enterWorld(conn: Connection, character: CharacterRecord): void {
   conn.send(out.statLocks(mobile));
   conn.send(out.systemMessage(`Welcome to ${ctx.config.serverName}, ${mobile.name}.`));
   announceArrival(ctx.world, mobile);
+  for (const packet of afterLogin) conn.send(packet);
 
   ctx.log.info(`${conn} ${mobile.name} entered the world at ${mobile.x},${mobile.y},${mobile.z}`);
 }

@@ -116,6 +116,12 @@ export function teleport(
   mobile: Mobile,
   to: { x: number; y: number; z: number; map?: number },
 ): void {
+  if (mobile.entering) {
+    // Still entering the world: enterWorld() sends the map, position, light and surroundings from here.
+    world.relocate(mobile, to);
+    world.moved?.(mobile);
+    return;
+  }
   announceDeparture(world, mobile);
   const across = to.map !== undefined && to.map !== mobile.map;
   world.relocate(mobile, to);

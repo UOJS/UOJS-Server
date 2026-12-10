@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { PacketWriter } from '@uojs/protocol';
+import { GumpLayout, showGump } from '../src/world/interaction.ts';
 import {
   TestClient,
   accountLogin,
@@ -11,6 +12,7 @@ import {
   moveRequest,
   openGame,
   playCharacter,
+  readWorldEntry,
   seedPacket,
   startTestServer,
   type TestServer,
@@ -65,7 +67,8 @@ describe('login flow', () => {
     assert.ok(serial > 0);
     confirm.skip(4);
     assert.equal(confirm.u16(), 401);
-    assert.deepEqual([confirm.u16(), confirm.u16(), confirm.i16()], [1496, 1628, 10]);
+    // A new young character before Age of Shadows begins in Haven (Buckler's Hideaway) whatever city was chosen.
+    assert.deepEqual([confirm.u16(), confirm.u16(), confirm.i16()], [3667, 2625, 0]);
 
     // Which map, then its patches: none, the test's client data having no patch files.
     await game.expect(0xbf);
@@ -96,7 +99,7 @@ describe('login flow', () => {
     game.send(new PacketWriter(0x22, 3).finish());
     const update = (await game.expect(0x20)).reader;
     update.skip(4 + 2 + 1 + 2 + 1);
-    assert.deepEqual([update.u16(), update.u16()], [1496, 1629]);
+    assert.deepEqual([update.u16(), update.u16()], [3667, 2626]);
     update.skip(2);
     assert.equal(update.u8(), 2);
     game.close();
@@ -110,7 +113,7 @@ describe('login flow', () => {
     const back = (await again.expect(0x1b)).reader;
     assert.equal(back.u32(), serial);
     back.skip(4 + 2);
-    assert.deepEqual([back.u16(), back.u16()], [1496, 1629]);
+    assert.deepEqual([back.u16(), back.u16()], [3667, 2626]);
     again.close();
   });
 
@@ -151,6 +154,29 @@ describe('login flow', () => {
     await game.expect(0xa9);
     game.send(moveRequest(4, 0));
     await game.expectClosed();
+  });
+
+  test('gumps opened during player.enter arrive after LoginComplete (0x55)', async () => {
+    const off = ts.server.ctx.world.events.subscribe((event) => {
+      if (event.type !== 'player.enter') return;
+      const mobile = ts.server.ctx.world.mobiles.get(Number(event.data['serial']));
+      if (!mobile || mobile.name !== 'Gumpcheck') return;
+      showGump(mobile, 0x193, new GumpLayout().page(0), () => undefined);
+    });
+    try {
+      const game = await openGame(port, 'gumpuser', 'secret');
+      await game.expect(0xa9);
+      game.send(createCharacter('Gumpcheck', 0));
+      // readWorldEntry asserts the exact world-entry sequence starting at 0x1B through 0x55 and 0x1C.
+      await readWorldEntry(game);
+      // The gump opened by the player.enter listener must arrive after LoginComplete.
+      const gump = (await game.expect(0xdd)).reader;
+      gump.skip(4); // serial
+      assert.equal(gump.u32(), 0x193);
+      game.close();
+    } finally {
+      off();
+    }
   });
 
   test('a first packet that is neither a login nor encrypted as any client encrypts closes the connection', async () => {
