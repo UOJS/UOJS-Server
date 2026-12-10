@@ -6,7 +6,8 @@
 #   3. docker compose up -d
 #   4. docker compose logs -f uojs   (copy the first-admin code, then open http://127.0.0.1:2594)
 #
-# See docker/README.md for LAN/internet setup, TLS reverse proxy, and Linux host OS tuning.
+# Inside Docker, keep host="0.0.0.0" in /data/login.config.json and restrict exposure on the host
+# using UOJS_BIND_ADDRESS in .env. Never publish port 2594 publicly without a TLS reverse proxy.
 
 services:
   uojs:
@@ -48,8 +49,8 @@ services:
         hard: 65536
 
     # Network-namespace-safe kernel tuning for low-latency TCP game connections.
-    # For full host-level tuning (BBR, socket buffers, SQLite dirty ratios, zswap, SYN cookies),
-    # install docker/sysctl-uojs.conf on your Linux host.
+    # On dedicated Linux hosts, also consider BBR (net.ipv4.tcp_congestion_control=bbr),
+    # vm.swappiness=10, and vm.dirty_background_ratio=5 / vm.dirty_ratio=10 for SQLite WAL.
     sysctls:
       net.core.somaxconn: 4096
       net.ipv4.tcp_keepalive_time: 60
@@ -89,7 +90,7 @@ services:
       # performance even on Windows/macOS Docker Desktop.
       - uojs-data:/data
       # Read-only Ultima Online Classic client files (auto-detected at /client in the admin panel).
-      - '${UOJS_CLIENT_DIR:-./docker/client-placeholder}:/client:ro'
+      - '${UOJS_CLIENT_DIR:?Set UOJS_CLIENT_DIR in .env to your Ultima Online Classic folder}:/client:ro'
 
     logging:
       driver: json-file

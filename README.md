@@ -36,8 +36,10 @@ Then start it with the launcher in the `uojs` folder: double-click **Start UOJS.
 **Start UOJS.command** on macOS, or run `./start-uojs.sh` on Linux. The first time, it installs what
 UOJS needs, turns on the admin panel and opens it in your browser.
 
-To run UOJS in Docker instead, copy `.env.example` to `.env`, set `UOJS_CLIENT_DIR`, and run
-`docker compose up -d` (pulls `ghcr.io/uojs/uojs-server:latest`; see [docker/README.md](docker/README.md)).
+To run UOJS in Docker instead, copy `.env.example` to `.env`, set `UOJS_CLIENT_DIR` to your
+Ultima Online Classic folder, and run `docker compose up -d` (pulls
+`ghcr.io/uojs/uojs-server:latest`; open `http://127.0.0.1:2594` and choose `/client` in shard
+setup, or use `docker compose -f compose.yaml -f compose.build.yaml up -d --build` to build locally).
 
 A clone made before December 2026 may have a git hook that runs a formatter UOJS no longer ships.
 If `git commit` fails with `lint-staged` errors, look at `.git/hooks/pre-commit`: if all it runs is

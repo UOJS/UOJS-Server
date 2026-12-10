@@ -12,18 +12,21 @@ import { pathToFileURL } from 'node:url';
 
 const DEFAULT_CONFIG = '/data/login.config.json';
 
-export function readPorts(configPath = DEFAULT_CONFIG) {
+export function readPorts(configPath = DEFAULT_CONFIG): {
+  servicePort: number;
+  panelPort: number | null;
+} {
   let servicePort = 2600;
-  let panelPort = 2594;
+  let panelPort: number | null = 2594;
   try {
-    const cfg = JSON.parse(readFileSync(configPath, 'utf8'));
-    if (typeof cfg.servicePort === 'number' && cfg.servicePort > 0) {
-      servicePort = cfg.servicePort;
+    const cfg = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>;
+    if (typeof cfg['servicePort'] === 'number' && cfg['servicePort'] > 0) {
+      servicePort = cfg['servicePort'];
     }
-    if (cfg.panelPort === null) {
+    if (cfg['panelPort'] === null) {
       panelPort = null;
-    } else if (typeof cfg.panelPort === 'number' && cfg.panelPort > 0) {
-      panelPort = cfg.panelPort;
+    } else if (typeof cfg['panelPort'] === 'number' && cfg['panelPort'] > 0) {
+      panelPort = cfg['panelPort'];
     }
   } catch {
     // Use defaults if config is not readable yet.
@@ -31,7 +34,7 @@ export function readPorts(configPath = DEFAULT_CONFIG) {
   return { servicePort, panelPort };
 }
 
-export function checkTcp(host, port, timeoutMs = 3000) {
+export function checkTcp(host: string, port: number, timeoutMs = 3000): Promise<void> {
   return new Promise((done, fail) => {
     const socket = connect({ host, port });
     const timer = setTimeout(() => {
@@ -50,14 +53,14 @@ export function checkTcp(host, port, timeoutMs = 3000) {
   });
 }
 
-export async function checkHttp(url, timeoutMs = 3000) {
+export async function checkHttp(url: string, timeoutMs = 3000): Promise<void> {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) {
     throw new Error(`HTTP ${url} returned ${response.status}`);
   }
 }
 
-export async function runHealthcheck(configPath = DEFAULT_CONFIG, timeoutMs = 3000) {
+export async function runHealthcheck(configPath = DEFAULT_CONFIG, timeoutMs = 3000): Promise<void> {
   const { servicePort, panelPort } = readPorts(configPath);
   await checkTcp('127.0.0.1', servicePort, timeoutMs);
   if (panelPort !== null) {
@@ -66,8 +69,8 @@ export async function runHealthcheck(configPath = DEFAULT_CONFIG, timeoutMs = 30
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  const configPath = process.env.UOJS_CONFIG || DEFAULT_CONFIG;
-  runHealthcheck(configPath).catch((error) => {
+  const configPath = process.env['UOJS_CONFIG'] || DEFAULT_CONFIG;
+  runHealthcheck(configPath).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   });

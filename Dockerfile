@@ -36,7 +36,6 @@ COPY server/src server/src
 COPY server/scripts server/scripts
 COPY server/web server/web
 COPY server/content server/content
-COPY docker/entrypoint.mjs docker/healthcheck.mjs docker/
 
 # Remove write permissions on application files so /app is immutable to UID 1000
 # even if the container is started without --read-only.
@@ -93,7 +92,7 @@ RUN set -eux; \
 COPY --from=builder --chown=root:root /usr/local/bin/node /usr/local/bin/node
 COPY --from=builder --chown=root:root /app /app
 
-# OS & runtime performance defaults (see docker/README.md):
+# OS & runtime performance defaults (see compose.yaml):
 # - MALLOC_ARENA_MAX=2 curbs glibc multi-arena RSS fragmentation across worker threads.
 # - NODE_OPTIONS sets an explicit V8 heap ceiling so Node does not default to 50% of cgroup RAM.
 # - UV_THREADPOOL_SIZE=4 keeps libuv I/O + scrypt thread count predictable.
@@ -116,7 +115,7 @@ VOLUME ["/data"]
 
 # Exec-form healthcheck and entrypoint: zero shell required at runtime.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "/app/docker/healthcheck.mjs"]
+  CMD ["node", "/app/server/src/docker/healthcheck.ts"]
 
-ENTRYPOINT ["node", "/app/docker/entrypoint.mjs"]
+ENTRYPOINT ["node", "/app/server/src/docker/entrypoint.ts"]
 CMD ["--config", "/data/login.config.json"]

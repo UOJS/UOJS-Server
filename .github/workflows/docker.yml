@@ -8,7 +8,6 @@ on:
       - 'v*'
     paths-ignore:
       - 'README.md'
-      - 'docker/README.md'
   pull_request:
     branches:
       - main
@@ -18,7 +17,6 @@ on:
       - '.node-version'
       - 'package.json'
       - 'package-lock.json'
-      - 'docker/**'
       - 'protocol/**'
       - 'server/**'
       - '.github/workflows/docker.yml'
@@ -104,7 +102,7 @@ jobs:
             uojs:verify
 
           for i in $(seq 1 30); do
-            if docker exec uojs-verify node /app/docker/healthcheck.mjs 2>/dev/null; then
+            if docker exec uojs-verify node /app/server/src/docker/healthcheck.ts 2>/dev/null; then
               echo "Healthcheck passed on attempt $i"
               break
             fi
