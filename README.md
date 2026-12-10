@@ -36,17 +36,27 @@ Then start it with the launcher in the `uojs` folder: double-click **Start UOJS.
 **Start UOJS.command** on macOS, or run `./start-uojs.sh` on Linux. The first time, it installs what
 UOJS needs, turns on the admin panel and opens it in your browser.
 
-To run UOJS in Docker instead, copy `.env.example` to `.env`, set `UOJS_CLIENT_DIR` to your
-Ultima Online Classic folder, and run `docker compose up -d` (pulls
-`ghcr.io/uojs/uojs-server:latest`; open `http://127.0.0.1:2594` and choose `/client` in shard
-setup, or use `docker compose -f compose.yaml -f compose.build.yaml up -d --build` to build locally).
-
 A clone made before December 2026 may have a git hook that runs a formatter UOJS no longer ships.
 If `git commit` fails with `lint-staged` errors, look at `.git/hooks/pre-commit`: if all it runs is
 `npx lint-staged`, delete it; if you added checks of your own, remove only that line.
 
 Then follow [Run a shard on your own computer](https://uojs.dev/docs/guide/run-your-own) in the
 Guidebook. It takes you from here to standing in your own world in about twenty minutes.
+
+### In Docker
+
+To run UOJS in Docker instead, on a server or with Docker Desktop:
+
+```sh
+cd uojs
+cp .env.example .env    # then set UOJS_CLIENT_DIR in .env to your Ultima Online Classic folder
+docker compose up -d
+docker compose logs -f uojs
+```
+
+The log gives the code for the first admin: open `http://127.0.0.1:2594`, and choose `/client`
+as the client folder when you set up a shard. [Run UOJS in Docker](https://uojs.dev/docs/guide/run-in-docker)
+in the Guidebook has the rest: letting others play, stopping, backups and updating.
 
 ## The Guidebook
 

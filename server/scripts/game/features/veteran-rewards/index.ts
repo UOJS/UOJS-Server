@@ -564,7 +564,7 @@ const statSheet = () =>
     at: [200, 200],
   })
     .panel(0, 0, 291, 173, 0x13be)
-    .panel(5, 5, 280, 140, 0xa40)
+    .tiled(5, 5, 280, 140, 0xa40)
     .cliloc(9, 9, 272, 140, 1076664, 0x7fff) // <B>Ultima Online Rewards Program</B><BR>Thank you for being part of the Ultima Online community for over 6 months. ...
     .button(160, 147, 'ok', [0xfb7, 0xfb8])
     .cliloc(195, 149, 120, 20, 1006044, 0x7fff) // OK

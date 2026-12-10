@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { PacketWriter } from '@uojs/protocol';
+import { skillUpdate } from '../src/network/outgoing/combat.ts';
 import { GumpLayout, showGump } from '../src/world/interaction.ts';
 import {
   TestClient,
@@ -81,6 +82,8 @@ describe('login flow', () => {
     for (const id of [0x72, 0x55, 0x5b]) await game.expect(id);
     // How the status window shows the stats locked.
     await game.expect(0xbf);
+    // Their skills as they are, before anything the game changes as they come in.
+    await game.expect(0x3a);
     const welcome = (await game.expect(0x1c)).packet;
     assert.match(welcome.toString('latin1'), /Welcome to UOJS, Tester\./);
     // A new character is young, and told for how long, once in the world.
@@ -173,6 +176,38 @@ describe('login flow', () => {
       const gump = (await game.expect(0xdd)).reader;
       gump.skip(4); // serial
       assert.equal(gump.u32(), 0x193);
+      game.close();
+    } finally {
+      off();
+    }
+  });
+
+  test('a skill changed during player.enter is in the skill list, not told again as a rise', async () => {
+    const off = ts.server.ctx.world.events.subscribe((event) => {
+      if (event.type !== 'player.enter') return;
+      const mobile = ts.server.ctx.world.mobiles.get(Number(event.data['serial']));
+      if (!mobile || mobile.name !== 'Skillcheck') return;
+      mobile.skills[0] = 500;
+      mobile.client?.send(skillUpdate(mobile, 0));
+      showGump(mobile, 0x194, new GumpLayout().page(0), () => undefined);
+    });
+    try {
+      const game = await openGame(port, 'skilluser', 'secret');
+      await game.expect(0xa9);
+      game.send(createCharacter('Skillcheck', 0));
+      await game.expect(0x1b);
+      for (const id of [0xbf, 0xbf, 0xbc, 0xb9, 0x20, 0x4f, 0x4e, 0x78, 0x11, 0x72, 0x55, 0x5b])
+        await game.expect(id);
+      await game.expect(0xbf);
+      // The whole list, with Alchemy (sent as 1) at 50 already.
+      const list = (await game.expect(0x3a)).reader;
+      assert.equal(list.u8(), 0x02);
+      assert.deepEqual([list.u16(), list.u16(), list.u16()], [1, 500, 500]);
+      await game.expect(0x1c);
+      // What the listener sent goes on after it, without its single skill's change.
+      const gump = (await game.expect(0xdd)).reader;
+      gump.skip(4); // serial
+      assert.equal(gump.u32(), 0x194);
       game.close();
     } finally {
       off();

@@ -681,7 +681,8 @@ function entrySheet(view: EntryView): Sheet<EntryPress> {
     .text(18, 158, 'Message:', label)
     .html(128, 158, 250, 60, escapeMarkup(view.message), { back: true, scroll: true })
     .button(18, bottom, 'send', [0xfab, 0xfad])
-    .panel(53, bottom + 2, 338, 78, 0xbbc)
+    .tiled(52, bottom + 1, 340, 80, 0xa40)
+    .tiled(53, bottom + 2, 338, 78, 0xbbc)
     .entry(55, bottom + 2, 336, 'message')
     .turn(18, bottom - 22, 2, [0xfa5, 0xfa7])
     .text(52, bottom - 22, 'Predefined Response', label);

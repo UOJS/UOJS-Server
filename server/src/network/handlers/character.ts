@@ -10,7 +10,7 @@ import {
 import { disrupt, reveal } from '../../world/hiding.ts';
 import { sendStatus } from '../../world/status.ts';
 import { stepCost } from '../../world/weight.ts';
-import { stamUpdate } from '../outgoing/combat.ts';
+import { skillList, stamUpdate } from '../outgoing/combat.ts';
 import { Mobile, type CharacterRecord, type Race } from '../../world/mobile.ts';
 import { announceArrival, showMobile } from '../../world/presence.ts';
 import { Layer } from '../../world/item.ts';
@@ -124,11 +124,23 @@ export function enterWorld(conn: Connection, character: CharacterRecord): void {
   conn.send(out.currentTime(new Date()));
   // How the status window shows their stats locked.
   conn.send(out.statLocks(mobile));
+  // Their skills as they are, with whatever coming in did to them: the client says how much a skill
+  // rose or fell from what it last had, and without this it starts every skill at nothing. What was
+  // told of skills while held back above is already in it: sent after it, it would be out of date.
+  conn.send(skillList(mobile));
   conn.send(out.systemMessage(`Welcome to ${ctx.config.serverName}, ${mobile.name}.`));
   announceArrival(ctx.world, mobile);
-  for (const packet of afterLogin) conn.send(packet);
+  for (const packet of afterLogin) if (!skillsTold(packet)) conn.send(packet);
 
   ctx.log.info(`${conn} ${mobile.name} entered the world at ${mobile.x},${mobile.y},${mobile.z}`);
+}
+
+/**
+ * 0x3A as the server sends it: one skill's change (type 0xDF) or every skill with its cap (type 2).
+ * Either, held back while coming in, is older than the list sent after it.
+ */
+function skillsTold(packet: Buffer): boolean {
+  return packet[0] === 0x3a && (packet[3] === 0xdf || packet[3] === 0x02);
 }
 
 function characterInSlot(conn: Connection, slot: number): CharacterRecord {

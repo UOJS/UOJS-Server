@@ -5665,7 +5665,8 @@ export class ScriptSystem {
         if (amount === undefined) mobile.skillMods.delete(source);
         else mobile.skillMods.set(source, { skill: id, points: amount });
         // The skill window shows the skill with what modifies it: it is told of the change, and of the skill it left.
-        if (was?.skill !== id || was.points !== amount) {
+        // Taking off one that was never laid changes nothing, and tells the client nothing.
+        if (was === undefined ? amount !== undefined : was.skill !== id || was.points !== amount) {
           mobile.client?.send(skillUpdate(mobile, id));
           if (was && was.skill !== id) mobile.client?.send(skillUpdate(mobile, was.skill));
         }
