@@ -87,11 +87,10 @@ jobs:
           fi
 
           # 3. Confirm image runs as non-root UID 1000 under read-only rootfs and no capabilities,
-          #    initializes /data/login.config.json, and passes the zero-shell healthcheck.
-          tmpdata="$(mktemp -d)"
-          trap 'docker rm -f uojs-verify >/dev/null 2>&1 || true; rm -rf "$tmpdata"' EXIT
-          chown 1000:1000 "$tmpdata"
-          chmod 0750 "$tmpdata"
+          #    initializes /data/login.config.json in a named volume, and passes the zero-shell healthcheck.
+          vol="uojs-verify-data"
+          trap 'docker rm -f uojs-verify >/dev/null 2>&1 || true; docker volume rm -f "$vol" >/dev/null 2>&1 || true' EXIT
+          docker volume create "$vol" >/dev/null
 
           docker run -d --name uojs-verify \
             --user 1000:1000 \
@@ -101,7 +100,7 @@ jobs:
             --security-opt no-new-privileges:true \
             --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m \
             --pids-limit 512 \
-            -v "$tmpdata:/data" \
+            -v "$vol:/data" \
             uojs:verify
 
           for i in $(seq 1 30); do
