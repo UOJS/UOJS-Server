@@ -1323,7 +1323,11 @@ export class SqliteStore {
       stats.walPages = done.log;
       stats.copiedPages = done.checkpointed;
     });
-    worker.on('error', (error) => quit(`the checkpoint thread failed: ${error.message}`));
+    worker.on('error', (error) =>
+      quit(
+        `the checkpoint thread failed: ${error instanceof Error ? error.message : String(error)}`,
+      ),
+    );
     worker.on('exit', (code) => quit(`the checkpoint thread stopped (exit code ${code})`));
     // After the listeners, which would hold the process open again: the thread never keeps it running.
     worker.unref();

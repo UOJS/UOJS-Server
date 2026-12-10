@@ -363,6 +363,10 @@ export function likelyClientFolders(current: string | null): string[] {
   }
   const found = new Set<string>();
   if (current && existsSync(current)) found.add(current);
+  // Standard read-only client mount inside the Docker container.
+  if (process.platform !== 'win32' && existsSync(join('/client', 'tiledata.mul'))) {
+    found.add('/client');
+  }
   for (const root of roots)
     for (const name of names) {
       const folder = join(root, name);

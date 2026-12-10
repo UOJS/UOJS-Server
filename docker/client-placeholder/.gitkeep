@@ -1,0 +1,2 @@
+# Placeholder directory so `docker compose up` starts cleanly before UOJS_CLIENT_DIR is set.
+# Point UOJS_CLIENT_DIR in .env at your Ultima Online Classic installation folder.

@@ -1,0 +1,104 @@
+# Hardened, performance-tuned Docker Compose template for UOJS.
+#
+# Quick start:
+#   1. cp .env.example .env
+#   2. Set UOJS_CLIENT_DIR in .env to your Ultima Online Classic folder
+#   3. docker compose up -d
+#   4. docker compose logs -f uojs   (copy the first-admin code, then open http://127.0.0.1:2594)
+#
+# See docker/README.md for LAN/internet setup, TLS reverse proxy, and Linux host OS tuning.
+
+services:
+  uojs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NODE_VERSION: ${UOJS_NODE_VERSION:-26}
+    image: uojs:local
+    container_name: uojs
+    restart: unless-stopped
+
+    # Run as unprivileged UID/GID 1000 with PID 1 init (tini) for clean SIGTERM handling
+    # and zombie reaping when shards start/stop/restart.
+    user: '1000:1000'
+    init: true
+    stop_grace_period: 45s
+
+    # Container OS hardening: immutable rootfs, zero Linux capabilities, no privilege escalation,
+    # non-executable ephemeral /tmp, and process ceiling.
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m
+    pids_limit: 512
+
+    # Resource limits: set memswap_limit equal to mem_limit to prevent disk-swap tick stalls
+    # (increase memswap_limit only on Linux hosts configured with zswap).
+    cpus: ${UOJS_CPUS:-2}
+    mem_limit: ${UOJS_MEMORY_LIMIT:-2g}
+    memswap_limit: ${UOJS_MEMORY_SWAP_LIMIT:-2g}
+
+    # Open file descriptor headroom for multiple shards, on-demand map/statics files, SQLite WAL,
+    # and concurrent player sockets.
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+
+    # Network-namespace-safe kernel tuning for low-latency TCP game connections.
+    # For full host-level tuning (BBR, socket buffers, SQLite dirty ratios, zswap, SYN cookies),
+    # install docker/sysctl-uojs.conf on your Linux host.
+    sysctls:
+      net.core.somaxconn: 4096
+      net.ipv4.tcp_keepalive_time: 60
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 6
+
+    environment:
+      NODE_ENV: production
+      # Curbs glibc multi-arena RSS fragmentation across worker threads and libuv.
+      MALLOC_ARENA_MAX: 2
+      UV_THREADPOOL_SIZE: ${UOJS_UV_THREADPOOL_SIZE:-4}
+      # Explicit V8 heap ceiling (Node otherwise defaults to ~50% of cgroup mem_limit).
+      NODE_OPTIONS: --max-old-space-size=${UOJS_HEAP_MB:-1536}
+      TZ: ${TZ:-UTC}
+      # Used when creating /data/login.config.json on first boot:
+      UOJS_PUBLIC_ADDRESS: ${UOJS_PUBLIC_ADDRESS:-127.0.0.1}
+      UOJS_LOGIN_PORT: ${UOJS_LOGIN_PORT:-2593}
+      UOJS_PANEL_PORT: ${UOJS_PANEL_PORT:-2594}
+      UOJS_PANEL_SECURE_COOKIES: ${UOJS_PANEL_SECURE_COOKIES:-false}
+      UOJS_API_PORT: ${UOJS_API_PORT:-}
+      UOJS_WEB_PROXY: ${UOJS_WEB_PROXY:-}
+      UOJS_LOG_LEVEL: ${UOJS_LOG_LEVEL:-info}
+
+    ports:
+      # Login service (127.0.0.1 by default; set UOJS_BIND_ADDRESS=0.0.0.0 for LAN/internet).
+      - '${UOJS_BIND_ADDRESS:-127.0.0.1}:${UOJS_LOGIN_PORT:-2593}:${UOJS_LOGIN_PORT:-2593}/tcp'
+      # Admin panel (plain HTTP: ALWAYS keep bound to 127.0.0.1; use a TLS reverse proxy for remote access).
+      - '${UOJS_PANEL_BIND_ADDRESS:-127.0.0.1}:${UOJS_PANEL_PORT:-2594}:${UOJS_PANEL_PORT:-2594}/tcp'
+      # Shards (UOJS assigns 2596, 2597, ... skipping 2594 panel and 2595 API).
+      - '${UOJS_BIND_ADDRESS:-127.0.0.1}:${UOJS_SHARD_PORTS:-2596-2599}:${UOJS_SHARD_PORTS:-2596-2599}/tcp'
+      # Uncomment to publish the optional HTTP API on host loopback (also set UOJS_API_PORT=2595 in .env):
+      # - '127.0.0.1:2595:2595/tcp'
+
+    volumes:
+      # Persistent accounts, login.config.json, shards, SQLite worlds, and backups.
+      # Using a Docker named volume guarantees proper UID 1000 ownership and native ext4 SQLite WAL
+      # performance even on Windows/macOS Docker Desktop.
+      - uojs-data:/data
+      # Read-only Ultima Online Classic client files (auto-detected at /client in the admin panel).
+      - '${UOJS_CLIENT_DIR:-./docker/client-placeholder}:/client:ro'
+
+    logging:
+      driver: json-file
+      options:
+        max-size: '25m'
+        max-file: '5'
+
+volumes:
+  uojs-data:
+    name: uojs-data

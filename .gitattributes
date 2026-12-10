@@ -1,5 +1,7 @@
 # Text files are stored and checked out with LF line endings, as Prettier writes them, on every system.
 * text=auto eol=lf
+# Batch files keep Windows line endings, which cmd.exe reads most safely.
+*.cmd text eol=crlf
 
 *.png binary
 *.mul binary
