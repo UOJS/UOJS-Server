@@ -189,6 +189,9 @@ jobs:
           provenance: mode=max
 
       - name: Attest build provenance
+        # GitHub Artifact Attestations are available on public repositories (or paid plans).
+        # BuildKit's embedded SBOM + provenance are already attached to the OCI index above.
+        if: github.event.repository.private == false
         uses: actions/attest-build-provenance@v2
         with:
           subject-name: ${{ steps.meta_env.outputs.image }}
