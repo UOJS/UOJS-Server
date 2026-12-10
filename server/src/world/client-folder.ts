@@ -73,6 +73,26 @@ export interface ClientFolderCheck {
   problems: string[];
 }
 
+/**
+ * The files of a map that a folder lacks, by their names, for its owner to put there: its map file
+ * (the .uop of a newer client, else the .mul of an older one), and its statics with their index.
+ */
+export function missingMapFiles(files: readonly string[], index: number): string[] {
+  const missing: string[] = [];
+  if (!has(files, `map${index}LegacyMUL.uop`) && !has(files, `map${index}.mul`))
+    missing.push(`map${index}LegacyMUL.uop (or map${index}.mul)`);
+  for (const name of [`staidx${index}.mul`, `statics${index}.mul`])
+    if (!has(files, name)) missing.push(name);
+  return missing;
+}
+
+/** Names in words: "a", "a and b", "a, b and c". */
+export function inWords(names: readonly string[]): string {
+  return names.length < 2
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+}
+
 function has(files: readonly string[], name: string): boolean {
   const wanted = name.toLowerCase();
   return files.some((file) => file.toLowerCase() === wanted);
@@ -175,17 +195,32 @@ export function staticGraphicsAt(
   return out;
 }
 
-/** Looks at a folder as the client data folder for a world of an era. */
+/** A map's patch files, by the map's own number, as map-loader.ts reads them: its land's two and its statics' three. */
+function patchFiles(id: number): string[] {
+  return [
+    `mapdifl${id}.mul`,
+    `mapdif${id}.mul`,
+    `stadifl${id}.mul`,
+    `stadifi${id}.mul`,
+    `stadif${id}.mul`,
+  ];
+}
+
+/**
+ * Looks at a folder as the client data folder for a world of an era. `listing` is the folder's
+ * files as its caller has already read them, so that all it says is of the one reading.
+ */
 export function checkClientFolder(
   folder: string,
   maps: readonly MapDefinition[],
   era: EraKey,
+  listing?: readonly string[],
 ): ClientFolderCheck {
-  let files: string[] = [];
+  let files: readonly string[] = [];
   let exists = false;
   try {
     exists = statSync(folder).isDirectory();
-    if (exists) files = readdirSync(folder);
+    if (exists) files = listing ?? readdirSync(folder);
   } catch {
     exists = false;
   }
@@ -193,6 +228,35 @@ export function checkClientFolder(
     has(files, `staidx${index}.mul`) &&
     has(files, `statics${index}.mul`) &&
     (has(files, `map${index}LegacyMUL.uop`) || has(files, `map${index}.mul`));
+  // As map-loader.ts takes them: without a Trammel map of its own, Trammel is drawn from Felucca's
+  // files (number 0) with its patches, and any staidx1 or statics1 left beside them is not read.
+  const noTrammelMap = !has(files, 'map1.mul') && !has(files, 'map1LegacyMUL.uop');
+  // The files the loader reads Trammel from: its own, as its definition numbers them, and without
+  // them Felucca's (number 0).
+  const trammelDefinition = maps.find((map) => map.id === 1);
+  const trammelIndex =
+    trammelDefinition !== undefined && mapPresent(trammelDefinition.fileIndex)
+      ? trammelDefinition.fileIndex
+      : 0;
+  // Read from Felucca's files where there is no Trammel map, Trammel has every one of its patch files laid over them.
+  const patchedTrammel =
+    trammelDefinition !== undefined &&
+    noTrammelMap &&
+    trammelIndex === 0 &&
+    mapPresent(0) &&
+    patchFiles(1).every((name) => has(files, name));
+  // Trammel's own unpatched files: its Haven, Magincia and Commons are read from these only.
+  const ownTrammel =
+    !patchedTrammel && trammelDefinition !== undefined && mapPresent(trammelDefinition.fileIndex)
+      ? trammelDefinition
+      : undefined;
+  // What to tell of a Trammel that is not there: an old client's (none of its own files, some
+  // patches) is told its patches; a newer client's, with some of its own files, the rest of those.
+  const legacy =
+    noTrammelMap &&
+    !has(files, 'staidx1.mul') &&
+    !has(files, 'statics1.mul') &&
+    patchFiles(1).some((name) => has(files, name));
   const check: ClientFolderCheck = {
     folder,
     exists,
@@ -202,12 +266,12 @@ export function checkClientFolder(
     maps: maps.map((map) => ({
       id: map.id,
       name: map.name,
-      // Trammel read from Felucca's files, as before client 6.0.0.0, is there where Felucca is.
-      present: mapPresent(map.fileIndex),
+      // Trammel read from Felucca's files with its patches, as before client 6.0.0.0 (map-loader.ts), is there where Felucca is.
+      present: mapPresent(map.fileIndex) || (map.id === 1 && patchedTrammel),
       since: map.since ?? null,
     })),
-    patched:
-      !has(files, 'map1.mul') && !has(files, 'map1LegacyMUL.uop') && has(files, 'mapdif1.mul'),
+    // Said patched, and of the Haven of before, only where the patched Trammel is whole.
+    patched: patchedTrammel,
     problems: [],
   };
   if (!exists) {
@@ -220,23 +284,29 @@ export function checkClientFolder(
     );
   const wanted = check.maps.filter((map) => map.since === null || atLeast(era, map.since));
   const missing = wanted.filter((map) => !map.present);
-  if (missing.length > 0)
+  // Each map with the files it lacks, by name: what to put there.
+  for (const map of missing) {
+    // An old client's Trammel, with patch files and none of its own: Felucca's and the patches it lacks.
+    if (map.id === 1 && legacy) {
+      const lacking = [
+        ...missingMapFiles(files, 0),
+        ...patchFiles(1).filter((name) => !has(files, name)),
+      ];
+      check.problems.push(
+        `It lacks the files of ${map.name}, which the era has: ${inWords(lacking)} (a client from before 6.0.0.0 draws it from Felucca's with these patches).`,
+      );
+      continue;
+    }
+    const index = maps.find((one) => one.id === map.id)?.fileIndex ?? map.id;
     check.problems.push(
-      `It lacks the files of ${missing.map((map) => map.name).join(', ')}, which the era has.`,
+      `It lacks the files of ${map.name}, which the era has: ${inWords(missingMapFiles(files, index))}.`,
     );
+  }
   if (!check.radar && check.tiledata)
     check.problems.push('It has no radarcol.mul, so the panel cannot draw the map.');
   // Haven and Magincia are of their times: the folder's are said now, as the shard would say once it ran on them.
   // Trammel read from Felucca's files with patches, as before client 6.0.0.0, has the Haven of before.
-  check.haven = check.patched
-    ? 'old haven'
-    : havenOf(
-        folderTiles(
-          folder,
-          files,
-          maps.find((map) => map.id === 1),
-        ),
-      );
+  check.haven = check.patched ? 'old haven' : havenOf(folderTiles(folder, files, ownTrammel));
   check.magincia =
     maginciaOf(
       folderTiles(
@@ -244,14 +314,7 @@ export function checkClientFolder(
         files,
         maps.find((map) => map.id === 0),
       ),
-    ) ??
-    maginciaOf(
-      folderTiles(
-        folder,
-        files,
-        maps.find((map) => map.id === 1),
-      ),
-    );
+    ) ?? maginciaOf(folderTiles(folder, files, ownTrammel));
   for (const problem of [havenProblem(check.haven, era), maginciaProblem(check.magincia, era)])
     if (problem) check.problems.push(problem);
   // Time of Legends' Valley of Eodon is in its clients' Ter Mur map: an older one has none of it.
@@ -285,14 +348,14 @@ export function checkClientFolder(
   }
   // Endless Journey's Britain Commons is in its clients' Trammel map: an older one has the buildings of before there.
   const trammel = check.maps.find((map) => map.id === 1);
-  const trammelDefinition = maps.find((map) => map.id === 1);
+  // A Trammel drawn from Felucca's with patches is an old client's: it has no Commons.
   if (atLeast(era, 'ej') && trammel?.present && trammelDefinition) {
-    const index = named(files, `staidx${trammelDefinition.fileIndex}.mul`);
-    const statics = named(files, `statics${trammelDefinition.fileIndex}.mul`);
+    const index = ownTrammel && named(files, `staidx${trammelDefinition.fileIndex}.mul`);
+    const statics = ownTrammel && named(files, `statics${trammelDefinition.fileIndex}.mul`);
     let commons = false;
     try {
       const graphics =
-        index !== undefined && statics !== undefined
+        index && statics
           ? staticGraphicsInBlock(
               join(folder, index),
               join(folder, statics),

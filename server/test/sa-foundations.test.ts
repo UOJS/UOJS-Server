@@ -154,8 +154,18 @@ describe('Stygian Abyss: the era and Ter Mur', () => {
       const without = checkClientFolder(dir, maps, 'sa');
       assert.deepEqual(
         [without.maps.find((map) => map.id === TER_MUR)?.present, without.problems],
-        [false, ['It lacks the files of Ter Mur, which the era has.']],
+        [
+          false,
+          [
+            'It lacks the files of Ter Mur, which the era has: map5LegacyMUL.uop (or map5.mul), staidx5.mul and statics5.mul.',
+          ],
+        ],
       );
+      // Only what is still missing is named.
+      await copyFile(join(dir, 'staidx0.mul'), join(dir, 'staidx5.mul'));
+      assert.deepEqual(checkClientFolder(dir, maps, 'sa').problems, [
+        'It lacks the files of Ter Mur, which the era has: map5LegacyMUL.uop (or map5.mul) and statics5.mul.',
+      ]);
       assert.deepEqual(checkClientFolder(dir, maps, 'ml').problems, []);
       for (const [from, to] of [
         ['map0.mul', 'map5LegacyMUL.uop'],

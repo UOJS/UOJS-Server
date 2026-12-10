@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
-import { rm, writeFile } from 'node:fs/promises';
+import { readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { createLogger } from '../src/log.ts';
 import { mapPatches } from '../src/network/outgoing/world.ts';
+import { checkClientFolder } from '../src/world/client-folder.ts';
 import type { MapDefinition } from '../src/world/definitions.ts';
 import { loadClientData } from '../src/world/map-loader.ts';
 import { TileMatrix, type MapPatchFiles } from '../src/world/tile-matrix.ts';
@@ -168,6 +169,46 @@ describe('map patch files', () => {
         },
         { id: 2, name: 'Ilshenar', fileIndex: 2, width: SIZE, height: SIZE },
       ];
+      // The folder check counts such a Trammel as there, as the loader draws it: not missing.
+      const checked = checkClientFolder(dir, maps, 'uor');
+      assert.deepEqual(
+        [checked.patched, checked.maps.find((map) => map.id === 1)?.present],
+        [true, true],
+      );
+      assert.ok(
+        !checked.problems.some((problem) => /Trammel/.test(problem)),
+        checked.problems.join(' '),
+      );
+      // Without one of its patch files it is not: the check names the one to put there.
+      const short = checkClientFolder(
+        dir,
+        maps,
+        'uor',
+        (await readdir(dir)).filter((name) => name.toLowerCase() !== 'stadifi1.mul'),
+      );
+      assert.deepEqual(
+        [short.maps.find((map) => map.id === 1)?.present, short.patched],
+        [false, false],
+      );
+      // Nor without mapdif1.mul: still an old client's folder, told which patch to put there.
+      const noLand = checkClientFolder(
+        dir,
+        maps,
+        'uor',
+        (await readdir(dir)).filter((name) => name.toLowerCase() !== 'mapdif1.mul'),
+      );
+      assert.ok(
+        noLand.problems.some((problem) =>
+          /^It lacks the files of Trammel, which the era has: mapdif1\.mul \(/.test(problem),
+        ),
+        noLand.problems.join(' '),
+      );
+      assert.ok(
+        short.problems.some((problem) =>
+          /^It lacks the files of Trammel, which the era has: stadifi1\.mul \(/.test(problem),
+        ),
+        short.problems.join(' '),
+      );
       const world = new World(maps);
       const log = createLogger('silent');
       loadClientData(world, dir, log);

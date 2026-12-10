@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkClientFolder } from '../world/client-folder.ts';
+import { checkClientFolder, inWords, missingMapFiles } from '../world/client-folder.ts';
 import { DEFAULT_MAPS } from '../world/definitions.ts';
 import { ERAS, isEraKey } from '../world/eras.ts';
 
@@ -74,13 +74,14 @@ export interface ClientFolderWhole {
  * to say, not this.
  */
 export function wholeClient(folder: string): ClientFolderWhole {
-  const check = checkClientFolder(folder, DEFAULT_MAPS, ERAS[0]!.key);
+  // One reading of the folder, for all that is said of it.
   let files: string[] = [];
   try {
     files = readdirSync(folder);
   } catch {
-    // No such folder: the check has said so.
+    // No such folder: the check says so.
   }
+  const check = checkClientFolder(folder, DEFAULT_MAPS, ERAS[0]!.key, files);
   const problems: string[] = [];
   if (!check.exists || files.length === 0)
     problems.push('No client files have been put there yet.');
@@ -90,7 +91,9 @@ export function wholeClient(folder: string): ClientFolderWhole {
         'It has no tiledata.mul: it is not a UO client folder, or not the right one inside it.',
       );
     if (!check.maps.find((map) => map.id === 0)?.present)
-      problems.push('It lacks the files of Felucca, which every shard needs.');
+      problems.push(
+        `It lacks the files of Felucca, which every shard needs: ${inWords(missingMapFiles(files, 0))}.`,
+      );
     if (!check.radar && check.tiledata)
       problems.push('It has no radarcol.mul, so the panel cannot draw the map.');
     for (const file of files) {

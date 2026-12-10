@@ -43,6 +43,22 @@ describe("a hosted service's client files, looked at", () => {
     assert.deepEqual(check.shards[0]?.problems, sa?.problems, 'a shard is held to its own era');
   });
 
+  test("a folder without Felucca's files is told which of them to put there", async () => {
+    const part = await mkdtemp(join(tmpdir(), 'uojs-client-part-'));
+    try {
+      await sized(part, 'tiledata.mul', 1_500_000);
+      await sized(part, 'radarcol.mul', 65_536);
+      await sized(part, 'staidx0.mul', 1_200_000);
+      const check = checkHostedClient(part);
+      assert.equal(check.valid, false);
+      assert.deepEqual(check.problems, [
+        'It lacks the files of Felucca, which every shard needs: map0LegacyMUL.uop (or map0.mul) and statics0.mul.',
+      ]);
+    } finally {
+      await rm(part, { recursive: true, force: true });
+    }
+  });
+
   test("a later client's Trammel is whole: what an older era would place differently is that era's to say", async () => {
     // Trammel's own files, with nothing of the old Haven in them: as every client since 6.0.0.0 has.
     await sized(dir, 'map1.mul', 77_070_336);
