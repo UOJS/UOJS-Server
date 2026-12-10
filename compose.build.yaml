@@ -1,0 +1,13 @@
+# Compose override for building the UOJS Docker image locally from source
+# instead of pulling the prebuilt image from GitHub Container Registry:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+
+services:
+  uojs:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NODE_VERSION: ${UOJS_NODE_VERSION:-26}
+    image: uojs:local

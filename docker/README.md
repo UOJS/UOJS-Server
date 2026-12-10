@@ -25,10 +25,18 @@ UOJS_CLIENT_DIR=/opt/uo-client
 UOJS_CLIENT_DIR=D:/Games/Electronic Arts/Ultima Online Classic
 ```
 
-### 3. Build and start
+### 3. Start UOJS
+
+Pull the prebuilt multi-arch image (`linux/amd64`, `linux/arm64`) from GitHub Container Registry and start the container:
 
 ```sh
-docker compose up -d --build
+docker compose up -d
+```
+
+To build the image locally from source instead:
+
+```sh
+docker compose -f compose.yaml -f compose.build.yaml up -d --build
 ```
 
 Check the startup log to get your first-admin creation code:
@@ -150,10 +158,10 @@ Because Docker forwards published host ports into the container's virtual networ
   ```
 - **Update UOJS** (your `/data` volume with accounts, worlds, configs, and backups is preserved):
   ```sh
-  docker compose down
-  git pull
-  docker compose up -d --build
+  docker compose pull
+  docker compose up -d
   ```
+  *(If building locally from source: `docker compose down && git pull && docker compose -f compose.yaml -f compose.build.yaml up -d --build`.)*
 - **Inspect or back up `/data`**:
   UOJS creates automatic SQLite backups inside `/data/login-data/backups` and `/data/shards/<shard>/data/backups`. To archive the entire `uojs-data` volume while stopped:
   ```sh

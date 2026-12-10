@@ -10,12 +10,10 @@
 
 services:
   uojs:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      args:
-        NODE_VERSION: ${UOJS_NODE_VERSION:-26}
-    image: uojs:local
+    # Pulls the prebuilt multi-arch image from GitHub Container Registry by default.
+    # To build locally from source instead, run:
+    #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+    image: ${UOJS_IMAGE:-ghcr.io/uojs/uojs-server:latest}
     container_name: uojs
     restart: unless-stopped
 
