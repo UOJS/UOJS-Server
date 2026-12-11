@@ -118,6 +118,11 @@ export interface Action {
    * every such action has one).
    */
   adminOnly?: boolean;
+  /**
+   * The body's `account` names who is given something (a page to answer), not whose account is
+   * changed: staff may name one above them there.
+   */
+  accountIsRecipient?: boolean;
   run(body: Body, admin: string, asked?: Asked): ActionResult | Promise<ActionResult>;
 }
 

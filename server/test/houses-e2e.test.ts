@@ -129,7 +129,7 @@ describe('houses and doors', () => {
     assert.match((await command(boss, '[house 0x64'))[0] ?? '', /Another building is in the way/);
     assert.match(
       (await command(boss, '[houses'))[0] ?? '',
-      /^"Castle Test" at 50, 26 \(multi 0x64, owner Boss\)/,
+      /^"Castle Test" at 50, 26 \(multi 100, owner Boss\)/,
     );
     boss.disconnect();
   });

@@ -413,7 +413,12 @@ export class PanelRequests {
       // Nobody acts on those above them: a game master not on an admin's character, nor on what is theirs.
       const above = top
         ? undefined
-        : outrankedBy(this.ctx, level, body, request.key ? undefined : actor);
+        : outrankedBy(
+            this.ctx,
+            level,
+            action.accountIsRecipient ? { ...body, account: undefined } : body,
+            request.key ? undefined : actor,
+          );
       if (above !== undefined)
         throw new HttpError(403, `${above} is not below you: that needs a higher level.`);
       const result = await action.run(body, actor, { session: request.session, staff });

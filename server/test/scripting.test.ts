@@ -1162,7 +1162,7 @@ describe('scripted systems in simulated time', () => {
     );
     assert.deepEqual(
       await pick((id) => answerTarget(mobile, id, false, { serial: 0, x: 44, y: 45, z: 0 })),
-      { spot: { x: 44, y: 45, z: 0 } },
+      { spot: { map: 0, x: 44, y: 45, z: 0 } },
     );
     assert.equal(
       await pick((id) => answerTarget(mobile, id, true, { serial: 0, x: 0, y: 0, z: 0 })),

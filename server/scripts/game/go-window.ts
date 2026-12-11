@@ -217,7 +217,7 @@ export function goSheet(view: GoView, state: GoState): Laid<GoPress> {
           searching
             ? `No place on ${mapName} answers to that.`
             : `${mapName} has no named places in this era.`,
-          { tone: 'muted', wrap: true },
+          { tone: 'label', wrap: true, width: 'grow' },
         ),
   );
 }

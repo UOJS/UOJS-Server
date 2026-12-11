@@ -427,6 +427,8 @@ export function buildPagesApi(deps: { ctx: ServerContext }): {
 
   const actions: Record<string, Action> = {
     '/api/pages/assign': {
+      // Assigned to an admin is not acting on the admin: a game master hands a page up.
+      accountIsRecipient: true,
       run: (body, admin) => {
         const id = pageId(body);
         const raw = body['account'];

@@ -436,10 +436,13 @@ function playersTab(view: StaffView, state: StaffState): Node<StaffPress> {
   );
   const table = dataTable<StaffPlayer, StaffPress>({
     columns: [
-      { title: 'Name' },
-      { title: 'Account', width: 80 },
-      { title: 'Where', width: 80 },
-      { title: 'Now', width: 72 },
+      // In shares, not fixed widths: a theme with a wide frame (the quest window's) narrows each,
+      // rather than leaving the names no room.
+      // As 111, 80, 80 and 70 in the standard theme.
+      { title: 'Name', width: { share: 11 } },
+      { title: 'Account', width: { share: 8 } },
+      { title: 'Where', width: { share: 8 } },
+      { title: 'Now', width: { share: 7 } },
       { width: 'fit' },
     ],
     rows: shown,

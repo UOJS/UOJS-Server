@@ -621,6 +621,8 @@ export const mlQuest = standard.extend({
     selected: { color: '#315229' },
     divider: { tiled: 0x238d },
     fill: { color: '#4ac584' },
+    // Dark see-through, as its band, rail and well: the standard's light inset cannot hold its light words.
+    inset: { tiled: 2624, alpha: true },
     band: { tiled: 2624, alpha: true },
     rail: { tiled: 2624, alpha: true },
     well: { tiled: 2624, alpha: true },

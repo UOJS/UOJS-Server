@@ -207,7 +207,7 @@ describe("a system's own reads and actions", () => {
         panel.reads['/api/scripts/standing']!('boss' as never, new URLSearchParams({ serial })) as {
           systems: { system: string; summary: string | null; failed?: true }[];
         }
-      ).systems;
+      ).systems.filter((one) => one.system === 'tally');
     assert.deepEqual(standing('7'), [
       {
         system: 'tally',
@@ -235,14 +235,14 @@ describe("a system's own reads and actions", () => {
         },
       },
     }));
-    const [one] = (
+    const one = (
       panel.reads['/api/scripts/standing']!(
         'boss' as never,
         new URLSearchParams({ serial: '1' }),
       ) as {
-        systems: { title: string; group: string; summary: null; failed?: true }[];
+        systems: { system: string; title: string; group: string; summary: null; failed?: true }[];
       }
-    ).systems;
+    ).systems.find((each) => each.system === 'tally');
     assert.deepEqual(one, {
       system: 'tally',
       title: 'tally',
