@@ -434,6 +434,9 @@ export function drop(
         : world.pileHeight(mobile.map, x, y, resting, mobile.z + DROP_REACH_UP);
     if (rise === null) return putBack(world, mobile);
     const height = resting !== undefined ? resting + rise : Math.max(-128, Math.min(127, z));
+    // Nor into a wall, a pillar, a closed door or a slope of ground standing where it would lie, on top of any pile.
+    if (resting !== undefined && !world.roomToLie(mobile.map, x, y, height, item.itemId))
+      return putBack(world, mobile);
     // Nothing is passed through a wall.
     if (!world.sees(mobile, { x, y, z: height + 1 })) return putBack(world, mobile);
     const forbidden = world.forbidden?.('drop', mobile, item);

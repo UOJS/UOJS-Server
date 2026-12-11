@@ -365,8 +365,8 @@ describe('piles and armour', () => {
     assert.equal(s.world.pileHeight(0, 40, 40, 0, 17), 0);
     lying(0, 0x200);
     assert.equal(s.world.pileHeight(0, 40, 40, 0, 17), 0, 'what is stood on is not counted twice');
-    // Tall things: a closed door's graphic, twenty high, reaches past seventeen.
-    lying(0, 0x6a5);
+    // Tall things: an open door's graphic, twenty high and not in the way, reaches past seventeen.
+    lying(0, 0x6a6);
     assert.equal(s.world.pileHeight(0, 40, 40, 0, 17), null, 'no more fits');
     assert.equal(s.world.pileHeight(0, 40, 40, 0, 40), 20, 'for one who reaches higher, above it');
     assert.equal(s.world.pileHeight(0, 41, 40, 0, 17), 0, 'the next tile is its own');

@@ -293,6 +293,32 @@ export function restingZ(terrain: Terrain, x: number, y: number, maxZ: number): 
 }
 
 /**
+ * Whether a thing `height` tall, put down to rest at `z` on a tile, has room there: the ground does
+ * not rise through it, and none of `fixed` (the map's statics and a building's) stands where it
+ * would lie. What it rests on ends at `z`, so is not in its way; nor is what lies flat beneath it.
+ */
+export function roomToLie(
+  terrain: Terrain,
+  fixed: readonly StaticTile[],
+  x: number,
+  y: number,
+  z: number,
+  height: number,
+): boolean {
+  const { tiles, data } = terrain;
+  const landId = tiles.landId(x, y);
+  if (!landIgnored(landId)) {
+    const land = landHeights(tiles, x, y);
+    if (land.center > z && z + height > land.low) return false;
+  }
+  for (const tile of fixed) {
+    const top = tile.z + data.itemCalcHeight(tile.id);
+    if (top > z && z + height > tile.z) return false;
+  }
+  return true;
+}
+
+/**
  * As surfaceZ, but undefined when there is nowhere on the tile to stand: water, a wall, solid rock.
  * For one that swims water is somewhere to be, and for one that lives in water nowhere else is.
  */

@@ -13,6 +13,7 @@ import {
   checkMovement,
   overFlightPath,
   restingZ,
+  roomToLie,
   standableZ,
   surfaceZ,
   type Gait,
@@ -910,8 +911,9 @@ export class World {
     let rise = 0;
     for (const item of this.items.at(mapId, x, y)) {
       if (item.place.kind !== 'world' || item.place.z < restingAt || item.place.z > maxZ) continue;
-      // What can be stood on is part of what the thing rests on already.
-      if ((data.itemFlag(item.itemId) & TileFlag.surface) !== 0) continue;
+      // What can be stood on is part of what the thing rests on already; a closed door or a
+      // conjured wall is not lain on but in the way (roomToLie).
+      if ((data.itemFlag(item.itemId) & TileFlag.surface) !== 0 || this.blocksLying(item)) continue;
       const height = data.itemCalcHeight(item.itemId);
       if (item.place.z + height >= maxZ) return null;
       rise += height;
@@ -1000,6 +1002,35 @@ export class World {
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) return null;
     const terrain = this.terrain(map);
     return terrain ? (restingZ(terrain, x, y, maxZ) ?? null) : undefined;
+  }
+
+  /**
+   * Whether a thing of this graphic, come to rest at `z` on a tile, has room there: no wall or
+   * other fixed part of the map or of a building stands where it would lie, nor a blocker put
+   * there (a closed door, a conjured wall), and the ground does not rise through it. What else
+   * lies loose there is the pile it lies on top of, so not in its way. True without client data,
+   * where nothing is known of the tile.
+   */
+  roomToLie(mapId: number, x: number, y: number, z: number, itemId: number): boolean {
+    const map = this.map(mapId);
+    const terrain = this.terrain(map);
+    if (!terrain || !map.tiles) return true;
+    const fixed: StaticTile[] = [...map.tiles.staticsAt(x, y)];
+    const built = this.houseStatics?.(mapId, x, y);
+    if (built) fixed.push(...built);
+    for (const lying of this.items.at(mapId, x, y)) {
+      if (lying.place.kind !== 'world' || !this.blocksLying(lying)) continue;
+      fixed.push({ id: lying.data?.field?.blocks ? BARRIER : lying.itemId, z: lying.place.z });
+    }
+    const height = Math.max(1, terrain.data.itemHeight(itemId));
+    return roomToLie(terrain, fixed, x, y, z, height);
+  }
+
+  /** Whether a thing put on the ground stands in the way of what is put down there, rather than being lain on: a closed door, a conjured wall. */
+  private blocksLying(item: ItemRecord): boolean {
+    if (item.data?.field?.blocks) return true;
+    const data = this.tileData;
+    return data !== undefined && (data.itemFlag(item.itemId) & TileFlag.impassable) !== 0;
   }
 
   /** The height to stand at on a tile, for placing something there directly. Falls back to `fallback` without terrain. */
