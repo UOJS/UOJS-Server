@@ -375,6 +375,12 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'enchanted-apple.eaten':
     "From Mondain's Legacy: a player ate an enchanted apple, lifting their curses, or in High Seas failed to (`failed`).",
   'scripts.loaded': 'The scripts for creatures and items were read, at startup or again.',
+  'scripts.site.connected':
+    "The shard was connected to a member's account on the site packages come from (`site`, `username`): it may install the script packages they may download.",
+  'scripts.site.disconnected':
+    'The shard is no longer connected to the site (`site`); with `revoked`, the member revoked its key there.',
+  'scripts.packages.synced':
+    'Script packages from the site were added, removed, updated or synced (`how`): the folders `installed`, `updated`, `removed` and `moved` (from where a host installed them before), and how many had `problems`.',
   'script.error': 'A script failed to load, or threw while it was running.',
   'spawner.added': 'A spawner was placed.',
   'world.spawns':

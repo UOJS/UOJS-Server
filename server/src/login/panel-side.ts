@@ -20,7 +20,7 @@ import { LOGIN_SETTINGS, USUAL_API_PORT, USUAL_PANEL_PORT, type LoginConfig } fr
 import type { Hosted } from './hosted.ts';
 import type { LoginDatabase } from './login-db.ts';
 import { portFree, type ShardManager } from './shard-manager.ts';
-import { isIPv4 } from 'node:net';
+import { createServer, isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { LoginDirectory } from './directory.ts';
 
@@ -55,6 +55,8 @@ export class ServicePanel {
   private readonly restart: (() => void) | undefined;
   /** Settings saved that wait for the service to be restarted. */
   private readonly waiting = new Set<keyof LoginConfig>();
+  /** What was saved for those, by key: the running config keeps its own until the restart. */
+  private readonly savedForRestart = new Map<keyof LoginConfig, unknown>();
 
   constructor(deps: {
     directory: LoginDirectory;
@@ -67,8 +69,8 @@ export class ServicePanel {
     restart?: () => void;
     shards?: ShardManager;
     serviceUrl: () => string;
-    /** The ports the service has bound: those its config gives as 0 are picked when it starts. */
-    boundPorts: () => number[];
+    /** The ports the service has bound, by listener: those its config gives as 0 are picked when it starts. */
+    boundPorts: () => BoundPorts;
   }) {
     this.directory = deps.directory;
     this.config = deps.config;
@@ -80,22 +82,31 @@ export class ServicePanel {
     this.restart = deps.restart;
     this.shards = deps.shards;
     this.serviceUrl = deps.serviceUrl;
-    this.boundPorts = deps.boundPorts;
+    this.bound = deps.boundPorts;
   }
 
-  private readonly boundPorts: () => number[];
+  private readonly bound: () => BoundPorts;
+
+  /** The ports the service has bound. */
+  private boundPorts(): number[] {
+    return Object.values(this.bound());
+  }
 
   private readonly shards: ShardManager | undefined;
   private readonly serviceUrl: () => string;
 
-  /** The ports taken: the service's own, its shards' (running or not), and those of shards started by hand. */
+  /** The ports taken: the service's own (as it runs and as saved for a restart), its shards' (running or not), and those of shards started by hand. */
   private takenPorts(): number[] {
     const { config } = this;
+    const saved = this.savedConfig();
     return [
       config.port,
       config.servicePort,
       config.panelPort,
       config.apiPort,
+      saved.port,
+      saved.panelPort,
+      saved.apiPort,
       ...this.boundPorts(),
       ...this.directory.shardList().map((shard) => shard.port),
       ...(this.shards?.list().map((shard) => shard.port) ?? []),
@@ -116,6 +127,7 @@ export class ServicePanel {
     const taken = this.takenPorts();
     for (let tries = 0; tries < 100; tries++) {
       const port = firstShardPort(this.config, taken);
+      if (port === 0) return 0;
       if (await portFree(port)) return port;
       taken.push(port);
     }
@@ -129,13 +141,13 @@ export class ServicePanel {
 
   /** The port players log in on: the one its config says, or the one picked when it started where that is 0. */
   private loginPort(): number {
-    return this.config.port !== 0 ? this.config.port : (this.boundPorts()[0] ?? 0);
+    return this.config.port !== 0 ? this.config.port : this.bound().login;
   }
 
-  /** The settings its admins may change: without where players log in and are sent, where its host decides that. */
+  /** The settings its admins may change: without where it listens and players are sent, where its host decides that. */
   private settings() {
     return this.hosted
-      ? LOGIN_SETTINGS.filter((spec) => spec.key !== 'host' && spec.key !== 'publicAddress').map(
+      ? LOGIN_SETTINGS.filter((spec) => !HOST_DECIDES.has(spec.key)).map(
           ({ hostedHelp, ...spec }) => (hostedHelp ? { ...spec, help: hostedHelp } : spec),
         )
       : LOGIN_SETTINGS.map(({ hostedHelp: _, ...spec }) => spec);
@@ -468,7 +480,7 @@ export class ServicePanel {
           : path === '/api/service/admins'
             ? this.setAdmin(body, actor)
             : path === '/api/service/settings'
-              ? this.changeSettings(body)
+              ? await this.changeSettings(body)
               : path === '/api/service/onboarding/step'
                 ? this.setupStep(body)
                 : path === '/api/service/secret'
@@ -571,6 +583,7 @@ export class ServicePanel {
   /** The service at a glance: its shards, admins and settings. */
   private overview() {
     const { config } = this;
+    const saved = this.savedConfig();
     return {
       shards: this.directory.shardList(),
       admins: this.directory.admins.all().map((one) => one.account),
@@ -587,7 +600,8 @@ export class ServicePanel {
         ? { publicAddress: this.hosted.publicAddress, port: this.loginPort() }
         : null,
       settings: this.settings(),
-      values: Object.fromEntries(this.settings().map((spec) => [spec.key, config[spec.key]])),
+      // A setting waiting for a restart shows what was saved for it, not what still runs.
+      values: Object.fromEntries(this.settings().map((spec) => [spec.key, saved[spec.key]])),
       configFile: this.hosted ? null : (this.configPath ?? null),
       pendingRestart: [...this.waiting],
       canRestart: this.restart !== undefined,
@@ -612,8 +626,103 @@ export class ServicePanel {
       : `${account.username} is no longer an admin of the login service.`;
   }
 
-  /** Changes the service's settings: each at once, and written to its config file. */
-  private changeSettings(body: Body): string {
+  /**
+   * Turns away where the service could not listen once it is restarted, as a
+   * restart that cannot open them stops the service: two of its ports the
+   * same, a port a shard it runs has (running or not), one something else on
+   * this machine listens on, or an address this machine does not have. Those
+   * saved for the restart count, so a second change is checked against the first.
+   */
+  private async checkListeners(parsed: Partial<Record<keyof LoginConfig, unknown>>): Promise<void> {
+    const saved = this.savedConfig();
+    const label = (key: keyof LoginConfig) =>
+      LOGIN_SETTINGS.find((one) => one.key === key)?.label ?? key;
+    for (const key of LISTEN_ADDRESSES) {
+      const address = parsed[key];
+      if (typeof address !== 'string' || address === this.config[key]) continue;
+      if (!localAddresses().has(address))
+        throw new HttpError(
+          400,
+          `${label(key)} cannot be ${address}: this machine has no such address. Use 127.0.0.1, 0.0.0.0, or one of its own.`,
+        );
+    }
+    const own = (['port', 'servicePort', 'panelPort', 'apiPort'] as const).map((key) => ({
+      key,
+      port: (key in parsed ? parsed[key] : saved[key]) as number | null,
+    }));
+    const ownShards = new Map<number, string>(
+      this.shards?.list().map((shard): [number, string] => [shard.port, shard.name]) ?? [],
+    );
+    // Where the service listens now: free to it once it restarts.
+    // The address each of its ports runs on now, by the port it has bound (picked where its config says 0).
+    const bound = this.bound();
+    const runningOn = new Map<number, string>(
+      (Object.keys(LISTENS_ON) as (keyof typeof LISTENS_ON)[]).map((key) => [
+        bound[BOUND_AS[key]] || (this.config[key] ?? 0),
+        this.config[LISTENS_ON[key]],
+      ]),
+    );
+    const ours = new Set([
+      ...this.boundPorts(),
+      this.config.port,
+      this.config.panelPort,
+      this.config.apiPort,
+    ]);
+    for (const [index, one] of own.entries()) {
+      const hostKey = LISTENS_ON[one.key];
+      // Checked where its port or its address changes.
+      if (!(one.key in parsed) && !(hostKey in parsed)) continue;
+      if (one.port === null || one.port === 0) continue;
+      const host = (parsed[hostKey] as string | undefined) ?? saved[hostKey];
+      const same = own.find((other, at) => at !== index && other.port === one.port);
+      if (same)
+        throw new HttpError(
+          400,
+          same.key === 'servicePort'
+            ? `${label(one.key)} cannot be ${one.port}: the shards reach the service on that port.`
+            : `${label(one.key)} cannot be ${one.port}: ${label(same.key)} is on that port.`,
+        );
+      const shard = ownShards.get(one.port);
+      if (shard)
+        throw new HttpError(
+          400,
+          `${label(one.key)} cannot be ${one.port}: the shard ${shard} is on that port.`,
+        );
+      // A port the service holds now is free to it after the restart, on every address but where
+      // the service itself has it; on one address of its own it can be tried beside it.
+      const free = !ours.has(one.port)
+        ? await canListen(host, one.port)
+        : host === '0.0.0.0' ||
+          // Narrowed from every network, it is on an address the listener that holds it already has.
+          runningOn.get(one.port) === '0.0.0.0' ||
+          host === runningOn.get(one.port) ||
+          (await freeOn(host, one.port));
+      if (!free)
+        throw new HttpError(
+          400,
+          `${label(one.key)} cannot be ${one.port}: something else on this machine listens on it.`,
+        );
+    }
+  }
+
+  /** The config as it will be after a restart: the running one, with what waits for the restart. */
+  private savedConfig(): LoginConfig {
+    const saved = { ...this.config };
+    for (const key of this.waiting) Object.assign(saved, { [key]: this.savedForRestart.get(key) });
+    return saved;
+  }
+
+  /** One save at a time: each is checked against what the one before saved. */
+  private saving: Promise<unknown> = Promise.resolve();
+
+  private changeSettings(body: Body): Promise<string> {
+    const next = this.saving.then(() => this.saveSettings(body));
+    this.saving = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Changes the service's settings: each at once or for the restart, and written to its config file. */
+  private async saveSettings(body: Body): Promise<string> {
     const changes = body['changes'];
     if (typeof changes !== 'object' || changes === null || Array.isArray(changes))
       throw new HttpError(400, 'Say what to change.');
@@ -621,8 +730,12 @@ export class ServicePanel {
     for (const [key, value] of Object.entries(changes as Record<string, unknown>)) {
       const spec = LOGIN_SETTINGS.find((one) => one.key === key);
       if (!spec) throw new HttpError(400, `"${key}" is not a setting the panel changes.`);
-      if ((spec.key === 'host' || spec.key === 'publicAddress') && this.hosted)
+      if (HOST_DECIDES.has(spec.key) && this.hosted)
         throw new HttpError(400, `${spec.label} is not changed here: your host decides it.`);
+      if (spec.optional && (value === null || value === '')) {
+        parsed[spec.key] = null;
+        continue;
+      }
       if (spec.type === 'boolean') {
         if (typeof value !== 'boolean')
           throw new HttpError(400, `${spec.label} must be on or off.`);
@@ -635,8 +748,14 @@ export class ServicePanel {
             : typeof value === 'string' && value.trim() !== ''
               ? Number(value)
               : NaN;
-        if (!Number.isInteger(number) || number < 0 || number > 1_000_000)
-          throw new HttpError(400, `${spec.label} must be a whole number, 0 or more.`);
+        const [least, most] = [spec.min ?? 0, spec.max ?? 1_000_000];
+        if (!Number.isInteger(number) || number < least || number > most)
+          throw new HttpError(
+            400,
+            spec.max !== undefined
+              ? `${spec.label} must be a whole number from ${least} to ${most}.`
+              : `${spec.label} must be a whole number, ${least} or more.`,
+          );
         if (spec.key === 'backupsToKeep' && number < 1)
           throw new HttpError(
             400,
@@ -645,12 +764,12 @@ export class ServicePanel {
               : `${spec.label} must be 1 or more. To make no backups, set backupIntervalMinutes to 0 in the config file.`,
           );
         parsed[spec.key] = number;
-      } else if (spec.key === 'host' || spec.key === 'publicAddress') {
+      } else if (LISTEN_ADDRESSES.has(spec.key) || spec.key === 'publicAddress') {
         const text = typeof value === 'string' ? value.trim() : '';
         if (!isIPv4(text))
           throw new HttpError(
             400,
-            spec.key === 'host'
+            LISTEN_ADDRESSES.has(spec.key)
               ? `${spec.label} must be an address such as 127.0.0.1 or 0.0.0.0.`
               : `${spec.label} must be an address such as 127.0.0.1 or 192.168.1.20.`,
           );
@@ -671,6 +790,7 @@ export class ServicePanel {
     }
     const keys = Object.keys(parsed) as (keyof LoginConfig)[];
     if (keys.length === 0) throw new HttpError(400, 'Nothing was changed.');
+    await this.checkListeners(parsed);
     if (this.configPath) {
       const saved = existsSync(this.configPath)
         ? (JSON.parse(readFileSync(this.configPath, 'utf8')) as Record<string, unknown>)
@@ -682,12 +802,79 @@ export class ServicePanel {
       const spec = LOGIN_SETTINGS.find((one) => one.key === key)!;
       if (!spec.restart) Object.assign(this.config, { [key]: parsed[key] });
       else if (parsed[key] === this.config[key]) this.waiting.delete(key);
-      else this.waiting.add(key);
+      else {
+        this.waiting.add(key);
+        this.savedForRestart.set(key, parsed[key]);
+      }
     }
     const labels = keys.map((key) => LOGIN_SETTINGS.find((one) => one.key === key)!.label);
     return `Changed: ${labels.join(', ')}.`;
   }
 }
+
+/** The ports the service has bound, by listener; 0 for one that is off. */
+export interface BoundPorts {
+  login: number;
+  service: number;
+  panel: number;
+  api: number;
+}
+
+/** Each port setting's listener. */
+const BOUND_AS = {
+  port: 'login',
+  servicePort: 'service',
+  panelPort: 'panel',
+  apiPort: 'api',
+} as const;
+
+/** The address each of the service's ports listens on. */
+const LISTENS_ON = {
+  port: 'host',
+  servicePort: 'serviceHost',
+  panelPort: 'panelHost',
+  apiPort: 'apiHost',
+} as const;
+
+/**
+ * Whether a port can be listened on at an address, and at 0.0.0.0 too: one
+ * held on a single address can still be taken on every network on some
+ * systems, so each is tried.
+ */
+async function canListen(address: string, port: number): Promise<boolean> {
+  return (await freeOn(address, port)) && (address === '0.0.0.0' || (await portFree(port)));
+}
+
+/** Whether a port can be listened on at one address. */
+function freeOn(host: string, port: number): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    const probe = createServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, host, () => probe.close(() => resolve(true)));
+  });
+}
+
+/** The addresses this machine may listen on: every network (0.0.0.0) and its own IPv4 ones. */
+function localAddresses(): Set<string> {
+  const addresses = new Set(['0.0.0.0', '127.0.0.1']);
+  for (const one of Object.values(networkInterfaces()).flat())
+    if (one && one.family === 'IPv4') addresses.add(one.address);
+  return addresses;
+}
+
+/** Where the service listens: what a host decides for a service it runs, with the address players are sent to. */
+const LISTEN_ADDRESSES: ReadonlySet<keyof LoginConfig> = new Set<keyof LoginConfig>([
+  'host',
+  'panelHost',
+  'apiHost',
+]);
+const HOST_DECIDES: ReadonlySet<keyof LoginConfig> = new Set<keyof LoginConfig>([
+  ...LISTEN_ADDRESSES,
+  'publicAddress',
+  'port',
+  'panelPort',
+  'apiPort',
+]);
 
 /**
  * The ports a new shard is not offered: those taken, and the panel's and the
@@ -705,13 +892,17 @@ export function avoidedPorts(
   ];
 }
 
-/** The port offered to a new shard: the first after the players' that is not avoided. */
+/**
+ * The port offered to a new shard: the first after the players' that is not
+ * avoided, or from 1024 where none is left above it; 0 where none is left at all.
+ */
 export function firstShardPort(
   config: Pick<LoginConfig, 'port' | 'panelPort' | 'apiPort'>,
   taken: readonly number[],
 ): number {
-  const avoided = avoidedPorts(config, taken);
-  let port = config.port + 1;
-  while (avoided.includes(port)) port++;
-  return port;
+  const avoided = new Set(avoidedPorts(config, taken));
+  for (let port = config.port + 1; port <= 65535; port++) if (!avoided.has(port)) return port;
+  for (let port = 1024; port <= config.port; port++)
+    if (port !== config.port && !avoided.has(port)) return port;
+  return 0;
 }

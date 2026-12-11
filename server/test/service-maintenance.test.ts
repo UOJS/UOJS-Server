@@ -326,4 +326,7 @@ test("a new shard is not offered the panel's or the API's usual port while they 
   );
   // Turned on elsewhere, their usual ports are free to offer.
   assert.equal(firstShardPort({ port: 2593, panelPort: 8080, apiPort: 8081 }, taken), 2594);
+  // Never past the last port: below the players' instead.
+  assert.equal(firstShardPort({ port: 65535, panelPort: 8080, apiPort: 8081 }, [65535]), 1024);
+  assert.equal(firstShardPort({ port: 65534, panelPort: 8080, apiPort: 8081 }, [65534]), 65535);
 });

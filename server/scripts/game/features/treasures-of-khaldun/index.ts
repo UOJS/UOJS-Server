@@ -949,9 +949,10 @@ export default system(
       const icons = use<BuffIcons>('buff-icons');
       if (!icons) return;
       const held = who.inHands.find(isInfused);
-      const pet = shard
-        .everyone()
-        .find((one) => one.masterSerial === who.serial && !one.dead && treated(one));
+      // Only the pets fed a treat are looked at, never everyone in the world: this runs at every change of gear.
+      const pet = Object.keys(treats())
+        .map((serial) => shard.being(Number(serial)))
+        .find((one) => one !== undefined && one.masterSerial === who.serial && treated(one));
       if (!held && !pet) return icons.hide(who, 'caddellite infused');
       const weapon = held !== undefined && held.arms?.weapon !== undefined;
       const book = held !== undefined && SPELLBOOKS.has(held.graphic);

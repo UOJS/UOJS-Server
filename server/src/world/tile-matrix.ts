@@ -340,7 +340,10 @@ export class TileMatrix {
           length <= MOST_STATICS_BYTES &&
           offset + length <= this.statics.length
         ) {
-          found = Buffer.allocUnsafe(length);
+          // Bytes of its own, not a slice of Node's shared 64 KB pool: a kept block of a few hundred bytes would keep
+          // its whole slab alive, and the blocks kept come to share few slabs as players reach new ground, so the cache
+          // held up to 64 KB for each (115 MB after 16 minutes with 500 players spread over the world).
+          found = Buffer.allocUnsafeSlow(length);
           this.statics.copy(found, 0, offset, length);
         }
       }

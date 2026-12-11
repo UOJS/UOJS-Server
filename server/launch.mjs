@@ -1,7 +1,7 @@
 // Starts UOJS the easy way, on Windows, macOS and Linux: what "Start UOJS.cmd", "Start UOJS.command"
 // and start-uojs.sh in the UOJS folder run, or `node server/launch.mjs` in a terminal.
 //
-// 1. Checks this Node is new enough, and says where to get one if not.
+// 1. Checks this Node is new enough and can run TypeScript, and says where to get one if not.
 // 2. Installs what UOJS needs (`npm ci`) the first time, and again after an update changed it.
 // 3. The first time, writes server/login.config.json with the admin panel on port 2594.
 // 4. Starts the login service, which runs the shards, and opens the admin panel in the browser.
@@ -45,6 +45,31 @@ function checkNode() {
       );
     }
   }
+}
+
+/**
+ * UOJS is TypeScript that Node runs as it is. Official Node builds can; some Linux distribution
+ * packages are built without it, and NODE_OPTIONS can turn it off.
+ */
+function checkTypeScript() {
+  // Asked of a fresh Node with the login service's environment, not of this one: flags given to
+  // this file's own Node do not reach the service.
+  // Its answer is the exit code, so a preload in NODE_OPTIONS that prints or lingers cannot muddle it.
+  const probe = spawnSync(
+    process.execPath,
+    ['-e', 'process.exit(process.features.typescript ? 0 : 3)'],
+    { stdio: 'ignore', timeout: 10_000, killSignal: 'SIGKILL' },
+  );
+  if (probe.status !== 3) return; // Anything else: the login service says what is wrong.
+  const switchedOff = /--no-experimental-strip-types/.test(process.env.NODE_OPTIONS ?? '');
+  fail(
+    switchedOff
+      ? 'NODE_OPTIONS has --no-experimental-strip-types, which stops Node from running UOJS.\n' +
+          'Take it out of NODE_OPTIONS, then start UOJS again.'
+      : `This Node.js (${process.versions.node}, at ${process.execPath}) cannot run TypeScript, which UOJS is written in.\n` +
+          'Some Linux distributions build their own Node package without it. Install Node.js from\n' +
+          'https://nodejs.org (or NodeSource or nvm) instead, then start UOJS again.',
+  );
 }
 
 /** npm's own script beside this Node, run with it so no shell is needed; null to use npm on the PATH. */
@@ -168,6 +193,7 @@ async function openWhenUp(url, child) {
 
 async function main() {
   checkNode();
+  checkTypeScript();
   const own = ['--no-browser', '--no-install'];
   const argv = process.argv.slice(2);
   const args = argv.filter((arg) => !own.includes(arg));

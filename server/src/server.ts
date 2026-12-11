@@ -11,6 +11,7 @@ import { PanelRequests } from './admin/panel-requests.ts';
 import { settleOnboarding } from './admin/onboarding.ts';
 import { StaffChannel } from './admin/staff-channel.ts';
 import { ScriptSystem, scriptsPath } from './scripting/runtime.ts';
+import { SitePackages, packageSite } from './scripting/site-packages.ts';
 import { AdminServer, PanelMemory } from './admin/admin-server.ts';
 import { AuditLog, Metrics } from './admin/history.ts';
 import { ApiAccess } from './api/access.ts';
@@ -99,6 +100,7 @@ export class UoServer {
   private readonly metrics: Metrics;
   /** What the panel and the API can show and do. */
   readonly actions: ReturnType<typeof buildApi>;
+  readonly packages: SitePackages;
   /** Where every panel and API request is run, whoever passes it on: this shard's panel and API, or the login service's. */
   readonly requests: PanelRequests;
 
@@ -135,6 +137,15 @@ export class UoServer {
     this.access = new ApiAccess(join(config.dataDir, 'api.json'));
     // On a shard a host runs for a customer the machine is the host's: nothing is sent to it or its network.
     this.webhooks = new WebhookSender(this.access, world.events, log, () => !config.hosted);
+    this.packages = new SitePackages({
+      dataDir: config.dataDir,
+      scriptsDir: () => scriptsPath(config.scriptsDir),
+      era: () => world.era,
+      site: packageSite(),
+      reload: () => ctx.scripts.load(scriptsPath(config.scriptsDir)),
+      emit: (type, data) => world.events.emit(type, data),
+      warn: (message) => log.warn(message),
+    });
     this.actions = buildApi({
       ctx,
       store,
@@ -143,6 +154,8 @@ export class UoServer {
       audit: this.audit,
       access: this.access,
       webhooks: this.webhooks,
+      // Script packages from uojs.dev's Resources.
+      packages: this.packages,
       startedAt: Date.now(),
       endSessionsOf: (account, except) => this.admin?.endSessionsOf(account, except),
       shutdown: options.onShutdown,
@@ -912,6 +925,8 @@ export class UoServer {
               });
               // In the login service's list from now, where there is one: it knows the port now.
               this.ctx.loginService?.start();
+              // packages its list names and that are not in place yet, fetched now
+              void this.packages.start();
               resolve(this.ctx.listenPort);
             });
           }),

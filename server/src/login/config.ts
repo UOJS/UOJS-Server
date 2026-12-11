@@ -59,9 +59,10 @@ export interface LoginConfig {
 }
 
 /**
- * The service's settings its admins may change on the panel: each applies at
- * once, and is written to the config file. The rest (ports, folders, the
- * secret) are changed in the file, and read when the service starts.
+ * The service's settings its admins may change on the panel: each is written
+ * to the config file, and applies at once or (`restart`) when the service is
+ * restarted. The rest (the shards' port, folders, the secret) are changed in
+ * the file, and read when the service starts.
  */
 export const LOGIN_SETTINGS: readonly {
   key: keyof LoginConfig;
@@ -72,6 +73,10 @@ export const LOGIN_SETTINGS: readonly {
   type: 'boolean' | 'number' | 'text';
   /** A number's least (0 where not said): the panel checks it before sending, the service again. */
   min?: number;
+  /** A number's most (1,000,000 where not said). */
+  max?: number;
+  /** May be left empty, for null: a port so left is off. */
+  optional?: true;
   /** Read when the service starts: saved, and taken up when it is restarted. */
   restart?: true;
 }[] = [
@@ -87,6 +92,48 @@ export const LOGIN_SETTINGS: readonly {
     label: 'Address players are sent to',
     help: "Where the shards this service runs are reached: 127.0.0.1 for this computer, this machine's address on the network, or the address the internet sees it at. Takes effect when the service is restarted, which restarts those shards.",
     type: 'text',
+    restart: true,
+  },
+  {
+    key: 'port',
+    label: 'Login port',
+    help: "The port players' clients log in on: 2593 as a rule. Takes effect when the service is restarted.",
+    type: 'number',
+    min: 1,
+    max: 65535,
+    restart: true,
+  },
+  {
+    key: 'panelHost',
+    label: 'Admin panel address',
+    help: 'Where this panel listens: 127.0.0.1 for this computer only; 0.0.0.0 for every network it is on, best behind something that adds encryption. Takes effect when the service is restarted.',
+    type: 'text',
+    restart: true,
+  },
+  {
+    key: 'panelPort',
+    label: 'Admin panel port',
+    help: "This panel's port. Takes effect when the service is restarted: then open the panel at the new port.",
+    type: 'number',
+    min: 1,
+    max: 65535,
+    restart: true,
+  },
+  {
+    key: 'apiHost',
+    label: 'API address',
+    help: 'Where the API for outside applications listens, for every shard: 127.0.0.1 for this computer only; 0.0.0.0 for every network it is on. Takes effect when the service is restarted.',
+    type: 'text',
+    restart: true,
+  },
+  {
+    key: 'apiPort',
+    label: 'API port',
+    help: 'Leave empty to keep the API off. Takes effect when the service is restarted.',
+    type: 'number',
+    min: 1,
+    max: 65535,
+    optional: true,
     restart: true,
   },
   {

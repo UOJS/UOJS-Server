@@ -43,6 +43,14 @@ export interface HostSide {
   client(): HostedClientCheck;
   /** Says something to every player on its shards, as the host's word: an update coming, say. How many shards heard it. */
   announce(text: string): Promise<{ shards: number }>;
+  /** Each shard's script packages from the site: its list, what is in place, and whether it is connected. */
+  packages(): Promise<{ shards: unknown[] }>;
+  /** Asks one shard to change its packages: connect (with the key the site made), add, remove, update or sync. */
+  shardPackages(
+    folder: string,
+    action: string,
+    body: Body,
+  ): Promise<{ status: number; json: unknown }>;
 }
 
 const HOST_SHARD_ACTIONS: Readonly<Record<string, 'start' | 'stop' | 'restart'>> = {
@@ -145,6 +153,8 @@ export class ServiceHttp {
     if (given.length !== hostKey.length || !timingSafeEqual(given, hostKey))
       throw new LoginServiceError(401, 'That is not the host key.');
     if (req.method === 'GET' && path === '/host/status') return this.reply(res, host.status());
+    if (req.method === 'GET' && path === '/host/packages')
+      return this.reply(res, await host.packages());
     if (req.method !== 'POST') throw new LoginServiceError(404, 'There is nothing there.');
     const body = await this.body(req);
     if (path === '/host/restart') {
@@ -153,6 +163,17 @@ export class ServiceHttp {
     }
     if (path === '/host/client/check') return this.reply(res, host.client());
     if (path === '/host/announce') return this.reply(res, await host.announce(text(body, 'text')));
+    if (path === '/host/shards/packages') {
+      const answer = await host.shardPackages(text(body, 'folder'), text(body, 'action'), body);
+      if (answer.status !== 200) {
+        const said = answer.json as { error?: unknown } | null;
+        throw new LoginServiceError(
+          answer.status,
+          typeof said?.error === 'string' ? said.error : 'The shard refused.',
+        );
+      }
+      return this.reply(res, answer.json);
+    }
     const does = HOST_SHARD_ACTIONS[path];
     if (!does) throw new LoginServiceError(404, 'There is nothing there.');
     await host.shard(does, text(body, 'folder'));

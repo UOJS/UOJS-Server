@@ -59,8 +59,6 @@ services:
 
     environment:
       NODE_ENV: production
-      # Curbs glibc multi-arena RSS fragmentation across worker threads and libuv.
-      MALLOC_ARENA_MAX: 2
       UV_THREADPOOL_SIZE: ${UOJS_UV_THREADPOOL_SIZE:-4}
       # Explicit V8 heap ceiling (Node otherwise defaults to ~50% of cgroup mem_limit).
       NODE_OPTIONS: --max-old-space-size=${UOJS_HEAP_MB:-1536}

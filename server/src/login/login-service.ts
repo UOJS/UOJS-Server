@@ -16,6 +16,17 @@ import { LoginListener } from './login-listener.ts';
 import { ServicePanel } from './panel-side.ts';
 import { ServiceHttp } from './service-http.ts';
 import type { ShardManager } from './shard-manager.ts';
+import type { PanelRequest } from '../admin/panel-requests.ts';
+import { SitePackages, packageSite } from '../scripting/site-packages.ts';
+
+/** The package actions a host may ask of one of its shards, and the shard's own action for each. */
+const HOST_PACKAGE_ACTIONS: Readonly<Record<string, string>> = {
+  connect: '/api/scripts/packages/adopt',
+  add: '/api/scripts/packages/add',
+  remove: '/api/scripts/packages/remove',
+  update: '/api/scripts/packages/update',
+  sync: '/api/scripts/packages/sync',
+};
 import { checkHostedClient } from './client-check.ts';
 import { Forwarder } from './forwarding.ts';
 import type { Hosted, HostedStatus } from './hosted.ts';
@@ -157,6 +168,8 @@ export class LoginService {
               );
             },
             announce: (text) => this.hostedAnnounce(text),
+            packages: () => this.hostedPackages(),
+            shardPackages: (folder, action, body) => this.hostedShardPackages(folder, action, body),
             restart: () => {
               const restart = options.onRestart;
               if (!restart)
@@ -194,7 +207,7 @@ export class LoginService {
       ...(options.onRestart ? { restart: options.onRestart } : {}),
       ...(options.shards ? { shards: options.shards } : {}),
       // Where a shard it makes is to reach it: this machine, when the service listens on every interface.
-      boundPorts: () => Object.values(this.ports),
+      boundPorts: () => this.ports,
       serviceUrl: () =>
         `http://${this.config.serviceHost === '0.0.0.0' ? '127.0.0.1' : this.config.serviceHost}:${this.ports.service}`,
       keys: buildAccessApi({
@@ -238,6 +251,87 @@ export class LoginService {
         };
       }),
     };
+  }
+
+  /** A request of the host's own, passed to a shard as from its panel's top admin. */
+  private hostRequest(method: string, path: string, body?: Record<string, unknown>): PanelRequest {
+    return {
+      actor: 'host',
+      serviceAdmin: true,
+      byHost: true,
+      address: '127.0.0.1',
+      method,
+      path,
+      query: new URLSearchParams(),
+      ...(body ? { body } : {}),
+    };
+  }
+
+  /**
+   * Each shard's script packages, for the host's site to show: asked of a shard that is running,
+   * read from its folders where it is not.
+   */
+  private async hostedPackages(): Promise<{ shards: unknown[] }> {
+    const manager = this.shards;
+    if (!manager) return { shards: [] };
+    const joined = new Set(this.directory.shardList().map((shard) => shard.name.toLowerCase()));
+    const shards = await Promise.all(
+      manager.list().map(async (shard) => {
+        if (joined.has(shard.name.toLowerCase())) {
+          const answer = await this.directory.call(
+            shard.name,
+            this.hostRequest('GET', '/api/scripts/packages'),
+          );
+          if (answer.status === 200 && 'json' in answer)
+            return {
+              folder: shard.folder,
+              name: shard.name,
+              running: true,
+              ...(answer.json as Record<string, unknown>),
+            };
+        }
+        const folders = manager.folders(shard.folder);
+        const status = folders
+          ? new SitePackages({
+              dataDir: folders.dataDir,
+              scriptsDir: () => folders.scriptsDir,
+              era: () => '',
+              site: packageSite(),
+              reload: async () => undefined,
+              emit: () => undefined,
+              warn: () => undefined,
+            }).status()
+          : { available: false, packages: [], old: [] };
+        return { folder: shard.folder, name: shard.name, running: false, ...status };
+      }),
+    );
+    return { shards };
+  }
+
+  /** Asks one running shard to change its packages, as its own panel's top admin would. */
+  private async hostedShardPackages(
+    folder: string,
+    action: string,
+    body: Record<string, unknown>,
+  ): Promise<{ status: number; json: unknown }> {
+    const shard = this.shards?.get(folder);
+    if (!shard) throw new LoginServiceError(404, 'There is no such shard.');
+    const path = HOST_PACKAGE_ACTIONS[action];
+    if (!path) throw new LoginServiceError(404, 'There is nothing there.');
+    const joined = this.directory
+      .shardList()
+      .some((one) => one.name.toLowerCase() === shard.name.toLowerCase());
+    if (!joined)
+      throw new LoginServiceError(
+        409,
+        'Start the shard first: it fetches its packages from the site itself.',
+      );
+    const passed: Record<string, unknown> = {};
+    for (const key of ['key', 'resource', 'version', 'acceptFlags', 'digest'])
+      if (body[key] !== undefined) passed[key] = body[key];
+    const answer = await this.directory.call(shard.name, this.hostRequest('POST', path, passed));
+    this.log.info(`the host asked shard ${folder} to ${action} its packages: ${answer.status}`);
+    return { status: answer.status, json: 'json' in answer ? answer.json : null };
   }
 
   /** Says the host's words to the players of every shard running, as each shard's panel would. */

@@ -43,6 +43,24 @@ const KEY_CLEANUP_LIMIT = 64;
 const CALL_MS = 30_000;
 /** Reloading all of a shard's scripts can outlast the normal request deadline. */
 const SCRIPT_RELOAD_MS = 5 * 60_000;
+/** What reads the scripts again, or fetches from uojs.dev first and then may: given as long as a reload. */
+const LONG_ACTIONS = new Set([
+  '/api/scripts/reload',
+  '/api/scripts/packages/connect',
+  '/api/scripts/packages/disconnect',
+  '/api/scripts/packages/add',
+  '/api/scripts/packages/remove',
+  '/api/scripts/packages/sync',
+  '/api/scripts/packages/update',
+  '/api/scripts/packages/adopt',
+]);
+
+/** Reads that ask uojs.dev, which may be slow to answer. */
+const SITE_READS = new Set([
+  '/api/scripts/packages/resource',
+  '/api/scripts/packages/browse',
+  '/api/scripts/packages/updates',
+]);
 
 /** What staff are told when the service could not write a change: it was not made. */
 export const NOT_SAVED =
@@ -563,9 +581,11 @@ export class LoginDirectory {
   async call(
     shard: string,
     request: PanelRequest,
-    waitMs = request.method === 'POST' && request.path === '/api/scripts/reload'
+    waitMs = request.method === 'POST' && LONG_ACTIONS.has(request.path)
       ? SCRIPT_RELOAD_MS
-      : CALL_MS,
+      : SITE_READS.has(request.path)
+        ? 2 * CALL_MS
+        : CALL_MS,
   ): Promise<PanelAnswer> {
     const changesAccess = [
       '/api/accounts/password',
@@ -630,6 +650,7 @@ export class LoginDirectory {
           ...(targetAccountId ? { targetAccountId } : {}),
           ...(request.sensitiveAccount ? { sensitiveAccount: true } : {}),
           ...(request.serviceAdmin ? { serviceAdmin: true } : {}),
+          ...(request.byHost ? { byHost: true } : {}),
           ...(request.confirmed ? { confirmed: true } : {}),
           address: request.address,
           method: request.method,

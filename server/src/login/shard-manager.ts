@@ -233,6 +233,25 @@ export class ShardManager {
     this.log = log;
   }
 
+  /** A shard's data and scripts folders, as its config names them; null where it cannot be read. */
+  folders(folder: string): { dataDir: string; scriptsDir: string | null } | null {
+    try {
+      const config = JSON.parse(readFileSync(this.configPath(folder), 'utf8')) as Record<
+        string,
+        unknown
+      >;
+      if (typeof config['dataDir'] !== 'string' || config['dataDir'] === '') return null;
+      const scripts = config['scriptsDir'];
+      return {
+        dataDir: resolve(SERVER_DIR, config['dataDir']),
+        scriptsDir:
+          typeof scripts === 'string' && scripts !== '' ? resolve(SERVER_DIR, scripts) : null,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   private configPath(folder: string): string {
     return join(this.root, folder, 'config.json');
   }

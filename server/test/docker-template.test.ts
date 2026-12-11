@@ -145,7 +145,8 @@ describe('docker template hardening and tuning checks', () => {
     assert.match(dockerfile, /find \/ -xdev -perm \/6000 -type f -exec chmod a-s/);
     assert.match(dockerfile, /rm -f \/bin\/sh \/bin\/bash \/bin\/dash/);
     assert.match(dockerfile, /USER 1000:1000/);
-    assert.match(dockerfile, /MALLOC_ARENA_MAX=2/);
+    assert.match(dockerfile, /libjemalloc2/);
+    assert.match(dockerfile, /LD_PRELOAD=\/usr\/local\/lib\/libjemalloc\.so\.2/);
     assert.match(dockerfile, /NODE_OPTIONS="--max-old-space-size=/);
     assert.match(
       dockerfile,

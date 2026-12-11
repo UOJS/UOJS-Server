@@ -127,6 +127,8 @@ export interface PanelRequest {
   key?: { protected: boolean };
   /** A panel signed in at the login service, by one of its admins: an admin on every shard. */
   serviceAdmin?: boolean;
+  /** Asked by the host that runs the service, on its own key: set only by the login service itself. */
+  byHost?: boolean;
   sensitiveAccount?: boolean;
   address: string;
   /** The panel session asking, where one is: an action that ends an account's sessions may spare it. */
@@ -331,17 +333,21 @@ export class PanelRequests {
     const notYours = refusal(may, path, 'action');
     if (notYours?.hidden) throw new HttpError(404, 'There is nothing here.');
     const name = path.slice('/api/'.length);
+    // the key a host hands over is never recorded, whatever was sent as it
+    const recorded = withoutSecrets(
+      path === '/api/scripts/packages/adopt' && 'key' in body ? { ...body, key: '(hidden)' } : body,
+    );
     const record = (outcome: string, ok: boolean): void => {
       this.audit.record({
         admin: actor,
         address: request.address,
         action: name,
-        detail: withoutSecrets(body),
+        detail: recorded,
         outcome,
         ok,
       });
       this.ctx.log[ok ? 'info' : 'warn'](
-        `${request.key ? 'api' : 'admin panel'}: ${actor} ${name} ${JSON.stringify(withoutSecrets(body))} -> ${outcome}`,
+        `${request.key ? 'api' : 'admin panel'}: ${actor} ${name} ${JSON.stringify(recorded)} -> ${outcome}`,
       );
     };
 
@@ -421,7 +427,11 @@ export class PanelRequests {
           );
       if (above !== undefined)
         throw new HttpError(403, `${above} is not below you: that needs a higher level.`);
-      const result = await action.run(body, actor, { session: request.session, staff });
+      const result = await action.run(body, actor, {
+        session: request.session,
+        staff,
+        ...(request.byHost ? { byHost: true } : {}),
+      });
       const message = typeof result === 'string' ? result : result.message;
       record(message, true);
       return {

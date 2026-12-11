@@ -78,6 +78,7 @@ import type { AuditLog, Metrics } from './history.ts';
 import { PROFILE_SECONDS } from '../cpu-profile.ts';
 import { PROFILER_LIMITS, PROFILER_STORE } from '../profiler.ts';
 import { SettingsError, type ConfigStore } from './settings.ts';
+import { PackagesError, type SitePackages, type SyncResult } from '../scripting/site-packages.ts';
 
 /**
  * What the admin panel can see and do, as plain functions keyed by path.
@@ -128,6 +129,8 @@ export interface Action {
 
 /** What an action is told of how it was asked for, beyond who asked. */
 export interface Asked {
+  /** Asked by the host that runs the shard for a customer, through its login service: never a panel or a key. */
+  byHost?: boolean;
   /** The panel session it was asked from, where it was: what ends an account's sessions may spare this one. */
   session?: string;
   staff?: StaffPrincipal;
@@ -168,6 +171,8 @@ export interface AdminDeps {
   audit: AuditLog;
   access: ApiAccess;
   webhooks: WebhookSender;
+  /** Script packages from the site, for a shard its owner runs; absent in tests that do not need them. */
+  packages?: SitePackages;
   startedAt: number;
   /** Ends every panel session of an account, as after its password or role changes; but for one (`except`), where the one asking keeps theirs. */
   endSessionsOf(account: string, except?: string): void;
@@ -191,6 +196,35 @@ export function buildApi(deps: AdminDeps): {
   actions: Record<string, Action>;
 } {
   const { ctx, store, settings } = deps;
+
+  // ---- script packages from the site ----------------------------------------
+  const sitePackages = (): SitePackages => {
+    if (!deps.packages)
+      throw new HttpError(404, 'This server does not install packages from the site.');
+    return deps.packages;
+  };
+  /** What the site or the list refuses, said as it said it. */
+  const fromSite = async <T>(work: () => T | Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof PackagesError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+  };
+  const synced = (result: SyncResult, none: string): ActionResult => {
+    const said: string[] = [];
+    if (result.installed.length) said.push(`installed ${result.installed.join(', ')}`);
+    if (result.updated.length) said.push(`updated ${result.updated.join(', ')}`);
+    if (result.removed.length) said.push(`removed ${result.removed.join(', ')}`);
+    if (result.moved.length)
+      said.push(`moved ${result.moved.join(', ')} from where the host installed them`);
+    const problems = result.problems.map((one) => ` ${one.folder}: ${one.message}`).join('');
+    const message = said.length
+      ? `Packages ${said.join('; ')}. Scripts read again.${problems}`
+      : `${none}${problems}`;
+    return { message, data: { ...result } };
+  };
   const { world, accounts, npcs, combat, houses, config } = ctx;
 
   // ---- reading what was sent --------------------------------------------
@@ -3306,6 +3340,15 @@ export function buildApi(deps: AdminDeps): {
     },
 
     // One script's settings, each with what it is now. Creatures are listed without theirs, there being hundreds: this is where they are had.
+    '/api/scripts/packages': () => sitePackages().status(),
+
+    '/api/scripts/packages/resource': (_admin, query) =>
+      fromSite(() => sitePackages().resource(query.get('id') ?? '')),
+
+    '/api/scripts/packages/browse': (_admin, query) => fromSite(() => sitePackages().browse(query)),
+
+    '/api/scripts/packages/updates': () => fromSite(() => sitePackages().updates()),
+
     '/api/scripts/settings': (_admin, query) => {
       const found = ctx.scripts.settingsFor(query.get('script') ?? '');
       if (!found) throw new HttpError(404, 'No script by that name offers any settings.');
@@ -3873,6 +3916,91 @@ export function buildApi(deps: AdminDeps): {
               : 'There is no such script.',
           );
         }
+      },
+    },
+
+    '/api/scripts/packages/connect': {
+      adminOnly: true,
+      run: async (body) => {
+        const name = text(body, 'name') || config.serverName;
+        const status = await fromSite(() => sitePackages().connect(name));
+        const pending = status['pending'] as { code: string; url: string } | null;
+        return {
+          message: pending
+            ? `Type ${pending.code} at ${pending.url} while signed in, to connect the shard.`
+            : 'Waiting for the site.',
+          data: status,
+        };
+      },
+    },
+
+    '/api/scripts/packages/cancel': {
+      adminOnly: true,
+      run: () => {
+        sitePackages().cancel();
+        return 'No longer waiting for the code.';
+      },
+    },
+
+    '/api/scripts/packages/disconnect': {
+      adminOnly: true,
+      run: async () => {
+        await fromSite(() => sitePackages().disconnect());
+        return 'The shard is no longer connected to the site. Its packages stay installed.';
+      },
+    },
+
+    '/api/scripts/packages/add': {
+      adminOnly: true,
+      run: async (body) =>
+        synced(
+          await fromSite(() =>
+            sitePackages().add({
+              resource: body['resource'],
+              version: body['version'],
+              acceptFlags: body['acceptFlags'],
+              digest: body['digest'],
+            }),
+          ),
+          'The package was installed already.',
+        ),
+    },
+
+    '/api/scripts/packages/remove': {
+      adminOnly: true,
+      run: async (body) =>
+        synced(
+          await fromSite(() => sitePackages().remove({ resource: body['resource'] })),
+          'The package was taken off the list.',
+        ),
+    },
+
+    '/api/scripts/packages/sync': {
+      adminOnly: true,
+      run: async () =>
+        synced(
+          await fromSite(() => sitePackages().sync()),
+          'Every package listed is installed already.',
+        ),
+    },
+
+    '/api/scripts/packages/update': {
+      adminOnly: true,
+      run: async (body) =>
+        synced(
+          await fromSite(() => sitePackages().update({ resource: body['resource'] })),
+          'Every package listed is at its newest version that may be installed.',
+        ),
+    },
+
+    // Only the host that runs the shard for a customer, through its login service, hands a key over.
+    '/api/scripts/packages/adopt': {
+      adminOnly: true,
+      run: async (body, _admin, asked) => {
+        if (!asked?.byHost)
+          throw new HttpError(403, 'Only the host that runs this shard hands it a key.');
+        const status = await fromSite(() => sitePackages().adopt(body['key']));
+        return { message: 'Connected to the site.', data: status };
       },
     },
 

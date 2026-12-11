@@ -390,6 +390,36 @@ describe('the Treasures of Khaldun: Caddellite and the invulnerability', () => {
     assert.ok(w.s.clilocs(p).includes(1158687));
   });
 
+  test('the icon follows a pet fed a treat at a change of gear, found without looking at everyone in the world', async () => {
+    const w = await world();
+    const p = w.person(1, at(5420, 1400, 0, FELUCCA));
+    const who = w.being(p);
+    const shown = () => who.buffs.find((one) => JSON.stringify(one).includes('mongbat'));
+    const pet = w.make('mongbat', at(5421, 1400, 0, FELUCCA));
+    pet.setMaster(who);
+    w.tk().feedTreat(who.pack!.add('khaldun tasty treat', 1, { infused: 'caddellite' })!, who, pet);
+    assert.ok(shown());
+    // Every death and every rising changes several things worn: none of them may walk the whole world.
+    const mobiles = w.s.world.mobiles;
+    const values = mobiles.values.bind(mobiles);
+    let walks = 0;
+    mobiles.values = () => {
+      walks++;
+      return values();
+    };
+    try {
+      assert.ok(who.putOn(who.give(0x0f61, 1)!, 1));
+    } finally {
+      mobiles.values = values;
+    }
+    assert.equal(walks, 0);
+    assert.ok(shown());
+    // Given to another, it is its old master's no longer.
+    pet.setMaster(undefined);
+    assert.ok(who.putOn(who.give(0x1515, 1)!, 20));
+    assert.equal(shown(), undefined);
+  });
+
   test('a Caddellite tool in the Lost Lands harvests Caddellite while the event runs, and now and then a meteorite', async () => {
     const w = await world();
     const p = w.person(1, at(5600, 3000));

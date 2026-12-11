@@ -365,6 +365,19 @@ export const SERVICE_REACH_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof C
   'publicAddress',
 ]);
 
+/**
+ * A shard's own panel and API, which a shard on a login service does not
+ * open (server.ts): the service's panel and API cover every shard, and are
+ * set on the service's page.
+ */
+export const OWN_PANEL_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Config>([
+  'adminHost',
+  'adminPort',
+  'webProxy',
+  'apiHost',
+  'apiPort',
+]);
+
 export class SettingsError extends Error {}
 
 /** Checks one submitted value against its description and returns it in the form the config holds. */
@@ -434,12 +447,24 @@ export class ConfigStore {
     return this.live.reachFromService === true && !this.hosted;
   }
 
-  /** The settings offered: all of them, but for those a hosted shard's host, or the service that runs it, decides. */
+  /** Whether it runs on a login service, whose panel and API it uses instead of its own. */
+  get onService(): boolean {
+    return !!this.live.loginService;
+  }
+
+  /**
+   * The settings offered: all of them, but for those a hosted shard's host, or
+   * the service that runs it, decides, and its own panel's and API's on a
+   * login service.
+   */
   offered(): readonly SettingSpec[] {
     if (this.hosted) return SETTINGS.filter((spec) => !HOST_SETTINGS.has(spec.key));
-    if (this.reachFromService)
-      return SETTINGS.filter((spec) => !SERVICE_REACH_SETTINGS.has(spec.key));
-    return SETTINGS;
+    if (!this.reachFromService && !this.onService) return SETTINGS;
+    return SETTINGS.filter(
+      (spec) =>
+        !(this.reachFromService && SERVICE_REACH_SETTINGS.has(spec.key)) &&
+        !(this.onService && OWN_PANEL_SETTINGS.has(spec.key)),
+    );
   }
 
   /** Every setting offered, with its value as it may be shown: a secret only as whether it is set. */
@@ -486,6 +511,10 @@ export class ConfigStore {
       if (this.reachFromService && SERVICE_REACH_SETTINGS.has(spec.key))
         throw new SettingsError(
           `${spec.label} is not changed here: it follows "Who logs in" on the login service's page.`,
+        );
+      if (this.onService && OWN_PANEL_SETTINGS.has(spec.key))
+        throw new SettingsError(
+          `${spec.label} is not used on a shard of a login service: the service's panel and API cover every shard, and are set on its page.`,
         );
       // A secret is never shown, so one left empty is one left as it is.
       if (spec.secret && (value === null || value === undefined || value === '')) continue;

@@ -296,6 +296,34 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     summary:
       "Every script with how to name it (`script` for its settings, `ref` for switching it), the settings it offers and what each is now, and under `off` the scripts that are switched off. Everything the scripts describe, the game's own (files under game/) and the shard's: kinds of creature and item, spells, skills, and systems with the commands, regions, rules, timers and records each has set up. Where each comes from, what it does, and any script that failed, with why. Each script says the eras it is for (`since`, `until`) and whether it is `mixed` in from another era; `outOfEra` lists those written for other eras than the world's, which are not in use unless switched on (mixed in) with /scripts/switch.",
   },
+  '/api/scripts/packages': {
+    area: 'content',
+    summary:
+      "Script packages from uojs.dev's Resources on this shard: the `site`, the shard's `era` (packages say which eras they are for), whether packages may be installed here (`available`, and `why` not: a shard needs a scripts folder of its own), the account it is `connected` as (`username`, the `shardName` the site knows it by, `since`) or null, a code waiting to be approved (`pending`: `code`, `url`, `urlComplete`, `expiresAt`) or null, what became of the last code, or of the connection (`outcome`: connected, denied, expired, or revoked where the site no longer knows the shard) and each package listed in `packages.json` (`resource`, `version`, `versionString`, `title`, `folder`, `digest`, `acceptFlags`) with how it stands in the scripts folder (`state`: installed, outdated, missing, or `owners` for a folder of that name without a package's note), the `installedVersion` and `installedAt`; `old` names packages a host installed before shards fetched their own (`folder`, `resource`, `title`), which the next sync moves onto the list; `listProblem` says what is wrong with a list that cannot be read. The key is never shown.",
+  },
+  '/api/scripts/packages/resource': {
+    area: 'content',
+    summary:
+      "A script resource on the site, as the member the shard is connected as sees it: the `resource` (`id`, `title`, `tag_line`, `author`, `category`, `url`, `current_version_id`, `current_version`, `updated`, `downloads`, `rating`, `ratings`, the `eras` its author says it is for, none meaning any, and its `description` in plain words), its last `updates` (`title`, `date`, `text`) and its `versions`, newest first, each its `id`, `version_string`, `release_date`, whether `current`, what the site's checks found (`check`: pass, warn, fail, unchecked or pending, the UOJS version it was `checked_with`, the `flags` raised, each its `code`, `file`, `line` and `text` in words, and an AI `review` with its `verdict`, `summary` and `concerns`, each its `file`, `line`, `severity` and `text`, or null), whether it is `installable`, whether flags must be accepted first (`must_accept`) and why not (`why_not`). 403 where the member may not view resources on the site at all, or may see this one but not download it; 404 for one the member cannot see; 409 where the site revoked the shard's key (it is then disconnected); 409 for one that is not a script package.",
+    params: { id: "the resource's number, or the address of its page" },
+  },
+  '/api/scripts/packages/browse': {
+    area: 'content',
+    summary:
+      "The script packages on the site the member the shard is connected as may see, as its Resources page lists them, a page of 20 at a time: `items`, each as `/scripts/packages/resource` gives a `resource` without its description, with `current_check` (pass, warn, fail or pending); the `categories` of script packages (`id`, `title`); the `eras` (`key`, `name`); `page`, `pages` and `total`. 403 where the member may not view resources; 409 where the site revoked the shard's key.",
+    params: {
+      q: 'words in the title or tag line (optional)',
+      category: "a category's id (optional)",
+      era: "an era's key: packages that say they are for others are left out; those that say none count as any era (optional)",
+      order: 'updated (the default), new, downloads, rating or title (optional)',
+      page: 'from 1 (optional)',
+    },
+  },
+  '/api/scripts/packages/updates': {
+    area: 'content',
+    summary:
+      'Each package listed, with the newest version on the site: `packages`, each its `resource`, `folder`, the `version` and `versionString` pinned, the `eras` it says it is for, the `latest` version as `/scripts/packages/resource` gives a version (or null), whether it is `newer` than the one pinned, whether Update would install it (`canUpdate`: newer, installable, and no flags to read) and an `error` where the site will not give it.',
+  },
   '/api/scripts/apis': {
     area: 'content',
     summary:
@@ -642,6 +670,61 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       backup: "the backup's file name, as /backups lists it, or null",
       at: 'or: a time, such as 2026-12-04T15:42:00Z',
     },
+  },
+  '/api/scripts/packages/connect': {
+    area: 'content',
+    summary:
+      "Connect the shard to a member's account on uojs.dev, so that it can install the script packages they may download from its Resources. Answers with a code (`pending`: `code`, the page to type it on, `url`, and `urlComplete` with the code filled in, and when it runs out, `expiresAt`); the member types it there while signed in and approves it, and the shard is given a key of its own, kept in its data folder and never shown. GET /scripts/packages tells when it is connected. 409 on a shard a host runs, or with no scripts folder of its own; 502 where the site cannot be reached. In the panel, for admins only.",
+    params: {
+      name: 'optional: what the site shows the member the shard is called; the server name if not said',
+    },
+  },
+  '/api/scripts/packages/cancel': {
+    area: 'content',
+    summary:
+      'Stop waiting for the code /scripts/packages/connect gave. In the panel, for admins only.',
+  },
+  '/api/scripts/packages/disconnect': {
+    area: 'content',
+    summary:
+      "Give up the shard's key, on the site too where it can be reached. The packages installed stay, and the list with them; syncing needs the shard connected again. 409 where it is not connected. In the panel, for admins only.",
+  },
+  '/api/scripts/packages/add': {
+    area: 'content',
+    summary:
+      "Install a script package from the site's Resources, or move one listed to another version: it is fetched, checked, put in a folder of its own under `packages/` in the scripts folder, listed in `packages.json` pinned to that version and its files' digest, and the scripts are read again. Only a version the site's checks allow to be installed is given; one whose checks flagged something needs `acceptFlags` and the `digest` of the files whose flags were read. Answers what was `installed`, `updated` and `removed`, and any `problems`. 404 for a resource the member cannot see or download; 409 for one that is not a script package or no version of which may be installed, flags not accepted, files changed since the `digest` given, a key the site revoked (the shard is then disconnected) or 100 packages listed already; 502 where the site cannot be reached or sent what is not a package. In the panel, for admins only.",
+    params: {
+      resource: "the resource's number, or the address of its page on the site",
+      version:
+        'optional: the version, by its `id` in /scripts/packages/resource; the newest that may be installed if not said',
+      acceptFlags:
+        'optional: true, where staff have read what the checks flagged and install it anyway',
+      digest:
+        "needed with acceptFlags: the version's `digest` from /scripts/packages/resource, so the flags accepted are those of the files shown",
+    },
+  },
+  '/api/scripts/packages/remove': {
+    area: 'content',
+    summary:
+      'Take a package off the list, and its folder out of the scripts folder, and read the scripts again. 404 for one not listed. In the panel, for admins only.',
+    params: { resource: "the resource's number" },
+  },
+  '/api/scripts/packages/sync': {
+    area: 'content',
+    summary:
+      "Make the scripts folder match `packages.json`: a package missing or of another version is fetched (refused where its files on the site are not the digest pinned), one installed this way that is no longer listed is taken out, and the scripts are read again where anything changed. A folder under `packages/` without a package's note is the owner's own and is left alone. Packages a host installed before shards fetched their own (a `resource-<id>` folder in the scripts folder with the host's note) are listed at the version on the site whose files they are, put under `packages/`, and taken from where they were. Answers what was `installed`, `updated`, `removed` and `moved`, how many were `unchanged`, and the `problems`, each its `folder` and `message`. In the panel, for admins only.",
+  },
+  '/api/scripts/packages/update': {
+    area: 'content',
+    summary:
+      'Move a listed package, or every one, to its newest version on the site, fetched and pinned as `/scripts/packages/add` does, and read the scripts again once. Every one leaves those whose newest version has flags to read for staff to choose under its versions, and says so in `problems`; one alone is refused with 409 for that. Answers as `/scripts/packages/sync` does. In the panel, for admins only.',
+    params: { resource: "the resource's number; left out, every package listed (optional)" },
+  },
+  '/api/scripts/packages/adopt': {
+    area: 'content',
+    summary:
+      'Keep a key the site made for this shard, handed over by the host that runs it, once the site says it knows it; then sync, which moves what the host installed before onto the list. Only the host asks this, through its login service: from a panel or an API key it is refused with 403.',
+    params: { key: 'the key the site made' },
   },
   '/api/scripts/reload': {
     area: 'content',

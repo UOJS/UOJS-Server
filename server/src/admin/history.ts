@@ -86,6 +86,8 @@ export function addressOnly(url: string): string {
 
 export function withoutSecrets(body: Record<string, unknown>): Record<string, unknown> {
   const cleaned = (value: unknown, depth: number): unknown => {
+    // a key uojs.dev made for a shard is a secret, wherever it is sent
+    if (typeof value === 'string' && value.includes('uojs_sk_')) return '(hidden)';
     if (value === null || typeof value !== 'object') return value;
     // Nothing real is nested this deep; what is, is not looked into or kept.
     if (depth > 8) return '(not recorded)';
@@ -93,7 +95,7 @@ export function withoutSecrets(body: Record<string, unknown>): Record<string, un
     return Object.fromEntries(
       Object.entries(value).map(([key, inner]) => [
         key,
-        /password|secret/i.test(key)
+        /password|secret/i.test(key) || (typeof inner === 'string' && inner.includes('uojs_sk_'))
           ? '(hidden)'
           : key === 'url' && typeof inner === 'string'
             ? addressOnly(inner)

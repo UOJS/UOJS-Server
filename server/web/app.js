@@ -9123,18 +9123,25 @@ async function serviceSetupDone(key, next) {
 }
 
 /** Restarts the login service from its panel, and comes back when it has. */
-async function serviceRestart() {
+/** Restarts the login service and waits for its panel: here, or at `movedTo` where its address or port changes. */
+async function serviceRestart(movedTo) {
+  const moved = typeof movedTo === 'string' ? movedTo : null;
   if ((await act('/api/service/restart', {})) === false) return;
   notice('Restarting… the panel comes back when the login service has.', false, true);
   for (let tries = 0; tries < 60; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    if (
-      await fetch('/api/setup').then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      return location.reload();
+    const answers = await fetch('/api/setup').then(
+      (r) => r.ok,
+      () => false,
+    );
+    // Moved, the page may not ask the new address (it asks only its own): once the old one has
+    // stopped answering, the service has stopped, and the page goes to the new one as it starts.
+    if (moved && !answers) {
+      notice(`The panel moves to ${moved}: it opens there in a moment.`, false, true);
+      await new Promise((resolve) => setTimeout(resolve, 6000));
+      return location.assign(moved);
+    }
+    if (!moved && answers) return location.reload();
   }
   notice('The login service has not come back. Look at its log.', true, true);
 }
@@ -13085,6 +13092,734 @@ function freshDraft(kind) {
     numbers: JSON.stringify(example?.numbers ?? {}, null, 2),
     definition: JSON.stringify(example?.definition ?? {}, null, 2),
   };
+}
+
+// ---- script packages from uojs.dev ---------------------------------------------------
+//
+// The Scripts page's From uojs.dev view: the shard connected to a member's account on the site with
+// a code, and the script packages it installs from the site's Resources, as packages.json lists them.
+
+const sitePkgs = {
+  /** GET /api/scripts/packages, or null before it is read. */
+  data: null,
+  /** What was typed to look a resource up, and what the site said of it. */
+  asked: '',
+  resource: null,
+  /** Flags accepted, by version id and the digest of the files whose flags were shown. */
+  accepted: {},
+  /** The newest lookup asked: an answer to an older one is not shown. */
+  asking: 0,
+  timer: undefined,
+  /** The shard and sign-in all this is of: another, and it is thrown away. */
+  session: '',
+  /** What the site's packages are browsed by; era null is the shard's own. */
+  browse: { q: '', category: '', era: null, order: 'updated', page: 1 },
+  /** GET /api/scripts/packages/browse, or null before it is asked. */
+  found: null,
+  browsing: 0,
+  /** GET /api/scripts/packages/updates by resource, or null before it is asked. */
+  updates: null,
+};
+
+/** Forgets what was looked up on another shard, or before signing in again: never acted on here. */
+function sitePkgsFor(session) {
+  if (sitePkgs.session === session) return;
+  sitePkgs.session = session;
+  sitePkgs.data = null;
+  sitePkgs.asked = '';
+  sitePkgs.resource = null;
+  sitePkgs.accepted = {};
+  sitePkgs.browse = { q: '', category: '', era: null, order: 'updated', page: 1 };
+  sitePkgs.found = null;
+  sitePkgs.updates = null;
+}
+
+async function loadSitePackages() {
+  const session = worldSession();
+  sitePkgsFor(session);
+  let data;
+  try {
+    data = await api('/api/scripts/packages');
+  } catch (problem) {
+    if (problem instanceof SignedOut) return void showSignIn();
+    data = { available: false, why: problem.message, packages: [] };
+  }
+  if (session !== worldSession()) return;
+  sitePkgs.data = data;
+  drawSitePackages();
+  // once connected: what the site offers, and which listed packages have something newer
+  if (data.connected && !sitePkgs.found) void browseSite();
+  if (data.connected) void loadUpdates();
+  // While a code waits to be approved, asked again every few seconds: the panel shows it connected.
+  clearTimeout(sitePkgs.timer);
+  if (sitePkgs.data?.pending && state.section === 'content' && state.contentView === 'packages')
+    sitePkgs.timer = setTimeout(() => void loadSitePackages(), 3000);
+}
+
+/** Runs one of the packages actions, then reads how things stand again. */
+async function sitePkgsAct(path, body, confirm) {
+  const result = await act(path, body, confirm);
+  await loadSitePackages();
+  return result;
+}
+
+/** Asks the site for its packages as sitePkgs.browse says. */
+async function browseSite() {
+  const session = worldSession();
+  const asking = ++sitePkgs.browsing;
+  const b = sitePkgs.browse;
+  const query = new URLSearchParams({
+    q: b.q,
+    order: b.order,
+    page: String(b.page),
+    era: b.era ?? sitePkgs.data?.era ?? '',
+  });
+  if (b.category) query.set('category', b.category);
+  let found;
+  try {
+    found = await api(`/api/scripts/packages/browse?${query}`);
+  } catch (problem) {
+    if (problem instanceof SignedOut) return void showSignIn();
+    found = { problem: problem.message };
+  }
+  if (session !== worldSession() || asking !== sitePkgs.browsing) return;
+  sitePkgs.found = found;
+  if (found.problem && /no longer knows this shard/.test(found.problem))
+    return void (await loadSitePackages());
+  drawSitePackages();
+}
+
+/** Which listed packages have a newer version on the site. */
+async function loadUpdates() {
+  const session = worldSession();
+  let answer;
+  try {
+    answer = await api('/api/scripts/packages/updates');
+  } catch (problem) {
+    if (problem instanceof SignedOut) return void showSignIn();
+    answer = { packages: [], problem: problem.message };
+  }
+  if (session !== worldSession()) return;
+  sitePkgs.updates = Object.fromEntries((answer.packages ?? []).map((one) => [one.resource, one]));
+  drawSitePackages();
+}
+
+/** The eras' names, as the site gave them, by key. */
+function sitePkgEraName(key) {
+  return (sitePkgs.found?.eras ?? []).find((era) => era.key === key)?.name ?? key.toUpperCase();
+}
+
+/** Where a package says it is for eras, and this shard's is not among them: a word to say so. */
+function sitePkgEraMismatch(eras) {
+  const era = sitePkgs.data?.era;
+  if (!era || !Array.isArray(eras) || eras.length === 0 || eras.includes(era)) return '';
+  return `Written for ${eras.map(sitePkgEraName).join(', ')}; this shard is ${sitePkgEraName(era)}.`;
+}
+
+async function lookUpResource(text) {
+  const session = worldSession();
+  sitePkgsFor(session);
+  sitePkgs.asked = text;
+  sitePkgs.accepted = {};
+  const asking = ++sitePkgs.asking;
+  if (!text) {
+    sitePkgs.resource = null;
+    return drawSitePackages();
+  }
+  let found;
+  try {
+    found = await api(`/api/scripts/packages/resource?id=${encodeURIComponent(text)}`);
+  } catch (problem) {
+    if (problem instanceof SignedOut) return void showSignIn();
+    found = { problem: problem.message };
+  }
+  // an answer for another shard, or one asked before another lookup, is not shown
+  if (session !== worldSession()) return;
+  const revoked = Boolean(found.problem && /no longer knows this shard/.test(found.problem));
+  // an older lookup's answer is not shown; that the site revoked the shard still is
+  if (asking !== sitePkgs.asking) return void (revoked && (await loadSitePackages()));
+  sitePkgs.resource = found;
+  // revoked on the site: the connection card shows it gone
+  if (revoked) await loadSitePackages();
+  else drawSitePackages();
+}
+
+const PACKAGE_STATES = {
+  installed: 'Installed',
+  outdated: 'Another version installed: sync to put this one in',
+  missing: 'Not installed yet: sync to put it in',
+  owners: "A folder of the owner's own has its name: not replaced",
+};
+
+function drawSitePackages() {
+  if (!parts.packagesView) return;
+  sitePkgsFor(worldSession());
+  if (state.section === 'content' && state.contentView === 'packages')
+    showAddress({ replace: true });
+  const data = sitePkgs.data;
+  if (!data)
+    return void parts.packagesView.replaceChildren(el('p', { class: 'empty' }, 'Loading…'));
+  const mayManage = can('power:scripts.manage');
+  const siteName = (data.site ?? 'https://uojs.dev').replace(/^https?:\/\//, '');
+  const when = (iso) => (iso ? new Date(iso).toLocaleString() : '');
+
+  if (!data.available)
+    return void parts.packagesView.replaceChildren(
+      card(
+        {},
+        el('div', { class: 'card-head' }, el('h2', {}, `Script packages from ${siteName}`)),
+        el('p', { class: 'empty' }, data.why ?? 'Packages cannot be installed on this shard.'),
+      ),
+    );
+
+  // ---- the connection
+  const OUTCOMES = {
+    denied: 'The code was refused on the site. The shard was not connected.',
+    expired: 'The code ran out before it was approved. Ask for another.',
+    revoked:
+      'The site no longer knows this shard: its connection was revoked there. Connect it again to sync its packages.',
+  };
+  const connection = data.connected
+    ? el(
+        'div',
+        { class: 'stack' },
+        el(
+          'p',
+          {},
+          'Connected to ',
+          el('strong', {}, siteName),
+          ' as ',
+          el('strong', {}, data.connected.username),
+          data.connected.shardName ? `, which knows this shard as ${data.connected.shardName}` : '',
+          `, since ${when(data.connected.since)}. The shard can install the script packages that member may download, and nothing else.`,
+        ),
+        mayManage &&
+          el(
+            'div',
+            { class: 'row' },
+            button('Disconnect', () =>
+              sitePkgsAct(
+                '/api/scripts/packages/disconnect',
+                {},
+                {
+                  title: `Disconnect from ${siteName}?`,
+                  text: 'The shard gives up its key. Its packages stay installed, but cannot be synced until it is connected again.',
+                  ok: 'Disconnect',
+                },
+              ),
+            ),
+          ),
+      )
+    : data.pending
+      ? el(
+          'div',
+          { class: 'stack' },
+          el(
+            'p',
+            {},
+            'Sign in on ',
+            el('strong', {}, siteName),
+            ' and type this code there, or open the page with it filled in:',
+          ),
+          el('p', { class: 'device-code', 'aria-live': 'polite' }, data.pending.code),
+          el(
+            'div',
+            { class: 'row' },
+            button(
+              `Open ${siteName}/link`,
+              () => void window.open(data.pending.urlComplete, '_blank', 'noopener'),
+              '',
+            ),
+            mayManage && button('Cancel', () => sitePkgsAct('/api/scripts/packages/cancel', {})),
+          ),
+          el(
+            'p',
+            { class: 'muted' },
+            `Waiting for it to be approved. The code runs out at ${new Date(data.pending.expiresAt).toLocaleTimeString()}.`,
+          ),
+        )
+      : el(
+          'div',
+          { class: 'stack' },
+          el(
+            'p',
+            {},
+            `Connect the shard to your account on ${siteName} to install script packages from its Resources. The shard is given a key that can only download the packages you may download; it is kept in the shard's data folder and never shown.`,
+          ),
+          data.outcome && OUTCOMES[data.outcome]
+            ? el('p', { class: 'callout warn' }, OUTCOMES[data.outcome])
+            : '',
+          mayManage &&
+            el(
+              'div',
+              { class: 'row' },
+              button(
+                'Connect to ' + siteName,
+                () => sitePkgsAct('/api/scripts/packages/connect', {}),
+                '',
+              ),
+            ),
+        );
+
+  // ---- a resource looked up, with its versions
+  let found = '';
+  const res = sitePkgs.resource;
+  if (res?.problem) found = el('p', { class: 'callout warn' }, res.problem);
+  else if (res?.resource) {
+    const listed = (data.packages ?? []).find((one) => one.resource === res.resource.id);
+    found = el(
+      'div',
+      { class: 'stack package-found' },
+      el(
+        'p',
+        {},
+        el(
+          'a',
+          { href: res.resource.url, target: '_blank', rel: 'noopener' },
+          el('strong', {}, res.resource.title),
+        ),
+        res.resource.author ? ` by ${res.resource.author}` : '',
+        res.resource.tag_line ? ` · ${res.resource.tag_line}` : '',
+      ),
+      sitePkgEraMismatch(res.resource.eras)
+        ? el(
+            'p',
+            { class: 'callout warn' },
+            `${sitePkgEraMismatch(res.resource.eras)} It may not work as its author meant here.`,
+          )
+        : '',
+      res.resource.description
+        ? el(
+            'details',
+            {},
+            el('summary', {}, 'Description'),
+            el('p', { class: 'package-text' }, res.resource.description),
+          )
+        : '',
+      (res.updates ?? []).length
+        ? el(
+            'details',
+            {},
+            el('summary', {}, `Update notes (${res.updates.length})`),
+            ...res.updates.map((u) =>
+              el(
+                'div',
+                { class: 'package-update' },
+                el(
+                  'strong',
+                  {},
+                  u.title,
+                  el(
+                    'span',
+                    { class: 'muted' },
+                    ` · ${new Date(u.date * 1000).toLocaleDateString()}`,
+                  ),
+                ),
+                el('p', { class: 'package-text' }, u.text),
+              ),
+            ),
+          )
+        : '',
+      el(
+        'table',
+        { class: 'table' },
+        el(
+          'thead',
+          {},
+          el(
+            'tr',
+            {},
+            el('th', {}, 'Version'),
+            el('th', {}, 'Released'),
+            el('th', {}, "The site's checks"),
+            el('th', {}, ''),
+          ),
+        ),
+        el(
+          'tbody',
+          {},
+          ...(res.versions ?? []).map((v) => {
+            // listed, and still the files pinned: another copy of it may be installed again
+            const isListed = listed?.version === v.id && (!v.digest || listed.digest === v.digest);
+            const changedSince = listed?.version === v.id && !isListed;
+            const checks = [
+              v.check === 'pass'
+                ? 'Passed'
+                : v.check === 'warn'
+                  ? 'Passed with flags'
+                  : v.check === 'fail'
+                    ? 'Failed'
+                    : v.check === 'pending'
+                      ? 'Not checked yet'
+                      : 'Not checked',
+              v.checked_with ? `against UOJS ${v.checked_with}` : '',
+            ]
+              .filter(Boolean)
+              .join(' ');
+            const flags = [...(v.flags ?? []), ...(v.review?.concerns ?? [])].map(
+              (f) => `${f.file ? `${f.file}${f.line ? `:${f.line}` : ''}: ` : ''}${f.text}`,
+            );
+            const accept = v.must_accept
+              ? el(
+                  'label',
+                  { class: 'check' },
+                  el('input', {
+                    type: 'checkbox',
+                    checked: sitePkgs.accepted[`${v.id}:${v.digest}`] === true,
+                    onchange: (event) => {
+                      sitePkgs.accepted[`${v.id}:${v.digest}`] = event.target.checked;
+                      drawSitePackages();
+                    },
+                  }),
+                  ' I have read what was flagged; install it anyway',
+                )
+              : '';
+            return el(
+              'tr',
+              { 'data-key': `v${v.id}` },
+              el(
+                'td',
+                {},
+                v.version_string,
+                v.current ? el('span', { class: 'muted' }, ' (current)') : '',
+              ),
+              el(
+                'td',
+                {},
+                v.release_date ? new Date(v.release_date * 1000).toLocaleDateString() : '',
+              ),
+              el(
+                'td',
+                {},
+                checks,
+                v.review?.summary
+                  ? el('div', { class: 'muted' }, `AI review: ${v.review.summary}`)
+                  : '',
+                flags.length
+                  ? el('ul', { class: 'muted' }, ...flags.map((f) => el('li', {}, f)))
+                  : '',
+                !v.installable && v.why_not ? el('div', { class: 'muted' }, v.why_not) : '',
+                accept,
+              ),
+              el(
+                'td',
+                {},
+                isListed
+                  ? el('span', { class: 'muted' }, 'Listed')
+                  : mayManage && v.installable
+                    ? button(
+                        changedSince ? 'Install again' : listed ? 'Switch to this' : 'Install',
+                        () =>
+                          sitePkgsAct('/api/scripts/packages/add', {
+                            resource: res.resource.id,
+                            version: v.id,
+                            acceptFlags: sitePkgs.accepted[`${v.id}:${v.digest}`] === true,
+                            digest: v.digest,
+                          }),
+                        v.must_accept && !sitePkgs.accepted[`${v.id}:${v.digest}`] ? 'quiet' : '',
+                      )
+                    : '',
+              ),
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  // ---- browsing the site: words search it, a number or an address looks one resource up
+  const b = sitePkgs.browse;
+  const search = el('input', {
+    type: 'search',
+    class: 'search',
+    placeholder: `Words, or a resource's number or address on ${siteName}`,
+    'aria-label': 'Packages to find',
+    value: b.q,
+    onkeydown: (event) => {
+      if (event.key === 'Enter') find();
+    },
+  });
+  const find = () => {
+    const text = search.value.trim();
+    if (/^\d+$/.test(text) || /^https?:\/\//.test(text)) return void lookUpResource(text);
+    b.q = text;
+    b.page = 1;
+    void browseSite();
+  };
+  const browsed = sitePkgs.found;
+  const shardEra = data.era ?? '';
+  const choice = (label, value, options, onchange) =>
+    el(
+      'select',
+      { 'aria-label': label, onchange: (event) => onchange(event.target.value) },
+      ...options.map(([v, text]) => el('option', { value: v, selected: v === value }, text)),
+    );
+  const filters = el(
+    'div',
+    { class: 'row' },
+    search,
+    choice(
+      'Category',
+      b.category,
+      [['', 'Every category'], ...(browsed?.categories ?? []).map((c) => [String(c.id), c.title])],
+      (v) => ((b.category = v), (b.page = 1), void browseSite()),
+    ),
+    choice(
+      'Era',
+      b.era ?? shardEra,
+      [
+        ['', 'Any era'],
+        ...(browsed?.eras ?? []).map((e) => [
+          e.key,
+          e.key === shardEra ? `${e.name} (this shard)` : e.name,
+        ]),
+      ],
+      (v) => ((b.era = v), (b.page = 1), void browseSite()),
+    ),
+    choice(
+      'Order',
+      b.order,
+      [
+        ['updated', 'Last updated'],
+        ['new', 'Newest'],
+        ['downloads', 'Most downloaded'],
+        ['rating', 'Top rated'],
+        ['title', 'Title'],
+      ],
+      (v) => ((b.order = v), (b.page = 1), void browseSite()),
+    ),
+    button('Find', find, ''),
+  );
+  const listedIds = new Set((data.packages ?? []).map((one) => one.resource));
+  const results = !browsed
+    ? el('p', { class: 'empty' }, 'Loading…')
+    : browsed.problem
+      ? el('p', { class: 'callout warn' }, browsed.problem)
+      : !(browsed.items ?? []).length
+        ? el('p', { class: 'empty' }, 'No packages match.')
+        : el(
+            'table',
+            { class: 'table' },
+            el(
+              'thead',
+              {},
+              el(
+                'tr',
+                {},
+                el('th', {}, 'Package'),
+                el('th', {}, 'Newest version'),
+                el('th', {}, 'Rating'),
+                el('th', {}, ''),
+              ),
+            ),
+            el(
+              'tbody',
+              {},
+              ...browsed.items.map((r) =>
+                el(
+                  'tr',
+                  { 'data-key': `r${r.id}` },
+                  el(
+                    'td',
+                    {},
+                    el(
+                      'a',
+                      { href: r.url, target: '_blank', rel: 'noopener' },
+                      el('strong', {}, r.title),
+                    ),
+                    r.author ? ` by ${r.author}` : '',
+                    r.tag_line ? el('div', { class: 'muted' }, r.tag_line) : '',
+                    el(
+                      'div',
+                      { class: 'muted' },
+                      [
+                        r.category,
+                        r.eras?.length ? r.eras.map(sitePkgEraName).join(', ') : 'Any era',
+                      ]
+                        .filter(Boolean)
+                        .join(' · '),
+                    ),
+                    sitePkgEraMismatch(r.eras)
+                      ? el('span', { class: 'tag warn' }, 'Another era')
+                      : '',
+                  ),
+                  el(
+                    'td',
+                    {},
+                    r.current_version || '',
+                    el(
+                      'div',
+                      { class: 'muted' },
+                      {
+                        pass: 'Checks passed',
+                        warn: 'Passed with flags',
+                        fail: 'Checks failed',
+                      }[r.current_check] ?? 'Not checked yet',
+                    ),
+                  ),
+                  el(
+                    'td',
+                    {},
+                    r.ratings ? `${r.rating.toFixed(1)} of 5 (${r.ratings})` : 'No ratings',
+                    el('div', { class: 'muted' }, `${r.downloads} downloads`),
+                  ),
+                  el(
+                    'td',
+                    { class: 'act' },
+                    listedIds.has(r.id) ? el('span', { class: 'muted' }, 'Listed ') : '',
+                    button('Details', () => lookUpResource(String(r.id))),
+                  ),
+                ),
+              ),
+            ),
+          );
+  const pager =
+    browsed && (browsed.pages ?? 1) > 1
+      ? el(
+          'div',
+          { class: 'row' },
+          button('Previous', () => ((b.page -= 1), void browseSite()), 'quiet'),
+          el('span', { class: 'muted' }, `Page ${browsed.page} of ${browsed.pages}`),
+          button('Next', () => ((b.page += 1), void browseSite()), 'quiet'),
+        )
+      : '';
+  if (pager) {
+    pager.children[0].disabled = browsed.page <= 1;
+    pager.children[2].disabled = browsed.page >= browsed.pages;
+  }
+
+  // ---- the packages listed
+  const listedRows = (data.packages ?? []).map((one) =>
+    el(
+      'tr',
+      { 'data-key': `p${one.resource}` },
+      el(
+        'td',
+        {},
+        el('strong', {}, one.title || one.folder),
+        el('div', { class: 'muted' }, `packages/${one.folder}`),
+      ),
+      el(
+        'td',
+        {},
+        one.versionString || `#${one.version}`,
+        (() => {
+          const update = sitePkgs.updates?.[one.resource];
+          if (!update?.newer) return '';
+          return el(
+            'div',
+            {},
+            el('span', { class: 'tag' }, `${update.latest.version_string} is out`),
+            update.canUpdate && mayManage
+              ? button('Update', () =>
+                  sitePkgsAct('/api/scripts/packages/update', { resource: one.resource }),
+                )
+              : el(
+                  'div',
+                  { class: 'muted' },
+                  update.latest.must_accept
+                    ? 'Its flags are to be read first: open Versions.'
+                    : update.latest.why_not || 'It may not be installed yet.',
+                ),
+          );
+        })(),
+        sitePkgEraMismatch(sitePkgs.updates?.[one.resource]?.eras)
+          ? el('div', { class: 'muted' }, sitePkgEraMismatch(sitePkgs.updates[one.resource].eras))
+          : '',
+      ),
+      el(
+        'td',
+        {},
+        one.state === 'installed'
+          ? PACKAGE_STATES.installed
+          : el('span', { class: 'tag warn' }, PACKAGE_STATES[one.state] ?? one.state),
+        one.installedAt ? el('div', { class: 'muted' }, when(one.installedAt)) : '',
+      ),
+      el(
+        'td',
+        { class: 'act' },
+        data.connected && button('Versions', () => lookUpResource(String(one.resource))),
+        mayManage &&
+          button('Remove', () =>
+            sitePkgsAct(
+              '/api/scripts/packages/remove',
+              { resource: one.resource },
+              {
+                title: `Remove ${one.title || one.folder}?`,
+                text: `It is taken off packages.json and its folder, packages/${one.folder}, out of the scripts folder. The scripts are read again.`,
+                ok: 'Remove',
+              },
+            ),
+          ),
+      ),
+    ),
+  );
+
+  parts.packagesView.replaceChildren(
+    card(
+      {},
+      el('div', { class: 'card-head' }, el('h2', {}, `Connection to ${siteName}`)),
+      connection,
+    ),
+    data.connected
+      ? card(
+          {},
+          el('div', { class: 'card-head' }, el('h2', {}, `Script packages on ${siteName}`)),
+          el('div', { class: 'stack' }, filters, results, pager, found),
+        )
+      : '',
+    card(
+      {},
+      el(
+        'div',
+        { class: 'card-head' },
+        el('h2', { class: 'grow' }, 'Packages on this shard'),
+        mayManage &&
+          data.connected &&
+          Object.values(sitePkgs.updates ?? {}).some((one) => one.canUpdate) &&
+          button('Update all', () => sitePkgsAct('/api/scripts/packages/update', {}), ''),
+        mayManage &&
+          data.connected &&
+          button('Sync', () => sitePkgsAct('/api/scripts/packages/sync', {})),
+      ),
+      data.listProblem ? el('p', { class: 'callout warn' }, data.listProblem) : '',
+      (data.old ?? []).length
+        ? el(
+            'p',
+            { class: 'callout' },
+            `Installed by the host before shards fetched their own packages: ${data.old
+              .map((one) => one.title || one.folder)
+              .join(
+                ', ',
+              )}. ${data.connected ? 'Sync moves them onto the list.' : 'Connecting the shard moves them onto the list.'}`,
+          )
+        : '',
+      listedRows.length
+        ? el(
+            'table',
+            { class: 'table' },
+            el(
+              'thead',
+              {},
+              el(
+                'tr',
+                {},
+                el('th', {}, 'Package'),
+                el('th', {}, 'Version'),
+                el('th', {}, 'On this shard'),
+                el('th', {}, ''),
+              ),
+            ),
+            el('tbody', {}, ...listedRows),
+          )
+        : el('p', { class: 'empty' }, 'No packages are listed yet.'),
+      el(
+        'p',
+        { class: 'card-foot' },
+        "The list is packages.json in the scripts folder, each package pinned to a version and its files. It may be edited by hand, or copied to another shard: Sync makes the scripts folder match it. A folder under packages/ without a package's note is your own and is never touched.",
+      ),
+    ),
+  );
 }
 
 async function loadMade() {
@@ -24023,6 +24758,7 @@ const sections = {
       state.scriptView ??= 'list';
       // What is made on the panel is loaded as the page opens on it.
       if (state.contentView === 'made') setTimeout(() => void loadMade(), 0);
+      if (state.contentView === 'packages') setTimeout(() => void loadSitePackages(), 0);
       if (
         !['all', 'System', 'Spell', 'Skill', 'Creature', 'Item', 'Engine'].includes(
           state.scriptKind,
@@ -24064,6 +24800,7 @@ const sections = {
               ['scripts', 'Scripts'],
               ['data', 'Data'],
               ['made', 'Made on the panel'],
+              ['packages', 'From uojs.dev'],
             ],
             state.contentView,
             (view) => {
@@ -24104,6 +24841,11 @@ const sections = {
         ),
         // Things made on the panel as JSON, of every kind: effects, encounters, a script's own.
         (parts.madeView = el('div', { hidden: state.contentView !== 'made' })),
+        // Script packages from uojs.dev's Resources, kept in step with packages.json.
+        (parts.packagesView = el('div', {
+          class: 'stack',
+          hidden: state.contentView !== 'packages',
+        })),
         (parts.scriptAlert = el('div', {
           class: 'notice failed script-alert',
           role: 'alert',
@@ -25526,6 +26268,8 @@ const sections = {
       // The settings form is drawn once: what is being typed into it is left alone while the page refreshes.
       if (!parts.settings.firstChild) {
         const inputs = new Map();
+        // What the form was drawn with: only what is changed from it is sent, so an untouched field never undoes a change made elsewhere.
+        const baseline = { ...overview.values };
         const rows = overview.settings.map((spec) => {
           const id = `service-${spec.key}`;
           const value = overview.values[spec.key];
@@ -25536,10 +26280,15 @@ const sections = {
                   id,
                   type: spec.type === 'number' ? 'number' : 'text',
                   value: value ?? '',
-                  // A number is a whole one, never left empty: the form will not send it otherwise.
-                  min: spec.type === 'number' ? (spec.min ?? 0) : undefined,
+                  // A number is a whole one, never left empty but where empty means off: the form will not send it otherwise.
+                  // A port of 0 (a free one, chosen as it starts) from the config file is left as it is.
+                  min:
+                    spec.type === 'number'
+                      ? Math.min(spec.min ?? 0, typeof value === 'number' ? value : Infinity)
+                      : undefined,
+                  max: spec.type === 'number' ? spec.max : undefined,
                   step: spec.type === 'number' ? 1 : undefined,
-                  required: spec.type === 'number',
+                  required: spec.type === 'number' && !spec.optional,
                 });
           inputs.set(spec.key, input);
           return el(
@@ -25574,12 +26323,12 @@ const sections = {
                 event.preventDefault();
                 // Busy while it saves: Enter pressed twice saves once.
                 void whileBusy(event.currentTarget.querySelector('[type="submit"]'), async () => {
-                  const now = (await api('/api/service')).values;
                   const changes = {};
                   for (const spec of overview.settings)
-                    if (read(spec) !== now[spec.key]) changes[spec.key] = read(spec);
+                    if (read(spec) !== baseline[spec.key]) changes[spec.key] = read(spec);
                   if (Object.keys(changes).length === 0) return notice('Nothing was changed.');
-                  await act('/api/service/settings', { changes });
+                  if (await act('/api/service/settings', { changes }))
+                    Object.assign(baseline, changes);
                 });
               },
             },
@@ -25601,6 +26350,24 @@ const sections = {
       const waiting = overview.settings
         .filter((spec) => overview.pendingRestart.includes(spec.key))
         .map((spec) => spec.label);
+      // The panel moves with its address or port: say where it will be, as this page will not find it.
+      const movesPanel = ['panelHost', 'panelPort'].some((key) =>
+        overview.pendingRestart.includes(key),
+      );
+      const panelAfter = `${overview.values.panelHost === '0.0.0.0' ? location.hostname : overview.values.panelHost}:${overview.values.panelPort}`;
+      // Reached directly, the page can follow the panel; through a proxy, the proxy must be pointed at it.
+      const direct =
+        location.protocol === 'http:' && (location.port || '80') === String(overview.ports.panel);
+      // Still at this page's own address (as from 127.0.0.1 to 0.0.0.0), the page reloads as usual.
+      const destination = movesPanel && direct ? new URL(`http://${panelAfter}`).origin : null;
+      const movedTo = destination !== location.origin ? destination : null;
+      const moveNote = !movesPanel
+        ? ''
+        : direct
+          ? movedTo
+            ? ` Then this panel is at ${movedTo}.`
+            : ''
+          : ` Then the panel listens on ${overview.values.panelHost}:${overview.values.panelPort}: point whatever is in front of it there.`;
       parts.serviceRestart.replaceChildren(
         ...(waiting.length === 0
           ? []
@@ -25611,9 +26378,9 @@ const sections = {
                 el(
                   'p',
                   { class: 'callout warn' },
-                  `${waiting.join(', ')} ${waiting.length === 1 ? 'is' : 'are'} saved and ${waiting.length === 1 ? 'waits' : 'wait'} for the login service to be restarted.${overview.canRestart ? '' : ' Restart it from wherever it was started.'}`,
+                  `${waiting.join(', ')} ${waiting.length === 1 ? 'is' : 'are'} saved and ${waiting.length === 1 ? 'waits' : 'wait'} for the login service to be restarted.${overview.canRestart ? '' : ' Restart it from wherever it was started.'}${moveNote}`,
                 ),
-                overview.canRestart && button('Restart now', serviceRestart),
+                overview.canRestart && button('Restart now', () => serviceRestart(movedTo)),
               ),
             ]),
       );
@@ -25624,7 +26391,7 @@ const sections = {
           null,
           overview.hosted
             ? `Players log in at ${overview.hosted.publicAddress}, port ${overview.hosted.port}: that is what to give them for their client. Your host decides where the service listens.`
-            : `Players log in on port ${ports.login}; shards connect on ${ports.service}; this panel is on ${ports.panel ?? 'no port'}, and the API on ${ports.api ?? 'no port (it is off)'}. Ports, the secret and folders are changed in the config file, and read when the service starts.`,
+            : `Players log in on port ${ports.login}; shards connect on ${ports.service}; this panel is on ${ports.panel ?? 'no port'}, and the API on ${ports.api ?? 'no port (it is off)'}. The login, panel and API ports and addresses are in Settings; the port shards connect on, the secret and folders are changed in the config file.`,
         ),
       );
       parts.log.replaceChildren(
@@ -31150,6 +31917,7 @@ function addressOf() {
     );
   if (state.section === 'content' && state.contentView === 'made')
     page.push('made', ...(made.kind ? [made.kind] : []));
+  if (state.section === 'content' && state.contentView === 'packages') page.push('packages');
   // The Windows page's view: its windows stand alone.
   if (state.section === 'windows' && win.view !== 'windows') page.push(win.view);
   // World's part, and the system opened among its systems.
@@ -31221,10 +31989,10 @@ function readAddress() {
     serial: words[1] && Number.isInteger(number) ? number : null,
     // The Scripts page's views other than its scripts (/scripts/data/weapons, /scripts/made/encounter), else a script.
     contentView:
-      name === 'content' && (words[1] === 'data' || words[1] === 'made') ? words[1] : 'scripts',
+      name === 'content' && ['data', 'made', 'packages'].includes(words[1]) ? words[1] : 'scripts',
     contentPart: name === 'content' ? (words[2] ?? null) : null,
     script:
-      name === 'content' && words[2] && words[1] !== 'data' && words[1] !== 'made'
+      name === 'content' && words[2] && !['data', 'made', 'packages'].includes(words[1])
         ? `${words[1]}/${words[2]}`
         : null,
     windowsView: name === 'windows' ? (words[1] ?? 'windows') : null,

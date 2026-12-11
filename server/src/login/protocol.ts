@@ -71,6 +71,8 @@ export interface ShardCall {
   actor: string;
   key?: { protected: boolean };
   serviceAdmin?: boolean;
+  /** Asked by the service's host (login-service.ts): only the login service sets it. */
+  byHost?: boolean;
   /** The admin gave their password lately on the service's panel: the shard does not ask for it again. */
   confirmed?: boolean;
   sensitiveAccount?: boolean;

@@ -327,6 +327,62 @@ describe("the login service's panel and API cover every shard", () => {
     );
   });
 
+  test("the service's ports and addresses are set on its page, and a shard's own panel's are not offered", async () => {
+    const change = (changes: Record<string, unknown>) =>
+      call('/api/service/settings', { body: { changes, confirmPassword: 'a good password' } });
+    const keys = ((await json(await call('/api/service')))['settings'] as { key: string }[]).map(
+      (spec) => spec.key,
+    );
+    for (const key of ['port', 'panelHost', 'panelPort', 'apiHost', 'apiPort'])
+      assert.ok(keys.includes(key), key);
+
+    // A port something on this machine listens on (here a shard), or another of the service's, is turned away.
+    const alphaPort = service.directory.shardList().find((one) => one.name === 'Alpha')!.port;
+    const onShard = await change({ panelPort: alphaPort });
+    assert.equal(onShard.status, 400);
+    assert.match(await onShard.text(), /something else on this machine listens on it/);
+    assert.equal((await change({ panelPort: 4100, apiPort: 4100 })).status, 400);
+    assert.equal((await change({ panelPort: 70000 })).status, 400);
+    assert.equal((await change({ panelHost: 'somewhere' })).status, 400);
+    // An address this machine does not have would stop the service at its restart.
+    const elsewhere = await change({ apiHost: '203.0.113.9' });
+    assert.equal(elsewhere.status, 400);
+    assert.match(await elsewhere.text(), /no such address/);
+
+    // Saved for the restart, and shown as saved; the API left empty is off.
+    const moved = await change({ panelPort: 4100, apiPort: '' });
+    assert.equal(moved.status, 200, await moved.clone().text());
+    assert.notEqual(service.config.panelPort, 4100, 'still where it runs');
+    const overview = await json(await call('/api/service'));
+    assert.deepEqual([...(overview['pendingRestart'] as string[])].sort(), [
+      'apiPort',
+      'host',
+      'panelPort',
+    ]);
+    const values = overview['values'] as Record<string, unknown>;
+    assert.equal(values['panelPort'], 4100);
+    assert.equal(values['apiPort'], null);
+    // Two saves at once cannot both take a port.
+    const both = await Promise.all([change({ port: 4101 }), change({ apiPort: 4101 })]);
+    assert.deepEqual(both.map((one) => one.status).sort(), [200, 400]);
+    const turnedAway = both.find((one) => one.status === 400)!;
+    assert.match(await turnedAway.text(), /4101/);
+    // The next change is checked against what was saved.
+    assert.equal((await change({ port: 4100 })).status, 400);
+
+    // A shard on the service neither offers nor takes its own panel's and API's.
+    const shardSettings = await json(await call('/api/settings', { shard: 'Beta' }));
+    const offered = (shardSettings['settings'] as { key: string }[]).map((spec) => spec.key);
+    for (const key of ['adminHost', 'adminPort', 'webProxy', 'apiHost', 'apiPort'])
+      assert.ok(!offered.includes(key), key);
+    assert.ok(offered.includes('port'));
+    const refused = await call('/api/settings/update', {
+      body: { changes: { adminPort: 4200 }, confirmPassword: 'a good password' },
+      shard: 'Beta',
+    });
+    assert.equal(refused.status, 400);
+  });
+
   test('service sessions end on shared password changes and bans', async () => {
     const first = await signIn('helper', 'secret');
     await alpha.ctx.accounts.setPassword(alpha.ctx.accounts.get('helper')!, 'new password');

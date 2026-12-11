@@ -5090,3 +5090,29 @@ td.act .act-gap {
     margin-left: 0;
   }
 }
+
+/* ---- the Scripts page's From uojs.dev view ---- */
+
+.device-code {
+  font:
+    600 2rem/1.2 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  letter-spacing: 0.12em;
+  margin: 0.25rem 0;
+}
+
+.package-found ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+
+/* a package's description and update notes, as plain words from the site */
+.package-text {
+  white-space: pre-wrap;
+  margin: 0.25rem 0 0;
+}
+.package-update + .package-update {
+  margin-top: 0.75rem;
+}
