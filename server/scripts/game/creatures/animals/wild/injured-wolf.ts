@@ -24,7 +24,7 @@ export default creature('injured wolf', {
   skills: { 'Resisting Spells': 10 },
   resists: { physical: [15, 15], fire: [5, 10] },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   sound: 229,
   sounds: { idle: 0xe9 },
   onSpawn: (self) => self.setHue(animalHue()),

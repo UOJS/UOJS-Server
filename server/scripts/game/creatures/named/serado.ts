@@ -57,6 +57,8 @@ export default creature('serado', {
   },
   damageTypes: { physical: 70, poison: 20, energy: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   carves: { feathers: 30 },
   onSpawn(self) {

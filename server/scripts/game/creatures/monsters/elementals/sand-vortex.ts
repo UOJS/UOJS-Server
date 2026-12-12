@@ -51,6 +51,8 @@ export default creature('sand vortex', {
   },
   damageTypes: { physical: 90, fire: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 263,
   abilities: [sandAttack()],
   loot: [...lootPack('meager', 2), { item: 'bone' }],

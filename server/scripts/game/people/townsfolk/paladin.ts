@@ -23,6 +23,8 @@ export default creature('paladin', {
   skills: { Swordsmanship: 120, 'Resisting Spells': 120 },
   armor: 40,
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   onSpawn(self) {
     bePerson(self, 'the Paladin', { beard: 0.5 });

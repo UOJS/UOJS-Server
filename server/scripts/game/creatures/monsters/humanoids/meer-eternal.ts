@@ -110,6 +110,8 @@ export default creature('meer eternal', {
     energy: [30, 40],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   initialInnocent: true,
   treasureLevel: 5,

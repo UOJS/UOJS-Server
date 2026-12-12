@@ -38,6 +38,8 @@ export default creature('void manifestation', {
     energy: [50, 65],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   since: 'sa',
   sound: 684,

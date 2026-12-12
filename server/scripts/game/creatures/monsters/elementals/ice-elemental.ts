@@ -34,6 +34,8 @@ export default creature('ice elemental', {
   },
   damageTypes: { physical: 25, cold: 75 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   abilities: [castsSpells(), COLD.ability],

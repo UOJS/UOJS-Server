@@ -355,7 +355,11 @@ describe('moving a world to another era, and going back', () => {
     assert.equal(((await row('sa')) as { ends?: string } | undefined)?.ends, undefined);
     assert.match((await row('td'))?.why ?? '', /forward only/);
     // Where its maps are read from: the one folder, the test's map telling nothing of Haven or Magincia; no era has another.
-    assert.deepEqual(((await era()) as unknown as { clientData: unknown }).clientData, {
+    const { windowWarning, ...clientData } = (
+      (await era()) as unknown as { clientData: Record<string, unknown> }
+    ).clientData;
+    assert.match(String(windowWarning), /lacks pictures or fonts.*unifont2\.mul/);
+    assert.deepEqual(clientData, {
       folder: uoDataDir,
       givenFor: null,
       haven: null,

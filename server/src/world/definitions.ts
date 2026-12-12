@@ -182,6 +182,8 @@ export const DEFAULT_START_CITIES: readonly StartCity[] = [
     x: 3667,
     y: 2625,
     z: 0,
+    // Ocllo on Trammel was named Haven with Publish 5, when Trammel came (Renaissance).
+    since: 'uor',
     until: 'aos',
   },
   {

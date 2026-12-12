@@ -23,7 +23,7 @@ export default creature('pig', {
   aggroRange: 0,
   taming: 11.1,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 196,
 });

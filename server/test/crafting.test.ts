@@ -381,6 +381,175 @@ describe('the trades', () => {
     });
   });
 
+  test('Durability Bonus from a runic hammer makes a piece more lasting, its condition told already or not', async () => {
+    const { s, make } = workshop();
+    s.world.setEra('aos', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    s.world.items.create(ANVIL, { kind: 'world', map: 0, x: 31, y: 30, z: 0 });
+    s.world.items.create(FORGE, { kind: 'world', map: 0, x: 30, y: 32, z: 0 });
+    const smith = s.person(1, 'Hob', 30, 30, { [SMITHING]: 100 });
+    const pack = s.scripts.thing(s.world.items.equippedOn(smith.serial, 21) as ItemRecord);
+    pack.add('valorite runic hammer', 1);
+    pack.add('valorite ingots', 20);
+    const hammer = pack.contents().find((thing) => thing.kind === 'valorite runic hammer');
+    assert.ok(hammer);
+    s.scripts.being(smith).data['craft metal'] = 'valorite';
+    // The hammer gives this and nothing else.
+    const magic = s.scripts
+      .being(smith)
+      .engine.service<{ enchant(thing: Thing): void }>('magic-items');
+    assert.ok(magic);
+    magic.enchant = (thing) => thing.set('properties', { durabilityBonus: 60 });
+    withLuck(0.99, () =>
+      make(smith, s.world.items.get(hammer.serial) as ItemRecord, 'Blacksmithy', 'dagger'),
+    );
+    const dagger = pack.contents().find((thing) => thing.graphic === DAGGER);
+    // 80, a fifth more for a fine piece (96), and three fifths of the 80 for the bonus.
+    assert.deepEqual([dagger?.data['hits'], dagger?.data['maxHits']], [144, 144]);
+  });
+
+  for (const era of ['aos', 'hs'] as const)
+    test(`Durability Bonus on loot lasts longer, though its condition was told before the magic (${era})`, async () => {
+      const { s } = workshop();
+      s.world.setEra(era, { by: 'a test', backup: null });
+      await s.scripts.load(null);
+      const finder = s.person(1, 'Hob', 30, 30);
+      const magic = s.scripts.being(finder).engine.service<{
+        enchant(
+          thing: Thing,
+          kind: string,
+          magic: { properties: number; intensity: [number, number] },
+        ): void;
+      }>('magic-items');
+      assert.ok(magic);
+      let seen = 0;
+      for (let i = 0; i < 400 && seen < 3; i++) {
+        const sword = s.scripts.thing(s.give(finder, DAGGER));
+        sword.set('hits', 50);
+        sword.set('maxHits', 50);
+        magic.enchant(sword, 'weapon', { properties: 5, intensity: [50, 100] });
+        const properties = (sword.data['properties'] ?? {}) as Record<string, number>;
+        const bonus = properties['durabilityBonus'] ?? 0;
+        // What is brittle or antique has a durability of its own.
+        if (!properties['brittle'] && !properties['antique']) {
+          if (bonus > 0) seen++;
+          const lasts = Math.trunc((50 * (100 + bonus)) / 100);
+          assert.deepEqual([sword.data['hits'], sword.data['maxHits']], [lasts, lasts]);
+        }
+        sword.remove();
+      }
+      assert.equal(seen, 3, 'some had the bonus');
+    });
+
+  test('loot rid of its magic and given more lasts as it did, not longer each time', async () => {
+    const { s } = workshop();
+    s.world.setEra('hs', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const finder = s.person(1, 'Hob', 30, 30);
+    const loot = s.scripts.being(finder).engine.service<{
+      clear(thing: Thing): void;
+      generate(thing: Thing, options: { budget: number; noDrawback: boolean }): void;
+    }>('loot-revamp');
+    assert.ok(loot);
+    const sword = s.scripts.thing(s.give(finder, DAGGER));
+    sword.set('hits', 31);
+    sword.set('maxHits', 47);
+    let seen = 0;
+    for (let i = 0; i < 400; i++) {
+      loot.generate(sword, { budget: 700, noDrawback: true });
+      if (Number(sword.data['maxHits']) > 47) seen++;
+      loot.clear(sword);
+      assert.deepEqual([sword.data['hits'], sword.data['maxHits']], [31, 47]);
+    }
+    assert.ok(seen > 0, 'some had the bonus');
+  });
+
+  test('an exceptional piece rid of its magic lasts as it did, and a brittle one no longer lasts 255', async () => {
+    const { s } = workshop();
+    s.world.setEra('hs', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const finder = s.person(1, 'Hob', 30, 30);
+    const loot = s.scripts.being(finder).engine.service<{
+      clear(thing: Thing): void;
+      generate(thing: Thing, options: { budget: number }): void;
+    }>('loot-revamp');
+    assert.ok(loot);
+    const sword = s.scripts.thing(s.give(finder, DAGGER));
+    sword.set('quality', 'exceptional');
+    sword.set('properties', { durabilityBonus: 60 });
+    sword.set('hits', 144);
+    sword.set('maxHits', 144);
+    loot.clear(sword);
+    assert.deepEqual([sword.data['hits'], sword.data['maxHits']], [96, 96]);
+    // One only marked brittle, as reforging may, keeps the durability and wear it had.
+    sword.set('properties', { brittle: 1 });
+    sword.set('hits', 40);
+    loot.clear(sword);
+    assert.deepEqual([sword.data['hits'], sword.data['maxHits']], [40, 96]);
+    let seen = 0;
+    for (let i = 0; i < 3000 && seen < 2; i++) {
+      loot.generate(sword, { budget: 700 });
+      const properties = (sword.data['properties'] ?? {}) as Record<string, number>;
+      const given = Boolean(properties['brittle'] || properties['antique']);
+      if (given) {
+        seen++;
+        assert.equal(sword.data['maxHits'], 255);
+      }
+      loot.clear(sword);
+      if (given) assert.notEqual(sword.data['maxHits'], 255);
+    }
+    assert.equal(seen, 2, 'some were brittle or antique');
+  });
+
+  test('reforging that gives a Durability Bonus makes the piece last longer', async () => {
+    const { s } = workshop();
+    s.world.setEra('hs', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const finder = s.person(1, 'Hob', 30, 30);
+    const forge = s.scripts.being(finder).engine.service<{
+      reforge(thing: Thing, material: string, options: readonly string[]): unknown;
+    }>('runic-reforging');
+    assert.ok(forge);
+    let seen = 0;
+    for (let i = 0; i < 600 && seen < 3; i++) {
+      const sword = s.scripts.thing(s.give(finder, DAGGER));
+      sword.set('quality', 'exceptional');
+      sword.set('hits', 60);
+      sword.set('maxHits', 60);
+      forge.reforge(sword, 'valorite', []);
+      const properties = (sword.data['properties'] ?? {}) as Record<string, number>;
+      const bonus = properties['durabilityBonus'] ?? 0;
+      if (bonus > 0) seen++;
+      assert.equal(sword.data['maxHits'], Math.trunc((60 * (120 + bonus)) / 120));
+      sword.remove();
+    }
+    assert.equal(seen, 3, 'some had the bonus');
+  });
+
+  test('what a shop has made as a craftsman would lasts by its Durability Bonus too', async () => {
+    const { s } = workshop();
+    s.world.setEra('hs', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const finder = s.person(1, 'Hob', 30, 30);
+    const magic = s.scripts.being(finder).engine.service<{
+      enchant(thing: Thing, kind: string, magic: object, luck: number, crafted: boolean): void;
+    }>('magic-items');
+    assert.ok(magic);
+    let seen = 0;
+    for (let i = 0; i < 400 && seen < 3; i++) {
+      const sword = s.scripts.thing(s.give(finder, DAGGER));
+      sword.set('hits', 50);
+      sword.set('maxHits', 50);
+      magic.enchant(sword, 'weapon', { properties: 5, intensity: [50, 100] }, 0, true);
+      const properties = (sword.data['properties'] ?? {}) as Record<string, number>;
+      const bonus = properties['durabilityBonus'] ?? 0;
+      if (bonus > 0) seen++;
+      assert.equal(sword.data['maxHits'], Math.trunc((50 * (100 + bonus)) / 100));
+      sword.remove();
+    }
+    assert.equal(seen, 3, 'some had the bonus');
+  });
+
   test('from Age of Shadows on a bowyer mends bows, and only what bowcraft makes; before it, only a smith mends', () => {
     const { s, crafting } = workshop();
     const bowyer = s.person(1, 'Wat', 30, 30, { [FLETCHING]: 100 });

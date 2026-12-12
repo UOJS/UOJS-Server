@@ -33,6 +33,8 @@ export default creature('crystal elemental', {
   },
   damageTypes: { physical: 80, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 278,

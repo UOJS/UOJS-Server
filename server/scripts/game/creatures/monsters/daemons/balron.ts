@@ -35,6 +35,8 @@ export default creature('balron', {
   },
   damageTypes: { physical: 50, fire: 25, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   poisonImmune: 3,
   carves: { meat: 1 },

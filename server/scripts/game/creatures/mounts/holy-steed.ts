@@ -28,6 +28,8 @@ export default creature('holy steed', {
   },
   damageTypes: { physical: 40, fire: 40, energy: 20 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   abilities: [fireBreath()],
   ridable: true,
 });

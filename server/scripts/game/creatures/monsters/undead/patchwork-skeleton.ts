@@ -28,6 +28,8 @@ export default creature('patchwork skeleton', {
   },
   damageTypes: { physical: 85, cold: 15 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 1165,

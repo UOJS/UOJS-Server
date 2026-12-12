@@ -35,6 +35,8 @@ export default creature('dread spider', {
   },
   damageTypes: { physical: 20, poison: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 96,
   petSlots: 3,
   poisonImmune: 4,

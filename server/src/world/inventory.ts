@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { atLeast } from './eras.ts';
 import * as out from '../network/outgoing/items.ts';
 import { removeObject, systemMessage } from '../network/outgoing/world.ts';
@@ -6,7 +7,7 @@ import { ItemId } from './item-traits.ts';
 import type { CharacterRecord, Mobile } from './mobile.ts';
 import { showGroundItem } from './show-item.ts';
 import { sendRevisions } from './tooltips.ts';
-import { burdenOf, holdProblem } from './weight.ts';
+import { burdenOf, growthOf, holdProblem } from './weight.ts';
 import { type World } from './world.ts';
 
 /**
@@ -368,10 +369,11 @@ function refuses(
   mobile: Mobile,
   container: ItemRecord,
   item: ItemRecord,
-  joinsStack: boolean,
+  pile?: ItemRecord,
 ): boolean {
   if (mobile.accessLevel > 0) return false;
-  const problem = holdProblem(world, container, burdenOf(world, item), joinsStack);
+  const adding = pile ? growthOf(world, pile, item) : burdenOf(world, item);
+  const problem = holdProblem(world, container, adding, pile !== undefined);
   if (problem) mobile.client?.send(systemMessage(problem));
   return problem !== undefined;
 }
@@ -382,8 +384,9 @@ function putForbidden(
   mobile: Mobile,
   item: ItemRecord,
   into: Mobile | ItemRecord,
+  joins?: ItemRecord,
 ): boolean {
-  const forbidden = world.forbidden?.('put', mobile, { item, into });
+  const forbidden = world.forbidden?.('put', mobile, { item, into, ...(joins ? { joins } : {}) });
   if (forbidden !== undefined) out.tellRefusal(mobile.client, forbidden);
   return forbidden !== undefined;
 }
@@ -397,6 +400,105 @@ function finishDrop(world: World, mobile: Mobile, item: ItemRecord, place: ItemP
   const box =
     place.kind === 'container' ? world.trades.boxAround(world.items.get(place.parent)) : undefined;
   if (box) world.trades.changed(box.serial);
+}
+
+/**
+ * Whether something may be put on a pile and be one with it. A quest item
+ * piles with nothing, nor anything with it; an infused thing only with one
+ * infused alike; and two things of different scripted kinds, or with
+ * different names of their own, are not one pile though they look alike (a
+ * lesser potion and a greater one). Nor does a pile hold more than 60,000.
+ */
+function pilesWith(world: World, pile: ItemRecord, item: ItemRecord): boolean {
+  return (
+    pile !== item &&
+    world.traits(item.itemId).stackable &&
+    pile.itemId === item.itemId &&
+    pile.hue === item.hue &&
+    !item.data?.questItem &&
+    !pile.data?.questItem &&
+    item.data?.infused === pile.data?.infused &&
+    item.data?.kind === pile.data?.kind &&
+    item.data?.name === pile.data?.name &&
+    pile.amount + item.amount <= MAX_STACK
+  );
+}
+
+/** Who alone may see a thing now (a share of a creature's loot) and until when, as words to compare; nothing once its time is up or where anyone may. */
+function seenOnlyBy(item: ItemRecord): string {
+  const kept = item.data?.props?.['seenBy'] as { serials?: number[]; until?: number } | undefined;
+  if (!Array.isArray(kept?.serials)) return 'anyone';
+  if (typeof kept.until === 'number' && Date.now() >= kept.until) return 'anyone';
+  return `${[...kept.serials].sort((a, b) => a - b).join()} until ${kept.until}`;
+}
+
+/** Whether a container is somebody's own, carried by them or by their pet, with nobody else to see into it: not lying in the world, nor in a trade's box. */
+function isCarried(world: World, container: ItemRecord): boolean {
+  return (
+    world.items.rootOf(container)?.kind === 'mobile' &&
+    world.trades.boxAround(container) === undefined
+  );
+}
+
+/** What scripts keep on a thing, but for who may see it, which runs out (`seenOnlyBy`). */
+function keptOn(item: ItemRecord): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(item.data?.props ?? {}).filter(
+      ([key, value]) => key !== 'seenBy' && value !== undefined,
+    ),
+  );
+}
+
+/**
+ * The pile in a container that something put in would join of itself. The
+ * player has not chosen it, so it must be alike in all that scripts keep on
+ * it too: nothing joins a pile that is blessed, locked down or for sale
+ * unless it is so itself, nor, where others may reach, one kept for others to
+ * see than it is: in a pack, loot just taken is its owner's like the rest. Nothing
+ * joins of itself in what a creature that is nobody's carries: a player
+ * vendor's goods are each priced by themselves.
+ */
+function pileFor(
+  world: World,
+  mobile: Mobile,
+  container: ItemRecord,
+  item: ItemRecord,
+): ItemRecord | undefined {
+  if (!world.traits(item.itemId).stackable) return undefined;
+  const root = world.items.rootOf(container);
+  const npc = root?.kind === 'mobile' ? world.mobiles.get(root.serial)?.npc : undefined;
+  if (npc && npc.master === undefined) return undefined;
+  return world.items
+    .childrenOf(container.serial)
+    .find(
+      (pile) =>
+        !pile.fixed &&
+        pilesWith(world, pile, item) &&
+        seesItem(mobile, pile) &&
+        (isCarried(world, container) || seenOnlyBy(pile) === seenOnlyBy(item)) &&
+        isDeepStrictEqual(keptOn(pile), keptOn(item)),
+    );
+}
+
+/** Puts what is held on a pile, which it becomes part of, if what the pile is in can hold it. */
+function joinPile(world: World, mobile: Mobile, item: ItemRecord, pile: ItemRecord): void {
+  const within = pile.place.kind === 'container' ? world.items.get(pile.place.parent) : undefined;
+  if (within && refuses(world, mobile, within, item, pile)) return putBack(world, mobile);
+  // Onto a pile in a secure trade's box: it is traded as anything put in the box is, and both lose their ticks.
+  const box = world.trades.boxAround(within);
+  if (box && !world.trades.accepts(mobile, box, item, pile)) return putBack(world, mobile);
+  mobile.holding = undefined;
+  // Loot somebody has taken is theirs like the rest: what joins it is not to be kept from others' eyes with it.
+  if (within && isCarried(world, within) && pile.data?.props?.['seenBy'] !== undefined) {
+    const { seenBy: _seen, ...props } = pile.data.props;
+    world.items.setData(pile, { ...pile.data, props });
+  }
+  world.items.setAmount(pile, pile.amount + item.amount);
+  world.items.delete(item);
+  announceItem(world, pile);
+  mobile.client?.send(out.dropAccepted());
+  if (box) world.trades.changed(box.serial);
+  if (within) world.itemStored?.(mobile, pile, within);
 }
 
 /** Drop request: onto the ground, into a container, onto a stack, or onto oneself. Anything else goes back. */
@@ -495,7 +597,8 @@ export function drop(
 
   // Dropping on yourself means "put it in my pack".
   let onto = target === mobile.serial ? backpackOf(world, mobile) : world.items.get(target);
-  let spot = target === mobile.serial || x === 0xffff ? spotIn() : { x, y };
+  const placed = target !== mobile.serial && x !== 0xffff;
+  let spot = placed ? { x, y } : spotIn();
   if (!onto || onto === item || !canReach(world, mobile, onto)) return putBack(world, mobile);
 
   // What it is dropped onto may have a use for it: a spellbook takes a scroll and writes the spell in.
@@ -519,46 +622,25 @@ export function drop(
     return;
   }
 
-  if (putForbidden(world, mobile, item, onto)) return putBack(world, mobile);
-  if (!world.traits(onto.itemId).container) {
-    // A quest item piles with nothing, nor anything with it; an infused thing only with one infused alike;
-    // and two things of different scripted kinds, or with different names of their own, are not one pile
-    // though they look alike (a lesser potion and a greater one).
-    const stacks =
-      world.traits(item.itemId).stackable &&
-      onto.itemId === item.itemId &&
-      onto.hue === item.hue &&
-      !item.data?.questItem &&
-      !onto.data?.questItem &&
-      item.data?.infused === onto.data?.infused &&
-      item.data?.kind === onto.data?.kind &&
-      item.data?.name === onto.data?.name;
-    if (stacks && onto.amount + item.amount <= MAX_STACK) {
-      const pile = onto.place.kind === 'container' ? world.items.get(onto.place.parent) : undefined;
-      if (pile && refuses(world, mobile, pile, item, true)) return putBack(world, mobile);
-      // Onto a pile in a secure trade's box: it is traded as anything put in the box is, and both lose their ticks.
-      const box = world.trades.boxAround(pile);
-      if (box && !world.trades.accepts(mobile, box, item)) return putBack(world, mobile);
-      mobile.holding = undefined;
-      world.items.setAmount(onto, onto.amount + item.amount);
-      world.items.delete(item);
-      announceItem(world, onto);
-      mobile.client?.send(out.dropAccepted());
-      if (box) world.trades.changed(box.serial);
-      if (pile) world.itemStored?.(mobile, onto, pile);
-      return;
-    }
+  // Put in at no place of its own, as when dropped on a closed bag or on oneself, it joins a pile of the same there.
+  const isContainer = world.traits(onto.itemId).container;
+  let pile = isContainer && !placed ? pileFor(world, mobile, onto, item) : undefined;
+  if (putForbidden(world, mobile, item, onto, pile)) return putBack(world, mobile);
+  if (!isContainer) {
+    if (pilesWith(world, onto, item)) return joinPile(world, mobile, item, onto);
     // Dropped on some other item inside a container: it goes in beside it.
     const beside = onto.place.kind === 'container' ? world.items.get(onto.place.parent) : undefined;
     if (!beside) return putBack(world, mobile);
     onto = beside;
     spot = spotIn();
-    if (putForbidden(world, mobile, item, onto)) return putBack(world, mobile);
+    pile = pileFor(world, mobile, onto, item);
+    if (putForbidden(world, mobile, item, onto, pile)) return putBack(world, mobile);
   }
 
   // A container cannot be put inside itself.
   if (world.items.isWithin(onto, item)) return putBack(world, mobile);
-  if (refuses(world, mobile, onto, item, false)) return putBack(world, mobile);
+  if (pile) return joinPile(world, mobile, item, pile);
+  if (refuses(world, mobile, onto, item)) return putBack(world, mobile);
   // Into a secure trade's box, or something in it: only what may be traded, and what both could carry.
   const tradeBox = world.trades.boxAround(onto);
   if (tradeBox && !world.trades.accepts(mobile, tradeBox, item)) return putBack(world, mobile);

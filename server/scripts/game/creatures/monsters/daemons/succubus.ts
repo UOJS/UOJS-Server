@@ -34,6 +34,8 @@ export default creature('succubus', {
   },
   damageTypes: { physical: 75, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 1200,
   abilities: [castsSpells(), lifeDrain({ sparesWomen: true })],

@@ -26,6 +26,8 @@ export default creature('faction war horse', {
     energy: [30, 40],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 168,
   ridable: true,
   eats: ['fruits and vegetables', 'grains and hay'],

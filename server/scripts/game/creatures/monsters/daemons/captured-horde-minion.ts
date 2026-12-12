@@ -21,6 +21,8 @@ export default creature('captured horde minion', {
   armor: 18,
   resists: { physical: [15, 20], fire: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   initialInnocent: true,
   loot: [{ item: 'bone', amount: 3 }],

@@ -23,6 +23,8 @@ export default creature('myrmidex drone', {
   resists: { physical: [1, 5], fire: [1, 5], cold: [1, 5], poison: [1, 5], energy: [1, 5] },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [50, 70],
   poisonImmune: 1,
   fame: 2500,

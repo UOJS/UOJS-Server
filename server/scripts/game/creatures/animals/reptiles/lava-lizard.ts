@@ -23,6 +23,8 @@ export default creature('lava lizard', {
   armor: 40,
   resists: { physical: [35, 45], fire: [30, 45], poison: [25, 35], energy: [25, 35] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 80.7,
   eats: ['meat'],
   carves: { hides: 12 },

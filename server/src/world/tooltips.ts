@@ -6,6 +6,7 @@ import {
 import { atLeast } from './eras.ts';
 import { canSee } from './hiding.ts';
 import type { ItemRecord } from './item.ts';
+import { pileOf } from './item-traits.ts';
 import type { Mobile } from './mobile.ts';
 import { type World } from './world.ts';
 
@@ -65,12 +66,15 @@ export function listHash(lines: readonly TooltipLine[]): number {
 
 /** What an item is called when nothing describes it: the client's own name for its graphic. */
 const LABEL = (itemId: number): number => (itemId < 0x4000 ? 1020000 + itemId : 1078872 + itemId);
-const fallbackItem = (item: ItemRecord): TooltipLine[] =>
-  item.data?.name
-    ? [{ cliloc: 1042971, args: item.data.name }]
-    : item.amount > 1
-      ? [{ cliloc: 1050039, args: `${item.amount}\t#${LABEL(item.itemId)}` }]
-      : [{ cliloc: LABEL(item.itemId) }];
+function fallbackItem(world: World, item: ItemRecord): TooltipLine[] {
+  if (item.data?.name) return [{ cliloc: 1042971, args: item.data.name }];
+  const corpse = world.corpses.get(item.serial);
+  if (corpse) return [{ cliloc: 1046414, args: corpse.name }]; // the remains of ~1_NAME~
+  const pile = pileOf(item);
+  return pile > 1
+    ? [{ cliloc: 1050039, args: `${pile}\t#${LABEL(item.itemId)}` }]
+    : [{ cliloc: LABEL(item.itemId) }];
+}
 const fallbackMobile = (mobile: Mobile): TooltipLine[] => [
   { cliloc: 1050045, args: ` \t${mobile.name}\t ` },
 ];
@@ -80,7 +84,7 @@ function itemList(world: World, item: ItemRecord): Listed {
   if (!lists) cached.set(world, (lists = new Map()));
   const known = lists.get(item.serial);
   if (known) return known;
-  const lines = world.describe?.item(item) ?? fallbackItem(item);
+  const lines = world.describe?.item(item) ?? fallbackItem(world, item);
   const listed = { lines, hash: listHash(lines) };
   lists.set(item.serial, listed);
   return listed;
@@ -160,20 +164,83 @@ export function itemChanged(world: World, item: ItemRecord): void {
   const lists = cached.get(world);
   const before = lists?.get(item.serial);
   lists?.delete(item.serial);
-  if (!before || !tooltipsOn(world)) return;
+  if (before) tellIfNew(world, item, before.hash);
+}
+
+/** Tells those who can see an item its new revision, if it no longer says what it did. */
+function tellIfNew(world: World, item: ItemRecord, before: number, ownerOnly = false): void {
+  if (!tooltipsOn(world)) return;
   const after = itemList(world, item);
-  if (after.hash === before.hash) return;
+  if (after.hash === before) return;
   const at = whereIs(world, item.serial);
   if (!at) return;
+  if (ownerOnly && at.holder && !at.holder.npc) {
+    at.holder.client?.send(propertyListRevision(item.serial, revision(after)));
+    // In a secure trade's box, the other trader sees it too.
+    const partner = world.trades.boxAround(item)?.trade?.partner;
+    if (partner !== undefined)
+      world.mobiles.get(partner)?.client?.send(propertyListRevision(item.serial, revision(after)));
+    return;
+  }
   for (const viewer of world.watchersOf(at.map, at.x, at.y)) {
     if (
       viewer.client &&
       (!at.holder ||
         at.holder === viewer ||
+        // What a creature carries (a pack animal, a vendor) may be open before anyone near.
+        (ownerOnly && at.holder.npc !== undefined) ||
         item.place.kind === 'equipped' ||
         item.place.kind === 'world')
     )
       viewer.client.send(propertyListRevision(item.serial, revision(after)));
+  }
+}
+
+/** Containers whose contents have changed and whose viewers are still to be told, each with the hash of what it last said, by world. */
+const unsettled = new WeakMap<World, Map<number, number>>();
+
+/**
+ * What a container holds has changed: it, and each container it is in, may
+ * say another weight. Their lists are forgotten at once, so that whoever asks
+ * is answered rightly, and those who see them are told together when the work
+ * in hand is done, so that a hundred things moved make one message and not a
+ * hundred. What a player carries is told to them alone, and to whoever they
+ * are trading with: every reagent and
+ * arrow spent changes their pack, and a crowd is not told of each.
+ */
+export function contentsChanged(world: World, container: number): void {
+  const lists = cached.get(world);
+  if (!lists || lists.size === 0) return;
+  const visited = new Set<number>();
+  let item = world.items.get(container);
+  while (item && !visited.has(item.serial)) {
+    visited.add(item.serial);
+    const before = lists.get(item.serial);
+    if (before) {
+      lists.delete(item.serial);
+      let waiting = unsettled.get(world);
+      if (!waiting) {
+        unsettled.set(world, (waiting = new Map()));
+        queueMicrotask(() => settle(world));
+      }
+      if (!waiting.has(item.serial)) waiting.set(item.serial, before.hash);
+    }
+    item = item.place.kind === 'container' ? world.items.get(item.place.parent) : undefined;
+  }
+}
+
+/** Tells of the containers whose contents have changed. */
+function settle(world: World): void {
+  const waiting = unsettled.get(world);
+  unsettled.delete(world);
+  for (const [serial, before] of waiting ?? []) {
+    const item = world.items.get(serial);
+    if (!item) continue;
+    try {
+      tellIfNew(world, item, before, true);
+    } catch {
+      // A script that fails to describe it: nothing waits on this to catch it, and whoever next asks for the list meets the same failure where it is logged.
+    }
   }
 }
 

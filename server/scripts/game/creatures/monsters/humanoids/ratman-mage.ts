@@ -32,6 +32,8 @@ export default creature('ratman mage', {
     energy: [10, 20],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1, hides: 8 },
   sound: 437,

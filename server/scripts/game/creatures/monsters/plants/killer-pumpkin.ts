@@ -31,6 +31,8 @@ export default creature('pumpkin head', {
   armor: 49,
   resists: { physical: 55, fire: 50, cold: 50, poison: 65, energy: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   dispels: true,
   fame: 5000,
   karma: -5000,

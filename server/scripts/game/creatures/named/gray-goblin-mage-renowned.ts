@@ -37,6 +37,8 @@ export default creature('gray goblin mage renowned', {
     energy: [20, 25],
   },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned([], ['storm caller', 'torc of the guardians', 'giant steps', 'cavalrys folly']),
   sound: 1536,

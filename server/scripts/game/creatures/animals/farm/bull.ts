@@ -24,7 +24,7 @@ export default creature('bull', {
   aggroRange: 0,
   taming: 71.1,
   eats: ['grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 10, hides: 15 },
   sound: 100,
   pack: 'bull',

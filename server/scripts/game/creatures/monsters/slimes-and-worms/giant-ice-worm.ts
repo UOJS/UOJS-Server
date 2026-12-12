@@ -24,6 +24,8 @@ export default creature('giant ice worm', {
   resists: { physical: [30, 35], fire: [0, 0], cold: [80, 90], poison: [15, 25], energy: [10, 20] },
   damageTypes: { physical: 10, cold: 90 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 71.1,
   subdueBeforeTame: true,
   poisonImmune: 2,

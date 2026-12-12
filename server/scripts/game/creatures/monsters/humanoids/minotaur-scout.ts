@@ -29,6 +29,8 @@ export default creature('minotaur scout', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x596, anger: 0x597, attack: 0x599, hurt: 0x59a, death: 0x59c },
   loot: [arcanistScrolls(0, 1), ...lootPack('rich')],
 });

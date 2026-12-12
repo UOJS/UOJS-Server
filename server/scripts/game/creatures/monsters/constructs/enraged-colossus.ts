@@ -28,6 +28,8 @@ export default creature('enraged colossus', {
     energy: [26, 29],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sounds: { attack: 0x627, hurt: 0x629 },
   bleedImmune: true,

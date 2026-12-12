@@ -1,6 +1,6 @@
 import { atLeast, type EraKey } from './eras.ts';
 import { Layer, type ItemRecord } from './item.ts';
-import { ItemId } from './item-traits.ts';
+import { ItemId, pileOf } from './item-traits.ts';
 import type { Mobile } from './mobile.ts';
 import type { World } from './world.ts';
 
@@ -71,8 +71,7 @@ export function unitWeight(world: World, itemId: number): number {
 
 /** What an item weighs by itself: a pile counts every one in it, rounded up to whole stones. */
 export function pileWeight(world: World, item: ItemRecord): number {
-  // A corpse's amount is the body it shows, not a count.
-  const amount = item.itemId === ItemId.corpse ? 1 : item.amount;
+  const amount = pileOf(item);
   // A script may give one thing a weight of its own: a potion keg is heavier the fuller it is.
   const own = item.data?.props?.['weight'];
   return Math.ceil(
@@ -232,6 +231,16 @@ export function holdProblem(
       current.place.kind === 'container' ? world.items.get(current.place.parent) : undefined;
   }
   return undefined;
+}
+
+/** What a pile grows by when an item joins it: each pile is rounded up to whole stones by itself, so one coin more may add none, and it is no other thing. */
+export function growthOf(
+  world: World,
+  pile: ItemRecord,
+  item: ItemRecord,
+): { weight: number; items: number } {
+  const grown = pileWeight(world, { ...pile, amount: pile.amount + item.amount });
+  return { weight: grown - pileWeight(world, pile), items: 0 };
 }
 
 /** What an item would add to a container: itself and everything in it. */

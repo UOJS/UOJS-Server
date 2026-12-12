@@ -34,6 +34,7 @@ const folk = (
   stepSeconds: 0.4,
   wrestling: 20,
   aggroRange: 0,
+  flees: 0.1,
   notoriety: 'innocent',
   gold: [250, 300],
   ...more,

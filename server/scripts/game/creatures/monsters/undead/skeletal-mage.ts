@@ -29,6 +29,8 @@ export default creature('skeletal mage', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 1,
   sound: 451,

@@ -368,6 +368,13 @@ describe("Samurai Empire's weapon special moves", () => {
       [aos.specials.chosen(aos.being(c)), aos.s.clilocs(c).at(-1)],
       [undefined, 1063456],
     );
+    // Asked for with a weapon that has no such move in this era, the answer is the same, not silence.
+    const d = aos.fighter(2, 40, KATANA, { [SWORDS]: 100 });
+    aos.specials.choose(aos.being(d), FEINT);
+    assert.deepEqual(
+      [aos.specials.chosen(aos.being(d)), aos.s.clilocs(d).at(-1)],
+      [undefined, 1063456],
+    );
   });
 
   test('none under Honorable Execution’s penalty or in an animal form, as the moves system says', async () => {

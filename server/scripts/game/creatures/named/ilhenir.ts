@@ -38,6 +38,8 @@ export default creature('ilhenir', {
   },
   damageTypes: { physical: 60, fire: 20, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [2000, 2500],
   poisonImmune: 4,
   sound: 589,

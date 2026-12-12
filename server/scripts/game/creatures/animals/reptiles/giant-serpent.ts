@@ -30,6 +30,8 @@ export default creature('giant serpent', {
   },
   damageTypes: { physical: 40, poison: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 2,
   carves: { meat: 4, hides: 15 },
   sound: 219,

@@ -32,6 +32,8 @@ export default creature('macaw', {
     energy: [50, 60],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 7000,
   karma: -7000,
   carves: { meat: 1, feathers: 32, meatKind: 'bird' },

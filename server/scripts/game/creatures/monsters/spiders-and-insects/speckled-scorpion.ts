@@ -38,6 +38,8 @@ export default creature('speckled scorpion', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 2,
   carves: { meat: 1 },
   sound: 397,

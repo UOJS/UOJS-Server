@@ -30,6 +30,8 @@ export default creature('white wyrm', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 18000,
   karma: -18000,
   treasureLevel: 4,

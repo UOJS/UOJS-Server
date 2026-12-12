@@ -21,6 +21,8 @@ export default creature('jwilson', {
   skills: { Poisoning: 40.5, 'Resisting Spells': 17.5 },
   armor: 8,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 600,
   karma: -300,
   sound: 456,

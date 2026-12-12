@@ -31,6 +31,8 @@ export default creature('stocking serpent', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 219,
   abilities: [poisonBite({ level: 4, chance: 0.5 }), library('ViciousBite')],

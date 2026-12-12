@@ -26,6 +26,8 @@ export default creature('ravager', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 357,
   loot: [...lootPack('rich')],
   since: 'aos',

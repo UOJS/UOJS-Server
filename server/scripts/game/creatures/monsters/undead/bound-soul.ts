@@ -27,6 +27,8 @@ export default creature('bound soul', {
   },
   damageTypes: { physical: 10, cold: 30, poison: 30, energy: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   loot: [...lootPack('filthy rich', 3)],
   since: 'hs',
 });

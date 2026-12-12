@@ -11,10 +11,9 @@ import type { Honor } from '../social/_honor.ts';
 import type { Moves } from './_moves.ts';
 import type { Specials } from './_specials.ts';
 import type { MasteryArts } from '../skills/_masteries.ts';
-import { propertiesOf } from '../items/_properties.ts';
 import { SLAYER_GROUPS } from '../items/_slayers.ts';
 import { staminaLossReduction } from './_armour-revamp.ts';
-import { oldDurabilityBonus } from '../items/_old-magic.ts';
+import { settledCondition } from './_condition.ts';
 import type { SaProperties } from '../items/sa-properties.ts';
 import type { Throwing } from './throwing.ts';
 
@@ -84,10 +83,6 @@ const between = (min: number, max: number): number =>
 const percentOf = (share: number | undefined): number =>
   share === undefined ? 0 : Math.trunc(share * 100 + 1e-6) - 100;
 
-/** What a weapon or a piece of armour starts with, when first it sees a fight: it is not kept for things that never do. */
-const NEW_CONDITION: readonly [min: number, max: number] = [31, 80];
-
-/** The state of a weapon or a piece of armour: what is left of its condition, and the most it can have. A thing that has never seen a fight is as it was made. */
 /**
  * What a weapon's blows are made of, in per cent: what it has been given of fire, cold, poison and energy (`damageKinds` in its
  * data, from its metal or its magic), and physical the rest. Chaos (a Mondain's Legacy artifact's) is, blow by blow, one of the
@@ -125,10 +120,7 @@ export function withoutChaos(
   return { ...rest, [kind]: (rest[kind] ?? 0) + chaos };
 }
 
-export function conditionOf(thing: Thing): { hits: number; most: number } | undefined {
-  const [hits, most] = [thing.data['hits'], thing.data['maxHits']];
-  return typeof hits === 'number' && typeof most === 'number' ? { hits, most } : undefined;
-}
+export { conditionOf, settledCondition } from './_condition.ts';
 
 /** Animation numbers differ by kind of body: monsters, animals and people each have their own sets. */
 function attackAction(who: Being, weapon: Weapon): number {
@@ -903,16 +895,7 @@ export default system(
 
     function wearOut(owner: Being, thing: Thing, wear: number): void {
       if (wear <= 0 || !thing.exists) return;
-      let state = conditionOf(thing);
-      if (!state) {
-        // Durability Bonus, from Age of Shadows on, makes it that much more lasting; as does a durable thing before it.
-        const bonus =
-          Math.max(0, propertiesOf(thing)['durabilityBonus'] ?? 0) + oldDurabilityBonus(thing);
-        const most = Math.trunc(
-          (between(NEW_CONDITION[0], NEW_CONDITION[1]) * (100 + bonus)) / 100,
-        );
-        state = { hits: most, most };
-      }
+      const state = { ...settledCondition(thing) };
       if (state.hits >= wear) state.hits -= wear;
       else {
         // Nothing left to lose but what it can ever be.

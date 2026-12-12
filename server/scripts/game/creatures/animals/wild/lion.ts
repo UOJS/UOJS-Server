@@ -28,6 +28,8 @@ export default creature('lion', {
     energy: [20, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 96,
   eats: ['meat'],
   petSlots: 2,

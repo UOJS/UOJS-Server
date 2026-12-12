@@ -11,6 +11,7 @@ import {
   generateMetrics,
   itemArtBounds,
   loadMetrics,
+  missingWindowFiles,
   readAsciiFonts,
   readGumpDef,
   readUnicodeFont,
@@ -343,9 +344,55 @@ describe('reading the client files', () => {
     writeFileSync(join(dir, 'artidx.mul'), artIdx);
     writeFileSync(join(dir, 'art.mul'), picture);
     const table = generateMetrics(dir);
+    const art = join(dir, 'gumpart.mul');
+    writeFileSync(art, '');
+    assert.deepEqual(generateMetrics(dir).gumps, {}, 'sizes of pictures that are not there');
+    writeFileSync(art, Buffer.alloc(10));
     assert.deepEqual(table.gumps, { 3: [19, 20], 5: [210, 211] });
     assert.deepEqual(table.items, { 1: [4, 1, 0, 0, 3, 0] });
     assert.deepEqual(table.unicode, {});
+    // A newer client's files cut short on their way stop nothing: the older ones beside them are read.
+    for (const name of ['gumpartLegacyMUL.uop', 'artLegacyMUL.uop'])
+      for (const bytes of [Buffer.alloc(0), Buffer.from('MYP\0\x05\0\0\0'), Buffer.alloc(64, 7)]) {
+        writeFileSync(join(dir, name), bytes);
+        const again = generateMetrics(dir);
+        assert.deepEqual([again.gumps, again.items], [table.gumps, table.items]);
+      }
+    // With nothing else to read, the shard starts without them, and they are named.
+    const cut = folder();
+    for (const name of ['gumpartLegacyMUL.uop', 'artLegacyMUL.uop', 'fonts.mul', 'unifont.mul'])
+      writeFileSync(join(cut, name), Buffer.from('MYP\0\x05\0'));
+    assert.equal(loadMetrics(cut, join(cut, 'kept.json')).missing.length, 6);
+  });
+
+  test('files are found in whatever case they are written, and those lacking are named', () => {
+    const dir = folder();
+    writeFileSync(join(dir, 'UNIFONT1.MUL'), unicodeFont({ 65: [1, 2, 6, 10] }));
+    const told: string[] = [];
+    const log = { info: () => undefined, warn: (m: string) => void told.push(m) };
+    const metrics = loadMetrics(dir, join(dir, 'kept.json'), log);
+    assert.equal(metrics?.advance('A'), 8);
+    const missing = [
+      'artLegacyMUL.uop (or art.mul and artidx.mul)',
+      'gumpartLegacyMUL.uop (or gumpart.mul and gumpidx.mul)',
+      'fonts.mul',
+      'unifont.mul',
+      'unifont2.mul',
+    ];
+    assert.deepEqual(metrics?.missing, missing);
+    assert.equal(told.length, 1);
+    assert.ok(told[0]?.includes(missing.join(', ')));
+    assert.equal(new ClientMetrics().missing.length, 6, 'with no table, all of them');
+    // One sent there empty is as good as missing, and its letters are guessed.
+    writeFileSync(join(dir, 'unifont2.mul'), '');
+    const again = loadMetrics(dir, join(dir, 'kept.json'));
+    assert.deepEqual(again.missing, missing);
+    assert.equal(again.hasFont(2), false);
+    // An index without its pictures is neither; both, or the newer client's one file, will do.
+    const fonts = ['fonts.mul', 'Unifont.mul', 'unifont1.mul', 'unifont2.mul'];
+    const gumps = ['GumpArt.mul', 'gumpidx.mul'];
+    assert.deepEqual(missingWindowFiles([...fonts, ...gumps, 'artidx.mul']), [missing[0]]);
+    assert.deepEqual(missingWindowFiles([...fonts, ...gumps, 'artLegacyMUL.uop']), []);
   });
 
   test('the table is kept beside the data, read back while the files are as they were, and made again when one changes', () => {
@@ -355,23 +402,28 @@ describe('reading the client files', () => {
     const cache = join(dir, 'data', 'client-metrics.json');
     const told: string[] = [];
     const log = { info: (m: string) => void told.push(m), warn: (m: string) => void told.push(m) };
+    const made = (): number => told.filter((m) => m.startsWith('client metrics read')).length;
     const first = loadMetrics(dir, cache, log);
     assert.equal(first?.advance('A'), 8);
     assert.ok(statSync(cache).isFile());
-    assert.equal(told.length, 1, 'made, and said so');
+    assert.equal(made(), 1, 'made, and said so');
     // Read back: a table changed by hand is what comes back while the files are the same.
     const kept = JSON.parse(readFileSync(cache, 'utf8')) as ReturnType<typeof testTable>;
     (kept.unicode['1'] as Record<string, [number, number]>)['65'] = [20, 12];
     writeFileSync(cache, JSON.stringify(kept));
     assert.equal(loadMetrics(dir, cache, log)?.advance('A'), 20);
-    assert.equal(told.length, 1, 'not made again');
+    assert.equal(made(), 1, 'not made again');
+    // One kept with a font that nothing was read from is made again.
+    writeFileSync(cache, JSON.stringify({ ...kept, unicode: { 1: {} } }));
+    assert.equal(loadMetrics(dir, cache, log).advance('A'), 8);
+    assert.equal(made(), 2);
     // The font changed: made again from it.
     writeFileSync(font, unicodeFont({ 65: [2, 2, 6, 10] }));
     utimesSync(font, new Date(2020, 0, 1), new Date(2020, 0, 2));
     assert.equal(loadMetrics(dir, cache, log)?.advance('A'), 9);
-    assert.equal(told.length, 2);
-    // A folder with none of the files has none.
-    assert.equal(loadMetrics(folder(), join(dir, 'other.json'), log), undefined);
+    assert.equal(made(), 3);
+    // A folder with none of the files has none, and all is guessed.
+    assert.equal(loadMetrics(folder(), join(dir, 'other.json'), log).estimated, true);
   });
 });
 

@@ -104,6 +104,8 @@ export default creature('interred grizzle', {
   },
   damageTypes: { physical: 30, fire: 70 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x582, anger: 0x581, attack: 0x580, hurt: 0x583, death: 0x584 },
   abilities: [castsSpells()],
   loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich')],

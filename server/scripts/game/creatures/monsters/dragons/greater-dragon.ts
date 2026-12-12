@@ -34,6 +34,8 @@ export default creature('greater dragon', {
     energy: [50, 75],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 104.7,
   petSlots: 5,
   carves: { meat: 19, hides: 30, scales: { amount: 7, colour: 'red', byBody: { 12: 'yellow' } } },

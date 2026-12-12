@@ -29,6 +29,8 @@ export default creature('vampire bat', {
   },
   damageTypes: { physical: 80, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 624,
   sounds: { idle: 0x29b },
   loot: [...lootPack('poor')],

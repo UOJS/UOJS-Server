@@ -37,7 +37,7 @@ export default creature('satyr', {
     energy: [30, 40],
   },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 1414,
   loot: [arcanistScrolls(0, 1), ...lootPack('rich'), ...lootPack('medium scrolls')],

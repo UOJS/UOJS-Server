@@ -39,6 +39,8 @@ const dimetrosaur: CreatureScript = {
   },
   damageTypes: { physical: 90, poison: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 17000,
   karma: -17000,
   treasureLevel: 6,

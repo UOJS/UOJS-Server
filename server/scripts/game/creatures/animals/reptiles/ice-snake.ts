@@ -24,6 +24,8 @@ export default creature('ice snake', {
   resists: { physical: [20, 25], cold: [80, 90], poison: [60, 70], energy: [30, 40] },
   damageTypes: { physical: 25, cold: 25, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 900,
   karma: -900,
   carves: { meat: 1 },

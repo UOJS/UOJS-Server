@@ -422,6 +422,9 @@ export function castsSpells(
     name: 'casts spells',
     think(self, target) {
       if (self.casting || self.aiming || self.paralyzed) return;
+      // One running from its fight runs, and casts nothing (`running`: game/creatures/creatures.ts).
+      // Tamed as it ran, it runs no more.
+      if (self.data['running'] === true && self.masterSerial === undefined) return;
       // A pause between spells that is not always the same, so it is not a metronome.
       const pause =
         typeof self.data['spellPause'] === 'number' ? self.data['spellPause'] : every[0];

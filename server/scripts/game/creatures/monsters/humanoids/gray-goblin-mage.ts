@@ -31,6 +31,8 @@ export default creature('gray goblin mage', {
     energy: [10, 20],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 1536,

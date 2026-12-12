@@ -38,6 +38,8 @@ export default creature('dream wraith', {
   },
   damageTypes: { physical: 10, cold: 45, energy: 45 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 1154,

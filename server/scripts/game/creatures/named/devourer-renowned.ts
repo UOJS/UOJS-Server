@@ -41,6 +41,8 @@ export default creature('devourer renowned', {
   },
   damageTypes: { physical: 60, cold: 20, energy: 20 },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned([], ['animated legs of the insane tinker', 'storm caller', 'pillar of strength']),
   poisonImmune: 4,

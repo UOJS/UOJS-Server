@@ -29,7 +29,7 @@ export default creature('grey wolf', {
   aggroRange: 0,
   taming: 53.1,
   eats: ['meat'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 6 },
   sound: 229,
   pack: 'canine',

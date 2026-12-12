@@ -43,6 +43,8 @@ export default creature('rising colossus', {
   },
   damageTypes: { physical: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   notoriety: 'murderer',

@@ -29,7 +29,7 @@ export default creature('snow leopard', {
   aggroRange: 0,
   taming: 53.1,
   eats: ['meat', 'fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 8 },
   sound: 115,
   pack: 'feline',

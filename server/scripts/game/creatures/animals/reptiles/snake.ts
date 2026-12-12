@@ -23,6 +23,8 @@ export default creature('snake', {
   armor: 16,
   resists: { physical: [15, 20], poison: [20, 30] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 59.1,
   eats: ['eggs'],
   poisonImmune: 0,

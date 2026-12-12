@@ -22,6 +22,8 @@ export default creature('ghoul', {
   armor: 28,
   resists: { physical: [25, 30], cold: [20, 30], poison: [5, 10], energy: [10, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 1,
   sound: 1154,

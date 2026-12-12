@@ -23,6 +23,8 @@ export default creature('frost troll', {
   resists: { physical: [45, 55], cold: [40, 50], poison: [5, 10], energy: [5, 10] },
   damageTypes: { physical: 75, cold: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 2 },
   sound: 461,
   loot: [...lootPack('average'), ...lootPack('gems'), { item: 'double axe' }],

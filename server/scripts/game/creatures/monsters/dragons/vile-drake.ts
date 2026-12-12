@@ -32,6 +32,8 @@ export default creature('vile drake', {
   },
   damageTypes: { physical: 80, fire: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 84.3,
   petSlots: 2,
   carves: {

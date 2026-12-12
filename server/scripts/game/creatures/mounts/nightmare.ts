@@ -35,6 +35,8 @@ export default creature('nightmare', {
   },
   damageTypes: { physical: 40, fire: 40, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 14000,
   karma: -14000,
   taming: 95.1,

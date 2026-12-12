@@ -18,6 +18,11 @@ import { WALK_DELAY_MS, Walker, type StepOutcome } from './walker.ts';
 export interface UoClientOptions {
   host?: string;
   port?: number;
+  /**
+   * The address of this machine to connect from (a loopback one such as 127.0.0.77), so the server
+   * sees the client at an address of its own: for trying what the server does by address.
+   */
+  localAddress?: string;
   /** Version reported to the server, which decides packet formats. */
   version?: ClientVersion;
   /** How long to wait for the server before a call fails. */
@@ -39,6 +44,8 @@ export interface StartCity {
   index: number;
   city: string;
   building: string;
+  /** Where the city is, as a client of the new character list (7.0.13.0 on) is told it. */
+  at?: { map: number; x: number; y: number; z: number };
 }
 
 /** A mobile as the server has described it to us. */
@@ -358,6 +365,8 @@ export class UoClient {
   readonly maps = new Map<number, MapView>();
   /** The spells of each spellbook the server has opened, by their numbers (a mage's from 1, a necromancer's from 101). */
   readonly spellbooks = new Map<number, number[]>();
+  /** Bushido and Ninjitsu ability icons as the server last lit (true) or darkened them (0xBF 0x25), by the number the server sends (UOJS sends the spell number, 401 to 508). */
+  readonly abilityIcons = new Map<number, boolean>();
   /** The line of words the server is waiting for in the speech bar, if any (0xC2). */
   prompt: { serial: number; id: number } | undefined;
   /** The hue picker the server has opened and waits on, if any, and the graphic it shows (0x95). */
@@ -397,6 +406,7 @@ export class UoClient {
 
   private readonly host: string;
   private readonly port: number;
+  private readonly localAddress: string | undefined;
   private readonly timeoutMs: number;
   private readonly clock: Clock;
   private stream: PacketStream | undefined;
@@ -428,6 +438,7 @@ export class UoClient {
   constructor(options: UoClientOptions = {}) {
     this.host = options.host ?? '127.0.0.1';
     this.port = options.port ?? 2593;
+    this.localAddress = options.localAddress;
     this.version = options.version ?? clientVersion(7, 0, 95, 0);
     this.timeoutMs = options.timeoutMs ?? 5000;
     this.clock = options.clock ?? realClock;
@@ -1260,6 +1271,7 @@ export class UoClient {
       compressed,
       events,
       this.timeoutMs,
+      this.localAddress,
     );
     this.dropOutbox();
     this.stream = stream;
@@ -1364,8 +1376,11 @@ export class UoClient {
         const index = r.u8();
         const city = r.ascii(newFormat ? 32 : 31);
         const building = r.ascii(newFormat ? 32 : 31);
-        if (newFormat) r.skip(24);
-        this.cities.push({ index, city, building });
+        if (newFormat) {
+          const [x, y, z, map] = [r.u32(), r.u32(), r.u32() | 0, r.u32()];
+          r.skip(8); // the description's cliloc, and nothing
+          this.cities.push({ index, city, building, at: { map, x, y, z } });
+        } else this.cities.push({ index, city, building });
       }
       this.characterListFlags = r.u32();
       this.hasCharacterList = true;
@@ -1403,6 +1418,10 @@ export class UoClient {
       if (kind === 0x08 && this.player) this.player.map = r.u8();
       // How fast the server lets us move: the walker paces by it.
       if (kind === 0x26) this.walker.speedMode = r.u8();
+      if (kind === 0x25) {
+        const ability = r.u16();
+        this.abilityIcons.set(ability, r.u8() !== 0);
+      }
       if (kind === 0x1b) {
         // A spellbook's spells as a set of bits, its lowest byte first, bit 0 the first spell of its school.
         r.skip(2);

@@ -33,6 +33,8 @@ export default creature('rakktavi renowned', {
     energy: [10, 20],
   },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned([], ['cavalrys folly', 'torc of the guardians']),
   rummages: true,

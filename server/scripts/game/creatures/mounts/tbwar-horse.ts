@@ -27,6 +27,8 @@ export default creature('tbwar horse', {
     energy: [30, 40],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 29.1,
   eats: ['fruits and vegetables', 'grains and hay'],
   sound: 168,

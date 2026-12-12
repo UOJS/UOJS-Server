@@ -25,7 +25,7 @@ export default creature('hell steed', {
   damageTypes: { physical: 25, fire: 75 },
   aggroRange: 0,
   poisonImmune: 4,
-  flees: 0.2,
+  flees: 0.1,
   abilities: [fireBreath()],
   ridable: true,
 });

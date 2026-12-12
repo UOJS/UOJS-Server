@@ -32,6 +32,8 @@ export default creature('khaldun blood', {
   fame: 300,
   karma: -300,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 0,
   sound: 456,
   abilities: [poisonBite({ level: 0, chance: 0.5 })],

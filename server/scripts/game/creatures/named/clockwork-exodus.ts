@@ -74,6 +74,8 @@ export default creature('clockwork exodus', {
   },
   damageTypes: { physical: 50, fire: 17, energy: 33 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 2,
   notoriety: 'murderer',
   fame: 24000,

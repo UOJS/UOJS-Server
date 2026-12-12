@@ -30,6 +30,8 @@ export default creature('swamp dragon', {
   },
   damageTypes: { physical: 75, poison: 25 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 93.9,
   eats: ['meat'],
   carves: { meat: 19, hides: 20, scales: { amount: 5, colour: 'green' } },

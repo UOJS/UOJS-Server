@@ -7,7 +7,7 @@ import { createLogger } from '../src/log.ts';
 import { checkClientFolder, staticGraphicsInBlock } from '../src/world/client-folder.ts';
 import { loadContent } from '../src/world/content.ts';
 import { DEFAULT_MAPS, type MapDefinition } from '../src/world/definitions.ts';
-import { TEST_MAPS, writeClientData } from './support/terrain.ts';
+import { TEST_MAPS, nameWindowFiles, writeClientData } from './support/terrain.ts';
 
 /**
  * Time of Legends' part 0: what the client's files must hold for the era,
@@ -40,6 +40,7 @@ describe("Time of Legends' client data", () => {
   test("a Time of Legends world asks Ter Mur's map for the Valley of Eodon; an older Ter Mur will not do, and earlier eras do not ask", async () => {
     const dir = await writeClientData();
     try {
+      await nameWindowFiles(dir);
       const maps: MapDefinition[] = [{ ...TEST_MAPS[0]! }, DEFAULT_MAPS[TER_MUR]!];
       await copyFile(join(dir, 'map0.mul'), join(dir, 'map5.mul'));
       // Stygian Abyss's Ter Mur: a static of its own art where the Shadowguard's lobby would be.

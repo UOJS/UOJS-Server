@@ -21,6 +21,8 @@ export default creature('horde minion', {
   armor: 18,
   resists: { physical: [15, 20], fire: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 357,
   sounds: { idle: 0x152, anger: 0x152, attack: 0x196, hurt: 0xc2, death: 0x152 },
   loot: [{ item: 'bone', amount: 3 }],

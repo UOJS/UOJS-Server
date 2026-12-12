@@ -36,6 +36,8 @@ export default creature('obsidian wyvern', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 362,
   sounds: { idle: 0x2d3, hurt: 0x2d1 },

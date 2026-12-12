@@ -32,6 +32,8 @@ export default creature('meer warrior', {
     energy: [25, 35],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   initialInnocent: true,
   rummages: true,

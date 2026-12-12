@@ -24,6 +24,8 @@ export default creature('plague rat', {
   armor: 38,
   resists: { physical: [35, 40], fire: [20, 25], cold: [25, 35], energy: [35, 40] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 6 },
   sound: 392,
   loot: [...lootPack('rich')],

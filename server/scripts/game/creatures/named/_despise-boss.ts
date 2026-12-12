@@ -47,6 +47,8 @@ export function despiseBoss(
       energy: [40, 60],
     },
     aggroRange: 10,
+    flees: 0.2,
+    fleesByChance: true,
     notoriety: own.notoriety,
     // Great fame, and karma as his side is: the good overlord's above nothing, the dread lord's below.
     fame: 22000,

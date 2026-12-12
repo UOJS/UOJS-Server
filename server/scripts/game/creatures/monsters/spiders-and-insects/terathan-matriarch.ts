@@ -27,6 +27,8 @@ export default creature('terathan matriarch', {
     energy: [35, 45],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 599,
   abilities: [castsSpells()],
   loot: [

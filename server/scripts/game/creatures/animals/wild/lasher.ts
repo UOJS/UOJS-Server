@@ -27,7 +27,7 @@ export default creature('lasher', {
     energy: [30, 40],
   },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 3, hides: 10 },
   sound: 168,
   ridable: true,

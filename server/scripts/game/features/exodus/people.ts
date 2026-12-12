@@ -73,6 +73,8 @@ const zealot = creature('exodus zealot', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   notoriety: 'murderer',
   fame: 10000,

@@ -188,22 +188,26 @@ const STATUS_RACE: Readonly<Record<Mobile['race'], number>> = { human: 1, elf: 2
  * weight limit and the player's race: it is sent in that era and after (its
  * clients read it, and an elf must be shown as one), and to any client from
  * 6.0.1.7 whatever the era. Older clients before it get layout 4 and work
- * the limit out from strength themselves. Layout 6, with the figures of the
- * 7.0.30 client's longer status window, is not sent: that window is of a
- * later era's client.
+ * the limit out from strength themselves. Before Age of Shadows they get
+ * layout 3, which stops after the follower count: there are no resistances,
+ * luck, damage range or tithing points in that era to show. Layout 6, with
+ * the figures of the 7.0.30 client's longer status window, is not sent: that
+ * window is of a later era's client.
  */
 export function mobileStatus(
   m: Mobile,
   figures: StatusFigures,
   version: ClientVersion | undefined,
   mlOrLater = false,
+  aosOrLater = true,
 ): Buffer {
   const withLimit = mlOrLater || supports(version, ProtocolChange.dropGridIndex);
+  const short = !withLimit && !aosOrLater;
   const w = new PacketWriter(0x11);
   w.u32(m.serial).ascii(m.name, 30);
   w.u16(m.hits).u16(m.hitsMax);
   w.u8(0); // name cannot be changed
-  w.u8(withLimit ? 5 : 4); // layout
+  w.u8(withLimit ? 5 : short ? 3 : 4); // layout
   w.u8(m.female ? 1 : 0);
   w.u16(m.str).u16(m.dex).u16(m.int);
   w.u16(m.stam).u16(m.stamMax);
@@ -215,6 +219,7 @@ export function mobileStatus(
   w.u16(statCapOf(m))
     .u8(Math.max(0, Math.min(0xff, figures.followers ?? 0)))
     .u8(Math.max(0, Math.min(0xff, figures.followersMax ?? 5))); // stat cap, followers, follower cap
+  if (short) return w.finish();
   for (const resist of figures.resists ?? [0, 0, 0, 0]) w.u16(resist & 0xffff); // fire, cold, poison, energy resistance (negative is sent as the client reads a short)
   w.u16((figures.luck ?? 0) & 0xffff); // luck (negative is sent as the client reads a short)
   w.u16(figures.damage?.[0] ?? 1).u16(figures.damage?.[1] ?? 4); // damage range

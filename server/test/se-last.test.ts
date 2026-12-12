@@ -360,8 +360,15 @@ describe('Samurai Empire, the last of it', () => {
     // Not hurt enough, never; a foe far ahead, always.
     assert.equal(beginsToRun(100, 330, 0.2, 40, 0), false);
     assert.equal(beginsToRun(33, 330, 0.2, 500, 99), true);
+    // Below the fifth, not at it.
+    assert.equal(beginsToRun(66, 330, 0.2, 500, 0), false);
+    assert.equal(beginsToRun(65, 330, 0.2, 500, 0), true);
     // Running, it runs on until above half.
     assert.deepEqual([runsOn(165, 330), runsOn(166, 330)], [true, false]);
+    // A caster needs more than twenty mana too, or all it can have.
+    assert.equal(runsOn(300, 330, { now: 20, max: 100 }), true);
+    assert.equal(runsOn(300, 330, { now: 21, max: 100 }), false);
+    assert.equal(runsOn(300, 330, { now: 15, max: 15 }), false);
   });
 
   test('a harmful spell quickens a wild beetle until its fight is over; a tame one is not quickened', async () => {

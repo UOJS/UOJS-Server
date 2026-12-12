@@ -7,6 +7,7 @@ import {
   windowKind,
   type Art,
 } from '../_ui/index.ts';
+import { lastingOf, relast } from '../combat/_condition.ts';
 import { JEWELS, SA_JEWELS } from '../items/_loot-arms.ts';
 import { leechCap } from '../items/_sa-properties.ts';
 import { WAND_KINDS } from '../magic/wands.ts';
@@ -842,6 +843,7 @@ export default system(
 
     /** The thing as it is after a property is imbued on it at a value. */
     function apply(thing: Thing, info: Imbuable, value: number): void {
+      const lasted = lastingOf(thing);
       const sort = sortOf(thing);
       const properties = record<number>(thing, 'properties');
       const resists = record<number>(thing, 'resists');
@@ -875,6 +877,7 @@ export default system(
       // The first imbuing undoes Self Repair.
       delete properties['selfRepair'];
       thing.set('properties', Object.keys(properties).length > 0 ? properties : undefined);
+      relast(thing, lasted);
       thing.set('resists', Object.keys(resists).length > 0 ? resists : undefined);
       thing.set('naturalResists', Object.keys(natural).length > 0 ? natural : undefined);
       thing.set('skillBonuses', Object.keys(skills).length > 0 ? skills : undefined);

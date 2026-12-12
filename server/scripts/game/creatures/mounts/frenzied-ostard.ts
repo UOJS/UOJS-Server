@@ -23,6 +23,8 @@ export default creature('frenzied ostard', {
   skills: { 'Resisting Spells': 77.6 },
   resists: { physical: [25, 30], fire: [10, 15], poison: [20, 25], energy: [20, 25] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 77.1,
   eats: ['meat', 'fruits and vegetables', 'fish', 'eggs'],
   carves: { meat: 3 },

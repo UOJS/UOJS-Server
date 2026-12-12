@@ -37,6 +37,8 @@ export default creature('archaeosaurus', {
   },
   damageTypes: { poison: 50, fire: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 8100,
   karma: -8100,
   treasureLevel: 1,

@@ -87,6 +87,8 @@ export default creature('virtuebane', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   notoriety: 'murderer',
   fame: 32000,

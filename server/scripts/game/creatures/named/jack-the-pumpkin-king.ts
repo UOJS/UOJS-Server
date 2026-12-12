@@ -57,6 +57,8 @@ export default creature('jack the pumpkin king', {
   karma: -16000,
   notoriety: 'murderer',
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   wears: [
     [0x278f, 6, 1281], // a cloth ninja hood

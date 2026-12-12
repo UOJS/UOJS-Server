@@ -33,6 +33,8 @@ export default creature('stone elemental', {
     energy: [45, 55],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   abilities: [colossalRage()],

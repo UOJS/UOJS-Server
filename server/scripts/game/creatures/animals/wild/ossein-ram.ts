@@ -31,6 +31,8 @@ export default creature('ossein ram', {
   },
   damageTypes: { physical: 50, cold: 25, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 72,
   eats: ['meat'],
   petSlots: 2,

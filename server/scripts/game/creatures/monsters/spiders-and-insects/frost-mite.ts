@@ -33,6 +33,8 @@ export default creature('frost mite', {
   },
   damageTypes: { physical: 0, cold: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 102,
   petSlots: 3,
   carves: { meat: 5 },

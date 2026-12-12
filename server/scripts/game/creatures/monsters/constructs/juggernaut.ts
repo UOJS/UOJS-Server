@@ -32,6 +32,8 @@ export default creature('juggernaut', {
   },
   damageTypes: { physical: 50, fire: 25, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   carves: { meat: 1 },

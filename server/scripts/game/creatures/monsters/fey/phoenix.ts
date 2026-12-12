@@ -33,6 +33,8 @@ export default creature('phoenix', {
   resists: { physical: [45, 55], fire: [60, 70], poison: [25, 35], energy: [40, 50] },
   damageTypes: { physical: 50, fire: 50 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 102,
   petSlots: 4,
   carves: { meat: 1, feathers: 36, meatKind: 'bird' },

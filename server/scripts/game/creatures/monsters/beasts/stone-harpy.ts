@@ -28,6 +28,8 @@ export default creature('stone harpy', {
   },
   damageTypes: { physical: 75, poison: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, feathers: 50 },
   sound: 402,
   sounds: { idle: 0x396, anger: 0x394, attack: 0x394, hurt: 0x397, death: 0x395 },

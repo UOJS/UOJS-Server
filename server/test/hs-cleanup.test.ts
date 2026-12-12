@@ -224,6 +224,145 @@ describe('Clean Up Britannia: the trash barrels', () => {
     assert.equal(cleanup().pointsOf(being(m)), 10, "the gold in the barrel's bag counted");
   });
 
+  test('dropped on a barrel that holds the same, it joins the pile there and counts', async () => {
+    const { s, cleanup, being, later, put } = await world();
+    const m = s.person(1, 'Ann', 10, 10);
+    const barrel = being(m).drop('cleanup trash barrel')!;
+    put(m, s.give(m, GOLD, 1000), barrel);
+    s.clock.advance(100);
+    const more = s.give(m, GOLD, 500);
+    assert.equal(lift(s.world, m, more.serial, more.amount), undefined);
+    drop(s.world, m, more.serial, 0xffff, 0xffff, 0, barrel.serial);
+    s.clock.advance(100);
+    assert.deepEqual(
+      barrel.contents().map((one) => one.amount),
+      [1500],
+    );
+    // Two more before either is counted: each counts once.
+    for (const amount of [200, 300]) {
+      const one = s.give(m, GOLD, amount);
+      assert.equal(lift(s.world, m, one.serial, amount), undefined);
+      drop(s.world, m, one.serial, 0xffff, 0xffff, 0, barrel.serial);
+    }
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(m)), 20);
+  });
+
+  test('part of a pile taken out of a bag in a barrel leaves the rest counted', async () => {
+    const { s, cleanup, being, later, put } = await world();
+    const m = s.person(1, 'Ann', 10, 10);
+    const barrel = being(m).drop('cleanup trash barrel')!;
+    const bag = s.give(m, BAG);
+    const gold = s.world.items.create(
+      GOLD,
+      { kind: 'container', parent: bag.serial, x: 1, y: 1 },
+      1000,
+    );
+    put(m, bag, barrel);
+    assert.equal(lift(s.world, m, gold.serial, 300), undefined);
+    drop(s.world, m, gold.serial, 0, 0, 0, being(m).pack!.serial);
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(m)), 7);
+  });
+
+  test('taken out at once, in part or whole: what is left is still emptied, and nothing else is counted', async () => {
+    const { s, cleanup, being, later, put } = await world();
+    const m = s.person(1, 'Ann', 10, 10);
+    const barrel = being(m).drop('cleanup trash barrel')!;
+    const takeOut = (gold: ItemRecord, amount: number): void => {
+      assert.equal(lift(s.world, m, gold.serial, amount), undefined);
+      drop(s.world, m, gold.serial, 0, 0, 0, being(m).pack!.serial);
+    };
+    const whole = s.give(m, GOLD, 1000);
+    put(m, whole, barrel);
+    takeOut(whole, 1000);
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(m)), 0);
+    const part = s.give(m, GOLD, 1000);
+    put(m, part, barrel);
+    takeOut(part, 300);
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(barrel.contents().length, 0, 'emptied');
+    assert.equal(cleanup().pointsOf(being(m)), 7);
+    // What is left of it can be the fiftieth thing, which empties the barrel at once.
+    put(m, s.give(m, ARROW), barrel);
+    s.clock.advance(100);
+    for (let i = 0; i < 48; i++)
+      s.world.items.create(ARROW, { kind: 'container', parent: barrel.serial, x: 1, y: 1 }, 1);
+    const last = s.give(m, GOLD, 1000);
+    put(m, last, barrel);
+    takeOut(last, 300);
+    s.clock.advance(100);
+    assert.equal(barrel.contents().length, 0, 'full, and emptied');
+  });
+
+  test('a bag taken out and thrown away again counts once, with what is in it', async () => {
+    const { s, cleanup, being, later, put } = await world();
+    const m = s.person(1, 'Ann', 10, 10);
+    const barrel = being(m).drop('cleanup trash barrel')!;
+    const bag = s.give(m, BAG);
+    s.world.items.create(GOLD, { kind: 'container', parent: bag.serial, x: 1, y: 1 }, 1000);
+    for (let i = 0; i < 3; i++) {
+      put(m, bag, barrel);
+      s.clock.advance(100);
+      if (i === 2) break;
+      assert.equal(lift(s.world, m, bag.serial, 1), undefined);
+      drop(s.world, m, bag.serial, 0, 0, 0, being(m).pack!.serial);
+    }
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(m)), 10);
+  });
+
+  test('a bag moved about in a barrel by another leaves what is in it whose it was', async () => {
+    const { s, cleanup, being, thing, later, put } = await world();
+    const [ann, ben] = [s.person(1, 'Ann', 10, 10), s.person(2, 'Ben', 11, 10)];
+    const barrel = being(ann).drop('cleanup trash barrel')!;
+    const bag = s.give(ann, BAG);
+    put(ann, bag, barrel);
+    const gold = s.give(ann, GOLD, 1000);
+    put(ann, gold, thing(bag));
+    put(ben, bag, barrel);
+    // Worth less than it was when it comes back, it counts for what it now is.
+    const spent = s.give(ann, GOLD, 1000);
+    put(ann, spent, thing(bag));
+    assert.equal(lift(s.world, ann, spent.serial, 1000), undefined);
+    drop(s.world, ann, spent.serial, 0, 0, 0, being(ann).pack!.serial);
+    s.world.items.setAmount(spent, 100);
+    put(ann, spent, thing(bag));
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(ben)), 0);
+    assert.equal(cleanup().pointsOf(being(ann)), 11);
+  });
+
+  test('what two throw on one pile at once is each their own, the first to make it too', async () => {
+    const { s, cleanup, being, later } = await world();
+    const [ann, ben] = [s.person(1, 'Ann', 10, 10), s.person(2, 'Ben', 11, 10)];
+    const barrel = being(ann).drop('cleanup trash barrel')!;
+    const toss = (who: Mobile, amount: number, graphic = GOLD, onto = barrel.serial): void => {
+      const one = s.give(who, graphic, amount);
+      assert.equal(lift(s.world, who, one.serial, amount), undefined);
+      drop(s.world, who, one.serial, 0xffff, 0xffff, 0, onto);
+    };
+    toss(ann, 1000);
+    toss(ben, 300);
+    toss(ann, 200);
+    // Gold let fall on arrows there goes to the gold, and what is then added to the arrows is not hers.
+    toss(ben, 20, ARROW);
+    const arrows = barrel.contents().find((one) => one.graphic === ARROW);
+    assert.ok(arrows);
+    toss(ann, 100, GOLD, arrows.serial);
+    toss(ben, 20, ARROW, arrows.serial);
+    s.clock.advance(100);
+    later(181_000);
+    assert.equal(cleanup().pointsOf(being(ann)), 13);
+    assert.equal(cleanup().pointsOf(being(ben)), 5);
+  });
+
   test('taken out again, it counts for nothing; fifty things empty it at once', async () => {
     const { s, cleanup, being, later, put } = await world();
     const m = s.person(1, 'Ann', 10, 10);

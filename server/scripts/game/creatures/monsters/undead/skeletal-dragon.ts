@@ -36,6 +36,8 @@ export default creature('skeletal dragon', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   dispels: true,
   bleedImmune: true,
   poisonImmune: 4,

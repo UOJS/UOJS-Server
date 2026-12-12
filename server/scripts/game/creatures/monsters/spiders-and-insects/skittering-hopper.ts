@@ -21,6 +21,8 @@ export default creature('skittering hopper', {
   armor: 12,
   resists: { physical: [5, 10], cold: [10, 20], energy: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: -12.9,
   sound: 959,
   loot: [...lootPack('meager')],

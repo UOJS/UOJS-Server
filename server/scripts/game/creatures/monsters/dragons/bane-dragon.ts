@@ -30,6 +30,8 @@ export default creature('bane dragon', {
   },
   damageTypes: { physical: 50, cold: 25, poison: 25 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   taming: 107.1,
   petSlots: 3,

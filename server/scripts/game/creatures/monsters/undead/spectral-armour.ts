@@ -29,6 +29,8 @@ export default creature('spectral armour', {
   },
   damageTypes: { physical: 75, cold: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   sounds: { idle: 0x200, anger: 0x56 },
 });

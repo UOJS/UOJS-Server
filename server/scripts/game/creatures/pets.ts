@@ -1219,8 +1219,13 @@ export default system(
       if (!taken) from.tell('You cannot give your pet to that.');
     }
 
-    /** Whether a creature has lately been in a fight: anyone it struck, or who struck it, within the two minutes a quarrel is remembered. */
+    /**
+     * Whether a creature has lately been in a fight: anyone it struck, or who struck it, within the
+     * two minutes a quarrel is remembered, or a foe it is fighting now. A pet's own blows are
+     * recorded as its master's (game/law/crime.ts), so its fight is asked after too.
+     */
     const inCombat = (pet: Being): boolean => {
+      if (pet.fighting && !pet.fighting.dead) return true;
       const at = engine.now();
       const { aggressors, aggressed } = pet.quarrels;
       for (const quarrel of [...aggressors.values(), ...aggressed.values()])
@@ -1829,6 +1834,18 @@ export default system(
     const towards = (dx: number, dy: number): number =>
       [7, 0, 1, 6, 0, 2, 5, 4, 3][(Math.sign(dy) + 1) * 3 + Math.sign(dx) + 1] ?? 0;
 
+    /** How far a step goes east and south, by facing: 0 is north, and round by the east to 7. */
+    const STEPS: readonly (readonly [number, number])[] = [
+      [0, -1],
+      [1, -1],
+      [1, 0],
+      [1, 1],
+      [0, 1],
+      [-1, 1],
+      [-1, 0],
+      [-1, -1],
+    ];
+
     /** A pet told to stop, from Mondain's Legacy on: it stands about, or takes a step, within three tiles of where it was told. */
     function wander(self: Creature): number {
       const step = Math.round((self.natural?.stepSeconds ?? 0.4) * 1000);
@@ -1841,7 +1858,13 @@ export default system(
       if (self.range === 0 && !strayed) return 1500 + Math.floor(Math.random() * 3500);
       if (strayed) facing = towards(dx, dy);
       else if (Math.random() < 0.4) facing = Math.floor(Math.random() * 8);
-      if (!self.step(facing)) self.face(Math.floor(Math.random() * 8));
+      // A step that would take it past its range is not taken: it turns about instead.
+      const [sx, sy] = STEPS[facing & 7] ?? [0, 0];
+      const past =
+        !strayed &&
+        (Math.abs(self.x + sx - self.home.x) > self.range ||
+          Math.abs(self.y + sy - self.home.y) > self.range);
+      if (past || !self.step(facing)) self.face(Math.floor(Math.random() * 8));
       return step + Math.floor(Math.random() * 200);
     }
 

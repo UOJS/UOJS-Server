@@ -23,7 +23,7 @@ export default creature('chicken lizard', {
   aggroRange: 0,
   taming: 0,
   eats: ['meat'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 3, meatKind: 'bird' },
   sounds: { idle: 0x5e7, anger: 0x5e4, hurt: 0x5e6, death: 0x5e5 },
 });

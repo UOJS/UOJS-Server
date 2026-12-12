@@ -206,6 +206,13 @@ export function testTerrain(): { tiles: TileMatrix; data: TileData } {
 }
 
 /** Writes the test map as client data files and returns the folder. */
+/** Names alone of the pictures and fonts windows are laid out by, for a check of what a client folder holds: nothing can be read from them. */
+export async function nameWindowFiles(dir: string): Promise<void> {
+  for (const name of ['artLegacyMUL.uop', 'gumpartLegacyMUL.uop', 'fonts.mul'])
+    await writeFile(join(dir, name), '-');
+  for (const font of ['', '1', '2']) await writeFile(join(dir, `unifont${font}.mul`), '-');
+}
+
 export async function writeClientData(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'uojs-uodata-'));
   const { land, staticIndex, statics } = buildTerrain();

@@ -92,6 +92,8 @@ export default creature('khal ankur warrior', {
   karma: -5000,
   notoriety: 'murderer',
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 0x45a,
   loot: [...lootPack('rich')],
   onSpawn(self) {

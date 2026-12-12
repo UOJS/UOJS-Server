@@ -32,6 +32,8 @@ export default creature('silverback gorilla', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [60, 70],
   fame: 5000,
   karma: -5000,

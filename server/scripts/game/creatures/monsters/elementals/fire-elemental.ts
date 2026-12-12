@@ -28,6 +28,8 @@ export default creature('fire elemental', {
   },
   damageTypes: { physical: 25, fire: 75 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 838,
   abilities: [castsSpells()],

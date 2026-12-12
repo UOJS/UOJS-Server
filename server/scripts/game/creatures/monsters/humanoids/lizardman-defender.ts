@@ -22,6 +22,8 @@ export default creature('lizardman defender', {
   armor: 28,
   resists: { physical: [50, 60], fire: [50, 60], cold: [50, 60], poison: [50, 60] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   ranged: { range: 10, effect: 0x0f42 },
   carves: { meat: 1, hides: 12 },

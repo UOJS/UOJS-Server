@@ -39,6 +39,8 @@ export default creature('the master instructor', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 412,

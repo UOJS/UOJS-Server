@@ -27,6 +27,8 @@ export default creature('harpy', {
     energy: [10, 20],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 4, feathers: 50, meatKind: 'bird' },
   sound: 402,

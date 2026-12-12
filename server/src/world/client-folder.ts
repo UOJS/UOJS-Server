@@ -1,5 +1,6 @@
 import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { missingWindowFiles, type ClientMetrics } from './client-metrics.ts';
 import type { MapDefinition } from './definitions.ts';
 import { atLeast, type EraKey } from './eras.ts';
 import { havenOf, havenProblem, type Haven, type MapTiles } from './haven.ts';
@@ -69,8 +70,37 @@ export interface ClientFolderCheck {
   haven?: Haven;
   /** Which Magincia its maps have, where it can be told. */
   magincia?: Magincia;
+  /** What its missing pictures and fonts mean, in words (windowFilesProblem): one of the problems too, but of every era alike. */
+  windowProblem?: string;
   /** What is missing for the era, in words; none when it will do. */
   problems: string[];
+}
+
+/** What to say of the picture and font files a client folder lacks (missingWindowFiles); nothing where it has them all. */
+export function windowFilesProblem(missing: readonly string[]): string | undefined {
+  if (missing.length === 0) return undefined;
+  return `It lacks pictures or fonts that windows are laid out by, so their buttons and words are out of place: ${inWords(missing)}.`;
+}
+
+/** The same of the files the shard read as it started; nothing once it is to read another folder, which says its own when it has. */
+export function windowProblemNow(
+  metrics: ClientMetrics,
+  folder: string | null,
+): string | undefined {
+  if (folder === null || metrics.folder !== folder) return undefined;
+  return windowFilesProblem(metrics.missing);
+}
+
+/** The files of a folder with something in them: one sent there but empty is as good as missing. */
+function filled(folder: string, files: readonly string[]): string[] {
+  return files.filter((name) => {
+    try {
+      const stat = statSync(join(folder, name));
+      return stat.isFile() && stat.size > 0;
+    } catch {
+      return false;
+    }
+  });
 }
 
 /**
@@ -304,6 +334,11 @@ export function checkClientFolder(
   }
   if (!check.radar && check.tiledata)
     check.problems.push('It has no radarcol.mul, so the panel cannot draw the map.');
+  const windowProblem = windowFilesProblem(missingWindowFiles(filled(folder, files)));
+  if (windowProblem && check.tiledata) {
+    check.windowProblem = windowProblem;
+    check.problems.push(windowProblem);
+  }
   // Haven and Magincia are of their times: the folder's are said now, as the shard would say once it ran on them.
   // Trammel read from Felucca's files with patches, as before client 6.0.0.0, has the Haven of before.
   check.haven = check.patched ? 'old haven' : havenOf(folderTiles(folder, files, ownTrammel));

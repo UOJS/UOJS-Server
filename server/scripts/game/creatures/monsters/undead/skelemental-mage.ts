@@ -39,6 +39,8 @@ export default creature('skelemental mage', {
   fame: 3000,
   karma: -3000,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 1,
   sound: 451,

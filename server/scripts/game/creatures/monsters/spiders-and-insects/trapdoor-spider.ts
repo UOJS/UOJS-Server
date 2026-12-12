@@ -30,6 +30,8 @@ export default creature('trapdoor spider', {
   },
   damageTypes: { physical: 20, poison: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x645, anger: 0x642, hurt: 0x644, death: 0x643 },
   abilities: [ambush()],
   onThink: ambushThink,

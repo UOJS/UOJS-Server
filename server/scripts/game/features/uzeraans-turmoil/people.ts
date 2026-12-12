@@ -165,6 +165,8 @@ const militia: CreatureScript = {
   tactics: 20,
   skills: { Swordsmanship: 20 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   onSpawn(self) {
     bePerson(self, undefined, { beard: 0.5 });

@@ -32,6 +32,8 @@ export default creature('crystal hydra', {
   },
   damageTypes: { physical: 5, fire: 5, cold: 80, poison: 5, energy: 5 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 19, hides: 40 },
   sound: 362,
   abilities: [fireBreath()],

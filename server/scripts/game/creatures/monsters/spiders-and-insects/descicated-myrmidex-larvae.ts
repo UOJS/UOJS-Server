@@ -28,6 +28,8 @@ export default creature('descicated myrmidex larvae', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [20, 40],
   poisonImmune: 0,
   sound: 959,

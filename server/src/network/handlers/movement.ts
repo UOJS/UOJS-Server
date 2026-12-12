@@ -61,7 +61,7 @@ function pushPast(world: World, mobile: Mobile, to: { x: number; y: number; z: n
         !walkedThrough(other),
     );
   const first = inTheWay[0];
-  if (!first) return true;
+  if (!first || wraith(mobile)) return true;
   if (mobile.accessLevel > 0) {
     mobile.client?.send(clilocMessage(first.hidden ? 1019041 : 1019040));
     return true;

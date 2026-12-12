@@ -30,6 +30,8 @@ export default creature('quartz elemental', {
   },
   damageTypes: { physical: 60, energy: 40 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: 4,
   sound: 268,

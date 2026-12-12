@@ -21,6 +21,8 @@ export default creature('sewerrat', {
   armor: 6,
   resists: { physical: [5, 10], poison: [15, 25], energy: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: -0.9,
   eats: ['meat', 'fruits and vegetables', 'eggs'],
   carves: { meat: 1 },

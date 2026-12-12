@@ -50,6 +50,8 @@ export default creature('neira', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: 3,
   fame: 22500,

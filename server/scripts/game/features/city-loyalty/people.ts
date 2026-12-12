@@ -140,6 +140,8 @@ const raider = creature('raider', {
   bodies: [400, 401],
   hits: [400, 650],
   damage: [21, 28],
+  flees: 0.2,
+  fleesByChance: true,
   str: 175,
   dex: 137,
   int: 102,

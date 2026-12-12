@@ -27,6 +27,8 @@ export default creature('terathan warrior', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 4 },
   sound: 589,
   loot: [...lootPack('average')],

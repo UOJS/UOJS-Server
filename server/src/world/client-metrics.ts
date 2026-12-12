@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { eachUopFile } from './uop.ts';
 
@@ -13,7 +13,8 @@ import { eachUopFile } from './uop.ts';
  * never in the repository: the numbers are the client's). The table is made
  * again when the files change. With no table (no client folder), widths are
  * a guess of 7 pixels a letter and pictures have no size, and `estimated`
- * says so.
+ * says so: windows are then laid out with their buttons and words out of
+ * place, so `missing` names the files to put there.
  *
  * The rules are the client's (ClassicUO's, FontsLoader):
  * - unicode fonts (unifont.mul, unifont1.mul, ...): a letter is as wide as
@@ -102,15 +103,39 @@ interface Run {
   breakBefore: boolean;
 }
 
+/** The files of a table that something was read from. */
+function readFrom(table: MetricsTable): string[] {
+  const some = (read: object | undefined): boolean => Object.keys(read ?? {}).length > 0;
+  return Object.keys(table.files).filter((name) => {
+    if (name.startsWith('unifont')) return some(table.unicode[/\d+/.exec(name)?.[0] ?? '0']);
+    if (name === 'fonts.mul') return some(table.ascii);
+    return some(name.startsWith('gump') ? table.gumps : table.items);
+  });
+}
+
+/** Whether something was read from every file there: a table with one that could not be read is made again at the next start, as it may be readable then. */
+const readWhole = (table: MetricsTable): boolean =>
+  missingWindowFiles(readFrom(table)).length ===
+  missingWindowFiles(Object.keys(table.files)).length;
+
 /** The client's fonts and pictures, measured. */
 export class ClientMetrics {
   /** True where there is no table: widths are a guess and pictures have no size. */
   readonly estimated: boolean;
   private readonly table: MetricsTable | undefined;
 
-  constructor(table?: MetricsTable) {
+  /** The client folder they were looked for in, if any was. */
+  readonly folder: string | undefined;
+
+  constructor(table?: MetricsTable, folder?: string) {
     this.table = table;
     this.estimated = table === undefined;
+    this.folder = folder;
+  }
+
+  /** The files windows are laid out by that the client folder lacked, or that nothing could be read from (empty, or cut short), by name: see missingWindowFiles. */
+  get missing(): string[] {
+    return missingWindowFiles(this.table ? readFrom(this.table) : []);
   }
 
   /** Whether the client's unicode font is known. */
@@ -382,10 +407,37 @@ function basefontSize(size: string): number {
 
 // ---- reading the client's files ---------------------------------------------------------------
 
+/** A file of a folder by its name, in whatever case it is written there: a client copied to Linux keeps its own. */
 const named = (folder: string, name: string): string | undefined => {
   const path = join(folder, name);
-  return existsSync(path) ? path : undefined;
+  if (existsSync(path)) return path;
+  try {
+    const wanted = name.toLowerCase();
+    const found = readdirSync(folder).find((file) => file.toLowerCase() === wanted);
+    return found === undefined ? undefined : join(folder, found);
+  } catch {
+    return undefined;
+  }
 };
+
+/**
+ * What a folder's files lack of those windows are laid out by, by name, for
+ * its owner to put there: the pictures (the .uop of a newer client, else the
+ * .mul and its index of an older one) and the fonts.
+ */
+export function missingWindowFiles(files: readonly string[]): string[] {
+  const there = new Set(files.map((file) => file.toLowerCase()));
+  const has = (name: string): boolean => there.has(name.toLowerCase());
+  const missing: string[] = [];
+  for (const [uop, mul, idx] of [
+    ['artLegacyMUL.uop', 'art.mul', 'artidx.mul'],
+    ['gumpartLegacyMUL.uop', 'gumpart.mul', 'gumpidx.mul'],
+  ] as const)
+    if (!has(uop) && !(has(mul) && has(idx))) missing.push(`${uop} (or ${mul} and ${idx})`);
+  for (const name of ['fonts.mul', 'unifont.mul', 'unifont1.mul', 'unifont2.mul'])
+    if (!has(name)) missing.push(name);
+  return missing;
+}
 
 /** The files a table is made from, by name, as they are now. */
 function sourceFiles(folder: string): Record<string, readonly [number, number]> {
@@ -406,8 +458,12 @@ function sourceFiles(folder: string): Record<string, readonly [number, number]> 
   for (const name of names) {
     const path = named(folder, name);
     if (!path) continue;
-    const stat = statSync(path);
-    files[name] = [stat.size, Math.round(stat.mtimeMs)];
+    try {
+      const stat = statSync(path);
+      files[name] = [stat.size, Math.round(stat.mtimeMs)];
+    } catch {
+      // One that cannot be looked at, such as a link to nothing, is not there.
+    }
   }
   return files;
 }
@@ -471,10 +527,32 @@ const ITEM_COUNT = 0x10000;
 const STATIC_BASE = 0x4000;
 
 /** The sizes of the client's pictures for windows, from gumpartLegacyMUL.uop (each file's first 8 bytes) or gumpidx.mul (each entry's last 4). */
-function readGumpSizes(folder: string): Record<string, readonly [number, number]> {
-  const gumps: Record<string, readonly [number, number]> = {};
-  const uop = named(folder, 'gumpartLegacyMUL.uop');
-  if (uop) {
+/**
+ * What a reader makes of a file, or nothing where the file cannot be read
+ * through, as one cut short on its way: the shard starts without it, and
+ * `missing` names it.
+ */
+function whole<T extends object>(read: () => T, nothing: T): T {
+  try {
+    return read();
+  } catch {
+    return nothing;
+  }
+}
+
+/** The first of two readings with anything in it: the newer client's one file, else the older one's pair. */
+function either<T extends object>(newer: () => T, older: () => T, nothing: T): T {
+  const read = whole(newer, nothing);
+  return Object.keys(read).length > 0 ? read : whole(older, nothing);
+}
+
+type GumpSizes = Record<string, readonly [number, number]>;
+
+function readGumpSizes(folder: string): GumpSizes {
+  const fromUop = (): GumpSizes => {
+    const gumps: GumpSizes = {};
+    const uop = named(folder, 'gumpartLegacyMUL.uop');
+    if (!uop) return gumps;
     const names = Array.from(
       { length: GUMP_COUNT },
       (_, id) => `build/gumpartlegacymul/${String(id).padStart(8, '0')}.tga`,
@@ -491,9 +569,14 @@ function readGumpSizes(folder: string): Record<string, readonly [number, number]
       },
       { head: 8 },
     );
-  } else {
+    return gumps;
+  };
+  const fromMul = (): GumpSizes => {
+    const gumps: GumpSizes = {};
     const idx = named(folder, 'gumpidx.mul');
-    if (idx) {
+    const art = named(folder, 'gumpart.mul');
+    // The sizes are the index's, but pictures sent there empty are none.
+    if (idx && art && statSync(art).size > 0) {
       const index = readFileSync(idx);
       for (let id = 0; id < GUMP_COUNT && id * 12 + 12 <= index.length; id++) {
         const offset = index.readInt32LE(id * 12);
@@ -505,11 +588,13 @@ function readGumpSizes(folder: string): Record<string, readonly [number, number]
         if (width > 0 && height > 0) gumps[String(id)] = [width, height];
       }
     }
-  }
+    return gumps;
+  };
+  const gumps = either(fromUop, fromMul, {});
   // gump.def fills only what the files lack, with the first of its others they have.
   const def = named(folder, 'gump.def');
   if (def)
-    for (const [id, instead] of readGumpDef(readFileSync(def, 'latin1'))) {
+    for (const [id, instead] of whole(() => [...readGumpDef(readFileSync(def, 'latin1'))], [])) {
       if (gumps[String(id)]) continue;
       const other = instead.find((one) => gumps[String(one)]);
       if (other !== undefined)
@@ -561,20 +646,37 @@ export function itemArtBounds(
 
 /** The sizes and drawn boxes of item art, from artLegacyMUL.uop or art.mul with artidx.mul. */
 function readItemArt(folder: string): MetricsTable['items'] {
-  const items: MetricsTable['items'] = {};
-  const put = (graphic: number, data: Buffer): void => {
+  return either(
+    () => readItemUop(folder),
+    () => readItemMul(folder),
+    {},
+  );
+}
+
+/** Keeps an item picture's box in a table of them, where it has one. */
+const putting =
+  (items: MetricsTable['items']) =>
+  (graphic: number, data: Buffer): void => {
     const bounds = itemArtBounds(data);
     if (bounds) items[String(graphic)] = bounds;
   };
+
+function readItemUop(folder: string): MetricsTable['items'] {
+  const items: MetricsTable['items'] = {};
   const uop = named(folder, 'artLegacyMUL.uop');
   if (uop) {
     const names = Array.from(
       { length: ITEM_COUNT },
       (_, id) => `build/artlegacymul/${String(STATIC_BASE + id).padStart(8, '0')}.tga`,
     );
-    eachUopFile(uop, names, put);
-    return items;
+    eachUopFile(uop, names, putting(items));
   }
+  return items;
+}
+
+function readItemMul(folder: string): MetricsTable['items'] {
+  const items: MetricsTable['items'] = {};
+  const put = putting(items);
   const mul = named(folder, 'art.mul');
   const idx = named(folder, 'artidx.mul');
   if (!mul || !idx) return items;
@@ -596,14 +698,17 @@ export function generateMetrics(folder: string): MetricsTable {
   const unicode: MetricsTable['unicode'] = {};
   for (const font of WINDOW_FONTS) {
     const path = named(folder, font === 0 ? 'unifont.mul' : `unifont${font}.mul`);
-    if (path) unicode[String(font)] = readUnicodeFont(readFileSync(path));
+    if (!path) continue;
+    const glyphs = whole(() => readUnicodeFont(readFileSync(path)), {});
+    // One nothing could be read from is none: its letters are guessed, not taken to have no width.
+    if (Object.keys(glyphs).length > 0) unicode[String(font)] = glyphs;
   }
   const fonts = named(folder, 'fonts.mul');
   return {
     version: TABLE_VERSION,
     files: sourceFiles(folder),
     unicode,
-    ascii: fonts ? readAsciiFonts(readFileSync(fonts)) : [],
+    ascii: fonts ? whole(() => readAsciiFonts(readFileSync(fonts)), []) : [],
     gumps: readGumpSizes(folder),
     items: readItemArt(folder),
   };
@@ -620,23 +725,34 @@ const sameFiles = (a: MetricsTable['files'], b: MetricsTable['files']): boolean 
 /**
  * The client's metrics for a folder: from the table kept at `cache` where it
  * was made from the files as they are, or made from them afresh and kept
- * there. Nothing when the folder has none of the files.
+ * there; guessed when the folder has none of the files. Says which files are
+ * lacking.
  */
 export function loadMetrics(
   folder: string,
   cache: string,
   log?: { info(message: string): void; warn(message: string): void },
-): ClientMetrics | undefined {
+): ClientMetrics {
+  const metrics = new ClientMetrics(loadTable(folder, cache, log), folder);
+  if (metrics.missing.length > 0)
+    log?.warn(
+      `${folder} lacks ${metrics.missing.join(', ')}, or they cannot be read: windows are laid out by guess, with buttons and words out of place, until the files are put there and the shard is restarted`,
+    );
+  return metrics;
+}
+
+function loadTable(
+  folder: string,
+  cache: string,
+  log?: { info(message: string): void; warn(message: string): void },
+): MetricsTable | undefined {
   const files = sourceFiles(folder);
-  if (Object.keys(files).length === 0) {
-    log?.warn(`no fonts or art in ${folder}: windows are laid out with guessed widths`);
-    return undefined;
-  }
+  if (Object.keys(files).length === 0) return undefined;
   if (existsSync(cache))
     try {
       const kept = JSON.parse(readFileSync(cache, 'utf8')) as MetricsTable;
-      if (kept.version === TABLE_VERSION && sameFiles(kept.files, files))
-        return new ClientMetrics(kept);
+      if (kept.version === TABLE_VERSION && sameFiles(kept.files, files) && readWhole(kept))
+        return kept;
     } catch {
       // A table that does not read is made again.
     }
@@ -651,7 +767,7 @@ export function loadMetrics(
   log?.info(
     `client metrics read from ${folder} in ${Date.now() - started} ms: ${Object.keys(table.unicode).length} unicode fonts, ${Object.keys(table.gumps).length} gump pictures, ${Object.keys(table.items).length} item pictures`,
   );
-  return new ClientMetrics(table);
+  return table;
 }
 
 // ---- the shard's ------------------------------------------------------------------------------

@@ -28,6 +28,8 @@ export default creature('ogre lord', {
     energy: [40, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   poisonImmune: 1,
   carves: { meat: 2 },

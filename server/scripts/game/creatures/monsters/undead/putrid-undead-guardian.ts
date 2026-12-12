@@ -29,6 +29,8 @@ export default creature('putrid undead guardian', {
     energy: [39, 39],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sounds: { idle: 0x649, anger: 0x646, hurt: 0x648, death: 0x647 },
   loot: [...lootPack('filthy rich', 3), { item: NECRO_REAGENTS, amount: [10, 15] }],

@@ -28,6 +28,8 @@ export default creature('rotting corpse', {
   },
   damageTypes: { physical: 0, cold: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 471,

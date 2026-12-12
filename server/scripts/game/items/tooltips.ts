@@ -1,5 +1,6 @@
-import { system, type Being, type Thing, type TooltipLine } from '@uojs/server/scripting';
-import { conditionOf, weaponKinds } from '../combat/combat.ts';
+import { client, system, type Being, type Thing, type TooltipLine } from '@uojs/server/scripting';
+import { weaponKinds } from '../combat/combat.ts';
+import { conditionOf, settledCondition } from '../combat/_condition.ts';
 import { materialNamed } from '../crafting/_materials.ts';
 import { SLAYERS } from './_slayers.ts';
 import { PROPERTIES, SKILL_BONUSES, inEra, propertiesOf, skillBonusesOf } from './_properties.ts';
@@ -27,6 +28,7 @@ import { PROPERTIES, SKILL_BONUSES, inEra, propertiesOf, skillBonusesOf } from '
 const Says = {
   named: 1042971, // ~1_NOTHING~
   stack: 1050039, // ~1_NUMBER~ ~2_ITEMNAME~
+  remains: 1046414, // the remains of ~1_NAME~
   mobile: 1050045, // ~1_PREFIX~~2_NAME~~3_SUFFIX~
   craftedBy: 1050043, // crafted by ~1_NAME~
   exceptional: 1060636, // exceptional
@@ -121,6 +123,11 @@ export default system(
   ({ engine, provide }) => {
     /** Its name: given or its kind's as words, or the client's own for its graphic; with the count, for a stack. */
     function name(thing: Thing): TooltipLine {
+      // A player's corpse or bones, unless a script has given it a name of its own.
+      const dead = thing.givenName ? undefined : engine.corpseOf(thing);
+      if (dead) return { cliloc: Says.remains, args: dead.name };
+      // A corpse's amount is the body it shows, not a count.
+      const count = thing.graphic === client.corpse ? 1 : thing.amount;
       // A talisman is named by what it summons or lifts: "Talisman of Ward Removal".
       const talisman = engine.service<TalismanLines>('talismans')?.nameLine(thing);
       if (talisman) return talisman;
@@ -129,9 +136,9 @@ export default system(
         return { cliloc: 1152207 }; // Assassin's Edge
       // A thing whose script has written its name line (an armour refinement, game/crafting/armour-refinement.ts).
       const own = thing.data['nameLine'] as TooltipLine | undefined;
-      if (own && typeof own.cliloc === 'number' && thing.amount <= 1) return own;
+      if (own && typeof own.cliloc === 'number' && count <= 1) return own;
       const named = engine.service<LootLines>('loot-revamp')?.nameLine(thing);
-      if (named && thing.amount <= 1) return named;
+      if (named && count <= 1) return named;
       // A name given it comes first; then the client's own words for it, where it carries their number; then its kind's name.
       const kindName =
         typeof thing.data['cliloc'] === 'number' && thing.madeAs
@@ -139,8 +146,7 @@ export default system(
           : undefined;
       const given =
         kindName !== undefined && thing.givenName === kindName ? undefined : thing.givenName;
-      if (thing.amount > 1)
-        return { cliloc: Says.stack, args: `${thing.amount}\t${given ?? `#${thing.label}`}` };
+      if (count > 1) return { cliloc: Says.stack, args: `${count}\t${given ?? `#${thing.label}`}` };
       if (given) return { cliloc: Says.named, args: given };
       // Made of a coloured metal or leather: "dull copper platemail tunic".
       const material = materialNamed(thing.data['material'] as string | undefined);
@@ -359,7 +365,12 @@ export default system(
         ? undefined
         : engine.service<{ of(thing: Thing): number | undefined }>('armour-strength')?.of(thing);
       if (asks) lines.push({ cliloc: Says.strength, args: String(asks) });
-      const condition = arms ? conditionOf(thing) : undefined;
+      // Every weapon and piece of armour has a condition from when it is made: one none has asked for yet is rolled now.
+      const condition = arms
+        ? thing.exists
+          ? settledCondition(thing)
+          : conditionOf(thing)
+        : undefined;
       if (condition)
         lines.push({ cliloc: Says.durability, args: `${condition.hits}\t${condition.most}` });
       // From High Seas, near the end: how strong loot made it (loot-revamp.ts).

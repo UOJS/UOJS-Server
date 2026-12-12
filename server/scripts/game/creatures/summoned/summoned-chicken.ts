@@ -19,6 +19,8 @@ export default creature('summoned chicken', {
   skills: { 'Resisting Spells': 4 },
   resists: { physical: [1, 5] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 110,
   since: 'ml',
 });

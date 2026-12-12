@@ -29,6 +29,8 @@ export default creature('triceratops', {
     energy: [40, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 102,
   eats: ['fruits and vegetables'],
   petSlots: 3,

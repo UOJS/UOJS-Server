@@ -463,7 +463,8 @@ const saGivers = system(
     }
     function pullWeed(weed: Thing, by: Being): void {
       const at = weed.spot;
-      if (!at || by.dead) return;
+      const map = weed.map;
+      if (!at || map === undefined || by.dead) return;
       if (by.distanceTo(at) > 1) return by.tellCliloc(1019045); // I can't reach that.
       const all = field();
       const key = `${at.x} ${at.y}`;
@@ -474,7 +475,7 @@ const saGivers = system(
       }
       const roll = Math.floor(Math.random() * 18);
       if (roll < LURKERS.length) {
-        engine.makeCreature(LURKERS[roll]!, at, 8);
+        engine.makeCreature(LURKERS[roll]!, { map, ...at }, 8);
         return;
       }
       if (roll !== 5 && roll !== 10 && roll !== 15) return;

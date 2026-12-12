@@ -34,6 +34,8 @@ export default creature('rikktor', {
   },
   damageTypes: { physical: 25, fire: 50, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   loot: [...lootPack('ultra rich', 4)],
   onHit: (self) => earthquake(self),

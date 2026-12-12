@@ -34,6 +34,8 @@ export default creature('renegade changeling', {
     energy: [40, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   since: 'ml',
   sound: 1136,
   sounds: { idle: 0x470, anger: 0x46e, attack: 0x46d, hurt: 0x471, death: 0x46f },

@@ -65,6 +65,9 @@ const HERDED_STEP_MS = 300;
 /** How long a creature driven off roams where it stopped running before it heads home again. */
 const ROAM_AFTER_FLIGHT_SECONDS = 60;
 
+/** What a creature that casts knows one of. */
+const SCHOOLS = ['Magery', 'Necromancy', 'Spellweaving', 'Mysticism', 'Chivalry'] as const;
+
 /** A creature's five sounds, in the order they follow one another from its kind's first. */
 const VOICES = ['idle', 'anger', 'attack', 'hurt', 'death'] as const;
 
@@ -244,7 +247,8 @@ export default system(
     /**
      * Whether a creature runs from its fight. An animal runs whenever it is hurt to its kind's share. One that fights as a
      * fighter does (`fleesByChance`) only now and then, once so hurt: each time it thinks, one time in ten, or more by as many
-     * hits as its foe has above its own; and once it runs it keeps running until it has more than half its health again.
+     * hits as its foe has above its own; and once it runs it keeps running until it has more than half its health again
+     * (a caster, mana enough too), casting nothing meanwhile.
      */
     function fleeing(self: Creature, target: Being): boolean {
       const numbers = self.natural;
@@ -253,7 +257,9 @@ export default system(
       const hurt = self.hits <= self.hitsMax * numbers.flees;
       if (!numbers.fleesByChance) return hurt;
       if (self.data['running'] === true) {
-        if (!runsOn(self.hits, self.hitsMax)) delete self.data['running'];
+        const caster = SCHOOLS.some((school) => self.skill(school) > 0);
+        const mana = caster ? { now: self.mana, max: self.manaMax } : undefined;
+        if (!runsOn(self.hits, self.hitsMax, mana)) delete self.data['running'];
         return self.data['running'] === true;
       }
       if (!hurt || self.summoned || self.masterSerial !== undefined) return false;

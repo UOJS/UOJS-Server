@@ -38,6 +38,8 @@ export default creature('scorpion', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 47.1,
   poisonImmune: 2,
   carves: { meat: 1 },

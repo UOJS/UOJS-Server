@@ -26,6 +26,8 @@ export default creature('tormented minotaur', {
     energy: [54, 54],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   since: 'ml',
   poisonImmune: 3,
   sounds: { idle: 0x598, anger: 0x599, attack: 0x597, hurt: 0x59a, death: 0x596 },

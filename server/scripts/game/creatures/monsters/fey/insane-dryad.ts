@@ -35,6 +35,8 @@ export default creature('insane dryad', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 1403,
   abilities: [castsSpells()],

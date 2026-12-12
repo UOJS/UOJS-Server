@@ -22,6 +22,8 @@ export default creature('giant spider', {
   armor: 16,
   resists: { physical: [15, 20], poison: [25, 35] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 59.1,
   poisonImmune: 1,
   sound: 904,

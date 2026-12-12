@@ -21,6 +21,8 @@ export default creature('feral treefellow', {
   armor: 24,
   resists: { physical: [60, 70], cold: [70, 80], poison: [60, 70], energy: [40, 60] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x1bb, attack: 0x2a0, death: 0x1f },
   bleedImmune: true,
   loot: [...lootPack('average'), { item: 'log', amount: [23, 34] }],

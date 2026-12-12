@@ -27,6 +27,8 @@ export default creature('chaos daemon', {
   },
   damageTypes: { physical: 85, fire: 15 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1001,
   loot: [...lootPack('average'), ...lootPack('meager')],
   since: 'aos',

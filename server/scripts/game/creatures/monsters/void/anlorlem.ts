@@ -32,6 +32,8 @@ export default creature('anlorlem', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'good',
   notoriety: 'murderer',
   poisonImmune: 2,

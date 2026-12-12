@@ -34,6 +34,8 @@ export default creature('crimson drake', {
     energy: [30, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 5500,
   karma: -5500,
   treasureLevel: 2,

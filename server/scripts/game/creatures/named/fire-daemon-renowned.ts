@@ -39,6 +39,8 @@ export default creature('fire daemon renowned', {
   },
   damageTypes: { physical: 50, fire: 25, energy: 25 },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned(['resonant staff of enlightenment', 'mantle of the fallen'], []),
   sound: 357,

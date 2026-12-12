@@ -23,7 +23,7 @@ export default creature('hind', {
   aggroRange: 0,
   taming: 23.1,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 5, hides: 8 },
   sounds: { attack: 0x82, hurt: 0x83, death: 0x84 },
 });

@@ -32,6 +32,8 @@ export default creature('black solen queen', {
   },
   damageTypes: { physical: 70, poison: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 959,
   sounds: { idle: 0x259, anger: 0x259, attack: 0x195, hurt: 0x250, death: 0x25b },
   loot: [...lootPack('rich'), { item: 'ball of summoning', chance: 0.05, since: 'aos' }],

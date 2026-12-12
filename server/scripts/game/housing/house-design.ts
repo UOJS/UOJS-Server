@@ -18,6 +18,7 @@ import {
   type NoticeOptions,
 } from '../_ui/index.ts';
 import { foundationOf, isBuildingPiece, isStairMulti } from './_foundations.ts';
+import { doorFacing } from './_doors.ts';
 import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
 
 /**
@@ -252,18 +253,6 @@ const DOOR_LINKS: readonly [facing: number, dx: number, dy: number][] = [
   [11, 0, -1],
   [10, 0, 1],
 ];
-const doorFacing = (graphic: number): number | undefined => {
-  const base = [
-    0x675, 0x685, 0x695, 0x6a5, 0x6b5, 0x6c5, 0x6d5, 0x6e5, 0x84c, 0x824, 0x839, 0x866, 0x1fed,
-    0x0e8, 0x314, 0x324, 0x334, 0x344, 0x354,
-  ].find((one) => graphic >= one && graphic < one + 16);
-  if (base !== undefined) return ((graphic - base) >> 1) % 8;
-  // Samurai Empire's: two Japanese doors of one facing each, and sliding doors.
-  if (graphic >= 0x241f && graphic < 0x2421) return 5;
-  if (graphic >= 0x2423 && graphic < 0x2425) return 0;
-  if (graphic >= 0x2a05 && graphic < 0x2a1d) return (((graphic - 0x2a05) >> 1) % 4) + 8;
-  return undefined;
-};
 
 type SecureLevel = 'owner' | 'co-owner' | 'friend' | 'anyone';
 /** A teleporter's levels, in the client's words. */

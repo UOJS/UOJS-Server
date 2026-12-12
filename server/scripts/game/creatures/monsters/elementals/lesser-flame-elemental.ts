@@ -37,6 +37,8 @@ export default creature('lesser flame elemental', {
   },
   damageTypes: { physical: 25, fire: 75 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 838,
   abilities: [castsSpells(), fireBreath(), fireAura()],
   loot: [...lootPack('rich', 2), { item: 0x0f8c, amount: 5 }],

@@ -32,6 +32,8 @@ export default creature('lady jennifyr', {
   },
   damageTypes: { physical: 40, cold: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 451,
   loot: [
     arcanistScrolls(0, 1),

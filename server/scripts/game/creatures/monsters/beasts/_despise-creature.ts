@@ -48,6 +48,8 @@ export function despiseCreature(
     ),
     resists: { physical: [5, 50], fire: [5, 50], cold: [5, 50], poison: [5, 50], energy: [5, 50] },
     aggroRange: 10,
+    flees: 0.2,
+    fleesByChance: true,
     // The good army is blue, as the innocent are, but may be fought with no crime in it; the evil army is red.
     ...(kind.side === 'good' ? { initialInnocent: true } : {}),
     ...(kind.mind === 'archer' ? { ranged: { range: 8, effect: 0xf42 } } : {}),

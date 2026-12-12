@@ -33,6 +33,8 @@ export default creature('meer captain', {
     energy: [35, 45],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'evil',
   notoriety: 'innocent',
   initialInnocent: true,

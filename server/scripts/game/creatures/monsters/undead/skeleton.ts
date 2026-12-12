@@ -22,6 +22,8 @@ export default creature('skeleton', {
   armor: 16,
   resists: { physical: [15, 20], fire: [5, 10], cold: [25, 40], poison: [25, 35], energy: [5, 15] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 0,
   sound: 1165,

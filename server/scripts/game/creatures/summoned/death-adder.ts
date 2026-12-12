@@ -24,6 +24,8 @@ export default creature('death adder', {
   skills: { 'Resisting Spells': 100, Poisoning: 150 },
   resists: { physical: [10, 10], poison: [100, 100] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 219,
   abilities: [

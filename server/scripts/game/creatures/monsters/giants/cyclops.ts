@@ -27,6 +27,8 @@ export default creature('cyclops', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 4 },
   sound: 604,
   loot: [...lootPack('rich'), ...lootPack('average')],

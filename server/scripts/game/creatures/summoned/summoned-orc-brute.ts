@@ -25,6 +25,8 @@ export default creature('summoned orc brute', {
     energy: [25, 35],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1114,
   since: 'ml',
 });

@@ -37,6 +37,8 @@ export default creature('flame elemental', {
   },
   damageTypes: { physical: 25, fire: 75 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: 4,
   sound: 838,

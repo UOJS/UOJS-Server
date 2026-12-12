@@ -29,6 +29,8 @@ export default creature('enraged earth elemental', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   loot: [

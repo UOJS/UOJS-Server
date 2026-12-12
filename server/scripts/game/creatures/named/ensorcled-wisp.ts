@@ -31,6 +31,8 @@ export default creature('ensorcled wisp', {
   },
   damageTypes: { physical: 40, fire: 30, energy: 30 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   // Blue, as its good overlord is, and yet fought by the evil army with no crime in it.
   notoriety: 'innocent',
   fame: 8000,

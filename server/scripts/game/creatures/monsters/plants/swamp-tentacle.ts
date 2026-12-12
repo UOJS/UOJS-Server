@@ -30,6 +30,8 @@ export default creature('swamp tentacle', {
   },
   damageTypes: { physical: 40, poison: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 2,
   sound: 352,
   loot: [...lootPack('average'), { item: REAGENTS, amount: 3 }],

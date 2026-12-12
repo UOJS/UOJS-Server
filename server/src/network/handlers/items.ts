@@ -10,7 +10,7 @@ import { systemMessage } from '../outgoing/world.ts';
 import { Affix, clilocAffix } from '../outgoing/text.ts';
 import { acted, readyToAct } from '../../world/action-delay.ts';
 import { paperdollOpens } from '../../world/body-types.ts';
-import { containerGumpFor } from '../../world/item-traits.ts';
+import { containerGumpFor, pileOf } from '../../world/item-traits.ts';
 import { sendStatus } from '../../world/status.ts';
 import type { Mobile } from '../../world/mobile.ts';
 import type { World } from '../../world/world.ts';
@@ -263,7 +263,8 @@ function singleClick(conn: Connection, reader: PacketReader): void {
   // Something of a scripted kind, or with a name of its own, is called by that name and not by what its graphic is.
   if (item.data?.name) {
     // A pile says how many it is after its name, as the game labels one.
-    const text = item.amount > 1 ? `${item.data.name} : ${item.amount}` : item.data.name;
+    const pile = pileOf(item);
+    const text = pile > 1 ? `${item.data.name} : ${pile}` : item.data.name;
     conn.send(
       out.unicodeMessage({
         serial,
@@ -313,9 +314,10 @@ function singleClick(conn: Connection, reader: PacketReader): void {
   }
   // Item names are in the client's own string table, numbered from the graphic; a pile says how many it is after it.
   const label = (item.itemId < 0x4000 ? 1020000 : 1078872) + item.itemId;
-  if (item.amount > 1)
+  const pile = pileOf(item);
+  if (pile > 1)
     conn.send(
-      clilocAffix(label, ` : ${item.amount}`, Affix.append, {
+      clilocAffix(label, ` : ${pile}`, Affix.append, {
         serial,
         graphic: item.itemId,
         type: out.MessageType.label,

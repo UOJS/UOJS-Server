@@ -29,6 +29,8 @@ export default creature('evil mage', {
   armor: 16,
   resists: { physical: [15, 20], fire: [5, 10], poison: [5, 10], energy: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   fame: 2500,
   treasureLevel: 1,

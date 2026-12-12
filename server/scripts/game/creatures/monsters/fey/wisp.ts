@@ -27,6 +27,8 @@ export default creature('wisp', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 466,
   abilities: [castsSpells()],
   loot: [...lootPack('rich'), ...lootPack('average')],

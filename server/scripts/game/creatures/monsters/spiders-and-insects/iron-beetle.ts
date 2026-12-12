@@ -30,6 +30,8 @@ export default creature('iron beetle', {
     energy: [45, 55],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 71.1,
   petSlots: 4,
   sound: 397,

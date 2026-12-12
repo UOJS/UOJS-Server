@@ -29,7 +29,7 @@ export default creature('clan ribbon plague rat', {
     energy: [30, 40],
   },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 204,
   loot: [...lootPack('poor')],

@@ -39,6 +39,8 @@ export default creature('archmage', {
     energy: [64, 68],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   abilities: [castsSpells()],

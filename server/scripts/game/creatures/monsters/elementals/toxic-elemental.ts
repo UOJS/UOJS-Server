@@ -28,6 +28,8 @@ export default creature('toxic elemental', {
   },
   damageTypes: { physical: 25, fire: 50, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   treasureLevel: 2,
   bleedImmune: true,
   sound: 278,

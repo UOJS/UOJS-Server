@@ -37,6 +37,8 @@ export default creature('maddening horror', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x611, anger: 0x60e, hurt: 0x610, death: 0x60f },
   abilities: [castsSpells(), manaDrain()],
   loot: [{ item: 'vile tentacles', chance: 0.2 }],

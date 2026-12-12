@@ -346,6 +346,7 @@ export default system(
     onDeath,
     onLogin,
     onSplit,
+    onStore,
   }) => {
     const mine = settings({
       officers: {
@@ -431,10 +432,12 @@ export default system(
       while (at && !isBarrel(at)) at = at.container;
       return at;
     };
-    forbid('put', (by, { thing, into }) => {
+    /** The pile in a barrel that what is being put down would join, and what it was worth before: the drop told of next, if it is let, is this one. */
+    let joining: { pile: number; was: number } | undefined;
+    forbid('put', (by, { into, joins }) => {
+      joining = undefined;
       if (!('graphic' in into) || !by.isPlayer) return undefined;
       // Into a barrel, into a bag (however deep) in one, or onto a pile that lies in one.
-      const pile = !isBarrel(into) && !into.isContainer ? into : undefined;
       const barrel = barrelHolding(into);
       if (!barrel) return undefined;
       // The flytrap eats only as a house's: locked down or secure in one, as the plant placed there was.
@@ -444,39 +447,53 @@ export default system(
         barrel.data['secure'] === undefined
       )
         return { cliloc: 1061637 }; // You are not allowed to access this.
-      const was = pile ? worth(pile) : 0;
-      // Valued as it goes in; counted once the barrel empties, if it is still there.
-      after(0, () => {
-        let list = pendingOf(barrel);
-        if (pile) {
-          // The pile took it in and is worth more: the more is whoever added it's.
-          if (thing.exists || !pile.exists || !pile.isWithin(barrel)) return;
-          const points = round(worth(pile) - was);
-          if (points > 0) list.push({ by: by.serial, serial: pile.serial, points });
-        } else {
-          if (!thing.exists || !thing.isWithin(barrel)) return;
-          list = list.filter((one) => one.serial !== thing.serial);
-          for (const one of allOf(thing)) {
-            const points = worth(one);
-            if (points > 0) list.push({ by: by.serial, serial: one.serial, points });
+      const pile = joins ?? (!isBarrel(into) && !into.isContainer ? into : undefined);
+      if (pile) joining = { pile: pile.serial, was: worth(pile) };
+      return undefined;
+    });
+    // Valued as it goes in; counted once the barrel empties, if it is still there.
+    onStore((by, thing, container) => {
+      const joined = joining?.pile === thing.serial ? joining : undefined;
+      joining = undefined;
+      const barrel = by.isPlayer ? barrelHolding(container) : undefined;
+      if (!barrel) return;
+      let list = pendingOf(barrel);
+      if (joined) {
+        // The pile took it in and is worth more: the more is whoever added it's.
+        const points = round(worth(thing) - joined.was);
+        if (points > 0) list.push({ by: by.serial, serial: thing.serial, points });
+      } else {
+        for (const one of allOf(thing)) {
+          const points = worth(one);
+          // Counted already and worth the same (moved about in the barrel, or taken out and put back), it stays whoever's it was; else it is counted anew, not twice.
+          const before = list.filter((other) => other.serial === one.serial);
+          if (before.length > 0) {
+            if (round(before.reduce((sum, other) => sum + other.points, 0)) === round(points))
+              continue;
+            list = list.filter((other) => other.serial !== one.serial);
           }
+          if (points > 0) list.push({ by: by.serial, serial: one.serial, points });
         }
-        keepPending(barrel, list);
+      }
+      keepPending(barrel, list);
+      after(0, () => {
+        if (!barrel.exists) return;
         // The trash is full!  Emptying! / I am stuffed!  Let me make some room...
         if (count(barrel) >= FULL_AT) return empty(barrel, isFlytrap(barrel) ? 1154484 : 501478);
-        by.tellCliloc(isFlytrap(barrel) ? 1154485 : 1010442); // The item will be digested / deleted in three minutes.
+        // Taken out again already, it puts nothing off; but what it left behind, or left counted, still has its time to wait.
+        const stays = thing.exists && thing.isWithin(barrel);
+        if (stays) by.tellCliloc(isFlytrap(barrel) ? 1154485 : 1010442); // The item will be digested / deleted in three minutes.
         // A barrel set out in town waits three minutes from the last thing; a house's empties as the house has it.
-        if (barrel.data['trash'] !== true) {
+        if (barrel.data['trash'] !== true && (stays || barrel.data['emptyAt'] === undefined)) {
           barrel.set('emptyAt', Date.now() + EMPTY_SECONDS * 1000);
           store.set(`barrel:${barrel.serial}`, true);
         }
       });
-      return undefined;
     });
     // Part of a pile lifted out of a barrel: what is left in it is still counted, for what it is now worth.
     onSplit((_by, taken, rest) => {
-      const barrel = rest.container;
-      if (!barrel || !isBarrel(barrel)) return;
+      const barrel = rest.container && barrelHolding(rest.container);
+      if (!barrel) return;
       const list = pendingOf(barrel);
       const theirs = list.filter((one) => one.serial === taken.serial);
       if (theirs.length === 0) return;

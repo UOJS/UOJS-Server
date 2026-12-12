@@ -38,8 +38,10 @@ const plank = item('ship plank', {
   graphic: PLANKS[0]!,
   alsoGraphics: PLANKS.slice(1),
   everyOne: true,
-  // Used from up to eight tiles off, aboard or ashore, and by ghosts too, who may board as the living do.
+  // Used from up to eight tiles off, aboard or ashore, and by ghosts too, who may board as the living do. Sight is
+  // not asked: from a bluff above the water the plank below is used all the same.
   reach: 8,
+  needsSight: false,
   ghosts: true,
   onUse: (thing, by) => boats(by)?.usePlank(thing, by),
 });

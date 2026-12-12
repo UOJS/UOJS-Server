@@ -27,6 +27,8 @@ export default creature('dragon', {
     energy: [35, 45],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 93.9,
   petSlots: 3,
   carves: {

@@ -34,6 +34,8 @@ export default creature('britannian infantry', {
   },
   resists: { physical: 25, fire: 15, cold: 10, poison: 15, energy: 10 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'attackable',
   fame: 7500,
   karma: 4500,

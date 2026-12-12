@@ -26,6 +26,8 @@ export default creature('summoned ant lion', {
   },
   damageTypes: { physical: 70, poison: 30 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1006,
   since: 'ml',
 });

@@ -31,6 +31,8 @@ export default creature('greater earth elemental', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 268,
   abilities: [colossalRage()],
   onRestore: restoreColossalRage,

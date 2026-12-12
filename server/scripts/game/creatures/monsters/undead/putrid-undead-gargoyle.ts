@@ -36,6 +36,8 @@ export default creature('putrid undead gargoyle', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   carves: { meat: 1 },
   sound: 372,

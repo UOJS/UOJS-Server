@@ -43,6 +43,8 @@ export default creature('arcane fey', {
   bodies: [128],
   hits: [20, 20],
   damage: [9, 15],
+  flees: 0.2,
+  fleesByChance: true,
   str: 20,
   dex: 150,
   int: 125,

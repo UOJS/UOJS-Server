@@ -29,6 +29,8 @@ export default creature('moug guur', {
     energy: [19, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 4 },
   sound: 367,

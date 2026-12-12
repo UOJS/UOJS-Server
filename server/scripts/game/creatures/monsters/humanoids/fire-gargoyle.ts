@@ -33,6 +33,8 @@ export default creature('fire gargoyle', {
   resists: { physical: [30, 35], fire: [50, 60], poison: [20, 30], energy: [20, 30] },
   damageTypes: { physical: 20, fire: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 372,
   abilities: [castsSpells(), fireBreath(), HEAT.ability],

@@ -24,7 +24,7 @@ export default creature('panther', {
   aggroRange: 0,
   taming: 53.1,
   eats: ['meat', 'fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 10 },
   sound: 1122,
   pack: 'feline',

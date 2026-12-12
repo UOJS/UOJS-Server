@@ -26,6 +26,7 @@ export default creature('tropical bird', {
   skills: { 'Resisting Spells': 4.5 },
   armor: 3,
   aggroRange: 0,
+  flees: 0.1,
   taming: -6.9,
   eats: ['fruits and vegetables', 'grains and hay'],
   fame: 150,

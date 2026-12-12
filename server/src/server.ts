@@ -393,8 +393,10 @@ export class UoServer {
     trackGroundTime(world, namedLoop(loop, 'ground time'));
     // A secure trade ends when its traders part, die or leave.
     loop.onTick(() => world.trades.validate(), 'tick secure trades');
+    // A door is part of the building, but for one made to be carried and set in a house (game/housing/crafted-doors.ts).
     world.isFixture = (item) =>
-      isDoor(item.itemId) || houses.houseOfFitting(item.serial) !== undefined;
+      (isDoor(item.itemId) && world.items.get(item.serial)?.data?.props?.['houseOnly'] !== true) ||
+      houses.houseOfFitting(item.serial) !== undefined;
     const skills = new SkillUseSystem(world, namedLoop(loop, 'skills'));
     // The characters on each account, for the scripts: one house to an account, young players' time played.
     const accountOf = (serial: number): string | undefined =>

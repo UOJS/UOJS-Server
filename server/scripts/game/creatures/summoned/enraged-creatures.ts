@@ -20,6 +20,8 @@ const enraged = (name: string, body: number, sound: number, quiet = false): Crea
   stepSeconds: 0.4,
   wrestling: 0,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   karma: -1000,
   sound,
   // A rabbit and a deer make no sound until they fight.

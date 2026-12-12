@@ -21,6 +21,8 @@ export default creature('mongbat', {
   armor: 10,
   resists: { physical: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: -18.9,
   carves: { meat: 1 },
   sound: 422,

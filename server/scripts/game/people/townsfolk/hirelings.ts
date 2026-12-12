@@ -47,6 +47,8 @@ const hireling = (
   wrestling: 50,
   tactics: 50,
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   petSlots: 2,
   fame: 100,

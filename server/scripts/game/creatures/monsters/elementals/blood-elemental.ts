@@ -32,6 +32,8 @@ export default creature('blood elemental', {
   },
   damageTypes: { physical: 0, poison: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 278,
   abilities: [castsSpells()],
   loot: [...lootPack('filthy rich'), ...lootPack('rich')],

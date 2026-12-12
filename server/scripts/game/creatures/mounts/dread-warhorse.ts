@@ -32,6 +32,8 @@ export default creature('dread warhorse', {
   },
   damageTypes: { physical: 40, poison: 20, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 108,
   eats: ['meat'],
   petSlots: 3,

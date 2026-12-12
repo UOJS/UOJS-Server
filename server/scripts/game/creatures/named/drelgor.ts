@@ -30,6 +30,8 @@ export default creature('drelgor', {
   },
   damageTypes: { physical: 40, cold: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 451,
   loot: [

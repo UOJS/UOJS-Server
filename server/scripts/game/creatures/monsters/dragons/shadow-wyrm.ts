@@ -36,6 +36,8 @@ export default creature('shadow wyrm', {
   },
   damageTypes: { physical: 75, cold: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   dispels: true,
   taming: 105,
   petSlots: 5,

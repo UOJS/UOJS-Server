@@ -23,6 +23,8 @@ export default creature('myrmidex warrior', {
   resists: { physical: [1, 10], fire: [1, 10], cold: [1, 10], poison: [1, 10], energy: [1, 10] },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   fame: 8000,
   karma: -8000,

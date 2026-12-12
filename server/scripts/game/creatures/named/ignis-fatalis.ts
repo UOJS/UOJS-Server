@@ -44,6 +44,8 @@ export default creature('ignis fatalis', {
   },
   damageTypes: { physical: 0, energy: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   sound: 1387,
   abilities: [castsSpells()],

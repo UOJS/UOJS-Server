@@ -33,6 +33,8 @@ export default creature('parasitic eel', {
   },
   damageTypes: { physical: 25, cold: 25, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   waterOnly: true,
   poisonImmune: 4,

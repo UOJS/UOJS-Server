@@ -26,9 +26,15 @@ export const SPELLBOOK: Pick<ItemScript, 'onUse' | 'tooltip' | 'onReceive'> = {
 /** Every school's spellbook is blessed: its owner keeps it through death. */
 export const blessBook = (book: Thing): void => book.set('blessed', true);
 
+/** The other schools' books that are told by their look alone. */
+const OTHER_LOOKS = [0x2253, 0x2252, 0x238c, 0x23a0, 0x2d50];
+/** Whether a graphic is a spellbook's: a book made by its look, and not by name, is blessed by whoever makes it. */
+export const looksLikeSpellbook = (graphic: number): boolean =>
+  graphic === client.spellbook || OTHER_LOOKS.includes(graphic);
+
 export default item('spellbook', {
   graphic: client.spellbook,
-  alsoGraphics: [0x2253, 0x2252, 0x238c, 0x23a0, 0x2d50],
+  alsoGraphics: OTHER_LOOKS,
   everyOne: true,
   onCreate: blessBook,
   ...SPELLBOOK,

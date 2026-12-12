@@ -22,6 +22,8 @@ export default creature('prison rat', {
   armor: 6,
   resists: { physical: [5, 10], poison: [15, 25], energy: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 204,
   loot: [...lootPack('poor')],

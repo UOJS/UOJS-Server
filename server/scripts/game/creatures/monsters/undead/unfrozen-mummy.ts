@@ -30,6 +30,8 @@ export default creature('unfrozen mummy', {
   },
   damageTypes: { physical: 0, energy: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 471,
   abilities: [castsSpells()],
   loot: [

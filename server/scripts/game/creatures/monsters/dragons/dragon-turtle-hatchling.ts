@@ -32,6 +32,8 @@ export default creature('dragon turtle hatchling', {
     energy: [70, 75],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 16000,
   karma: -16000,
   taming: 104.7,

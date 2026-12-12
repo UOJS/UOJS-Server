@@ -38,6 +38,8 @@ export default creature('twaulo', {
     energy: [50, 60],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   carves: { meat: 1, hides: 8 },
   sound: 679,

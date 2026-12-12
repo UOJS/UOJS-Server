@@ -67,6 +67,8 @@ export default creature('juka mage', {
     energy: [35, 45],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sounds: { idle: 0x1ac, anger: 0x1cd, hurt: 0x1d0, death: 0x28d },

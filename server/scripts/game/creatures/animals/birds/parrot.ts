@@ -18,6 +18,7 @@ export default creature('parrot', {
   wrestling: 0,
   armor: 3,
   aggroRange: 0,
+  flees: 0.1,
   fame: 600,
   karma: -300,
   taming: 0,

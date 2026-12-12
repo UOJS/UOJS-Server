@@ -34,6 +34,8 @@ export default creature('mimic', {
   },
   damageTypes: { physical: 20, fire: 20, cold: 20, poison: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x619, anger: 0x616, hurt: 0x618, death: 0x617 },
   since: 'sa',
   abilities: [castsSpells()],

@@ -56,6 +56,8 @@ export default creature('slasher of veils', {
   },
   damageTypes: { physical: 20, fire: 20, cold: 20, poison: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 35000,
   karma: -35000,

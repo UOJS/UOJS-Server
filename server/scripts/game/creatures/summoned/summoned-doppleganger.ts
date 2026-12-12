@@ -25,6 +25,8 @@ export default creature('summoned doppleganger', {
     energy: [30, 40],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1105,
   since: 'ml',
 });

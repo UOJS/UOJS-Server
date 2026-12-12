@@ -31,6 +31,8 @@ export default creature('fire rabbit', {
   },
   damageTypes: { physical: 0, fire: 100 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 1 },
   sounds: { attack: 0xc9, hurt: 0xca, death: 0xcb },
   loot: [

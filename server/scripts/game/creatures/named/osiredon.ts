@@ -94,6 +94,8 @@ export default creature('osiredon', {
   },
   damageTypes: { physical: 40, cold: 30, energy: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   waterOnly: true,
   fame: 25000,

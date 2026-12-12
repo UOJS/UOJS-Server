@@ -31,6 +31,8 @@ export default creature('wind elemental', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: 4,
   sound: 655,

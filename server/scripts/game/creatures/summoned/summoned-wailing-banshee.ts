@@ -26,6 +26,8 @@ export default creature('summoned wailing banshee', {
   },
   damageTypes: { physical: 20, cold: 60, poison: 20 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1154,
   since: 'ml',
 });

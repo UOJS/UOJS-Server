@@ -1444,7 +1444,7 @@ export default system(
     const PLANK_REACH = 6;
 
     // One aboard who walks onto an open plank steps ashore: onto the first open ground out beyond it, within six
-    // tiles and eight of their height, no ship's. Where that is the very next tile at their height, they walk on.
+    // tiles, no ship's, at whatever height it lies. Where that is the very next tile, they walk on.
     forbid('step', (who, to) => {
       const ship = shipOf(who);
       const data = ship !== undefined ? dataOf(ship) : undefined;
@@ -1464,11 +1464,13 @@ export default system(
         const ground = engine.groundAt(spot);
         if (
           z === undefined ||
-          Math.abs(z - who.z) > 8 ||
           (ground && WATER_LAND.has(ground.land) && ground.fixtures.length === 0)
         )
           continue;
-        if (i === 1 && Math.abs(z - who.z) <= 2) return undefined;
+        // Ground more than eight above or below them is still stepped onto, at its own height: a shore
+        // higher than the deck is reached all the same.
+        const near = Math.abs(z - who.z) <= 8;
+        if (i === 1 && (!near || Math.abs(z - who.z) <= 2)) return undefined;
         engine.teleport(who, { ...spot, z });
         return { quiet: true };
       }

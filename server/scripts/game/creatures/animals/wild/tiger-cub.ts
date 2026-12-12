@@ -23,7 +23,7 @@ export default creature('tiger cub', {
   skills: { 'Resisting Spells': 5 },
   resists: { physical: [5, 10] },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 105,
   pack: 'feline',

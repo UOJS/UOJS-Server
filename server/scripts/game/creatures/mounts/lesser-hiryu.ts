@@ -41,6 +41,8 @@ export default creature('lesser hiryu', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 98.7,
   eats: ['meat'],
   petSlots: 3,

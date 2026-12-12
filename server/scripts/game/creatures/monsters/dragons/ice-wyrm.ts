@@ -29,6 +29,8 @@ export default creature('ice wyrm', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 20, hides: 25, scales: { amount: 9, colour: 'white' }, dragonBlood: 8 },
   sound: 362,

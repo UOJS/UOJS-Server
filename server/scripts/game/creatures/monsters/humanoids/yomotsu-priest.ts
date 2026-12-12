@@ -38,6 +38,8 @@ export default creature('yomotsu priest', {
     energy: [25, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 1106,

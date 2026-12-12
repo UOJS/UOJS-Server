@@ -30,6 +30,8 @@ export default creature('fire steed', {
   },
   damageTypes: { physical: 20, fire: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 106,
   eats: ['meat'],
   petSlots: 2,

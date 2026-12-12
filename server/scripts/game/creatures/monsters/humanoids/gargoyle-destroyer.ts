@@ -46,6 +46,8 @@ export default creature('gargoyle destroyer', {
     energy: [15, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 372,
   abilities: [castsSpells()],

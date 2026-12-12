@@ -37,6 +37,8 @@ export default creature('krampus', {
   fame: 30000,
   karma: -30000,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   loot: [...lootPack('super boss', 5)],
   onThink: (self) => krampus(self)?.krampusThinks(self),
   onHit(self, target) {

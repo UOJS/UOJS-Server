@@ -28,6 +28,8 @@ export default creature('gremlin', {
     energy: [30, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   ranged: { range: 10, effect: 0x0f42 },
   loot: [
     ...lootPack('rich'),

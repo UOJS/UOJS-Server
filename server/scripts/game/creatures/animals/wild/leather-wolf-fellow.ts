@@ -27,6 +27,8 @@ export default creature('leather wolf fellow', {
     energy: [10, 15],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 229,
   pack: 'canine',
 });

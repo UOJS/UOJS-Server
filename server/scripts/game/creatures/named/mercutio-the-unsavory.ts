@@ -46,6 +46,8 @@ export default creature('mercutio the unsavory', {
   karma: -3000,
   notoriety: 'murderer',
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   wears: [
     [0x1441, 1, 0], // a cutlass
     [0x13bf, 13, 0], // a chain tunic

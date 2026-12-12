@@ -38,6 +38,8 @@ export default creature('ancient lich renowned', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned(['spined bloodworm bracers', 'defender of the magus'], ['summoners kilt']),
   bleedImmune: true,

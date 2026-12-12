@@ -29,6 +29,8 @@ export default creature('scaled swamp dragon', {
   },
   damageTypes: { physical: 75, poison: 25 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 93.9,
   eats: ['meat'],
   ridable: true,

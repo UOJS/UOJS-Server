@@ -9,6 +9,7 @@ import {
   type EraKey,
 } from '@uojs/server/scripting';
 import { conditionOf } from '../combat/combat.ts';
+import { lastingOf, relast } from '../combat/_condition.ts';
 import {
   craftItemSheet,
   craftSheet,
@@ -25,6 +26,7 @@ import type { Staining } from './staining.ts';
 import type { Locks } from '../items/locks.ts';
 import type { Beverages, Drink } from '../items/beverages.ts';
 import { OLD_RUNEBOOK } from '../magic/runebook.ts';
+import { blessBook } from '../magic/spellbook.ts';
 import { SHIELD_ORB_RECIPE, WHIP_RECIPES } from '../features/krampus/items.ts';
 import { AQUARIUM_RECIPES } from '../features/aquariums/_data.ts';
 import { STORE_HEAT, STORE_WATER } from '../features/store-items/_data.ts';
@@ -1561,6 +1563,7 @@ export default system(
       needs: [{ label: 'blank scrolls', graphics: BLANK_SCROLLS, amount: 10 }],
       made(book, by) {
         engine.setSpells(book, []);
+        blessBook(book);
         book.set('maker', by.name);
       },
     };
@@ -1579,6 +1582,7 @@ export default system(
       needs: [{ label: 'blank scrolls', graphics: BLANK_SCROLLS, amount: 10 }],
       made(book, by) {
         engine.setSpells(book, []);
+        blessBook(book);
         book.set('maker', by.name);
       },
     };
@@ -1603,6 +1607,7 @@ export default system(
       needs: [{ label: 'blank scrolls', graphics: BLANK_SCROLLS, amount: 10 }],
       made(book, by) {
         engine.setSpells(book, []);
+        blessBook(book);
         book.set('maker', by.name);
         // By the scribe's own Magery, not what is worn adds to it.
         const magery = by.baseSkill('Magery');
@@ -2593,6 +2598,7 @@ export default system(
           const magic = use<MagicItems>('magic-items');
           const sort = magic?.kindOf(thing);
           const [fewest, most] = runic.runic.properties;
+          const before = lastingOf(thing);
           if (magic && sort)
             magic.enchant(
               thing,
@@ -2606,6 +2612,8 @@ export default system(
               0,
               true,
             );
+          // More lasting by the Durability Bonus it was given, where its condition is already told; a fine piece has a fifth besides.
+          relast(thing, before);
         }
         // Before Age of Shadows a runic hammer makes a weapon of its own metal magic, and known for what it is.
         const oldRunic =

@@ -23,7 +23,7 @@ export default creature('rat', {
   aggroRange: 0,
   taming: -0.9,
   eats: ['meat', 'grains and hay', 'fish', 'eggs'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 204,
   loot: [...lootPack('poor')],

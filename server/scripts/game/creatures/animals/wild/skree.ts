@@ -34,6 +34,8 @@ export default creature('skree', {
     energy: [25, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 95.1,
   eats: ['meat'],
   petSlots: 4,

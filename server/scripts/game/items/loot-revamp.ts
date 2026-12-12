@@ -1,5 +1,6 @@
 import { system, type Being, type Thing, type TooltipLine } from '@uojs/server/scripting';
 import { IMBUABLE_BY_KEY, maxWeight } from '../crafting/_imbuing.ts';
+import { lastingOf, relast } from '../combat/_condition.ts';
 import { SA_JEWELS } from './_loot-arms.ts';
 import { propertyOf } from './_properties.ts';
 import { leechCap } from './_sa-properties.ts';
@@ -716,12 +717,15 @@ export default system(
           if (m.budget <= 0 || count + i + 1 >= BUDGET.mostProperties) break;
         }
       }
+      const lasted = lastingOf(thing);
       write(m);
+      relast(thing, lasted);
       if (drawback?.drawback === 'cursed') thing.set('cursed', true);
       if (drawback?.drawback === 'unwieldy') thing.set('weight', UNWIELDY_WEIGHT);
       if (drawback && ['brittle', 'antique'].includes(drawback.drawback) && thing.arms) {
         thing.set('maxHits', DRAWBACK_DURABILITY);
         thing.set('hits', DRAWBACK_DURABILITY);
+        thing.set('drawbackDurability', true);
       }
       const made = power();
       thing.set('itemPower', made);
@@ -816,6 +820,9 @@ export default system(
     function clear(thing: Thing): void {
       const sort = sortOf(thing);
       const natural = record(thing, 'naturalResists');
+      const lasted = lastingOf(thing);
+      // What was made brittle or antique as loot was given a durability for it, whatever its bonus.
+      const fixed = thing.data['drawbackDurability'] === true;
       for (const key of [
         'properties',
         'skillBonuses',
@@ -825,8 +832,14 @@ export default system(
         'reforgedSuffix',
         'cursed',
         'reforged',
+        'drawbackDurability',
       ])
         thing.set(key, undefined);
+      // That durability goes with the drawback: it has one of its own again once it is next told.
+      if (fixed) {
+        thing.set('hits', undefined);
+        thing.set('maxHits', undefined);
+      } else relast(thing, lasted);
       thing.set('resists', Object.keys(natural).length > 0 ? natural : undefined);
       if (sort === 'melee' || sort === 'ranged') thing.set('damageKinds', undefined);
       if (thing.data['weight'] === UNWIELDY_WEIGHT) thing.set('weight', undefined);

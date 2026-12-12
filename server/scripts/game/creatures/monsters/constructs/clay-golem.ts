@@ -29,6 +29,8 @@ export default creature('clay golem', {
     poison: [99, 99],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sounds: { anger: 0x21d, attack: 0x232 },
   loot: [...lootPack('rich', 2), { item: 'executioners cap' }],

@@ -34,6 +34,8 @@ export default creature('unicorn', {
   },
   damageTypes: { physical: 75, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   // It goes only for those whose karma is below nothing, and fights back whoever strikes it.
   goesFor: 'evil',
   // Blue while it is nobody's, and yet fought freely with no crime in it.

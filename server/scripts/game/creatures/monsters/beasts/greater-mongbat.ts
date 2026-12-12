@@ -21,6 +21,8 @@ export default creature('greater mongbat', {
   armor: 10,
   resists: { physical: [15, 25] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 71.1,
   carves: { meat: 1, hides: 6 },
   sound: 422,

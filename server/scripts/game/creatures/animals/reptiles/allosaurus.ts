@@ -40,6 +40,8 @@ const allosaurus: CreatureScript = {
   },
   damageTypes: { physical: 50, fire: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 21000,
   karma: -21000,
   treasureLevel: 7,

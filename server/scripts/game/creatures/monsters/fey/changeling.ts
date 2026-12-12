@@ -36,6 +36,8 @@ export default creature('changeling', {
     energy: [43, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x470, anger: 0x46e, attack: 0x46d, hurt: 0x471, death: 0x46f },
   abilities: [castsSpells()],
   loot: [

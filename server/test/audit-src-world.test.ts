@@ -219,7 +219,7 @@ describe('lifting and dropping', () => {
     assert.equal(s.world.items.get(lesser.serial), lesser, 'it lies beside the other');
     // An unnamed or unscripted pile still differs from one with its own identity.
     const plain = s.give(p, GOLD, 5);
-    for (const data of [{ kind: 'greater coin' }, { name: 'named coins' }]) {
+    for (const data of [{ kind: 'other coin' }, { name: 'named coins' }]) {
       s.world.items.setData(lesser, data);
       lift(s.world, p, lesser.serial, 5);
       drop(s.world, p, lesser.serial, 0, 0, 0, plain.serial);

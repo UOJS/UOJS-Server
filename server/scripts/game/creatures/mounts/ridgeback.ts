@@ -23,7 +23,7 @@ export default creature('ridgeback', {
   aggroRange: 0,
   taming: 83.1,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 12 },
   sound: 1011,
   ridable: true,

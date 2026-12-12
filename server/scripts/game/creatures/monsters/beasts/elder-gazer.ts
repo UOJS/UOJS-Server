@@ -28,6 +28,8 @@ export default creature('elder gazer', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 377,
   abilities: [castsSpells()],
   loot: [...lootPack('filthy rich')],

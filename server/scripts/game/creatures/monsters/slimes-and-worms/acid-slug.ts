@@ -20,6 +20,8 @@ export default creature('acid slug', {
   skills: { 'Resisting Spells': 25 },
   resists: { physical: [10, 15], fire: [0, 0], cold: [10, 15], poison: [60, 70], energy: [10, 15] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x5db, anger: 0x5d8, hurt: 0x5da, death: 0x5d9 },
   loot: [
     ...lootPack('average'),

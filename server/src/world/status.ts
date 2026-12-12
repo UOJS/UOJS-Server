@@ -82,6 +82,7 @@ export function sendStatus(world: World, mobile: Mobile): void {
       },
       client.version,
       atLeast(world.era, 'ml'),
+      atLeast(world.era, 'aos'),
     ),
   );
   // Said once on becoming overloaded, not on every change while they stay so.

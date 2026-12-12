@@ -30,6 +30,8 @@ export default creature('krampus minion', {
   fame: 3000,
   karma: -3000,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 422,
   loot: [...lootPack('average'), ...lootPack('low scrolls'), ...lootPack('potions')],
   onDeath(self, _killer, corpse) {

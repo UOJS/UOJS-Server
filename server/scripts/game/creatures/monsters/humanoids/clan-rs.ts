@@ -29,6 +29,8 @@ export default creature('clan rs', {
     energy: [25, 30],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { hides: 8 },
   sound: 437,

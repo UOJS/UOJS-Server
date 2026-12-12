@@ -38,7 +38,7 @@ export default creature('cu sidhe', {
   taming: 101.1,
   eats: ['fruits and vegetables'],
   petSlots: 4,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 3, hides: 10 },
   sounds: { idle: 0x577, anger: 0x578, attack: 0x576, hurt: 0x576, death: 0x579 },
   loot: [...lootPack('filthy rich', 5)],

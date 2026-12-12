@@ -132,6 +132,8 @@ export default creature('zipactriotl', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: 3,
   fame: 35000,

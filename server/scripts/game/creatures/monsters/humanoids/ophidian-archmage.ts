@@ -31,6 +31,8 @@ export default creature('ophidian archmage', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 639,
   abilities: [castsSpells()],

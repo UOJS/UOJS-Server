@@ -83,6 +83,8 @@ const captain = creature('pirate captain', {
     energy: [45, 55],
   },
   aggroRange: 25,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 22000,
   karma: -22000,
@@ -279,6 +281,8 @@ const merchantCaptain = creature('merchant captain', {
     energy: [45, 55],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   // Innocent to look at, but fair game: setting on him is no crime.
   initialInnocent: true,

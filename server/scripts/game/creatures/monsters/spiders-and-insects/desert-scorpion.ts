@@ -27,6 +27,8 @@ export default creature('desert scorpion', {
   },
   damageTypes: { physical: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   fame: 8100,
   karma: -8100,

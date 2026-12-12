@@ -39,6 +39,7 @@ const gargoyle = (
   stepSeconds: 0.4,
   wrestling: 20,
   aggroRange: 0,
+  flees: 0.1,
   notoriety: 'innocent',
   since: 'sa',
   ...more,

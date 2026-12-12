@@ -30,7 +30,7 @@ export default creature('pack llama', {
   aggroRange: 0,
   taming: 29.1,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 1011,
   packAnimal: true,

@@ -25,6 +25,8 @@ export default creature('vile treefellow', {
   armor: 24,
   resists: { physical: [2, 2], cold: [5, 5], poison: [3, 3], energy: [2, 2] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x1bb, attack: 0x2a0, death: 0x1f },
   bleedImmune: true,
   loot: [...lootPack('rich', 3), { item: 'log', amount: [23, 34] }],

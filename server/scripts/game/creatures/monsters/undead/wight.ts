@@ -34,6 +34,8 @@ export default creature('wight', {
   },
   damageTypes: { physical: 20, cold: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 1154,
   abilities: [castsSpells()],

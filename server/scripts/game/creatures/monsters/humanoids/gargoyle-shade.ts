@@ -30,6 +30,8 @@ export default creature('gargoyle shade', {
   armor: 28,
   resists: { physical: [35, 60], fire: [40, 50], cold: [10, 20], poison: [20, 35] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 1154,

@@ -35,6 +35,8 @@ export default creature('valorite elemental', {
   },
   damageTypes: { physical: 25, fire: 25, cold: 25, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   dispels: true,

@@ -28,6 +28,8 @@ export default creature('stone gargoyle', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 372,
   loot: [
     ...lootPack('average', 2),

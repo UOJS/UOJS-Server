@@ -33,6 +33,8 @@ export default creature('snow elemental', {
   },
   damageTypes: { physical: 20, cold: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 263,
   abilities: [COLD.ability],

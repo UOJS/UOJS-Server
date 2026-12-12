@@ -27,7 +27,7 @@ import type { MultiData } from './multis.ts';
 import type { SpawnerRecord } from '../../scripts/game/engines/npcs.ts';
 import { TileFlag } from './tile-data.ts';
 import { DEFAULT_ERA, atLeast, isEraKey, type EraKey } from './eras.ts';
-import { itemChanged, itemGone, type Describer } from './tooltips.ts';
+import { contentsChanged, itemChanged, itemGone, type Describer } from './tooltips.ts';
 import type { TileData } from './tile-data.ts';
 import type { BoardRequest, BookRequest } from '../network/handlers/text.ts';
 import type { ClientRequest } from '../network/handlers/services.ts';
@@ -328,6 +328,8 @@ export class World {
     };
     // A changed item may say something else in its tooltip: those who see it are told.
     this.items.onChanged = (item) => itemChanged(this, item);
+    // And a container says what it weighs with all it holds.
+    this.items.onContentsChanged = (container) => contentsChanged(this, container);
     this.items.onWornChanged = (serial) => {
       const mobile = this.mobiles.get(serial);
       if (mobile) this.wornChanged?.(mobile);

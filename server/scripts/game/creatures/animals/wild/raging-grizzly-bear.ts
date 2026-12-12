@@ -24,7 +24,7 @@ export default creature('raging grizzly bear', {
   armor: 24,
   resists: { physical: [50, 70], cold: [30, 50], poison: [10, 20], energy: [10, 20] },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 4, hides: 32 },
   sound: 163,
   pack: 'bear',

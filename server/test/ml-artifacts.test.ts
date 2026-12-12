@@ -700,6 +700,15 @@ describe('Talismans', () => {
     s.pick(hero, friend);
     assert.equal(being(friend).wards.magicReflect, 0);
     assert.ok(s.clilocs(friend).includes(1072402));
+    // From Age of Shadows the wards are resistances the spells lend: those end too.
+    remover('ward');
+    being(friend).setResistMod('magic reflection', { physical: -25, fire: 10 });
+    being(friend).setResistMod('reactive armour', { physical: 15, fire: -5 });
+    being(friend).setResistMod('protection', { physical: -15 });
+    talismans.use(talisman, being(hero));
+    s.pick(hero, friend);
+    for (const ward of ['magic reflection', 'reactive armour', 'protection'])
+      assert.equal(being(friend).resistMod(ward), undefined, `${ward} ended`);
     remover('damage');
     talismans.use(talisman, being(hero));
     s.pick(hero, hero);

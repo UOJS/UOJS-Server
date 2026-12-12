@@ -22,6 +22,8 @@ export default creature('cursed soul', {
   skills: { 'Resisting Spells': 10 },
   resists: { physical: [15, 20], fire: [8, 12] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 471,
   fame: 200,
   karma: -200,

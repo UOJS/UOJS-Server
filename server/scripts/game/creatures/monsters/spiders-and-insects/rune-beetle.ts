@@ -40,6 +40,8 @@ export default creature('rune beetle', {
   },
   damageTypes: { physical: 20, poison: 10, energy: 70 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 93.9,
   petSlots: 3,
   poisonImmune: 2,

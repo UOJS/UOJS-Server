@@ -33,6 +33,8 @@ export default creature('mud pie', {
   },
   damageTypes: { physical: 80, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 422,
   abilities: [library('StickySkin')],
   loot: [

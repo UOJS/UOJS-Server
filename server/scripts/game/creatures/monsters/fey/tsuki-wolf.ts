@@ -34,6 +34,8 @@ export default creature('tsuki wolf', {
   },
   damageTypes: { physical: 90, cold: 5, energy: 5 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 96,
   petSlots: 3,
   carves: { meat: 4, hides: 25 },

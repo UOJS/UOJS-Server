@@ -26,6 +26,8 @@ export default creature('orc captain', {
   armor: 34,
   resists: { physical: [30, 35], fire: [10, 20], cold: [15, 25], poison: [5, 10], energy: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 1114,

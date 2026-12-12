@@ -41,6 +41,8 @@ export default creature('diseased blood elemental', {
   },
   damageTypes: { physical: 0, poison: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 278,
   dispels: true,
   abilities: [castsSpells(), library('LifeLeech'), poisonBite({ level: 4, chance: 0.5 })],

@@ -28,6 +28,8 @@ export default creature('terathan drone', {
     energy: [15, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 4 },
   sound: 594,
   loot: [...lootPack('meager'), { item: "spiders' silk", amount: 2 }],

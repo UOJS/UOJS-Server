@@ -33,6 +33,8 @@ export default creature('frost dragon', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 105,
   petSlots: 5,
   carves: { meat: 19, hides: 33, dragonBlood: 8 },

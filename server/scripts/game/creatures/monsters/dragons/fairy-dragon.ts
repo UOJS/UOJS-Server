@@ -29,6 +29,8 @@ export default creature('fairy dragon', {
   },
   damageTypes: {},
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 9 },
   sound: 362,
   sounds: { idle: 0x5ec, anger: 0x616, attack: 0x5e9, hurt: 0x5eb, death: 0x5ea },

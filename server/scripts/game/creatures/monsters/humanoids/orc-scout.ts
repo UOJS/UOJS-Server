@@ -102,6 +102,8 @@ export default creature('orc scout', {
     energy: [25, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   ranged: { range: 10, effect: 0x0f42 },
   carves: { meat: 1 },

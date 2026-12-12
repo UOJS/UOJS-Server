@@ -23,6 +23,8 @@ export default creature('corpser', {
   resists: { physical: [15, 20], fire: [15, 25], cold: [10, 20], poison: [20, 30] },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 0,
   sound: 684,
   loot: [

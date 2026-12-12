@@ -37,6 +37,8 @@ export default creature('skelemental knight', {
   fame: 3000,
   karma: -3000,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 451,
   loot: [

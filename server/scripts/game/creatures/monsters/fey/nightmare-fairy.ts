@@ -31,6 +31,8 @@ export default creature('nightmare fairy', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 1127,
   abilities: [castsSpells(), library('LifeLeech'), lifeDrain()],

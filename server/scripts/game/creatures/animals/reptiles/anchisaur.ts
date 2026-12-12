@@ -41,6 +41,8 @@ export default creature('anchisaur', {
     energy: [2, 3],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 8000,
   karma: -8000,
   treasureLevel: 1,

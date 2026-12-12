@@ -32,6 +32,8 @@ export default creature('ice fiend', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 357,
   abilities: [castsSpells(), COLD.ability],

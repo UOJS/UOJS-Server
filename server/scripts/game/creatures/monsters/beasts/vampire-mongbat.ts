@@ -22,6 +22,8 @@ export default creature('vampire mongbat', {
   armor: 10,
   resists: { physical: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: -18.9,
   carves: { meat: 1 },
   sound: 422,

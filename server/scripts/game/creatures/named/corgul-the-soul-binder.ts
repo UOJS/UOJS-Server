@@ -94,6 +94,8 @@ export default creature('corgul the soul binder', {
   },
   damageTypes: { physical: 10, fire: 10, cold: 30, poison: 40, energy: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   fame: 25000,
   karma: -25000,

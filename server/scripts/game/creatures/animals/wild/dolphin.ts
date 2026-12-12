@@ -29,7 +29,7 @@ export default creature('dolphin', {
   aggroRange: 0,
   swims: true,
   waterOnly: true,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 138,
   // Now and then it leaps, one way or the other.

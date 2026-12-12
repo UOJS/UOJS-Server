@@ -33,6 +33,8 @@ export default creature('wanderer of the void', {
   },
   damageTypes: { physical: 0, cold: 15, energy: 85 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   treasureLevel: 4,
   bleedImmune: true,
   poisonImmune: 4,

@@ -370,6 +370,9 @@ export default system(
         notoriety(attacker, target, !target.is(to)) === Noto.innocent;
       if (criminal) criminalAction(attacker, false);
       aggression(attacker, target, criminal);
+      // The pet itself has been in the fight too, as the one that struck or was struck: a pet that has
+      // lately fought may not be given away (game/creatures/pets.ts), and its quarrel ends as anyone's.
+      if (!by.is(attacker) || !to.is(target)) aggression(by, to, false);
       engine.reportHarm(attacker, target);
     }
 

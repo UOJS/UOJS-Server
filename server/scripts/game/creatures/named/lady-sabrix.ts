@@ -33,6 +33,8 @@ export default creature('lady sabrix', {
     energy: [35, 44],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 904,
   abilities: [poisonBite({ level: 3, chance: 0.5 })],

@@ -32,6 +32,8 @@ export default creature('gallusaurus', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 8100,
   karma: -8100,
   treasureLevel: 1,

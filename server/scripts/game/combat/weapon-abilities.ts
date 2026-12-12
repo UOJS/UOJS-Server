@@ -573,18 +573,22 @@ export default system(
     function valid(who: Being, move: Move): boolean {
       // A move a Bladeweave has woven into is the Bladeweave's to be performed, and paid for.
       if (weaving.get(who.serial) === move) return valid(who, BLADEWEAVE);
+      // A move of a later expansion is refused with a word, asked before whether the weapon has it:
+      // no weapon of an earlier era lists it, and the asker would hear nothing.
+      if (!creatureMoves(who)) {
+        if ((move.ml && !ml()) || (move.sa && !sa())) {
+          who.tellCliloc(1063024); // You cannot perform this special move right now.
+          return false;
+        }
+        if (move.se && !se()) {
+          who.tellCliloc(1063456); // You must upgrade to Samurai Empire in order to use that ability.
+          return false;
+        }
+      }
       const at = movesOf(who).indexOf(move.name);
       if (at < 0) return false;
       // A creature's own moves need no skill, only their mana.
       if (creatureMoves(who)) return who.mana >= manaFor(who, move);
-      if ((move.ml && !ml()) || (move.sa && !sa())) {
-        who.tellCliloc(1063024); // You cannot perform this special move right now.
-        return false;
-      }
-      if (move.se && !se()) {
-        who.tellCliloc(1063456); // You must upgrade to Samurai Empire in order to use that ability.
-        return false;
-      }
       if (bushido()?.barsWeaponMoves?.(who)) {
         who.tellCliloc(1063024); // You cannot perform this special move right now.
         return false;

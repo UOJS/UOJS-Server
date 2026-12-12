@@ -30,6 +30,8 @@ export default creature('bronze elemental', {
   },
   damageTypes: { physical: 30, fire: 70 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   dispels: true,

@@ -30,6 +30,8 @@ export default creature('unbound energy vortex', {
   },
   damageTypes: { physical: 0, energy: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sounds: { anger: 0x15, attack: 0x28 },

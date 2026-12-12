@@ -28,6 +28,8 @@ export default creature('ant lion', {
   },
   damageTypes: { physical: 70, poison: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1006,
   sounds: { idle: 0x5a, anger: 0x5a, attack: 0x164, hurt: 0x187, death: 0x1ba },
   abilities: [fireBreath()],

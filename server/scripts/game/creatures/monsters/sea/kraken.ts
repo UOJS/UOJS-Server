@@ -29,6 +29,8 @@ export const KRAKEN: CreatureScript = {
   },
   damageTypes: { physical: 70, cold: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   waterOnly: true,
   sound: 353,

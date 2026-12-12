@@ -35,6 +35,8 @@ export default creature('pixie', {
     energy: [40, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'evil',
   notoriety: 'innocent',
   initialInnocent: true,

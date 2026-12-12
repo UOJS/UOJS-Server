@@ -21,6 +21,8 @@ export default creature('efreet', {
   resists: { physical: [50, 60], fire: [60, 70], poison: [30, 40], energy: [40, 50] },
   damageTypes: { physical: 0, fire: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 768,
   abilities: [castsSpells()],
   loot: [...lootPack('rich'), ...lootPack('average'), ...lootPack('gems')],

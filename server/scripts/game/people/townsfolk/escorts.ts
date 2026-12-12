@@ -51,6 +51,8 @@ const escortable = (
   wrestling: 50,
   tactics: 50,
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   gold: [200, 250],
   ...more,

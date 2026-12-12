@@ -35,6 +35,8 @@ export default creature('djinn', {
   },
   damageTypes: { physical: 0, fire: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   abilities: [castsSpells()],
   loot: [...lootPack('filthy rich')],
   onThink: (self) => self.engine.service<ExploringTheDeep>('exploring-the-deep')?.think(self),

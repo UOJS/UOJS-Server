@@ -53,7 +53,7 @@ describe('thievery', () => {
     const vendor = s.npcs.spawn('blacksmith', { map: 0, x: 30, y: 31, z: 0 }, 0)!;
     s.skills.use(thief, STEALING);
     s.pick(thief, vendor);
-    assert.ok([1005598, 502710].includes(s.clilocs(thief).at(-1)!), 'nothing from a shopkeeper');
+    assert.equal(s.clilocs(thief).at(-1), 1005598, "You can't steal from shopkeepers.");
     const other = s.person(3, 'Rich', 29, 30);
     const gold = s.give(other, GOLD, 5000);
     s.clock.advance(11_000);

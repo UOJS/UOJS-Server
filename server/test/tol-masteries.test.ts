@@ -620,6 +620,15 @@ describe('the abilities', () => {
     assert.equal(arts().shadow(being(ninja)), 120 / 150);
   });
 
+  test('Shadow is used hidden: casting it does not reveal the ninja', async () => {
+    const { being, master, cast, arts } = await world();
+    const ninja = master(1, 30, 'Ninjitsu', { [S['Ninjitsu']!]: 120, [S['Stealth']!]: 120 });
+    ninja.hidden = true;
+    cast(ninja, 721, undefined, 0.99);
+    assert.ok(arts().shadow(being(ninja)) > 0, 'Shadow is on');
+    assert.equal(ninja.hidden, true, 'still hidden');
+  });
+
   test('Body Guard on a pet: less harm to it, and the guard takes a share', async () => {
     const { s, being, master, make, arts, service, hold } = await world();
     const m = master(1, 30, 'Parrying', { [S['Parrying']!]: 120, [S['Swordsmanship']!]: 120 });

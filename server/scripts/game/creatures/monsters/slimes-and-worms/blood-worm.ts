@@ -30,6 +30,8 @@ export default creature('blood worm', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x5df, anger: 0x5dc, hurt: 0x5de, death: 0x5dd },
   abilities: [anemia()],
   onThink: mendFromCorpse,

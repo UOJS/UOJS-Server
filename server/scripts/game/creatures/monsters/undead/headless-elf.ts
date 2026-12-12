@@ -55,6 +55,8 @@ export default creature('headless elf', {
   },
   damageTypes: { physical: 60, fire: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 925,
   abilities: [castsSpells(), wrestlingMastery()],

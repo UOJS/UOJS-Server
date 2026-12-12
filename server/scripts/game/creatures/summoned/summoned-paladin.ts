@@ -24,6 +24,8 @@ export default creature('summoned paladin', {
   tactics: 50,
   skills: { Swordsmanship: 50 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [500, 500],
   notoriety: 'innocent',
   onSpawn(self) {

@@ -26,7 +26,7 @@ export default creature('diseased cat', {
   armor: 8,
   resists: { physical: [5, 10] },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   sound: 105,
   notoriety: 'murderer',
   onSpawn: (self) => self.setHue(animalHue()),

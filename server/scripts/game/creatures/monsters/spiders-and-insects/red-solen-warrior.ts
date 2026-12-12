@@ -31,6 +31,8 @@ export default creature('red solen warrior', {
   },
   damageTypes: { physical: 80, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 959,
   sounds: { idle: 0xb5, anger: 0xb5, attack: 0x289, hurt: 0xbc, death: 0xe4 },
   loot: [

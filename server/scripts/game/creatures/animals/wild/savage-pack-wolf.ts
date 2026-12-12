@@ -27,6 +27,8 @@ export default creature('savage pack wolf', {
     energy: [50, 60],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 5 },
   sound: 229,
   pack: 'canine',

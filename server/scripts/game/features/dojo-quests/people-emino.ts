@@ -128,6 +128,8 @@ const henchman = creature('henchman', {
   tactics: 50,
   skills: { Swordsmanship: 50 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   since: 'se',
   onSpawn(self) {

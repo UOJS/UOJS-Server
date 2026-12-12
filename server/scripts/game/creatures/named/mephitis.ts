@@ -32,6 +32,8 @@ export default creature('mephitis', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 387,
   abilities: [poisonBite({ level: 4, chance: 0.5 }), fromEra('sa', library('Webbing'))],

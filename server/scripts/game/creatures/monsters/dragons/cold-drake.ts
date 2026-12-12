@@ -35,6 +35,8 @@ export default creature('cold drake', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 96,
   petSlots: 3,
   carves: { meat: 10, hides: 22, dragonBlood: 8 },

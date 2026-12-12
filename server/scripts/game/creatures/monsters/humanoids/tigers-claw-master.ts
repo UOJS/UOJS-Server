@@ -42,6 +42,8 @@ export default creature('tigers claw master', {
     energy: [30, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 25000,
   karma: -25000,

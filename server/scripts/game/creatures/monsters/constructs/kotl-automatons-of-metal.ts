@@ -29,6 +29,8 @@ export default METAL_AUTOMATONS.map(({ kind, metal }) =>
     anatomy: 95,
     skills: { 'Resisting Spells': 123.9, 'Detecting Hidden': 40, Parrying: 75 },
     aggroRange: 10,
+    flees: 0.2,
+    fleesByChance: true,
     sound: 541,
     fame: 14000,
     karma: -14000,

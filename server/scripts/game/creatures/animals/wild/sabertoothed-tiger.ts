@@ -28,6 +28,8 @@ export default creature('sabertoothed tiger', {
     energy: [40, 50],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 102,
   eats: ['meat'],
   petSlots: 2,

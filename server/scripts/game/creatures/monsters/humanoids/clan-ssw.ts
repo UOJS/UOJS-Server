@@ -24,6 +24,8 @@ export default creature('clan ssw', {
   resists: { physical: [30, 35], cold: [40, 45], poison: [25, 30], energy: [20, 25] },
   damageTypes: { physical: 20, cold: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 229,
   pack: 'canine',

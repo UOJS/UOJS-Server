@@ -42,6 +42,8 @@ export default creature('navrey', {
   },
   damageTypes: { physical: 50, fire: 25, energy: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 389,
   abilities: [castsSpells(), poisonBite({ level: 4, chance: 0.5 }), webbing()],

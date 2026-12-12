@@ -1,4 +1,5 @@
 import { system, type Being, type Loot, type Thing } from '@uojs/server/scripting';
+import { lastingOf, relast } from '../combat/_condition.ts';
 import { propertyOf } from './_properties.ts';
 import { SLAYER_GROUPS } from './_slayers.ts';
 import { JEWELS, SA_JEWELS, TOOL_WEAPONS, lootArms, lootInstruments } from './_loot-arms.ts';
@@ -485,7 +486,10 @@ export default system(
             if ((making.properties[key] ?? 0) > most) making.properties[key] = most;
         }
       }
+      const lasted = lastingOf(thing);
       if (Object.keys(making.properties).length > 0) thing.set('properties', making.properties);
+      // What a craftsman makes is seen to by their craft, which knows a fine piece (game/crafting/crafting.ts).
+      if (thing.data['crafted'] !== true) relast(thing, lasted);
       if (Object.keys(making.skills).length > 0) thing.set('skillBonuses', making.skills);
       if (Object.keys(making.resists).length > 0) thing.set('resists', making.resists);
       if (making.slayer) thing.set('slayer', making.slayer);

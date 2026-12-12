@@ -75,6 +75,7 @@ async function world(era: EraKey = 'sa') {
   };
   const wanted = new Set([
     'navrey',
+    'snake',
     'rotworm',
     'tyballsshadow',
     'horse',
@@ -512,6 +513,22 @@ describe("what Stygian Abyss's quests give and ask for", () => {
     quests.lightTorch(torch, w.being(hero));
     assert.equal(torch.graphic, 0x0a12, 'lit');
     assert.equal((torch.data['properties'] as Record<string, number>)['spellChanneling'], 1);
+    quests.lightTorch(torch, w.being(hero));
+    assert.equal(torch.graphic, 0x0f6b, 'put out');
+  });
+
+  test('a rotworm within two tiles of one who bears a lit candlewood torch runs from them', async () => {
+    const w = await world();
+    const hero = w.person(1, at(800, 3400));
+    const torch = w.give(hero, 'candlewood torch');
+    w.service<SaQuests>('sa-quests').lightTorch(torch, w.being(hero));
+    assert.ok(w.being(hero).putOn(torch, 2), 'held in both hands');
+    const worm = w.make('rotworm', at(802, 3400));
+    worm.attack(w.being(hero));
+    w.step(hero, at(801, 3400));
+    // It turns tail for five seconds, stepping away from its prey as it thinks.
+    w.s.clock.advance(2_000);
+    assert.ok(worm.distanceTo(w.being(hero)) > 1, `the rotworm at ${worm.x},${worm.y}`);
   });
 
   test('the Abyss Reaver and the Necklace of Diligence are artifacts with their properties', async () => {
@@ -576,6 +593,15 @@ describe("Stygian Abyss's quests written by hand", () => {
       Date.now = now;
     }
     assert.equal(givers.status().weeds.standing, 130, 'grown back');
+    // What hides in a weed comes out beside whoever pulled it, on their own facet.
+    const before = new Set(w.s.scripts.engine.creatures().map((one) => one.serial));
+    const another = w.thingAt(at(922, 3864, -40), 'creepy weeds')!;
+    withLuck(0, () => givers.pullWeed(another, w.being(hero)));
+    const out = w.s.scripts.engine.creatures().filter((one) => !before.has(one.serial));
+    assert.deepEqual(
+      out.map((one) => one.map),
+      [hero.map],
+    );
   });
 
   test('Laifem, a gargoyle, sells her carpets only to one who has helped her master Britannian weaving', async () => {

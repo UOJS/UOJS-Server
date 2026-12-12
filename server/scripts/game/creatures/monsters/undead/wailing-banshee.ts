@@ -27,6 +27,8 @@ export default creature('wailing banshee', {
   },
   damageTypes: { physical: 20, cold: 60, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 1154,
   loot: [...lootPack('meager')],

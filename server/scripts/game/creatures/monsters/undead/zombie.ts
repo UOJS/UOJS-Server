@@ -23,6 +23,8 @@ export default creature('zombie', {
   armor: 18,
   resists: { physical: [15, 20], cold: [20, 30], poison: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 1,
   sound: 471,

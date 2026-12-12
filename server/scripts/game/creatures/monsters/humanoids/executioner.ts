@@ -39,6 +39,8 @@ export default creature('executioner', {
     energy: [10, 20],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 5000,
   karma: -5000,
   loot: [...lootPack('filthy rich'), ...lootPack('meager')],

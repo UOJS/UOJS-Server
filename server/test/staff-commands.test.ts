@@ -74,6 +74,15 @@ describe("ServUO's staff commands", () => {
         { name: 'Despise Level 2', path: ['Dungeons', 'Despise'], map: 1, x: 42, y: 43, z: 0 },
         { name: 'Despise Entrance', path: ['Dungeons', 'Despise'], map: 0, x: 44, y: 45, z: 0 },
         { name: 'Valor', path: ['Shrines'], map: 0, x: 50, y: 51 },
+        { name: 'East Britain Bank', path: ['Towns', 'Britain'], map: 0, x: 60, y: 61, z: 0 },
+        {
+          name: 'The First Bank of Britain',
+          path: ['Towns', 'Britain'],
+          map: 0,
+          x: 62,
+          y: 63,
+          z: 0,
+        },
         { name: 'Elf Garden', path: ['Landmarks'], map: 0, x: 52, y: 53, since: 'ml' },
       ],
     });
@@ -100,9 +109,12 @@ describe("ServUO's staff commands", () => {
     assert.match(listed[0] ?? '', /^3 places answer to that/);
     assert.equal(listed.length, 4);
     assert.deepEqual([gm.map, gm.x, gm.y], [0, 50, 51]);
+    // Two names hold the words, one as said: that one ("britain bank", the help's own example).
+    assert.match(told('[go britain bank')[0] ?? '', /You go to East Britain Bank/);
+    assert.deepEqual([gm.map, gm.x, gm.y], [0, 60, 61]);
     // Not of the world's era.
     assert.match(told('[go elf garden')[0] ?? '', /No place, starting city or player/);
-    assert.deepEqual([gm.x, gm.y], [50, 51]);
+    assert.deepEqual([gm.x, gm.y], [60, 61]);
     // Said alone, the Go window (go-window.test.ts); only little words: how to use it, not every place.
     assert.deepEqual(told('[go'), []);
     assert.match(told('[go of the')[0] ?? '', /^Usage: \[go/);
@@ -112,7 +124,10 @@ describe("ServUO's staff commands", () => {
     assert.ok(
       found.some((line) => line === 'Despise Entrance (Dungeons, Despise, Felucca) at 44, 45'),
     );
-    assert.match(told('[places')[0] ?? '', /^Places on Felucca: Dungeons \(2\), Shrines \(1\)\./);
+    assert.match(
+      told('[places')[0] ?? '',
+      /^Places on Felucca: Dungeons \(2\), Shrines \(1\), Towns \(2\)\./,
+    );
   });
 
   test('[who lists the players in the game', async () => {

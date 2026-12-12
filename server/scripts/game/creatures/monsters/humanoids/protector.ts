@@ -31,6 +31,8 @@ export default creature('protector', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 10000,
   karma: -10000,

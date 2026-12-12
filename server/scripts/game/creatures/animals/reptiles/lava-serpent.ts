@@ -23,6 +23,8 @@ export default creature('lava serpent', {
   resists: { physical: [35, 45], fire: [70, 80], poison: [30, 40], energy: [10, 20] },
   damageTypes: { physical: 20, fire: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 4, hides: 15 },
   sound: 219,
   abilities: [fireBreath()],

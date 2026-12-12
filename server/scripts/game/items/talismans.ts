@@ -20,6 +20,7 @@ import {
   type TalismanState,
 } from './_talismans.ts';
 import { SLAYERS } from './_slayers.ts';
+import type { BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * Talismans, from Mondain's Legacy on: worn on their own layer (the client's
@@ -298,6 +299,23 @@ export default system(
         const wards = target.wards;
         if (wards.magicReflect > 0 || wards.reactiveArmour > 0 || wards.protection > 0)
           use<Afflictions>('afflictions')?.wardEnded(target);
+        // From Age of Shadows the three are resistances the spells lend (and Magic Reflection's pool, from High
+        // Seas): those end too, and their icons with them, as Purge Magic takes them (game/magic/mysticism.ts).
+        const icons = use<BuffIcons>('buff-icons');
+        if (target.resistMod('magic reflection')) {
+          use<{ endPool(who: Being): void }>('magic')?.endPool(target);
+          target.setResistMod('magic reflection', undefined);
+          icons?.hide(target, 'magic reflection');
+        }
+        if (target.resistMod('reactive armour')) {
+          target.setResistMod('reactive armour', undefined);
+          icons?.hide(target, 'reactive armor');
+        }
+        if (target.resistMod('protection')) {
+          target.setResistMod('protection', undefined);
+          target.setSkillMod('protection', 'Resisting Spells', undefined);
+          icons?.hide(target, 'protection', 'arch protection');
+        }
         // From Time of Legends, the Barrab and Urali potions too ("Removable by ... Talisman of Ward Removal", Publish 93).
         for (const ward of use<{ purgeable(who: Being): { take(): void }[] }>(
           'eodonian-potions',

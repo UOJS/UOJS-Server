@@ -28,6 +28,8 @@ export default creature('myrmidex larvae', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [20, 40],
   poisonImmune: 0,
   fame: 2500,

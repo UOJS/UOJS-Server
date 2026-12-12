@@ -26,6 +26,6 @@ export default creature('skeletal mount', {
   aggroRange: 0,
   bleedImmune: true,
   poisonImmune: 4,
-  flees: 0.2,
+  flees: 0.1,
   ridable: true,
 });

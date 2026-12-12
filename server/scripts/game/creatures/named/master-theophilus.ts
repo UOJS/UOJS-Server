@@ -36,6 +36,8 @@ export default creature('master theophilus', {
     energy: [50, 60],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sounds: { hurt: 0x436, death: 0x423 },

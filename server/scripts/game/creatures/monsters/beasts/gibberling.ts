@@ -27,6 +27,8 @@ export default creature('gibberling', {
   },
   damageTypes: { physical: 0, fire: 40, energy: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 422,
   loot: [...lootPack('meager')],
   since: 'aos',

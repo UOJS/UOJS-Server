@@ -33,6 +33,8 @@ export default creature('plague spawn', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 1000,
   karma: -1000,

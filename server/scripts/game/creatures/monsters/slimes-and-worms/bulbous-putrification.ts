@@ -30,6 +30,8 @@ export default creature('bulbous putrification', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 357,
   abilities: [poisonBite({ level: 4, chance: 0.5 })],

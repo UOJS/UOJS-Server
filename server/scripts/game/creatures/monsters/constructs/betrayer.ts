@@ -36,6 +36,8 @@ export default creature('betrayer', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   carves: { meat: 1 },
   sounds: { attack: 0x23b, hurt: 0x140, death: 0x423 },

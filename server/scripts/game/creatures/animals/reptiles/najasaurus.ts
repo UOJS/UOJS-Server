@@ -30,6 +30,8 @@ export default creature('najasaurus', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 17000,
   karma: -17000,
   treasureLevel: 2,

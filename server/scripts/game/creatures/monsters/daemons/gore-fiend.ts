@@ -27,6 +27,8 @@ export default creature('gore fiend', {
   },
   damageTypes: { physical: 85, poison: 15 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 224,
   sounds: { death: 0x4c2 },

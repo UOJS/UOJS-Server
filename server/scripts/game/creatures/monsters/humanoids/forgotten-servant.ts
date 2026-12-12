@@ -42,6 +42,8 @@ export default creature('forgotten servant', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 2500,
   karma: -2500,

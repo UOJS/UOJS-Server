@@ -260,6 +260,8 @@ const queen = creature('myrmidex queen', {
   },
   damageTypes: { physical: 40, poison: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: PARASITIC,
   fame: 35000,

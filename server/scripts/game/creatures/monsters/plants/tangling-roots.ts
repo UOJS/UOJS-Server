@@ -96,6 +96,8 @@ export default creature('tangling roots', {
   resists: { physical: [35, 40], cold: [10, 20], poison: [100, 100], energy: [10, 20] },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 0,
   sound: 684,
   loot: [

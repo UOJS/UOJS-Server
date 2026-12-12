@@ -26,6 +26,8 @@ export default creature('summoned skeletal knight', {
   },
   damageTypes: { physical: 40, cold: 60 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 451,
   since: 'ml',
 });

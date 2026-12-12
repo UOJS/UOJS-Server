@@ -33,6 +33,8 @@ export default creature('arcane daemon', {
   },
   damageTypes: { physical: 80, fire: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 1149,
   abilities: [castsSpells()],

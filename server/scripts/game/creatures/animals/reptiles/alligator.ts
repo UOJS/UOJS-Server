@@ -21,6 +21,8 @@ export default creature('alligator', {
   armor: 30,
   resists: { physical: [25, 35], fire: [5, 10], poison: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 47.1,
   eats: ['meat', 'fish'],
   carves: { meat: 1, hides: 12 },

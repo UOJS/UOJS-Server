@@ -32,6 +32,8 @@ export default creature('wolf spider', {
   },
   damageTypes: { physical: 70, poison: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 59.1,
   petSlots: 2,
   poisonImmune: 1,

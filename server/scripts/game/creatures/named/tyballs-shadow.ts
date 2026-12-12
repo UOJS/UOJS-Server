@@ -38,6 +38,8 @@ export default creature('tyballs shadow', {
   },
   damageTypes: { physical: 60, energy: 20, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   abilities: [castsSpells()],
   loot: [...lootPack('filthy rich', 3), { item: 'shroud of the condemned', chance: 0.1 }],

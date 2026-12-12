@@ -32,7 +32,7 @@ export default creature('ferret', {
   aggroRange: 0,
   taming: -21.3,
   eats: ['fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   // Ferrets talk among themselves.
   ...ferretTalk,

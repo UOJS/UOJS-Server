@@ -29,6 +29,8 @@ export default creature('rotworm', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 2 },
   sounds: { idle: 0x62d, anger: 0x62d, attack: 0x62a, hurt: 0x62c, death: 0x62b },
   abilities: [bloodDisease()],

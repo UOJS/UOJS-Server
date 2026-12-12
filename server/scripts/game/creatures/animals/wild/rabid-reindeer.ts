@@ -31,6 +31,8 @@ export default creature('rabid reindeer', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   carves: { meat: 6, hides: 15 },
   sounds: { attack: 0x82, hurt: 0x83, death: 0x84 },

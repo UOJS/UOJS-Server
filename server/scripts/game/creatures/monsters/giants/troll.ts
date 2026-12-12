@@ -21,6 +21,8 @@ export default creature('troll', {
   armor: 40,
   resists: { physical: [35, 45], fire: [25, 35], cold: [15, 25], poison: [5, 15], energy: [5, 15] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 2 },
   sound: 461,

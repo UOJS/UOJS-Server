@@ -155,12 +155,14 @@ export default system(
       const body = thing.kind ? SHAPES[thing.kind] : undefined;
       if (body === undefined || !by.isPlayer || !OWN_BODIES.has(by.body)) return;
       by.setBody(body);
+      by.redraw();
       engine.sparkle(here(by), 0x3728, 0x1fe);
     }
     function loseShape(thing: Thing, by: Being): void {
       const body = thing.kind ? SHAPES[thing.kind] : undefined;
       if (body === undefined || by.body !== body) return;
       by.setBody(undefined);
+      by.redraw();
       engine.sparkle(here(by), 0x3728, 0x1fe);
     }
 
@@ -179,7 +181,8 @@ export default system(
       if (!sa() || !who.isPlayer || who.dead || !carriesLitTorch(who)) return;
       for (const near of who.nearby(2)) {
         if (near.isPlayer || near.kind !== 'rotworm' || near.dead) continue;
-        (near as Creature).order('fleeing', who);
+        // Put to flight for five seconds, as Dispel Evil puts the evil (game/creatures/creatures.ts runs it off).
+        (near as Creature).data['fleeUntil'] = engine.now() + 5;
       }
     });
 

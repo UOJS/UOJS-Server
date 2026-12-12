@@ -107,6 +107,8 @@ export default creature('bake kitsune', {
   },
   damageTypes: { physical: 70, energy: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 80.7,
   petSlots: 2,
   carves: { meat: 5, hides: 30 },

@@ -36,6 +36,8 @@ export default creature('revenant lion', {
   },
   damageTypes: { physical: 30, cold: 30, poison: 10, energy: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 2,
   sounds: { idle: 0x517, anger: 0x518, attack: 0x516, hurt: 0x519, death: 0x515 },

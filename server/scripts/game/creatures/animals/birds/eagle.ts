@@ -23,7 +23,7 @@ export default creature('eagle', {
   aggroRange: 0,
   taming: 17.1,
   eats: ['meat', 'fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, feathers: 36, meatKind: 'bird' },
   sound: 750,
 });

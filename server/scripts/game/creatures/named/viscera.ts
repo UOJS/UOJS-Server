@@ -32,6 +32,8 @@ export default creature('viscera', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 679,
   sounds: { idle: 0x1bf, attack: 0x1c0, hurt: 0x1c1, death: 0x1c2 },

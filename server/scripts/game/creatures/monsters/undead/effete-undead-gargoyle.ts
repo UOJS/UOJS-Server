@@ -28,6 +28,8 @@ export default creature('effete undead gargoyle', {
     energy: [14, 15],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 372,
   loot: [...lootPack('meager')],

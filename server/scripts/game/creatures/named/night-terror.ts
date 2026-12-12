@@ -42,6 +42,8 @@ export default creature('night terror', {
   },
   damageTypes: { physical: 20, fire: 20, cold: 20, poison: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   abilities: [castsSpells(), poisonBite({ level: 4, chance: 0.75 })],
   loot: [...lootPack('filthy rich', 3)],

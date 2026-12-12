@@ -23,7 +23,7 @@ export default creature('great hart', {
   aggroRange: 0,
   taming: 59.1,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 6, hides: 15 },
   sounds: { attack: 0x82, hurt: 0x83, death: 0x84 },
 });

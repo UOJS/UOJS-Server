@@ -29,6 +29,8 @@ export default creature('quagmire', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 352,
   sounds: { anger: 0x161 },

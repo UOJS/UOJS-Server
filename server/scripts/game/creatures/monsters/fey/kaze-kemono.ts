@@ -30,6 +30,8 @@ export default creature('kaze kemono', {
   },
   damageTypes: { physical: 70, fire: 10, cold: 10, poison: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 655,
   since: 'se',

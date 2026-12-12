@@ -29,7 +29,7 @@ export default creature('skeletal cat', {
   aggroRange: 0,
   taming: 30,
   petSlots: 2,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 3, hides: 10 },
   sound: 229,
   ridable: true,

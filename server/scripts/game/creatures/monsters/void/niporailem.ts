@@ -148,6 +148,8 @@ const niporailem = creature('niporailem', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sounds: { idle: 0x649, anger: 0x646, hurt: 0x648, death: 0x647 },
   abilities: [foolsGold(), vengefulCurse(), strangling()],

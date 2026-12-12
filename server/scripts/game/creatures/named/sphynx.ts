@@ -35,6 +35,8 @@ export default creature('sphynx', {
   },
   damageTypes: { physical: 85, energy: 15 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [1000, 1200],
   abilities: [castsSpells()],
   loot: [...lootPack('rich', 2)],

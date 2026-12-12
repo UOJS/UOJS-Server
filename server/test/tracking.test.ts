@@ -89,6 +89,23 @@ describe('tracking', () => {
 });
 
 describe('pushing past others', () => {
+  test('a necromancer in Wraith Form walks through anyone, tired or not, and pushes nobody', () => {
+    const s = scene();
+    const { mobile, step } = walker(s, 1, 'Wraith');
+    s.person(2, 'Other', 31, 30);
+    mobile.stam = mobile.stamMax - 1;
+    step();
+    assert.deepEqual([mobile.x, mobile.y], [30, 30], 'stopped while in their own shape');
+    s.world.handleOf = (who) => who as never;
+    s.world.services.set('necromancy', {
+      formOf: (who: unknown) => (who === mobile ? 'wraith form' : undefined),
+    });
+    step();
+    assert.deepEqual([mobile.x, mobile.y], [31, 30]);
+    assert.equal(mobile.stam, mobile.stamMax - 1, 'nothing is spent');
+    assert.ok(!s.clilocs(mobile).includes(1019042));
+  });
+
   /** A player facing east, who steps by the client's own requests. */
   function walker(
     s: ReturnType<typeof scene>,

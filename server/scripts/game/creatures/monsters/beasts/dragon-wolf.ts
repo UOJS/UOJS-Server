@@ -28,6 +28,8 @@ export default creature('dragon wolf', {
     energy: [40, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 102,
   petSlots: 4,
   carves: { meat: 4, hides: 25 },

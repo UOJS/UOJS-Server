@@ -57,6 +57,8 @@ export default creature('orc bomber', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   sound: 1114,
   abilities: [bombs()],

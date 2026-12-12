@@ -21,6 +21,8 @@ export default creature('hungry coconut crab', {
   skills: { 'Resisting Spells': 5 },
   resists: { physical: [10, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 0,
   eats: ['fruits and vegetables'],
   sound: 1266,

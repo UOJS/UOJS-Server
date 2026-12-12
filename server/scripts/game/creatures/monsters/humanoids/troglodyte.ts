@@ -30,6 +30,8 @@ export default creature('troglodyte', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1439,
   loot: [
     arcanistScrolls(0, 1),

@@ -39,6 +39,8 @@ const tiger = (name: string, hue?: number): CreatureScript => ({
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 11000,
   karma: -11000,
   treasureLevel: 1,

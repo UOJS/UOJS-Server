@@ -99,6 +99,8 @@ export default creature('barracoon', {
     energy: [70, 80],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   poisonImmune: 3,
   dispels: true,

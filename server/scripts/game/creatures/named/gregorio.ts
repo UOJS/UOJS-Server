@@ -29,6 +29,8 @@ const gregorio = creature('gregorio', {
   skills: { 'Resisting Spells': 37.5 },
   resists: { physical: [10, 15], fire: [10, 15], poison: [10, 15], energy: [10, 15] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   gold: [50, 150],
   since: 'ml',

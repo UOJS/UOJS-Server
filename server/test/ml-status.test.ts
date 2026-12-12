@@ -62,4 +62,26 @@ describe('the status bar', () => {
     assert.equal(sent.readUInt16BE(1), sent.length);
     assert.equal(sent.length, 91);
   });
+
+  test('before Age of Shadows, layout 3 for an older client: no resistances, luck, damage or tithing', async () => {
+    const s = await world('lbr');
+    const old = s.person(1, 'Old', 30, 30);
+    sendStatus(s.world, old);
+    const sent = s.packets(old, 0x11).at(-1)!;
+    assert.equal(sent[LAYOUT], 3);
+    // It ends with the stat cap and the two follower counts.
+    assert.equal(sent.readUInt16BE(1), sent.length);
+    assert.equal(sent.length, 70);
+    // From Age of Shadows the same client gets layout 4, with those figures.
+    const aos = await world('aos');
+    const later = aos.person(1, 'Later', 30, 30);
+    sendStatus(aos.world, later);
+    const four = aos.packets(later, 0x11).at(-1)!;
+    assert.deepEqual([four[LAYOUT], four.length], [4, 88]);
+    // A client from 6.0.1.7 still gets the weight limit, so layout 5, whatever the era.
+    const fresh = s.person(2, 'Fresh', 31, 30);
+    fresh.client = { ...fresh.client!, version: clientVersion(7, 0, 15, 1) };
+    sendStatus(s.world, fresh);
+    assert.equal(s.packets(fresh, 0x11).at(-1)![LAYOUT], 5);
+  });
 });

@@ -28,6 +28,8 @@ export default creature('vollem held', {
   },
   damageTypes: { physical: 40, fire: 40, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   dispels: true,
   bleedImmune: true,
   since: 'sa',

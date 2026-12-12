@@ -25,6 +25,8 @@ export default creature('ice serpent', {
   resists: { physical: [30, 35], cold: [80, 90], poison: [15, 25], energy: [10, 20] },
   damageTypes: { physical: 10, cold: 90 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 4, hides: 15 },
   sound: 219,
   loot: [

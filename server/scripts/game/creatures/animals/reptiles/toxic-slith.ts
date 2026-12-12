@@ -23,6 +23,8 @@ export default creature('toxic slith', {
   skills: { 'Resisting Spells': 96.9, Poisoning: 100 },
   resists: { physical: [35, 45], fire: [0, 9], cold: [5, 10], poison: [100, 100], energy: [5, 7] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 6, hides: 11, dragonBlood: 6 },
   abilities: [fireBreath()],
   loot: [

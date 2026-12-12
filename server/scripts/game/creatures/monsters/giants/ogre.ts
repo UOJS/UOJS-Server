@@ -28,6 +28,8 @@ export default creature('ogre', {
     energy: [25, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 2 },
   sound: 427,

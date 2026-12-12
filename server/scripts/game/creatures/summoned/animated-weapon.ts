@@ -36,6 +36,8 @@ export default creature('animated weapon', {
   },
   damageTypes: { physical: 60, poison: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   notoriety: 'murderer',

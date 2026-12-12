@@ -25,6 +25,8 @@ export default creature('wraith', {
   resists: { physical: [25, 30], cold: [15, 25], poison: [10, 20] },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 1154,

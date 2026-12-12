@@ -230,13 +230,11 @@ describe('vendors and the bank', () => {
     const smith = place('weaponsmith');
     const pat = await join_('pat');
 
-    // The mage wants reagents and the two spellbooks bought of it, at half their price, not daggers.
+    // The mage wants reagents at half their price, not daggers, nor the spellbooks bought of it, which are blessed.
     let offers = await pat.offers(`${nameOf('mage')} sell`);
     assert.deepEqual(
       offers.map((o) => [o.itemId, o.amount, o.price]).sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0)),
       [
-        [SPELLBOOK, 1, 9],
-        [SPELLBOOK, 1, 9],
         [BLACK_PEARL, 10, 3],
         [GINSENG, 20, 2],
       ].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0)),

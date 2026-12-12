@@ -30,6 +30,8 @@ export default creature('gnaw', {
     energy: [23, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 4, hides: 28 },
   sound: 229,
   pack: 'canine',

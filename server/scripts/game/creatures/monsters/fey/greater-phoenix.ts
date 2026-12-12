@@ -29,6 +29,8 @@ export default creature('greater phoenix', {
   },
   damageTypes: { physical: 40, fire: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [500, 700],
   fame: 10000,
   karma: -10000,

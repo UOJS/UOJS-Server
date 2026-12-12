@@ -21,6 +21,8 @@ export default creature('frost ooze', {
   armor: 38,
   resists: { physical: [15, 20], cold: [40, 50], poison: [20, 30], energy: [10, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 456,
   loot: [...lootPack('gems', [1, 2])],
 });

@@ -29,6 +29,8 @@ export default creature('imp', {
   },
   damageTypes: { physical: 0, fire: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 83.1,
   petSlots: 2,
   carves: { meat: 1, hides: 6 },

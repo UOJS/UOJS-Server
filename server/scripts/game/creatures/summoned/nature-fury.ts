@@ -35,6 +35,8 @@ export default creature('nature fury', {
   resists: { physical: [90, 90] },
   damageTypes: { poison: 100, physical: 0 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   notoriety: 'murderer',

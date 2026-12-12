@@ -61,6 +61,8 @@ export default creature('summoned reaper', {
   },
   damageTypes: { physical: 80, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   bleedImmune: true,
   notoriety: 'murderer',

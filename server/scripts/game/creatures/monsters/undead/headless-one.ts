@@ -21,6 +21,8 @@ export default creature('headless one', {
   armor: 18,
   resists: { physical: [15, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 925,

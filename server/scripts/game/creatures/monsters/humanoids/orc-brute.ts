@@ -34,6 +34,8 @@ export default creature('orc brute', {
     energy: [25, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   poisonImmune: 4,
   carves: { meat: 2 },

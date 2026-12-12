@@ -131,6 +131,8 @@ export default creature('charydbis', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   waterOnly: true,
   fame: 32000,

@@ -19,5 +19,7 @@ export default creature('summoned great hart', {
   skills: { 'Resisting Spells': 35.7 },
   resists: { physical: [20, 25], cold: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   since: 'ml',
 });

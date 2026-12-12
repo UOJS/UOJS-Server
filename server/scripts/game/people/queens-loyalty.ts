@@ -344,7 +344,6 @@ export default system(
       usage: 'loyalty',
       help: 'shows your loyalty to the Gargoyle Queen, from Stygian Abyss on',
       run(by: Being) {
-        if (!sa()) return by.tell("The Gargoyle Queen's loyalty comes with Stygian Abyss.");
         show(by);
       },
     });
@@ -368,5 +367,23 @@ export default system(
     since: 'sa',
     about:
       "The Gargoyle Queen's loyalty, from Stygian Abyss on: points from Ter Mur's creatures and quests, the ranks Enemy to Noble, a Noble's right to build on Ter Mur and use the Queen's forge, and the Loyalty Ratings window.",
+  },
+);
+
+/** Before Stygian Abyss, [loyalty says when it comes, not spoken aloud as if it were nothing. */
+export const loyaltyBeforeSa = system(
+  'queens-loyalty-before-sa',
+  ({ command }) => {
+    command('loyalty', {
+      usage: 'loyalty',
+      help: 'shows your loyalty to the Gargoyle Queen, from Stygian Abyss on',
+      run(by: Being) {
+        by.tell("The Gargoyle Queen's loyalty comes with Stygian Abyss.");
+      },
+    });
+  },
+  {
+    until: 'sa',
+    about: 'Before Stygian Abyss, the [loyalty command says that loyalty comes with it.',
   },
 );

@@ -160,6 +160,15 @@ describe('trade', () => {
     const ginseng = shelf.find((one) => one.itemId === 0x0f85);
     assert.ok(ginseng, 'the mage sells ginseng');
     trade.buy(first.being(buyer), mage.serial, [{ serial: ginseng.serial, amount: 100 }]);
+    const shelved = shelf.find((one) => one.itemId === 0x0efa);
+    assert.ok(shelved, 'and spellbooks');
+    trade.buy(first.being(buyer), mage.serial, [{ serial: shelved.serial, amount: 1 }]);
+    const book = first
+      .being(buyer)
+      .pack!.contents()
+      .filter((one) => one.graphic === 0x0efa)
+      .at(-1);
+    assert.equal(book?.data['blessed'], true, 'a bought spellbook is kept through death');
     const ledger = mage.data['tradeLedger'];
     assert.ok(ledger && typeof ledger === 'object', 'kept on the vendor');
     const again = await world('aos', first.s.restart());

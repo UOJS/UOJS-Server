@@ -21,6 +21,8 @@ export default creature('ship rat', {
   armor: 18,
   resists: { physical: [15, 20], fire: [5, 10], poison: [25, 35] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 6 },
   sound: 392,
   loot: [...lootPack('poor')],

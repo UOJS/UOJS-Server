@@ -80,6 +80,8 @@ export default creature('leather wolf', {
     energy: [20, 25],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 7 },
   sound: 229,
   sounds: { idle: 0x609, anger: 0x606, hurt: 0x608, death: 0x607 },

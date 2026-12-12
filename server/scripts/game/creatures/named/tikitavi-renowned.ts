@@ -32,6 +32,8 @@ export default creature('tikitavi renowned', {
     energy: [15, 18],
   },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned(['basilisk hide breastplate'], ['legacy of despair', 'mystics garb']),
   rummages: true,

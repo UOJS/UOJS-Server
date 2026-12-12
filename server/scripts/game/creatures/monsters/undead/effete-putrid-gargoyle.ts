@@ -24,6 +24,8 @@ export default creature('effete putrid gargoyle', {
   resists: { physical: [30, 35], fire: [25, 35], cold: [5, 10], poison: [15, 25] },
   damageTypes: { physical: 60, cold: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 372,
   loot: [...lootPack('average', 2), ...lootPack('medium scrolls'), ...lootPack('gems', [1, 4])],

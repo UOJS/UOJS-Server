@@ -21,6 +21,8 @@ export default creature('unholy familiar', {
   armor: 22,
   resists: { physical: [20, 25], fire: [10, 20], cold: [5, 10], poison: [5, 10], energy: [10, 15] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 7 },
   sound: 229,
   pack: 'canine',

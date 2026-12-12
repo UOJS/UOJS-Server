@@ -35,6 +35,8 @@ export default creature('rai ju', {
   },
   damageTypes: { physical: 10, fire: 10, cold: 10, poison: 10, energy: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 838,
   since: 'se',

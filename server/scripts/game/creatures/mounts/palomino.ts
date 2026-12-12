@@ -22,6 +22,7 @@ export default creature('palomino', {
   skills: { 'Resisting Spells': 27.6 },
   resists: { physical: [15, 20] },
   aggroRange: 10,
+  flees: 0.1,
   taming: 29.1,
   eats: ['fruits and vegetables', 'grains and hay'],
   carves: { meat: 3, hides: 10 },

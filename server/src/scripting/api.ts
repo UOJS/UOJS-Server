@@ -480,9 +480,10 @@ export interface Engine {
   lootInto(creature: Being, into: Thing): void;
   /**
    * Lays out the body of a creature that has just died, where it lies, with
-   * what is to be found on it. Each thing is put at a place in the body's
-   * window. The body is saved with what is in it, and goes after `lastsSeconds`
-   * (seven minutes when not given) on the game's clock, over a restart too.
+   * what is to be found on it, and names it "the remains of" whoever it was.
+   * Each thing is put at a place in the body's window. The body is saved with
+   * what is in it, and goes after `lastsSeconds` (seven minutes when not given)
+   * on the game's clock, over a restart too.
    */
   layCarcass(
     victim: Being,
@@ -2709,7 +2710,8 @@ export interface CreatureScript extends CreatureHooks {
   flees?: number;
   /**
    * With `flees`: it runs as a fighter does, not an animal. Once hurt to that share, each time it thinks it runs one time
-   * in ten, or more by as many hits as its foe has above its own; once running it keeps on until above half its health.
+   * in ten, or more by as many hits as its foe has above its own; once running it keeps on until above half its health
+   * (one that casts, until it has some mana again too), and casts nothing meanwhile.
    */
   fleesByChance?: boolean;
   /** True for one no bleeding harms: the undead, elementals, constructs. */
@@ -3190,8 +3192,8 @@ export interface Rules {
   equip(by: Being, thing: Thing): Verdict;
   /** Someone would offer something to another player in a secure trade. */
   trade(by: Being, offer: { to: Being; thing: Thing }): Verdict;
-  /** Someone would put something they hold into a container, onto a pile, or onto a creature or another player (for the ground, see `drop`). A game's piece stays on its board. */
-  put(by: Being, offer: { thing: Thing; into: Being | Thing }): Verdict;
+  /** Someone would put something they hold into a container, onto a pile, or onto a creature or another player (for the ground, see `drop`). A game's piece stays on its board. `joins` is the pile already in the container that it will become part of, when dropped at no place of its own: the thing itself is then gone. */
+  put(by: Being, offer: { thing: Thing; into: Being | Thing; joins?: Thing }): Verdict;
   /** A player would see a vendor's wares, or buy from them. The vendor says the rule's words. */
   buy(buyer: Being, vendor: Being): Verdict;
   /** A player would sell to a vendor. The vendor says the rule's words. */

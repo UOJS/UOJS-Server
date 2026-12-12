@@ -30,7 +30,7 @@ export default creature('capybara', {
   aggroRange: 0,
   taming: 30,
   eats: ['fruits and vegetables'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 3 },
   sound: 0xcc,
   ridable: true,

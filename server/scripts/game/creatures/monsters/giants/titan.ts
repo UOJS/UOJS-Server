@@ -28,6 +28,8 @@ export default creature('titan', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   carves: { meat: 4 },
   sound: 609,

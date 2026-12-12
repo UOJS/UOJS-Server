@@ -23,7 +23,7 @@ export default creature('sheep', {
   aggroRange: 0,
   taming: 11.1,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 3, meatKind: 'lamb leg' },
   sound: 214,
 });

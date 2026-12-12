@@ -66,6 +66,8 @@ export default creature('yamandon', {
   },
   damageTypes: { physical: 70, poison: 20, energy: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   carves: { hides: 20 },
   sounds: { idle: 0x4ed, anger: 0x4ee, attack: 0x4ec, hurt: 0x4ef, death: 0x4eb },

@@ -14,6 +14,8 @@ export default creature('arcane fiend', {
   bodies: [74],
   hits: [55, 55],
   damage: [10, 14],
+  flees: 0.2,
+  fleesByChance: true,
   str: 55,
   dex: 40,
   int: 60,

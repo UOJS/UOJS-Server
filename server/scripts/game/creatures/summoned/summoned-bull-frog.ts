@@ -19,6 +19,8 @@ export default creature('summoned bull frog', {
   skills: { 'Resisting Spells': 32.6 },
   resists: { physical: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 614,
   since: 'ml',
 });

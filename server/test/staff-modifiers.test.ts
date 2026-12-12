@@ -201,6 +201,21 @@ describe('commands done to many', () => {
     );
   });
 
+  test('[region in a town no script made a region of: everyone in that town', async () => {
+    const { gm, pat, run, s } = await setUp();
+    // gm, pat and Kim stand at 30-ish; the town covers them but not Out at 90.
+    s.world.content = {
+      ...s.world.content,
+      regions: [{ name: 'Britain', kind: 'town', guarded: true, rects: [[20, 20, 40, 40]] }],
+    };
+    const out = s.person(6, 'Out', 90, 90);
+    assert.deepEqual(run(gm, '[region freeze'), ['Pat is frozen.']);
+    assert.deepEqual([pat.frozen, out.frozen], [true, false]);
+    gm.x = 90;
+    gm.y = 91;
+    assert.match(run(gm, '[region count')[0] ?? '', /^You are not in a region/);
+  });
+
   test('[inc, [kind, [addtopack and [bringtopack', async () => {
     const { gm, pat, run, s } = await setUp();
     const gold = s.give(pat, 0x0eed, 10);

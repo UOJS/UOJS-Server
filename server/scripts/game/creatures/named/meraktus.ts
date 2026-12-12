@@ -65,6 +65,8 @@ const meraktus = creature('meraktus', {
     energy: [50, 55],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   carves: { meat: 2, hides: 10 },
   sound: 680,

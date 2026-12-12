@@ -21,7 +21,7 @@ export default creature('crane', {
   armor: 5,
   resists: { physical: [5, 5] },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   since: 'se',
   carves: { meat: 1, feathers: 25 },
   sound: 1239,

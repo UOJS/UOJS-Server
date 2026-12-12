@@ -36,6 +36,8 @@ export default creature('skeletal dragon renowned', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned([], ['axe of abandon', 'demon bridle ring', 'void infused kilt', 'blade of battle']),
   bleedImmune: true,

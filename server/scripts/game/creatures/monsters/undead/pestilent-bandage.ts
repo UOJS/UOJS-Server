@@ -31,6 +31,8 @@ export default creature('pestilent bandage', {
   },
   damageTypes: { physical: 40, cold: 20, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 471,
   abilities: [poisonBite({ level: 4, chance: 0.5 }), fromEra('tol', library('PoisonBreath'))],
   loot: [...lootPack('rich'), { item: 'bandage', amount: 5 }],

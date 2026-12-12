@@ -16,6 +16,8 @@ export default creature('gadgetry table golem', {
   hue: 1110,
   hits: [325, 350],
   damage: [13, 24],
+  flees: 0.2,
+  fleesByChance: true,
   str: 575,
   dex: 138,
   int: 213,

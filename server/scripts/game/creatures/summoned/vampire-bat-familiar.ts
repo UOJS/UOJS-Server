@@ -27,6 +27,8 @@ export default creature('vampire bat familiar', {
     energy: [10, 15],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 624,
 });

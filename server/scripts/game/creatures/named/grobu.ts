@@ -31,7 +31,7 @@ export default creature('grobu', {
     energy: [22, 34],
   },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 12 },
   sound: 163,
   pack: 'bear',

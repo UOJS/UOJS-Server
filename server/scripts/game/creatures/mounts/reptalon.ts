@@ -31,6 +31,8 @@ export default creature('reptalon', {
   },
   damageTypes: { physical: 0, poison: 25, energy: 75 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 101.1,
   eats: ['meat'],
   petSlots: 4,

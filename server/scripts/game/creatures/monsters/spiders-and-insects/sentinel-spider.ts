@@ -30,6 +30,8 @@ export default creature('sentinel spider', {
     energy: [30, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 904,
   pack: 'arachnid',
   loot: [...lootPack('meager'), ...lootPack('poor'), { item: 'lucky coin', chance: 0.03 }],

@@ -22,6 +22,8 @@ export default creature('gargoyle', {
   armor: 32,
   resists: { physical: [30, 35], fire: [25, 35], cold: [5, 10], poison: [15, 25] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 372,
   abilities: [castsSpells()],

@@ -1,5 +1,6 @@
 import { system, type Being, type Thing } from '@uojs/server/scripting';
 import { Sheet, previews, windowKind } from '../_ui/index.ts';
+import { lastingOf, relast } from '../combat/_condition.ts';
 import { runicOf } from './_materials.ts';
 import {
   NAMES,
@@ -519,6 +520,7 @@ export default system(
       // Half the time the names change places.
       if ((prefix || suffix) && Math.random() < 0.5) [prefix, suffix] = [suffix, prefix];
       const [least, most] = reforgeCount(material);
+      const lasted = lastingOf(thing);
       loot.reforge(thing, {
         budget,
         count: between(least, most),
@@ -545,6 +547,7 @@ export default system(
         if (armour && thing.hue === 0) thing.setHue(2500);
       }
       thing.set('properties', Object.keys(properties).length > 0 ? properties : undefined);
+      relast(thing, lasted);
       const durability = reforgedDurability(options);
       if (durability > 0 && thing.arms) {
         thing.set('maxHits', durability);

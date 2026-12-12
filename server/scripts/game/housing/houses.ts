@@ -26,6 +26,7 @@ import {
   type Laid,
 } from '../_ui/index.ts';
 import { CONVERTS, FOUNDATIONS, foundationOf, type Foundation } from './_foundations.ts';
+import { onInnerSide, shutRow } from './_doors.ts';
 import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
 import type { EndlessAccounts } from '../social/endless-accounts.ts';
 import {
@@ -2119,6 +2120,21 @@ export default system(
 
     // ---- doors ----------------------------------------------------------------
 
+    /**
+     * Whether someone uses a house's door from the inside. The front door, the house's southernmost, asks
+     * which side of it they stand on: its steps and porch are the house's too, but are outside.
+     */
+    function behind(door: Thing, by: Being, house: number): boolean {
+      const spot = door.spot;
+      if (!spot || !inside(by, house)) return false;
+      const rowOf = (one: Thing): number =>
+        one.spot ? shutRow({ graphic: one.graphic, y: one.spot.y }) : -Infinity;
+      if (rowOf(door) < Math.max(...doorsOf(house).map(rowOf))) return true;
+      return (
+        onInnerSide({ graphic: door.graphic, x: spot.x, y: spot.y, z: spot.z ?? 0 }, by) ?? true
+      );
+    }
+
     function doorProblem(door: Thing, by: Being): string | number | undefined {
       // A door of the house's own, or a crafted one locked down in it (crafted-doors.ts).
       const owned =
@@ -2137,11 +2153,13 @@ export default system(
       if (!aos()) {
         // Unlocked with its key, it opens to anyone until it is locked again (game/items/keys.ts).
         if (data.keyValue === undefined || door.data['unlocked'] === true) return undefined;
+        // Anyone may shut one left open.
+        if (engine.doorIsOpen(door) === true) return undefined;
         if (hasKey(by, data.keyValue)) {
           by.tellCliloc(501282); // You quickly unlock, open, and relock the door
           return undefined;
         }
-        if (inside(by, house.serial)) {
+        if (behind(door, by, house.serial)) {
           by.tellCliloc(501280); // That is locked, but is usable from the inside.
           return undefined;
         }

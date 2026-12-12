@@ -26,6 +26,8 @@ export default creature('crystal sea serpent', {
   resists: { physical: [50, 70], fire: [0, 0], cold: [70, 90], poison: [20, 30], energy: [60, 80] },
   damageTypes: { physical: 10, cold: 45, energy: 45 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   waterOnly: true,
   carves: { meat: 10, hides: 11, scales: { amount: 8, colour: 'blue' } },

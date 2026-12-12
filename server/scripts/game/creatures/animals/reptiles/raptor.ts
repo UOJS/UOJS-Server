@@ -40,6 +40,8 @@ export default creature('raptor', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 7, hides: 11 },
   sounds: { idle: 0x625, anger: 0x622, hurt: 0x624, death: 0x623 },
   pack: 'ostard',

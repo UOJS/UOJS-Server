@@ -27,6 +27,8 @@ export default creature('ettin', {
     energy: [15, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 4 },
   sound: 367,

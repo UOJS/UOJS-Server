@@ -24,6 +24,8 @@ export default creature('coral snake', {
   resists: { physical: [5, 20], fire: [5, 20], poison: [100, 100], energy: [5, 20] },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 0,
   carves: { meat: 1 },
   sound: 219,

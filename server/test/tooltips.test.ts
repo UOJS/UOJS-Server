@@ -106,7 +106,16 @@ describe('tooltips', () => {
     const lines = (serial: number): [number, string][] =>
       (client.tooltips.get(serial)?.lines ?? []).map((line) => [line.cliloc, line.args]);
     assert.deepEqual(lines(me.serial), [[1050045, ' \tReader\t ']]);
-    assert.deepEqual(lines(katana.serial), [
+    // Every weapon and piece of armour says its condition, rolled as it is made: 31 to 80, whole.
+    const withCondition = (serial: number): [number, string][] => {
+      const all = lines(serial);
+      const [cliloc, args] = all.at(-1) ?? [0, ''];
+      assert.equal(cliloc, 1060639, 'durability ~1_val~ / ~2_val~');
+      const [hits, most] = args.split('\t').map(Number);
+      assert.ok(hits === most && most! >= 31 && most! <= 80, args);
+      return all.slice(0, -1);
+    };
+    assert.deepEqual(withCondition(katana.serial), [
       [label(KATANA), ''],
       [1050043, 'Smith'],
       [1060636, ''],
@@ -120,7 +129,7 @@ describe('tooltips', () => {
       [1061824, ''],
       [1061172, ''],
     ]);
-    assert.deepEqual(lines(plate.serial), [
+    assert.deepEqual(withCondition(plate.serial), [
       [label(PLATE_CHEST), ''],
       [1060448, '5'],
       [1060447, '3'],

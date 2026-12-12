@@ -20,6 +20,8 @@ export default creature('summoned lava serpent', {
   resists: { physical: [35, 45], fire: [70, 80], poison: [30, 40], energy: [10, 20] },
   damageTypes: { physical: 20, fire: 80 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 219,
   since: 'ml',
 });

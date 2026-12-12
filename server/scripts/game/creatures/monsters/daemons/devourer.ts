@@ -37,6 +37,8 @@ export default creature('devourer', {
   },
   damageTypes: { physical: 60, cold: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   carves: { meat: 3 },
   sound: 357,

@@ -27,6 +27,8 @@ export default creature('golden elemental', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   dispels: true,

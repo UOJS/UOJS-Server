@@ -29,6 +29,8 @@ export default creature('shadow wisp familiar', {
   },
   damageTypes: { energy: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 466,
 });

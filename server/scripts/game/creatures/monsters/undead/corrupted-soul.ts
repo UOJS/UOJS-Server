@@ -27,6 +27,8 @@ export default creature('corrupted soul', {
     energy: [51, 60],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { anger: 0, attack: 0x233, death: 0 },
   bleedImmune: true,
 });

@@ -24,6 +24,8 @@ export default creature('corrosive slime', {
   armor: 8,
   resists: { physical: [5, 10], poison: [15, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 23.1,
   poisonImmune: 1,
   sound: 456,

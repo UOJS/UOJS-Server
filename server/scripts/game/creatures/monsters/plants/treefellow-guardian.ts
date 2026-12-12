@@ -22,6 +22,8 @@ export default creature('treefellow guardian', {
   armor: 24,
   resists: { physical: [30, 35], cold: [50, 60], poison: [20, 30], energy: [80, 90] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'evil',
   sounds: { idle: 0x1bb, attack: 0x2a0, death: 0x1f },
   bleedImmune: true,

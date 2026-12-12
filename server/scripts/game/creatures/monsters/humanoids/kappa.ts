@@ -64,6 +64,8 @@ export default creature('kappa', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x50a, anger: 0x50b, attack: 0x509, hurt: 0x50c, death: 0x508 },
   since: 'se',
   abilities: [library('LifeLeech')],

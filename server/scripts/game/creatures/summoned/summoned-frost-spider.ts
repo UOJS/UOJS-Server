@@ -26,6 +26,8 @@ export default creature('summoned frost spider', {
   },
   damageTypes: { physical: 20, cold: 80 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 904,
   since: 'ml',
 });

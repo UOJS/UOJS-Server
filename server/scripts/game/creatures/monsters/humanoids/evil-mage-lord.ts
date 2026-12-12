@@ -40,6 +40,8 @@ export default creature('evil mage lord', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sounds: { hurt: 0x436, death: 0x423 },

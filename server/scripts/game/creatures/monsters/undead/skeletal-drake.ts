@@ -29,6 +29,8 @@ export default creature('skeletal drake', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   carves: { meat: 19, hides: 20 },

@@ -25,7 +25,7 @@ export default creature('bull frog', {
   aggroRange: 0,
   taming: 23.1,
   eats: ['meat', 'fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 4 },
   sound: 614,
   loot: [...lootPack('poor')],

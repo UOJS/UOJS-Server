@@ -28,6 +28,8 @@ export default creature('doppleganger', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1, hides: 6 },
   sound: 1105,
   loot: [...lootPack('average')],

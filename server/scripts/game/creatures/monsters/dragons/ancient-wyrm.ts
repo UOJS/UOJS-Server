@@ -33,6 +33,8 @@ export default creature('ancient wyrm', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   carves: {
     meat: 19,

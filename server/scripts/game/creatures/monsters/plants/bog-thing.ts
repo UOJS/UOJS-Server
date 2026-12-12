@@ -30,6 +30,8 @@ export default creature('bog thing', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   loot: [
     ...lootPack('average', 2),

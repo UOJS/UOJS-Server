@@ -31,6 +31,8 @@ export default creature('triton', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 96,
   petSlots: 2,
   carves: { meat: 3, hides: 10 },

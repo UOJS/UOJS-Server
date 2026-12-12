@@ -30,6 +30,8 @@ export default creature('crystal vortex', {
   },
   damageTypes: { physical: 0, cold: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 263,
   sounds: { anger: 0x15, attack: 0x28 },
   loot: [

@@ -29,6 +29,8 @@ export default creature('greater water elemental', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   sound: 278,
   abilities: [castsSpells()],

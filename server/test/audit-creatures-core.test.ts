@@ -325,6 +325,33 @@ describe('the creature systems, the second time through', () => {
     assert.equal(horse.masterSerial, young.serial);
   });
 
+  test('a pet in a fight is not given away, though its blows are counted as its master’s', () => {
+    const s = scene();
+    const pets = s.world.services.get('pets') as unknown as PetsMore;
+    const owner = s.person(1, 'Owner', 30, 30);
+    const other = s.person(2, 'Other', 30, 31);
+    const horse = s.scripts.being(s.npcs.spawn('horse', { map: 0, x: 31, y: 30, z: 0 }, 0)!);
+    const rat = s.scripts.being(s.npcs.spawn('rabbit', { map: 0, x: 32, y: 30, z: 0 }, 0)!);
+    pets.adopt(horse, s.scripts.being(owner));
+    horse.attack(rat);
+    pets.transfer(horse, s.scripts.being(owner), s.scripts.being(other));
+    assert.equal(
+      s.told(owner).at(-1),
+      'You may not transfer a pet that has recently been in combat.',
+    );
+    assert.equal(horse.masterSerial, owner.serial);
+    // Its blows land, and it is called off: the fight is still its own for a while after.
+    s.clock.advance(5_000);
+    assert.ok(horse.quarrels.aggressed.has(rat.serial), 'the horse struck the rabbit');
+    horse.stopFighting();
+    pets.transfer(horse, s.scripts.being(owner), s.scripts.being(other));
+    assert.equal(
+      s.told(owner).at(-1),
+      'You may not transfer a pet that has recently been in combat.',
+    );
+    assert.equal(horse.masterSerial, owner.serial);
+  });
+
   test("a creature that sends back the summoned does not once it is someone's", async () => {
     const s = scene();
     s.scripts.builtin(creature('test drake', { ...BEAST, name: 'a test drake', dispels: true }));

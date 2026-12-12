@@ -28,6 +28,8 @@ export default creature('clockwork scorpion', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sounds: { anger: 0x21d, attack: 0x232 },

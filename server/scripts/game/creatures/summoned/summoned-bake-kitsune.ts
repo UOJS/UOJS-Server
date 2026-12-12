@@ -26,5 +26,7 @@ export default creature('summoned bake kitsune', {
   },
   damageTypes: { physical: 70, energy: 30 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   since: 'ml',
 });

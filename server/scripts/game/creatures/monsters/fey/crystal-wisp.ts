@@ -30,6 +30,8 @@ export default creature('crystal wisp', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 466,
   abilities: [castsSpells()],
   loot: [arcanistScrolls(0, 1), ...lootPack('medium scrolls')],

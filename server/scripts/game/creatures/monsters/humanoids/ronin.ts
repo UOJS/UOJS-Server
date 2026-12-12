@@ -55,6 +55,8 @@ export default creature('ronin', {
   },
   damageTypes: { physical: 90, poison: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   notoriety: 'murderer',
   fame: 8500,

@@ -30,6 +30,8 @@ export default creature('ophidian knight', {
     energy: [35, 45],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   carves: { meat: 2 },
   sound: 634,

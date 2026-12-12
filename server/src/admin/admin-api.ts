@@ -43,6 +43,8 @@ import type { WebhookSender } from '../api/webhooks.ts';
 import { clientDataDir } from '../config.ts';
 import { artSummary, clientArtOf } from '../world/client-art.ts';
 import { translate } from '@uojs/protocol/gump-render';
+import { windowProblemNow } from '../world/client-folder.ts';
+import { clientMetrics } from '../world/client-metrics.ts';
 import { havenProblem } from '../world/haven.ts';
 import { maginciaOf, maginciaProblem } from '../world/magincia.ts';
 import {
@@ -71,6 +73,7 @@ import { Layer, type ItemData, type ItemRecord } from '../world/item.ts';
 import { isSpellbook, spellList } from '../world/spellbook.ts';
 import { sendStatus } from '../world/status.ts';
 import { carriedWeight, maxWeight } from '../world/weight.ts';
+import { pileOf } from '../world/item-traits.ts';
 import { regionOpen } from '../world/law.ts';
 import { Mobile, raceOfBody, type CharacterRecord } from '../world/mobile.ts';
 import { SKILL_COUNT, SKILL_NAMES } from '../world/skills.ts';
@@ -3536,6 +3539,11 @@ export function buildApi(deps: AdminDeps): {
           warning: havenProblem(world.havenOnMap, world.era, config.hosted) ?? null,
           magincia: world.maginciaOnMap ?? null,
           maginciaWarning: maginciaProblem(world.maginciaOnMap, world.era, config.hosted) ?? null,
+          // The pictures and fonts windows are laid out by that the files read lack.
+          windowWarning:
+            world.tileData === undefined
+              ? null
+              : (windowProblemNow(clientMetrics(), clientDataDir(config, world.era).dir) ?? null),
         },
         eras: ERAS.map((era) => {
           const why = eraChangeProblem(world.era, era.key, played);
@@ -8844,7 +8852,9 @@ export function buildApi(deps: AdminDeps): {
         if (kindName !== undefined && !kind)
           throw new HttpError(400, `There is no kind of item called "${kindName}".`);
         const itemId = kind ? kind.graphic : whole(body, 'itemId', 1, 0xffff, 'The item graphic');
-        const hue = body['hue'] === undefined ? 0 : whole(body, 'hue', 0, 0xffff, 'The hue');
+        // A kind's own colour, unless another is asked for.
+        const hue =
+          body['hue'] === undefined ? (kind?.hue ?? 0) : whole(body, 'hue', 0, 0xffff, 'The hue');
         const stackable = world.traits(itemId).stackable;
         const amount =
           body['amount'] === undefined
@@ -8923,8 +8933,12 @@ export function buildApi(deps: AdminDeps): {
                 y: 65 + Math.floor(Math.random() * 60),
               }
             : { kind: 'world' as const, ...(ground ?? spot(body)) };
-          const item = world.items.create(itemId, place, stackable ? amount : 1, hue);
-          if (kind) world.items.setData(item, { kind: kind.key, name: kind.name });
+          // A kind is made as the scripts make it (its name, its own set-up: charges, uses), then given the hue asked for.
+          const item = kind
+            ? ctx.scripts.createItem(kind.key, place, stackable ? amount : 1)
+            : world.items.create(itemId, place, stackable ? amount : 1, hue);
+          if (!item) throw new HttpError(500, `The scripts could not make a ${kind?.name}.`);
+          if (body['hue'] !== undefined && item.hue !== hue) world.items.setHue(item, hue);
           if (body['fixed'] === true) {
             item.fixed = true;
             world.changes.item(item);
@@ -9085,7 +9099,7 @@ export function buildApi(deps: AdminDeps): {
           const owner = root?.kind === 'mobile' ? world.mobiles.get(root.serial) : undefined;
           removeItem(world, item);
           if (owner?.client) sendStatus(world, owner);
-          return `Deleted item 0x${item.itemId.toString(16)}${item.amount > 1 ? ` (${item.amount})` : ''}${inside > 0 ? ` and the ${inside} ${inside === 1 ? 'thing' : 'things'} in it` : ''}.`;
+          return `Deleted item 0x${item.itemId.toString(16)}${pileOf(item) > 1 ? ` (${pileOf(item)})` : ''}${inside > 0 ? ` and the ${inside} ${inside === 1 ? 'thing' : 'things'} in it` : ''}.`;
         };
         // Several at once, to take back what was just laid: ones already gone are passed over.
         const several = body['serials'];

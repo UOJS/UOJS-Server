@@ -158,9 +158,12 @@ export class PacketStream {
     compressed: boolean,
     events: PacketStreamEvents,
     timeoutMs?: number,
+    /** The address of this machine to connect from; the system's choice when left out. */
+    localAddress?: string,
   ): Promise<PacketStream> {
     return new Promise((resolve, reject) => {
-      const socket = connect(port, host);
+      const socket =
+        localAddress === undefined ? connect(port, host) : connect({ port, host, localAddress });
       const timer =
         timeoutMs === undefined
           ? undefined

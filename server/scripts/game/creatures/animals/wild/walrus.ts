@@ -23,7 +23,7 @@ export default creature('walrus', {
   aggroRange: 0,
   taming: 35.1,
   eats: ['fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 12 },
   sound: 224,
 });

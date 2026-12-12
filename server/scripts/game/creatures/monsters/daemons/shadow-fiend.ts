@@ -33,6 +33,8 @@ export default creature('shadow fiend', {
   fame: 1000,
   karma: -1000,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   sounds: { idle: 0x37a, anger: 0x379, attack: 0x37f, hurt: 0x380, death: 0x381 },
   since: 'ej',

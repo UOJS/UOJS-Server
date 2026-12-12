@@ -55,6 +55,18 @@ describe('fishing', () => {
       s.clock.advance(8_100);
     });
     assert.ok(s.clilocs(fisher).includes(503170), "Uh oh! That doesn't look like a fish!");
+    const serpent = [...s.npcs.npcs].find((one) => one.npc?.kind.endsWith('serpent'))!;
+    const carried = s.scripts.being(serpent).pack?.contents() ?? [];
+    assert.deepEqual(
+      carried.map((one) => one.kind),
+      ['special fishing net'],
+      'in its pack',
+    );
+    s.scripts.being(serpent).slay(s.scripts.being(fisher));
+    const body = s.world.items.get(carried[0]!.serial)!;
+    const holder =
+      body.place.kind === 'container' ? s.world.items.get(body.place.parent) : undefined;
+    assert.equal(holder?.itemId, 0x2006, 'and then in its body');
     s.clock.advance(1_000);
     s.scripts.use(fisher, s.world.items.get(pole.serial)!);
     s.pick(fisher, { x: 19, y: 10 });

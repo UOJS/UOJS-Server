@@ -22,6 +22,8 @@ export default creature('hell cat', {
   resists: { physical: [25, 35], fire: [80, 90], energy: [15, 20] },
   damageTypes: { physical: 40, fire: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 71.1,
   carves: { hides: 10 },
   sound: 105,

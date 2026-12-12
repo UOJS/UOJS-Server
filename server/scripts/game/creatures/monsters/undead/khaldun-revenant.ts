@@ -84,6 +84,8 @@ export default creature('khaldun revenant', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sounds: { idle: 0x1bf, anger: 0x107, death: 0xfd },
   onThink: hunt,

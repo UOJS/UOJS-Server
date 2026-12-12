@@ -28,6 +28,8 @@ export const SEA_SERPENT: CreatureScript = {
     energy: [15, 20],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   swims: true,
   waterOnly: true,
   carves: { hides: 10, scales: { amount: 8, colour: 'blue' } },

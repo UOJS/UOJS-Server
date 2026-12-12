@@ -33,6 +33,8 @@ export default creature('diabolical seaweed', {
   },
   damageTypes: { physical: 60, poison: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   loot: [
     ...lootPack('meager'),

@@ -35,6 +35,8 @@ export default creature('irk', {
     energy: [40, 49],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   abilities: [castsSpells(), library('AngryFire')],
   loot: [
     arcanistScrolls(0, 1),

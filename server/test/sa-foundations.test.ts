@@ -22,7 +22,7 @@ import { RUNE } from '../src/world/spellbook.ts';
 import { SKILL_NAMES } from '../src/world/skills.ts';
 import { bestiary } from './support/game.ts';
 import { scene, withLuck } from './support/scene.ts';
-import { TEST_CITIES, TEST_MAPS, writeClientData } from './support/terrain.ts';
+import { TEST_CITIES, TEST_MAPS, nameWindowFiles, writeClientData } from './support/terrain.ts';
 
 /**
  * Stygian Abyss's foundations: the era, Ter Mur as the sixth
@@ -150,6 +150,7 @@ describe('Stygian Abyss: the era and Ter Mur', () => {
   test("the client folder: Stygian Abyss asks for Ter Mur's files (the UOP map or map5.mul, statics5 and staidx5); earlier eras do not", async () => {
     const dir = await writeClientData();
     try {
+      await nameWindowFiles(dir);
       const maps: MapDefinition[] = [{ ...TEST_MAPS[0]! }, DEFAULT_MAPS[TER_MUR]!];
       const without = checkClientFolder(dir, maps, 'sa');
       assert.deepEqual(

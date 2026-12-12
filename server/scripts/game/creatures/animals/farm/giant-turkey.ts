@@ -31,7 +31,7 @@ export default creature('giant turkey', {
     energy: [45, 55],
   },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, feathers: 25, meatKind: 'bird' },
   sound: 1642,
   sounds: { anger: 0x66a, hurt: 0x66b, death: 0x66b },

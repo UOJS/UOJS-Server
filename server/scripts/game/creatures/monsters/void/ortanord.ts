@@ -32,6 +32,8 @@ export default creature('ortanord', {
   },
   damageTypes: { energy: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 466,
   loot: [...lootPack('average', 2), { item: 'daemon bone', amount: 10, chance: 0.25 }],

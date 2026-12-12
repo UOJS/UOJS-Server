@@ -20,6 +20,8 @@ export default creature('shadow wisp', {
   armor: 18,
   resists: { physical: [15, 20], fire: [5, 10], poison: [5, 10], energy: [15, 20] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 466,
   abilities: [castsSpells()],
 });

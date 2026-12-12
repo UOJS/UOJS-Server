@@ -18,6 +18,12 @@ describe('start cities', () => {
     assert.equal(lbr.length, 10);
     assert.ok(lbr.every((city) => city.map === 1));
     assert.equal(lbr.at(-1)?.building, "Buckler's Hideaway");
+    // Before Renaissance there was no Trammel and Ocllo was not yet Haven: the nine cities alone.
+    const t2a = startCitiesNow(DEFAULT_START_CITIES, { era: 't2a', mapOpen: (id) => id === 0 });
+    assert.equal(t2a.length, 9);
+    assert.ok(t2a.every((city) => city.city !== 'Haven'));
+    const uor = startCitiesNow(DEFAULT_START_CITIES, { era: 'uor', mapOpen: () => true });
+    assert.equal(uor.at(-1)?.building, "Buckler's Hideaway");
     const aos = startCitiesNow(DEFAULT_START_CITIES, { era: 'aos', mapOpen: () => true });
     assert.equal(aos.at(-1)?.building, "Uzeraan's Mansion");
     // Mondain's Legacy's era has New Haven in place of the Haven of before.

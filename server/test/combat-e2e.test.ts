@@ -211,20 +211,28 @@ describe('skills and combat', () => {
       loot && loot.itemId === GOLD && loot.amount >= 5 && loot.amount <= 15,
       'no gold on the corpse',
     );
+    const pack = gm.backpack?.serial ?? 0;
+    const purse = (await gm.openContainer(pack)).filter((i) => i.itemId === GOLD);
+    assert.equal(purse.length, 1, 'a new character has one pile of gold');
     assert.equal(await gm.lift(loot.serial), true);
     assert.equal(await gm.dropOnto(gm.player?.serial ?? 0), true);
-    assert.equal(gm.items.get(loot.serial)?.where.kind, 'container');
     await gm.ping();
     await new Promise((resolve) => setTimeout(resolve, 300));
 
-    // What the database holds now: the gold in the pack, and the corpse with the time it decays, as it lies on
+    // What the database holds now: the gold in the pack, one pile with what was there, and the corpse with the time it decays, as it lies on
     // over a restart.
     const store = SqliteStore.open(join(dataDir, 'world.db'));
     const saved = new World(TEST_MAPS);
     store.load(saved);
     store.close();
-    assert.equal(saved.items.get(loot.serial)?.amount, loot.amount);
-    assert.equal(saved.items.get(loot.serial)?.place.kind, 'container');
+    assert.deepEqual(
+      saved.items
+        .childrenOf(pack)
+        .filter((i) => i.itemId === GOLD)
+        .map((i) => [i.serial, i.amount]),
+      [[purse[0]?.serial, (purse[0]?.amount ?? 0) + loot.amount]],
+    );
+    assert.equal(saved.items.get(loot.serial), undefined);
     assert.equal(typeof saved.items.get(corpse.serial)?.data?.decaysAt, 'number');
     gm.disconnect();
   });

@@ -68,6 +68,8 @@ export default creature('cultist ambusher', {
   karma: -8000,
   notoriety: 'murderer',
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 0x45a,
   loot: [...lootPack('rich')],
   onSpawn: (self) => dressCultist(self, { outfits: OUTFITS, weapons: WEAPONS }),

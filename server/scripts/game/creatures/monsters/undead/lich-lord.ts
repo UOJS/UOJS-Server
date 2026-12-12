@@ -36,6 +36,8 @@ export default creature('lich lord', {
   },
   damageTypes: { physical: 0, cold: 60, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   bleedImmune: true,
   poisonImmune: 4,

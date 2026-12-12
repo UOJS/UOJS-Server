@@ -35,6 +35,8 @@ export default creature('sapixie', {
     energy: [40, 50],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   initialInnocent: true,
   carves: { meat: 1, hides: 5 },

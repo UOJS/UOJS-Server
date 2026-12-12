@@ -23,7 +23,7 @@ export default creature('gorilla', {
   aggroRange: 0,
   taming: -18.9,
   eats: ['fruits and vegetables', 'grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 6 },
   sound: 158,
 });

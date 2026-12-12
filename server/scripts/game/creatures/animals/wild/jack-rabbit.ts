@@ -24,7 +24,7 @@ export default creature('jack rabbit', {
   aggroRange: 0,
   taming: -18.9,
   eats: ['fruits and vegetables'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 1 },
   sounds: { attack: 0xc9, hurt: 0xca, death: 0xcb },
 });

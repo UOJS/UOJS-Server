@@ -31,6 +31,8 @@ export default creature('crystal lattice seeker', {
     energy: [40, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { feathers: 100 },
   sounds: { idle: 0x2fa, anger: 0x2f8, attack: 0x2f6, hurt: 0x2f9, death: 0x2f7 },
   abilities: [castsSpells()],

@@ -30,6 +30,8 @@ export default creature('fire ant', {
   },
   damageTypes: { physical: 40, fire: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x34e, anger: 0x351, hurt: 0x354, death: 0x352 },
   abilities: [explosiveGoo()],
   loot: [...lootPack('average', 2), { item: 'seared fire ant goo', chance: 0.25 }],

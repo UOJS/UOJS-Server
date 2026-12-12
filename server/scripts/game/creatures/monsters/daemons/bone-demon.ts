@@ -34,6 +34,8 @@ export default creature('bone demon', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 1165,
   abilities: [castsSpells()],

@@ -29,6 +29,8 @@ export default creature('green goblin scout', {
     energy: [11, 20],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 1536,

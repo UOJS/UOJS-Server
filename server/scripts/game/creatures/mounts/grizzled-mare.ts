@@ -33,6 +33,6 @@ export default creature('grizzled mare', {
   aggroRange: 0,
   taming: 30,
   eats: ['meat'],
-  flees: 0.2,
+  flees: 0.1,
   ridable: true,
 });

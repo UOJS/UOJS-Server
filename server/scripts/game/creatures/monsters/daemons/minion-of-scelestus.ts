@@ -40,6 +40,8 @@ export default creature('minion of scelestus', {
   },
   damageTypes: { physical: 20, cold: 20, poison: 50, energy: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 357,
   abilities: [castsSpells(), fireBreath(), poisonBite({ level: 4, chance: 0.5 })],

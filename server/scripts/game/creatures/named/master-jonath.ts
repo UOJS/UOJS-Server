@@ -31,6 +31,8 @@ export default creature('master jonath', {
     energy: [54, 55],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   sound: 451,
   abilities: [castsSpells()],

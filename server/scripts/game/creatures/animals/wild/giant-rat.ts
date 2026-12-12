@@ -21,6 +21,8 @@ export default creature('giant rat', {
   armor: 18,
   resists: { physical: [15, 20], fire: [5, 10], poison: [25, 35] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 29.1,
   eats: ['meat', 'fruits and vegetables', 'fish', 'eggs'],
   carves: { meat: 1, hides: 6 },

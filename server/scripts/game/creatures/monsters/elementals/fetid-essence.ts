@@ -37,6 +37,8 @@ export default creature('fetid essence', {
   },
   damageTypes: { physical: 30, poison: 70 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sounds: { idle: 0x56b, anger: 0x56d, attack: 0x56c, hurt: 0x56c, death: 0x56e },
   abilities: [

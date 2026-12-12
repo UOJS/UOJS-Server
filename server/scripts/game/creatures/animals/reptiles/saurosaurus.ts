@@ -34,6 +34,8 @@ export default creature('saurosaurus', {
     energy: [45, 55],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 11000,
   karma: -11000,
   treasureLevel: 2,

@@ -22,6 +22,8 @@ export default creature('horde minion familiar', {
   tactics: 50,
   resists: { physical: [50, 60], fire: [50, 55], poison: [25, 30], energy: [25, 30] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 925,
   packAnimal: true,

@@ -30,6 +30,8 @@ export default creature('enslaved goblin keeper', {
     energy: [19, 19],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 1536,

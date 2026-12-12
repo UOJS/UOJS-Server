@@ -34,7 +34,7 @@ export default creature('ruddy boura', {
   taming: 19.1,
   eats: ['fruits and vegetables'],
   petSlots: 2,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 10, hides: 20, dragonBlood: 8, fur: { amount: 30, hue: 1541 } },
   sounds: { idle: 0x5e3, anger: 0x5e0, hurt: 0x5e2, death: 0x5e1 },
   abilities: [colossalBlow()],

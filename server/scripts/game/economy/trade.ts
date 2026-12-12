@@ -3,6 +3,7 @@ import { checksIn, worthOf, writeCheck } from './bank-check.ts';
 import { platinumAndGold, type AccountGold } from './account-gold.ts';
 import { sayCliloc } from '../people/_people.ts';
 import type { Guards } from '../law/guards.ts';
+import { blessBook, looksLikeSpellbook } from '../magic/spellbook.ts';
 
 /**
  * Shops and the bank: everything where gold changes hands with the world.
@@ -869,6 +870,8 @@ export default system(
               if (made) atFeet = true;
             }
             if (!made) continue;
+            // A plain spellbook is made by its look: blessed, as every one is (game/magic/spellbook.ts).
+            if (entry.kind === undefined && looksLikeSpellbook(entry.graphic)) blessBook(made);
             got += count;
             // In the colour it was shown in (a thing apart: a pile takes the colour of what it joins).
             if (entry.hue && !stackable) made.setHue(entry.hue);

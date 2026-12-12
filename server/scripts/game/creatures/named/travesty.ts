@@ -250,6 +250,8 @@ export default creature('travesty', {
     energy: [50, 70],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 30000,
   karma: -30000,
   treasureLevel: 5,

@@ -32,6 +32,8 @@ export default creature('hydra', {
   },
   damageTypes: { physical: 60, fire: 10, cold: 10, poison: 10, energy: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 19, hides: 40 },
   sound: 362,
   abilities: [fireBreath()],

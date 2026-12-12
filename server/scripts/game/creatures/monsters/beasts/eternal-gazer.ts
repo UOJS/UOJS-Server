@@ -31,6 +31,8 @@ export default creature('eternal gazer', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 377,
   abilities: [castsSpells()],

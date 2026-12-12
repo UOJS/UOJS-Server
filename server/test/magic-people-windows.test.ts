@@ -300,6 +300,14 @@ describe('Loyalty Ratings, the town criers, the Sphynx', () => {
     assert.ok(garg.gumps.size > 0, 'City Loyalty');
   });
 
+  test('before Stygian Abyss, [loyalty says it comes with it, and opens nothing', async () => {
+    const { s } = await world('ml');
+    const elf = s.person(1, 'Elf', 30, 30);
+    assert.equal(s.scripts.command(elf, '[loyalty'), true);
+    assert.equal(s.told(elf).at(-1), "The Gargoyle Queen's loyalty comes with Stygian Abyss.");
+    assert.equal(elf.gumps.size, 0);
+  });
+
   test('[towncriers: the news, a piece written, changed, taken away', async () => {
     const { s, press } = await world();
     const gm = s.person(1, 'Staff', 30, 30);

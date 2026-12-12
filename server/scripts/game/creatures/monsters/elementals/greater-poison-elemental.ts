@@ -39,6 +39,8 @@ export default creature('greater poison elemental', {
   },
   damageTypes: { physical: 10, poison: 90 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 263,

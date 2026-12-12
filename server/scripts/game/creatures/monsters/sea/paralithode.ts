@@ -32,6 +32,8 @@ export default creature('paralithode', {
     energy: [50, 60],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   taming: 47.1,
   petSlots: 4,

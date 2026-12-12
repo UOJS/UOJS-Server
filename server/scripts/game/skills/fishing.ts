@@ -1,4 +1,4 @@
-import { system, type Being, type Thing } from '@uojs/server/scripting';
+import { client, system, type Being, type Thing } from '@uojs/server/scripting';
 import { button, previews, row, text, window, windowKind } from '../_ui/index.ts';
 import type { Quests } from '../quests/_quests.ts';
 import { ingotKind } from '../crafting/_materials.ts';
@@ -15,6 +15,8 @@ import {
   type Waters,
 } from './_sea-fish.ts';
 import { LAVA_FIXTURES, LAVA_LAND, type SeaFishing } from './sea-fishing.ts';
+
+const BACKPACK = 0x0e75;
 
 /**
  * Fishing, with special fishing nets, messages in a bottle and the sextant.
@@ -289,7 +291,7 @@ previews(
 
 export default system(
   'fishing',
-  ({ engine, shard, provide, use, after }) => {
+  ({ engine, shard, provide, use, after, onDeath }) => {
     const hs = (): boolean => engine.era.atLeast('hs');
     /** A creature of the sea, made where it is said (on the water, where nothing stands). */
     const atSea = (kind: string, at: { map: number; x: number; y: number; z: number }) =>
@@ -698,6 +700,22 @@ export default system(
       return by.give(pick(weapons), 1) ?? by.drop(pick(weapons), 1);
     }
 
+    /** A sea creature's pack, which it is given if it has none: what it holds is found in its body. */
+    function packOf(creature: Being): Thing | undefined {
+      if (creature.pack) return creature.pack;
+      const { map, x, y, z } = creature;
+      const pack = shard.create(BACKPACK, { map, x, y, z });
+      if (!pack || creature.putOn(pack, client.layers.backpack)) return pack;
+      pack.remove();
+      return undefined;
+    }
+
+    // What a fished-up serpent carried goes into its body.
+    onDeath((victim, _killer, corpse) => {
+      if (!corpse || victim.data['fishedUp'] !== true) return;
+      for (const thing of victim.pack?.contents() ?? []) thing.putIn(corpse);
+    });
+
     /** "Uh oh! That doesn't look like a fish!": a sea serpent rises, carrying the catch. */
     function onSerpent(by: Being, what: string, at: { map: number; x: number; y: number }): void {
       let spot = { x: by.x, y: by.y };
@@ -715,7 +733,8 @@ export default system(
       });
       if (!serpent) return;
       serpent.setHome(serpent, 10);
-      const pack = serpent.pack;
+      serpent.data['fishedUp'] = true;
+      const pack = packOf(serpent);
       if (pack) {
         if (what === 'treasure map')
           use<{ make(into: Thing, level: number, facet: number): Thing | undefined }>(

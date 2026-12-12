@@ -28,6 +28,8 @@ export default creature('pit fiend', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   poisonImmune: 1,
   carves: { meat: 1 },

@@ -21,6 +21,8 @@ export default creature('treefellow', {
   armor: 24,
   resists: { physical: [20, 25], cold: [50, 60], poison: [30, 35], energy: [20, 30] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'evil',
   sounds: { idle: 0x1bb, attack: 0x2a0, death: 0x1f },
   bleedImmune: true,

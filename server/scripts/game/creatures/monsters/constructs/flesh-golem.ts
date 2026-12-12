@@ -26,6 +26,8 @@ export default creature('flesh golem', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 684,
   loot: [...lootPack('average')],

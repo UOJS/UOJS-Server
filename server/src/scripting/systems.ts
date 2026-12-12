@@ -1162,7 +1162,9 @@ export class SystemHost {
                 thing: this.scripts.thing((about as { item: ItemRecord }).item),
               }
             : what === 'put'
-              ? this.putOffer(about as { item: ItemRecord; into: Mobile | ItemRecord })
+              ? this.putOffer(
+                  about as { item: ItemRecord; into: Mobile | ItemRecord; joins?: ItemRecord },
+                )
               : about;
     for (let i = 0; i < rules.length; i++) {
       const rule = rules[i] as Rule;
@@ -1196,15 +1198,17 @@ export class SystemHost {
     return undefined;
   }
 
-  /** Something about to be put somewhere, as the rule on 'put' is told of it: the thing, and the container or the being it goes into. */
-  private putOffer(about: { item: ItemRecord; into: Mobile | ItemRecord }): {
+  /** Something about to be put somewhere, as the rule on 'put' is told of it: the thing, the container or the being it goes into, and the pile in the container it will join, if one. */
+  private putOffer(about: { item: ItemRecord; into: Mobile | ItemRecord; joins?: ItemRecord }): {
     thing: Thing;
     into: Being | Thing;
+    joins?: Thing;
   } {
     return {
       thing: this.scripts.thing(about.item),
       into:
         'itemId' in about.into ? this.scripts.thing(about.into) : this.scripts.being(about.into),
+      ...(about.joins ? { joins: this.scripts.thing(about.joins) } : {}),
     };
   }
 

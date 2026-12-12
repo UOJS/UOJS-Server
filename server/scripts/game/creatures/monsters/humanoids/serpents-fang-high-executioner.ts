@@ -42,6 +42,8 @@ export default creature('serpents fang high executioner', {
     energy: [30, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 25000,
   karma: -25000,

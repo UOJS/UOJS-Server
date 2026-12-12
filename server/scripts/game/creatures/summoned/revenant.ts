@@ -33,6 +33,8 @@ export default creature('revenant', {
   },
   armor: 32,
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   wears: [

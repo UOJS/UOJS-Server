@@ -37,6 +37,8 @@ export default creature('pixie renowned', {
     energy: [60, 70],
   },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Blue, and yet fought freely with no crime in it.
   notoriety: 'innocent',
   initialInnocent: true,

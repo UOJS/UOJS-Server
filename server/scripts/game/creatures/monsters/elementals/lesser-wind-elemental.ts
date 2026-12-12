@@ -29,6 +29,8 @@ export default creature('lesser wind elemental', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 655,
   abilities: [castsSpells()],
   loot: [...lootPack('rich', 2)],

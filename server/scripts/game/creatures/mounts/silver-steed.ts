@@ -20,6 +20,7 @@ export default creature('silver steed', {
   tactics: 37.5,
   skills: { 'Resisting Spells': 27.5 },
   aggroRange: 0,
+  flees: 0.1,
   petSlots: 1,
   ridable: true,
 });

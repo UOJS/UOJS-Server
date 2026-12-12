@@ -30,6 +30,8 @@ export default creature('enslaved green goblin', {
     energy: [10, 11],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1 },
   sound: 1536,

@@ -19,6 +19,8 @@ export default creature('summoned cow', {
   skills: { 'Resisting Spells': 5.5 },
   resists: { physical: [5, 15] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 120,
   since: 'ml',
 });

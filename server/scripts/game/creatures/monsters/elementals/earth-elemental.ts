@@ -27,6 +27,8 @@ export default creature('earth elemental', {
     energy: [15, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   loot: [

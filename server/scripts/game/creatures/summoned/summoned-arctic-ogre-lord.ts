@@ -20,6 +20,8 @@ export default creature('summoned arctic ogre lord', {
   resists: { physical: [45, 55], cold: [60, 70], poison: [100, 100], energy: [40, 50] },
   damageTypes: { physical: 30, cold: 70 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 427,
   since: 'ml',
 });

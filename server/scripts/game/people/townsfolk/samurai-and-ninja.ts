@@ -38,6 +38,8 @@ const folk = (
   int: 25,
   stepSeconds: 0.4,
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   gold: [250, 300],
   since: 'se',

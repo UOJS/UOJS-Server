@@ -23,6 +23,8 @@ export default creature('brigand', {
   tactics: 76,
   skills: { Fencing: 82, 'Mace Fighting': 76, Swordsmanship: 76, 'Resisting Spells': 36 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 1000,
   karma: -1000,
   loot: lootPack('average'),

@@ -24,6 +24,8 @@ export default creature('hell hound', {
   resists: { physical: [0, 56], fire: [30, 40], poison: [10, 20], energy: [10, 20] },
   damageTypes: { physical: 20, fire: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 85.5,
   carves: { meat: 1 },
   sound: 229,

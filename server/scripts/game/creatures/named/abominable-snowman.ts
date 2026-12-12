@@ -33,6 +33,8 @@ export default creature('abominable snowman', {
   },
   damageTypes: { physical: 50, cold: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 367,
   loot: [...lootPack('ultra rich', 2)],

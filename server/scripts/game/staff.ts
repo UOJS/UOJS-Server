@@ -1,4 +1,5 @@
 import {
+  client,
   system,
   type Being,
   type CommandScript,
@@ -600,16 +601,16 @@ export default system(
       usage: 'region <command> [where ...] [limit n]',
       help: 'does a command to everyone in the region you stand in, but you (mobiles only): [region tell The fair opens soon.',
       run(by, args) {
+        // A region a script made, else the town or dungeon you stand in.
         const region = by.regions[0];
-        if (!region) return by.tell('You are not in a region. [where says which you are in.');
+        const place = region ? undefined : engine.placeAt(by)?.name;
+        if (!region && !place)
+          return by.tell('You are not in a region. [where says which you are in.');
         const found = named(by, 'region', 'many', args);
         if (!found) return;
-        toMany(
-          by,
-          found,
-          beingsOn(by, by.map).filter((one) => one.in(region)),
-          [],
-        );
+        const inside = (one: Being): boolean =>
+          region ? one.in(region) : engine.placeAt(one)?.name === place;
+        toMany(by, found, beingsOn(by, by.map).filter(inside), []);
       },
     });
 
@@ -766,7 +767,7 @@ export default system(
           serial: one.serial,
           name: picked.being
             ? `${one.name}${picked.being.isPlayer ? ' (player)' : picked.being.kind ? ` (${picked.being.kind})` : ''}`
-            : `${one.name || picked.thing!.clientName} (${picked.thing!.graphic}${picked.thing!.amount > 1 ? ` x${picked.thing!.amount}` : ''})`,
+            : `${one.name || picked.thing!.clientName} (${picked.thing!.graphic}${picked.thing!.amount > 1 && picked.thing!.graphic !== client.corpse ? ` x${picked.thing!.amount}` : ''})`,
           where: at ? `${engine.mapName(at.map ?? 0)} ${at.x}, ${at.y}, ${at.z ?? 0}` : 'nowhere',
         };
       });
@@ -1020,10 +1021,13 @@ export default system(
         const found = placesMatching(words, map);
         // Called just that, or all of one name (Felucca's and Trammel's alike).
         const exact = found.filter((place) => place.name.toLowerCase() === wanted);
+        // Else the places whose name holds the words as said ("britain bank" is East Britain
+        // Bank, not The First Bank of Britain), else every match: either way, all of one name.
+        const asSaid = found.filter((place) => place.name.toLowerCase().includes(wanted));
+        const oneName = (places: NamedPlace[]): boolean =>
+          new Set(places.map((p) => p.name.toLowerCase())).size === 1;
         const one =
-          exact.length > 0 || new Set(found.map((p) => p.name.toLowerCase())).size !== 1
-            ? exact
-            : found;
+          exact.length > 0 ? exact : oneName(asSaid) ? asSaid : oneName(found) ? found : [];
         const place = one.find((p) => p.map === by.map) ?? one[0];
         if (place) {
           const to = spotAtPlace(engine, place);

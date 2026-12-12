@@ -30,6 +30,8 @@ export default creature('clan ca', {
     energy: [10, 20],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   ranged: { range: 10, effect: 0x0f42 },
   carves: { hides: 8 },

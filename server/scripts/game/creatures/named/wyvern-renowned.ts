@@ -39,6 +39,8 @@ export default creature('wyvern renowned', {
   },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 18,
+  flees: 0.2,
+  fleesByChance: true,
   // Its artifacts: its own, and those it shares with others.
   ...renowned([], ['animated legs of the insane tinker', 'pillar of strength', 'storm caller']),
   poisonImmune: 3,

@@ -35,6 +35,8 @@ export default creature('whipping vine', {
   },
   damageTypes: { physical: 70, poison: 30 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 352,
   loot: [

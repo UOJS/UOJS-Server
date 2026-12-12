@@ -320,6 +320,20 @@ describe('lobster traps', () => {
     );
   });
 
+  test('one thrown well out is pulled up from where it was thrown', async () => {
+    const { s, being, packOf } = await world();
+    const fisher = s.person(1, 'Fisher', 32, 30, { [skill('Fishing')]: 100 });
+    const trap = being(fisher).give('lobster trap', 1)!;
+    s.scripts.use(fisher, s.world.items.get(trap.serial)!);
+    s.pick(fisher, { x: 37, y: 30 });
+    assert.equal(trap.graphic, 17611, 'a buoy, five tiles out');
+    s.scripts.use(fisher, s.world.items.get(trap.serial)!);
+    assert.ok(
+      packOf(fisher).some((thing) => thing.serial === trap.serial),
+      'pulled up',
+    );
+  });
+
   test('another may not pull one up on Trammel rules; the sea takes it in time', async () => {
     const { s, being } = await world();
     const fisher = s.person(1, 'Fisher', 30, 30, { [skill('Fishing')]: 100 });

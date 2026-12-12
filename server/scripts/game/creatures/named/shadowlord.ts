@@ -77,6 +77,8 @@ export default creature('shadowlord', {
   karma: -24000,
   notoriety: 'murderer',
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 1200,
   sounds: { anger: 0x60e, hurt: 0x610, death: 0x60f },

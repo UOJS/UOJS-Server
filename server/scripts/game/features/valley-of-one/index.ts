@@ -344,6 +344,8 @@ const trapperScript = (title: string): CreatureScript => ({
   tactics: 100,
   skills: { Fencing: 100, 'Mace Fighting': 100, Swordsmanship: 100, 'Resisting Spells': 120 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 12000,
   karma: -12000,

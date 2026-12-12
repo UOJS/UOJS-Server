@@ -29,6 +29,8 @@ export default creature('undead gargoyle', {
   },
   damageTypes: { physical: 10, cold: 50, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 372,
   loot: [

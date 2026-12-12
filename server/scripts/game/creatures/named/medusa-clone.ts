@@ -48,6 +48,8 @@ export default creature('medusa clone', {
   wrestling: 80,
   tactics: 80,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   onOrder(self, what, about) {
     if (what === 'copy' && about) copy(self, about);

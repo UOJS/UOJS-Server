@@ -36,6 +36,8 @@ export default creature('fire beetle', {
   },
   damageTypes: { physical: 0, fire: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 93.9,
   eats: ['meat'],
   petSlots: 3,

@@ -21,6 +21,8 @@ export default creature('giant toad', {
   armor: 24,
   resists: { physical: [20, 25], fire: [5, 10], energy: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 77.1,
   eats: ['meat', 'fish'],
   carves: { hides: 12 },

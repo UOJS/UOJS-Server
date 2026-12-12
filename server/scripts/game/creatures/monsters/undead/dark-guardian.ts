@@ -38,6 +38,8 @@ export default creature('dark guardian', {
   },
   damageTypes: { physical: 10, cold: 40, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 1001,

@@ -53,6 +53,8 @@ export default creature('cursed', {
   },
   resists: { physical: [15, 25], fire: [5, 10], cold: [25, 35], poison: [5, 10], energy: [5, 10] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 1000,
   karma: -2000,
   sound: 471,

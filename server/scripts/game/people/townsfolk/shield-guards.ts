@@ -57,6 +57,8 @@ function guard(side: keyof typeof SIDES): CreatureScript {
     skills: { Swordsmanship: 120, 'Resisting Spells': 120, 'Detecting Hidden': 100 },
     armor: 50,
     aggroRange: 0,
+    flees: 0.2,
+    fleesByChance: true,
     notoriety: 'innocent',
     gold: [250, 500],
     onSpawn(self: Creature) {

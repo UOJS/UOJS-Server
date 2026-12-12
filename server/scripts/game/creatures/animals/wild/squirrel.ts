@@ -30,6 +30,6 @@ export default creature('squirrel', {
   aggroRange: 0,
   taming: -21.3,
   eats: ['fruits and vegetables'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
 });

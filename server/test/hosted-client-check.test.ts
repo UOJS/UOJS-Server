@@ -12,6 +12,12 @@ async function sized(dir: string, name: string, bytes: number): Promise<void> {
   await truncate(join(dir, name), bytes);
 }
 
+/** An older client's pictures and fonts, which windows are laid out by. */
+const WINDOW_FILES = [
+  ...['art.mul', 'artidx.mul', 'gumpart.mul', 'gumpidx.mul'],
+  ...['fonts.mul', 'unifont.mul', 'unifont1.mul', 'unifont2.mul'],
+];
+
 describe("a hosted service's client files, looked at", () => {
   let dir = '';
 
@@ -23,6 +29,7 @@ describe("a hosted service's client files, looked at", () => {
     await sized(dir, 'map0.mul', 77_070_336);
     await sized(dir, 'staidx0.mul', 1_200_000);
     await sized(dir, 'statics0.mul', 1_200_000);
+    for (const name of WINDOW_FILES) await sized(dir, name, 1);
   });
 
   after(() => rm(dir, { recursive: true, force: true }));
@@ -41,6 +48,27 @@ describe("a hosted service's client files, looked at", () => {
     assert.equal(check.shards.length, 1);
     assert.equal(check.shards[0]?.name, 'Sosaria');
     assert.deepEqual(check.shards[0]?.problems, sa?.problems, 'a shard is held to its own era');
+  });
+
+  test('without pictures and fonts a shard is let run, but every era and shard is told which to put there', async () => {
+    const gone = ['artidx.mul', 'unifont1.mul'];
+    // One not there, and one sent there empty.
+    await rm(join(dir, gone[0]!));
+    await sized(dir, gone[1]!, 0);
+    try {
+      const check = checkHostedClient(dir, [
+        { name: 'Sosaria', folder: 'sosaria', era: 't2a', eraName: 'The Second Age' },
+      ]);
+      assert.equal(check.valid, true);
+      const told = [
+        'It lacks pictures or fonts that windows are laid out by, so their buttons and words are out of place: artLegacyMUL.uop (or art.mul and artidx.mul) and unifont1.mul.',
+      ];
+      assert.deepEqual(check.eras[0]?.problems, told);
+      assert.deepEqual(check.shards[0]?.problems, told);
+      assert.ok(check.eras.every((era) => era.problems.includes(told[0]!)));
+    } finally {
+      for (const name of gone) await sized(dir, name, 1);
+    }
   });
 
   test("a folder without Felucca's files is told which of them to put there", async () => {

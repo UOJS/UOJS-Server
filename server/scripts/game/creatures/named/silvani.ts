@@ -40,6 +40,8 @@ export default creature('silvani', {
   },
   damageTypes: { physical: 75, cold: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   // It goes only for those whose karma is below nothing, and fights back whoever strikes it.
   goesFor: 'evil',
   poisonImmune: 1,

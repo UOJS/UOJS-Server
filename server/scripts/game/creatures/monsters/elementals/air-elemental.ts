@@ -29,6 +29,8 @@ export default creature('air elemental', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 655,
   abilities: [castsSpells()],

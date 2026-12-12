@@ -30,6 +30,8 @@ export default creature('blood fox', {
     energy: [35, 35],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 72,
   eats: ['meat'],
   petSlots: 2,

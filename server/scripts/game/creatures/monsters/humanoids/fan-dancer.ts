@@ -60,6 +60,8 @@ export default creature('fan dancer', {
   },
   damageTypes: { physical: 70, fire: 10, cold: 10, poison: 10 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 882,
   since: 'se',
   abilities: [library('Repel')],

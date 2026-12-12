@@ -31,6 +31,8 @@ export default creature('corporeal brume', {
     energy: [30, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1387,
   abilities: [COLD.ability],
   onThink: (self) => COLD.think(self),

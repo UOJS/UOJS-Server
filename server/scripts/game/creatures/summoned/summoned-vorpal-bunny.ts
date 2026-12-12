@@ -19,5 +19,7 @@ export default creature('summoned vorpal bunny', {
   tactics: 5,
   skills: { 'Resisting Spells': 200 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   since: 'ml',
 });

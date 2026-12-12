@@ -685,8 +685,8 @@ export default system(
         return;
       }
 
-      // A ninja's abilities are not seen.
-      if (school !== 'ninjitsu') caster.reveal();
+      // A ninja's abilities are not seen, nor the Shadow mastery (721), which is used hidden.
+      if (school !== 'ninjitsu' && spell.id !== 721) caster.reveal();
       if (caster.isPlayer)
         engine.announce('spell.cast', {
           ...engine.describe(caster),

@@ -36,6 +36,8 @@ export default creature('serpentine dragon', {
   },
   damageTypes: { physical: 75, poison: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'evil',
   dispels: true,
   taming: 108,

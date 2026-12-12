@@ -25,6 +25,8 @@ export default creature('summoned bogling', {
     energy: [15, 25],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 422,
   since: 'ml',
 });

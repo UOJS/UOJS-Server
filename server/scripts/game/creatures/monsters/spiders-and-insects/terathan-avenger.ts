@@ -34,6 +34,8 @@ export default creature('terathan avenger', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   carves: { meat: 2 },
   sound: 589,

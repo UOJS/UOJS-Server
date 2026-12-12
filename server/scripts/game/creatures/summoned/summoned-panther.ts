@@ -20,6 +20,8 @@ export default creature('summoned panther', {
   skills: { 'Resisting Spells': 22.6 },
   resists: { physical: [20, 25], fire: [5, 10], cold: [10, 15], poison: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1122,
   since: 'ml',
 });

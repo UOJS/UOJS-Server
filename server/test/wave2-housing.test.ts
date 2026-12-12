@@ -6,6 +6,7 @@ import { HouseSystem } from '../src/world/houses.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { MultiData } from '../src/world/multis.ts';
+import { onInnerSide, shutRow } from '../scripts/game/housing/_doors.ts';
 import { scene, sentPackets } from './support/scene.ts';
 import { SIGN, buildMultiFiles } from './support/terrain.ts';
 
@@ -279,6 +280,36 @@ describe('housing, second pass', () => {
     assert.equal(tried(), 502503, 'That is locked.');
     s.world.relocate(owner, { x: 40, y: 41, z: 0 });
     assert.equal(tried(), undefined, 'usable from the inside');
+    assert.equal(s.clilocs(owner).at(-1), 501280);
+    // Left open, anyone shuts it.
+    s.world.relocate(owner, { x: 40, y: 43, z: 0 });
+    s.scripts.engine.swingDoor(s.scripts.thing(door));
+    assert.equal(tried(), undefined, 'an open door shuts');
+  });
+
+  test('which side of a door is its inner one, by its facing, and the row it stands in when shut', () => {
+    const door = (facing: number, open = 0) => ({
+      graphic: 0x6a5 + facing * 2 + open,
+      x: 10,
+      y: 10,
+      z: 7,
+    });
+    const at = (dx: number, dy: number, z = 7) => ({ x: 10 + dx, y: 10 + dy, z });
+    // A front door in a south wall: behind it, and on its own row, is inside; its step is not.
+    for (const facing of [0, 1]) {
+      assert.equal(onInnerSide(door(facing), at(0, -1)), true);
+      assert.equal(onInnerSide(door(facing), at(1, 0)), true);
+      assert.equal(onInnerSide(door(facing), at(0, 1)), false, 'the step');
+      assert.equal(onInnerSide(door(facing), at(0, -3)), false, 'too far');
+      assert.equal(onInnerSide(door(facing), at(0, -1, 27)), false, 'the floor above');
+    }
+    assert.equal(onInnerSide(door(2), at(0, 1)), true);
+    assert.equal(onInnerSide(door(4), at(-1, 0)), true);
+    assert.equal(onInnerSide(door(6), at(-1, 0)), false);
+    assert.equal(onInnerSide({ ...door(0), graphic: 0x2a05 }, at(0, 0)), undefined, 'it slides');
+    assert.equal(shutRow(door(0)), 10);
+    assert.equal(shutRow({ ...door(0, 1), y: 11 }), 10);
+    assert.equal(shutRow({ ...door(3, 1), y: 9 }), 10);
   });
 
   test('from High Seas the owner retrieves what is locked down, a thing in a locked-down container too, into their pack', async () => {

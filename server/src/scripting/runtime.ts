@@ -1754,6 +1754,8 @@ export class ScriptSystem {
         );
         world.items.setData(corpse, {
           ...corpse.data,
+          // Whose it was is gone with them, so the body is called after them from the start.
+          ...(dead.name ? { name: `the remains of ${dead.name}` } : {}),
           decaysAt: deps.loop.now() + Math.max(1, lastsSeconds) * 1000,
         });
         for (const { graphic, amount, x, y } of loot)
@@ -4094,11 +4096,12 @@ export class ScriptSystem {
   }
 
   /** The kinds of item there are, by name, for making one. */
-  itemKinds(): { key: string; name: string; graphic: number; plain: boolean }[] {
+  itemKinds(): { key: string; name: string; graphic: number; hue: number; plain: boolean }[] {
     return [...this.items.values()].map(({ kind }) => ({
       key: kind.key,
       name: kind.script.name ?? kind.key,
       graphic: kind.script.graphic,
+      hue: kind.script.hue ?? 0,
       // Only a name for a plain item (the catalogue's): made by it, it is the plain item of its graphic.
       plain: kind.script.plain === true,
     }));

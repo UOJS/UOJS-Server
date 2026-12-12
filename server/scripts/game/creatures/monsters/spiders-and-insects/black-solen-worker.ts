@@ -31,6 +31,8 @@ export default creature('black solen worker', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 959,
   sounds: { idle: 0x269, anger: 0x269, attack: 0x186, hurt: 0x1be, death: 0x8e },
   gold: [100, 279],

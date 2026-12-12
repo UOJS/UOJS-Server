@@ -35,6 +35,8 @@ export default creature('dragons flame grand mage', {
   },
   damageTypes: { physical: 10, fire: 20, cold: 20, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 25000,
   karma: -25000,

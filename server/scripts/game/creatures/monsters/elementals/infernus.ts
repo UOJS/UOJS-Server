@@ -30,6 +30,8 @@ export default creature('infernus', {
   },
   damageTypes: { fire: 100 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   gold: [500, 600],
   fame: 10000,
   karma: -10000,

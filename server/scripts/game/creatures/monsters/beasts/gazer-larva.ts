@@ -22,6 +22,8 @@ export default creature('gazer larva', {
   armor: 25,
   resists: { physical: [15, 25] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 377,
   loot: [...lootPack('poor'), { item: 0x0f88, amount: [2, 3] }],

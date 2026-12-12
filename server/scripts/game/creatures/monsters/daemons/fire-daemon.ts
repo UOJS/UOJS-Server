@@ -42,6 +42,8 @@ export default creature('fire daemon', {
   },
   damageTypes: { physical: 20, fire: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   poisonImmune: 1,
   carves: { meat: 1 },

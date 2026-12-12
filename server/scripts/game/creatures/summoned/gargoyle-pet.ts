@@ -28,6 +28,8 @@ export default creature('gargoyle pet', {
     energy: [40, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 65.1,
   eats: ['meat'],
   petSlots: 2,

@@ -33,6 +33,8 @@ export default creature('molten earth elemental', {
   },
   damageTypes: { physical: 50, fire: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   abilities: [fireBreath(), library('SearingWounds')],

@@ -2504,7 +2504,7 @@ describe('scripts on disk', () => {
       creatures['cow'] && !creatures['broken'] && !creatures['nameless'] && !creatures['orphan'],
     );
     assert.deepEqual(s.scripts.itemKinds(), [
-      { key: 'second of two', name: 'second of two', graphic: 0xeed, plain: false },
+      { key: 'second of two', name: 'second of two', graphic: 0xeed, hue: 0, plain: false },
     ]);
 
     const failures = Object.fromEntries(s.scripts.errors.map((e) => [e.where, e.message]));

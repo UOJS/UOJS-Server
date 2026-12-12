@@ -25,7 +25,7 @@ export default creature('cat', {
   aggroRange: 0,
   taming: -0.9,
   eats: ['meat', 'fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 105,
   pack: 'feline',

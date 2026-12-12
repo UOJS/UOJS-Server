@@ -23,7 +23,7 @@ export default creature('bravehorns mate', {
   armor: 8,
   resists: { physical: [5, 15], cold: [5, 5] },
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 5, hides: 8 },
   sounds: { attack: 0x82, hurt: 0x83, death: 0x84 },
 });

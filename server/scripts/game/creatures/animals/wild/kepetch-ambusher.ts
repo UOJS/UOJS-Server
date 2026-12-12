@@ -32,6 +32,8 @@ export default creature('kepetch ambusher', {
   },
   damageTypes: { physical: 80, poison: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 7, hides: 12, dragonBlood: 8, fur: { amount: 15, hue: 343 } },
   sounds: { idle: 0x609, anger: 0x606, hurt: 0x608, death: 0x607 },
   abilities: [ambush()],

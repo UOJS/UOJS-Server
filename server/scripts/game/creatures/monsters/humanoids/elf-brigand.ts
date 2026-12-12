@@ -65,6 +65,8 @@ export default creature('elf brigand', {
   skills: { Spellweaving: 62.5, Focus: 62.5, 'Resisting Spells': 36 },
   resists: { physical: [10, 15], fire: [10, 15], poison: [10, 15], energy: [10, 15] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   gold: [50, 150],
   fame: 1000,

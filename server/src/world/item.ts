@@ -114,6 +114,9 @@ const NO_ITEMS: readonly ItemRecord[] = [];
 const sectorKey = (map: number, x: number, y: number): number =>
   (map * 4096 + (x >> SECTOR_SHIFT)) * 4096 + (y >> SECTOR_SHIFT);
 
+/** What an item knows that changes what its container weighs or counts (see weight.ts). */
+const BURDEN = ['weight', 'items', 'weightReduction'] as const;
+
 /**
  * Every item in the world, with the indexes needed to find them: by serial,
  * by what they are inside or worn by, and by map sector for items on the ground.
@@ -132,6 +135,8 @@ export class ItemIndex {
   onDeleted: ((item: ItemRecord) => void) | undefined;
   /** Told when what an item knows, how many it is, or its graphic changes: what it says of itself may have too. */
   onChanged: ((item: ItemRecord) => void) | undefined;
+  /** Told, with the container's serial, when what a container holds changes: something put in, taken out or gone, or of another number, graphic or weight. Not for what is deeper in it. */
+  onContentsChanged: ((container: number) => void) | undefined;
   /** Told, with the mobile's serial, when something is taken into or out of a mobile's hands. */
   onHandsChanged: ((mobile: number) => void) | undefined;
   /** Told, with the mobile's serial, when what a mobile wears changes: something put on, taken off, altered or gone (not their pack or bank box). */
@@ -148,6 +153,11 @@ export class ItemIndex {
     return place.kind === 'equipped' && place.layer !== Layer.backpack && place.layer !== Layer.bank
       ? place.parent
       : undefined;
+  }
+
+  /** Tells of a change to what the container a place is in holds, if it is in one. */
+  private contentsChanged(place: ItemPlace): void {
+    if (place.kind === 'container') this.onContentsChanged?.(place.parent);
   }
 
   /** Every change made through this index is recorded in `changes`, which is what gets saved. */
@@ -222,6 +232,7 @@ export class ItemIndex {
     this.index(item, true);
     if (item.serial >= this.nextSerial) this.nextSerial = item.serial + 1;
     if (!item.transient) this.changes.item(item);
+    this.contentsChanged(item.place);
     const wearer = ItemIndex.wearer(item.place);
     if (wearer !== undefined) this.onWornChanged?.(wearer);
   }
@@ -243,6 +254,8 @@ export class ItemIndex {
     if (place.kind !== 'held')
       this.setTransient(item, item.data?.keep !== true && this.inTransientPlace(place));
     if (!item.transient) this.changes.item(item);
+    this.contentsChanged(was);
+    this.contentsChanged(place);
     const [before, after] = [ItemIndex.wearer(was), ItemIndex.wearer(place)];
     if (before !== undefined) this.onWornChanged?.(before);
     if (after !== undefined && after !== before) this.onWornChanged?.(after);
@@ -258,6 +271,7 @@ export class ItemIndex {
     item.itemId = itemId;
     if (!item.transient) this.changes.item(item);
     this.onChanged?.(item);
+    this.contentsChanged(item.place);
   }
 
   /** Colours an item. Use this, not assignment, so the change is saved. */
@@ -290,9 +304,13 @@ export class ItemIndex {
 
   /** Sets what an item knows. Use this, not assignment, so the change is saved. */
   setData(item: ItemRecord, data: ItemData): void {
+    const was = item.data;
     item.data = data;
     if (!item.transient) this.changes.item(item);
     this.onChanged?.(item);
+    // Most of what an item knows is nothing to what it is in: only what it weighs and counts as there is.
+    if (BURDEN.some((key) => was?.props?.[key] !== data.props?.[key]))
+      this.contentsChanged(item.place);
     const wearer = ItemIndex.wearer(item.place);
     if (wearer !== undefined) this.onWornChanged?.(wearer);
   }
@@ -302,6 +320,7 @@ export class ItemIndex {
     item.amount = amount;
     if (!item.transient) this.changes.item(item);
     this.onChanged?.(item);
+    this.contentsChanged(item.place);
   }
 
   /** Deletes an item and everything inside it. */
@@ -311,6 +330,7 @@ export class ItemIndex {
     this.bySerial.delete(item.serial);
     if (!item.transient) this.changes.itemDeleted(item);
     this.onDeleted?.(item);
+    this.contentsChanged(item.place);
     const wearer = ItemIndex.wearer(item.place);
     if (wearer !== undefined) this.onWornChanged?.(wearer);
   }

@@ -23,7 +23,7 @@ export default creature('brown bear', {
   aggroRange: 0,
   taming: 41.1,
   eats: ['meat', 'fruits and vegetables', 'fish'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 12 },
   sound: 163,
   pack: 'bear',

@@ -19,6 +19,8 @@ export default creature('summoned sheep', {
   skills: { 'Resisting Spells': 5 },
   resists: { physical: [5, 10] },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 214,
   since: 'ml',
 });

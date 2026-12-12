@@ -33,6 +33,8 @@ export default creature('volcano elemental', {
   },
   damageTypes: { physical: 10, fire: 90 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x60d, anger: 0x60a, hurt: 0x60c, death: 0x60b },
   abilities: [fireBreath()],
   loot: [...lootPack('filthy rich', 3), ...lootPack('gems', 2), ...lootPack('medium scrolls')],

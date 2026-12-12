@@ -61,6 +61,8 @@ export default creature('golem controller', {
     energy: [15, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 4000,
   karma: -4000,
   abilities: [castsSpells()],

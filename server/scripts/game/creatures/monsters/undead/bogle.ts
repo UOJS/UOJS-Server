@@ -22,6 +22,8 @@ export default creature('bogle', {
   skills: { 'Evaluating Intelligence': 62.6, Magery: 62.6, 'Resisting Spells': 62.6 },
   armor: 28,
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   poisonImmune: 4,
   sound: 1154,

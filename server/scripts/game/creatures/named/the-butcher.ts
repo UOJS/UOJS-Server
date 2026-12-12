@@ -30,6 +30,8 @@ export default creature('the butcher', {
   },
   damageTypes: { physical: 20, cold: 40, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 679,
   dispels: true,

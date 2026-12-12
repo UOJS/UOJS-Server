@@ -23,6 +23,8 @@ export default creature('lizardman', {
   armor: 28,
   resists: { physical: [25, 30], fire: [5, 10], cold: [5, 10], poison: [10, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1, hides: 12 },
   sound: 417,

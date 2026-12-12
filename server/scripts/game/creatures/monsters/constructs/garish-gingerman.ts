@@ -28,6 +28,8 @@ export default creature('garish gingerman', {
   },
   damageTypes: { physical: 50, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound: 268,
   abilities: [castsSpells()],

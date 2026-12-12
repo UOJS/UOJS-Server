@@ -35,6 +35,8 @@ export default creature('mantra effervescence', {
   },
   damageTypes: { physical: 30, energy: 70 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1390,
   abilities: [castsSpells(), fromEra('hs', library('AuraOfEnergy'))],
   loot: [...lootPack('filthy rich'), ...lootPack('rich')],

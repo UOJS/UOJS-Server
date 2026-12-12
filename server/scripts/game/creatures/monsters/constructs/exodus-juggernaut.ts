@@ -31,6 +31,8 @@ export default creature('exodus juggernaut', {
   },
   damageTypes: { physical: 60, energy: 40 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sounds: { idle: 0x218, anger: 0x26c, attack: 0x232, hurt: 0x140, death: 0x211 },
   loot: [

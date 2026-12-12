@@ -25,6 +25,8 @@ export default creature('korpre', {
   armor: 8,
   resists: { physical: [5, 10], poison: [15, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   goesFor: 'good',
   notoriety: 'murderer',
   poisonImmune: 1,

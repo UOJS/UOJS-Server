@@ -28,6 +28,8 @@ export default creature('gazer', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   carves: { meat: 1 },
   sound: 377,
   abilities: [castsSpells()],

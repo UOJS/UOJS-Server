@@ -26,7 +26,7 @@ export default creature('travesty dog', {
   aggroRange: 0,
   taming: -21.3,
   eats: ['meat'],
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1 },
   sound: 133,
   pack: 'canine',

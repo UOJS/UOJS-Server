@@ -27,6 +27,8 @@ export default creature('kotl automaton', {
     energy: [45, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   fame: 14000,
   karma: -14000,
   bleedImmune: true,

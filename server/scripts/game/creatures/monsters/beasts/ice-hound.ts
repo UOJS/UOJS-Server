@@ -22,6 +22,8 @@ export default creature('ice hound', {
   resists: { physical: [25, 35], cold: [40, 50], poison: [10, 20], energy: [10, 20] },
   damageTypes: { physical: 20, cold: 80 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 85.5,
   carves: { meat: 1 },
   sound: 229,

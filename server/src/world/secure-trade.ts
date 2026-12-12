@@ -16,7 +16,7 @@ import { clilocMessage, tellRefusal } from '../network/outgoing/items.ts';
 import { removeObject, systemMessage } from '../network/outgoing/world.ts';
 import { announceItem } from './inventory.ts';
 import { sendStatus } from './status.ts';
-import { burdenOf, contentsOf, holdProblem } from './weight.ts';
+import { burdenOf, contentsOf, growthOf, holdProblem } from './weight.ts';
 
 /**
  * Secure trading between two players, as the client has it and ServUO does
@@ -169,16 +169,18 @@ export class SecureTrades {
   }
 
   /** Whether each could hold all one side offers with this added: the giver if it comes back, the receiver if it goes through. The giver is told why not; staff are not held to it. */
-  private carried(mine: Side, theirs: Side, item: ItemRecord): boolean {
+  private carried(mine: Side, theirs: Side, item: ItemRecord, pile?: ItemRecord): boolean {
     const from = mine.mobile;
     if (from.accessLevel > 0) return true;
     const tell = (number: number): false => (from.client?.send(clilocMessage(number)), false);
-    const offered = [...this.world.items.childrenOf(mine.box.serial), item]
-      .map((one) => burdenOf(this.world, one))
-      .reduce((sum, one) => ({ weight: sum.weight + one.weight, items: sum.items + one.items }), {
-        weight: 0,
-        items: 0,
-      });
+    // Put on a pile already offered, it is only what that pile grows by.
+    const offered = [
+      ...this.world.items.childrenOf(mine.box.serial).map((one) => burdenOf(this.world, one)),
+      pile ? growthOf(this.world, pile, item) : burdenOf(this.world, item),
+    ].reduce((sum, one) => ({ weight: sum.weight + one.weight, items: sum.items + one.items }), {
+      weight: 0,
+      items: 0,
+    });
     const holds = (who: Mobile): boolean => {
       const pack = this.world.items.equippedOn(who.serial, Layer.backpack);
       return pack !== undefined && holdProblem(this.world, pack, offered) === undefined;
@@ -194,7 +196,7 @@ export class SecureTrades {
    * the shard's rules will not have traded is not, nor what either could not
    * carry. False if it may not, and they are told why.
    */
-  accepts(from: Mobile, box: ItemRecord, item: ItemRecord): boolean {
+  accepts(from: Mobile, box: ItemRecord, item: ItemRecord, pile?: ItemRecord): boolean {
     const found = this.boxOf(box.serial);
     if (!found || found.side.mobile !== from) return false;
     const forbidden = this.world.forbidden?.('trade', from, { to: found.them.mobile, item });
@@ -202,7 +204,7 @@ export class SecureTrades {
       tellRefusal(from.client, forbidden);
       return false;
     }
-    return this.carried(found.side, found.them, item);
+    return this.carried(found.side, found.them, item, pile);
   }
 
   /**

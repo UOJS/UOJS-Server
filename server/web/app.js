@@ -8501,7 +8501,8 @@ function onboardingShard(data) {
         return;
       }
       const chosen = shard.eras.find((one) => one.key === era.value)?.name ?? 'this era';
-      checked.textContent = `These files do not all fit ${chosen}: see below. ${has}`;
+      const onlyWindows = found.problems.every((problem) => problem === found.windowProblem);
+      checked.textContent = `${onlyWindows ? 'Some files are missing' : `These files do not all fit ${chosen}`}: see below. ${has}`;
       checked.className = 'error';
       // The eras the files do fit, of those the world may be put in.
       const open = shard.eras.filter(
@@ -8512,6 +8513,7 @@ function onboardingShard(data) {
         ...[
           ...found.problems.map((problem) => el('p', { class: 'callout warn' }, problem)),
           open.length > 0 &&
+            !onlyWindows &&
             el(
               'div',
               { class: 'row' },
@@ -8531,15 +8533,18 @@ function onboardingShard(data) {
       );
       misfits.hidden = false;
       // The same said of the maps the shard has read now: once is enough.
-      if (problems) problems.hidden = true;
+      if (problems && !onlyWindows) problems.hidden = true;
     } catch (problem) {
       checked.textContent = problem.message;
       checked.className = 'error';
     }
   };
   // Each folder found says whether it fits the era chosen: looked at again when another is chosen.
-  const fitLabel = (one, problems) =>
-    `${one.folder}${problems.length ? ' (does not fit this era)' : ''}`;
+  const fitLabel = (one, problems) => {
+    if (problems.length === 0) return one.folder;
+    const onlyWindows = problems.every((problem) => problem === one.windowProblem);
+    return `${one.folder} (${onlyWindows ? 'lacks pictures or fonts' : 'does not fit this era'})`;
+  };
   const candidates = shard.candidates.map((one) => ({
     one,
     button: button(
@@ -8560,7 +8565,7 @@ function onboardingShard(data) {
       const chosen = era.value;
       api('/api/onboarding/client', { folder: one.folder, era: chosen })
         .then(({ check: looked }) => {
-          if (era.value === chosen) found.textContent = fitLabel(one, looked.problems);
+          if (era.value === chosen) found.textContent = fitLabel(looked, looked.problems);
         })
         .catch(() => undefined);
     }
@@ -8650,6 +8655,19 @@ function onboardingShard(data) {
       problems.hidden = era.value !== shard.era;
     });
 
+  // Of any era: the files the shard reads now lack what windows are laid out by.
+  const windowProblem = shard.windowProblem
+    ? el(
+        'div',
+        { class: 'pad stack tight' },
+        el(
+          'p',
+          { class: 'callout warn' },
+          `${shard.windowProblem} Put the files with the client files this shard reads, then restart it.`,
+        ),
+      )
+    : null;
+
   return card(
     null,
     el('div', { class: 'card-head' }, el('h2', null, 'The shard')),
@@ -8690,6 +8708,7 @@ function onboardingShard(data) {
           // Its checks and the folders found are long: they take the card's width, under its words.
           true,
         ),
+    windowProblem,
     problems,
     misfits,
     hosted
@@ -31625,6 +31644,13 @@ function eraCard({ era, eras, played, history, clientData, maps = [], startCitie
         )
       : '',
     clientData?.warning ? el('p', { class: 'notice warn' }, `${clientData.warning}.`) : '',
+    clientData?.windowWarning
+      ? el(
+          'p',
+          { class: 'notice warn' },
+          `${clientData.windowWarning} Put the files with the client files this shard reads, then restart it.`,
+        )
+      : '',
     clientData?.maginciaWarning
       ? el('p', { class: 'notice warn' }, `${clientData.maginciaWarning}.`)
       : '',

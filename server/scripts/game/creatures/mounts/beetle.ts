@@ -34,6 +34,8 @@ export default creature('beetle', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 29.1,
   eats: ['meat'],
   petSlots: 3,

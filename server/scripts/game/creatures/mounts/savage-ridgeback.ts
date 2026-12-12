@@ -27,6 +27,8 @@ export default creature('savage ridgeback', {
     energy: [10, 15],
   },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 83.1,
   eats: ['fruits and vegetables', 'grains and hay'],
   carves: { meat: 1, hides: 12 },

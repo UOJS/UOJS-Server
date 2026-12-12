@@ -29,6 +29,8 @@ export default creature('deadly imp', {
   },
   damageTypes: { fire: 100 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 422,
   fame: 2500,
   karma: -2500,

@@ -85,6 +85,7 @@ export default system(
             if (monsters.stolen(monster)) return by.tellCliloc(1094948); // That creature has already been stolen from.  There is nothing left to steal.
             monsters.stock(monster);
           }
+          if (target?.shop) return by.tellCliloc(1005598); // You can't steal from shopkeepers.
           if (target) {
             const loose = target.pack?.contents() ?? [];
             thing = loose[random(loose.length)];

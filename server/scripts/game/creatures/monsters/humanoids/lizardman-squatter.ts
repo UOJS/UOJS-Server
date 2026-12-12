@@ -21,6 +21,8 @@ export default creature('lizardman squatter', {
   armor: 28,
   resists: { physical: [60, 70], fire: [50, 60], cold: [50, 60], poison: [50, 60] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1, hides: 12 },
   sound: 417,

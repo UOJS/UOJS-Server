@@ -62,6 +62,8 @@ export default creature('medusa', {
   damageTypes: { physical: 60, fire: 20, energy: 20 },
   ranged: { range: 10, effect: 0x0f42 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   dispels: true,
   ignoresYoungProtection: true,

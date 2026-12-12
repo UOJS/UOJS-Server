@@ -2,7 +2,13 @@ import { existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import type { ServerContext } from '../network/connection.ts';
-import { checkClientFolder, likelyClientFolders } from '../world/client-folder.ts';
+import { clientDataDir } from '../config.ts';
+import {
+  checkClientFolder,
+  likelyClientFolders,
+  windowProblemNow,
+} from '../world/client-folder.ts';
+import { clientMetrics } from '../world/client-metrics.ts';
 import { resolveContentDir, suggestedContentDir } from '../world/content.ts';
 import { ERAS, atLeast, eraChangeProblem, eraOf, type EraKey } from '../world/eras.ts';
 import { havenProblem } from '../world/haven.ts';
@@ -490,6 +496,11 @@ export function buildOnboardingApi(deps: {
           }),
           uoDataDir,
           clientLoaded: world.tileData !== undefined,
+          // What windows are laid out by that the client files read lack; nothing to say where none were read at all.
+          windowProblem:
+            world.tileData === undefined
+              ? null
+              : (windowProblemNow(clientMetrics(), clientDataDir(config, world.era).dir) ?? null),
           haven: world.havenOnMap ?? null,
           havenProblem: havenProblem(world.havenOnMap, world.era, settings.hosted) ?? null,
           magincia: world.maginciaOnMap ?? null,
@@ -591,14 +602,16 @@ export function buildOnboardingApi(deps: {
             : world.era;
         const check = checkClientFolder(folderOf(folder), config.maps, era);
         // The eras whose maps and multis these files are, so the panel can offer one that fits them.
-        const fits =
-          check.problems.length === 0
-            ? []
-            : ERAS.filter(
-                (other) =>
-                  other.state !== 'planned' &&
-                  checkClientFolder(folderOf(folder), config.maps, other.key).problems.length === 0,
-              ).map((other) => other.key);
+        const fits = check.problems.every((problem) => problem === check.windowProblem)
+          ? []
+          : ERAS.filter(
+              (other) =>
+                other.state !== 'planned' &&
+                // Missing pictures and fonts are no matter of the era.
+                checkClientFolder(folderOf(folder), config.maps, other.key).problems.every(
+                  (problem) => problem === check.windowProblem,
+                ),
+            ).map((other) => other.key);
         return {
           message:
             check.problems.length === 0

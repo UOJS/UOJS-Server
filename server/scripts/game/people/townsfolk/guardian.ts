@@ -34,6 +34,8 @@ export default creature('guardian', {
   anatomy: 120,
   skills: { Archery: 120, 'Resisting Spells': 120, 'Detecting Hidden': 100 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'innocent',
   ranged: { range: 10, effect: 0x0f42 },
   gold: [250, 500],

@@ -37,6 +37,8 @@ export default creature('shadow dweller', {
   },
   damageTypes: { physical: 10, cold: 40, energy: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   since: 'sa',
   rummages: true,
   bleedImmune: true,

@@ -27,6 +27,8 @@ export default creature('moloch', {
     energy: [20, 30],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 1,
   sound: 768,
   loot: [...lootPack('rich')],

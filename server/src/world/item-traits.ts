@@ -1,5 +1,5 @@
 import { ProtocolChange, supports, type ClientVersion } from '@uojs/protocol';
-import { Layer } from './item.ts';
+import { Layer, type ItemRecord } from './item.ts';
 import type { TileData } from './tile-data.ts';
 import { atLeast, type EraKey } from './eras.ts';
 
@@ -220,6 +220,10 @@ export function itemTraits(
     return { ...traits, stackable: false };
   return traits;
 }
+
+/** How many are in an item's pile: its amount, but for a corpse, whose amount is the body it shows and not a count. */
+export const pileOf = (item: ItemRecord): number =>
+  item.itemId === ItemId.corpse ? 1 : item.amount;
 
 function tileTraits(tileData: TileData | undefined, itemId: number): ItemTraits {
   if (

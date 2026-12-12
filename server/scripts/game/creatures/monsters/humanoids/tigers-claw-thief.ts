@@ -43,6 +43,8 @@ export default creature('tigers claw thief', {
     energy: [30, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   notoriety: 'murderer',
   fame: 13000,
   karma: -13000,

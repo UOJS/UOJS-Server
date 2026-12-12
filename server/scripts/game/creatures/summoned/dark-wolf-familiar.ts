@@ -28,6 +28,8 @@ export default creature('dark wolf familiar', {
     energy: [25, 40],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 229,
 });

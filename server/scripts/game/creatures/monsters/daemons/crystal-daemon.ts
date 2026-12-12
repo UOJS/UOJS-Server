@@ -29,6 +29,8 @@ export default creature('crystal daemon', {
   },
   damageTypes: { physical: 0, cold: 40, energy: 60 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sound: 1149,
   abilities: [castsSpells()],
   loot: [arcanistScrolls(0, 1), ...lootPack('filthy rich', 3), ...lootPack('high scrolls')],

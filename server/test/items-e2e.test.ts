@@ -153,6 +153,68 @@ describe('items and speech', () => {
     assert.equal((await erik.openContainer(pack)).filter((i) => i.itemId === GOLD).length, 1);
   });
 
+  test('a pile dropped on a closed bag or on oneself joins the same inside; put at a place in it, it stays its own', async () => {
+    const pia = await join_('pia');
+    const { items } = ts.server.ctx.world;
+    const PEARLS = GOLD; // piles on the test map's tiledata
+    const pack = items.get(pia.backpack?.serial ?? 0);
+    assert.ok(pack);
+    for (const own of items.childrenOf(pack.serial)) if (own.itemId === PEARLS) items.delete(own);
+    const bag = items.create(BACKPACK, { kind: 'container', parent: pack.serial, x: 1, y: 1 });
+    const pile = (parent: number, amount: number, hue = 0) =>
+      items.create(PEARLS, { kind: 'container', parent, x: 1, y: 1 }, amount, hue);
+    const piles = (parent: number): number[] =>
+      items
+        .childrenOf(parent)
+        .filter((item) => item.itemId === PEARLS)
+        .map((item) => item.amount)
+        .sort((a, b) => a - b);
+    const carry = async (
+      item: { serial: number; amount: number },
+      ...to: [number, number?, number?]
+    ) => {
+      assert.equal(await pia.lift(item.serial, item.amount), true);
+      assert.equal(await pia.dropOnto(...to), true);
+    };
+
+    // On the bag: one pile of both.
+    const inBag = pile(bag.serial, 20);
+    await carry(pile(pack.serial, 30), bag.serial);
+    assert.deepEqual(piles(bag.serial), [50]);
+    assert.equal(inBag.amount, 50);
+    assert.deepEqual(piles(pack.serial), []);
+
+    // On oneself: into the pack's own pile.
+    pile(pack.serial, 5);
+    await carry(pile(bag.serial, 7, 0), serialOf(pia));
+    assert.deepEqual(piles(pack.serial), [12]);
+
+    // At a place in the open bag: where it was put.
+    await carry(pile(pack.serial, 3), bag.serial, 40, 70);
+    assert.deepEqual(piles(bag.serial), [3, 50]);
+
+    // Of another colour, blessed, or more than a pile holds: beside it.
+    for (const item of items.childrenOf(bag.serial)) items.delete(item);
+    const full = pile(bag.serial, 10);
+    await carry(pile(pack.serial, 1, 33), bag.serial);
+    const blessed = pile(pack.serial, 2);
+    items.setData(blessed, { props: { blessed: true } });
+    await carry(blessed, bag.serial);
+    assert.deepEqual(piles(bag.serial), [1, 2, 10]);
+    // More than the bag may weigh: back where it was, and nothing joined.
+    const heavy = pile(pack.serial, 19_000);
+    items.setAmount(full, 5_000);
+    assert.equal(await pia.lift(heavy.serial, heavy.amount), true);
+    assert.equal(await pia.dropOnto(bag.serial), false);
+    assert.deepEqual(piles(bag.serial), [1, 2, 5_000]);
+    assert.ok(piles(pack.serial).includes(19_000));
+    items.delete(heavy);
+    for (const roomy of [pack, bag]) items.setData(roomy, { ...roomy.data, holds: 5_000 });
+    items.setAmount(full, 59_999);
+    await carry(pile(pack.serial, 4), bag.serial);
+    assert.deepEqual(piles(bag.serial), [1, 2, 4, 59_999]);
+  });
+
   test('lifts and drops that should not work are refused and nothing is lost', async () => {
     const fay = await join_('fay');
     const gus = await join_('gus');

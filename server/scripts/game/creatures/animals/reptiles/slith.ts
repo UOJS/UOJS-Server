@@ -22,6 +22,8 @@ export default creature('slith', {
   skills: { 'Resisting Spells': 61.3 },
   resists: { physical: [35, 40], fire: [35, 45], poison: [25, 35], energy: [25, 30] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 80.7,
   eats: ['meat'],
   carves: { meat: 6, hides: 10, dragonBlood: 8 },

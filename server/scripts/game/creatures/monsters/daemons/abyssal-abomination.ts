@@ -38,6 +38,8 @@ export default creature('abyssal abomination', {
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 1105,
   ignoresYoungProtection: true,

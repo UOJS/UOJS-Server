@@ -20,7 +20,7 @@ export default creature('grubber', {
   skills: { 'Resisting Spells': 200 },
   armor: 4,
   aggroRange: 0,
-  flees: 0.2,
+  flees: 0.1,
   carves: { meat: 1, hides: 1 },
   sounds: { attack: 0xc9, hurt: 0xca, death: 0xcb },
   since: 'ej',

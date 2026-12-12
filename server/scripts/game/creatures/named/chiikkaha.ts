@@ -28,6 +28,8 @@ export default creature('chiikkaha', {
     energy: [100, 100],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   carves: { meat: 1, hides: 8 },
   sound: 437,

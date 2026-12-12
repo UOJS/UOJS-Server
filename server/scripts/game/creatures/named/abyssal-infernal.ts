@@ -35,6 +35,8 @@ export default creature('abyssal infernal', {
   },
   damageTypes: { physical: 60, fire: 20, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   abilities: [castsSpells(), abyssalInfernal()],
   // One time in two, its horn (the graphic's own name, 1031703) or a Nether Cyclone scroll.

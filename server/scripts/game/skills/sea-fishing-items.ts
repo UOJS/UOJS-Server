@@ -164,6 +164,8 @@ const traps: ItemKind[] = (['lobster trap', 'lava lobster trap'] as const).map((
     graphic: 17615,
     alsoGraphics: [17616, 17611],
     since: 'hs',
+    // Pulled up from as far as it may be thrown (TRAP_RANGE in sea-fishing.ts), off shore or a deck.
+    reach: 6,
     onUse: (thing, by) => sea(by)?.useTrap(thing, by),
     onLook: (thing) => thing.engine.service<SeaFishing>('sea-fishing')?.trapName(thing),
     onReceive: () => false,

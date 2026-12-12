@@ -28,6 +28,8 @@ export default creature('blackrock automaton', {
     energy: [45, 50],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 4,
   sound: 541,
   loot: [...lootPack('rich', 4)],

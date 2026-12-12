@@ -21,6 +21,8 @@ export default creature('restless soul', {
   armor: 6,
   resists: { physical: [15, 25], fire: [5, 15], cold: [25, 40], poison: [5, 10], energy: [10, 20] },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   sounds: { idle: 0x107, anger: 0x1bf, death: 0xfd },
   bleedImmune: true,
   loot: [...lootPack('poor')],

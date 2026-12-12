@@ -22,6 +22,8 @@ export default creature('predator hell cat', {
   resists: { physical: [25, 35], fire: [30, 40], energy: [5, 15] },
   damageTypes: { physical: 75, fire: 25 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   taming: 90,
   petSlots: 2,
   carves: { hides: 10 },

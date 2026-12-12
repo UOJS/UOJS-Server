@@ -31,6 +31,8 @@ export default creature('oni', {
   },
   damageTypes: { physical: 70, fire: 10, energy: 20 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   rummages: true,
   sounds: { idle: 0x4e2, anger: 0x4e3, attack: 0x4e1, hurt: 0x4e4, death: 0x4e0 },
   since: 'se',

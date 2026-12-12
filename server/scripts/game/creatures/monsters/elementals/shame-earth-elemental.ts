@@ -29,6 +29,8 @@ export default creature('shame earth elemental', {
     energy: [20, 25],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   bleedImmune: true,
   sound: 268,
   loot: [

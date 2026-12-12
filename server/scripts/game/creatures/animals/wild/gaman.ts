@@ -30,7 +30,7 @@ export default creature('gaman', {
   aggroRange: 0,
   taming: 68.7,
   eats: ['grains and hay'],
-  flees: 0.2,
+  flees: 0.1,
   since: 'se',
   onDeath(self, _killer, corpse) {
     if (self.masterSerial === undefined && self.engine.era.atLeast('ml'))

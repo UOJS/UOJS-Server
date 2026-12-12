@@ -56,6 +56,8 @@ const warrior = (name: string, bodies: number[], sound: number): CreatureScript 
   },
   damageTypes: { physical: 50, poison: 50 },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 3,
   sound,
   fame: 16000,

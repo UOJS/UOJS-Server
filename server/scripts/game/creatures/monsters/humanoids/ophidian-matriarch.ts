@@ -32,6 +32,8 @@ export default creature('ophidian matriarch', {
     energy: [35, 45],
   },
   aggroRange: 10,
+  flees: 0.2,
+  fleesByChance: true,
   poisonImmune: 2,
   sound: 644,
   abilities: [castsSpells()],

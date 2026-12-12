@@ -31,6 +31,8 @@ export default creature('corrupted wisp', {
   },
   damageTypes: { physical: 40, fire: 30, energy: 30 },
   aggroRange: 0,
+  flees: 0.2,
+  fleesByChance: true,
   // Red, as its evil overlord is.
   notoriety: 'murderer',
   fame: 8000,
