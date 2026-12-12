@@ -142,6 +142,7 @@ export class UoServer {
       scriptsDir: () => scriptsPath(config.scriptsDir),
       era: () => world.era,
       site: packageSite(),
+      hosted: config.hosted,
       reload: () => ctx.scripts.load(scriptsPath(config.scriptsDir)),
       emit: (type, data) => world.events.emit(type, data),
       warn: (message) => log.warn(message),

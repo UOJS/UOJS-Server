@@ -13344,12 +13344,15 @@ function drawSitePackages() {
           el(
             'p',
             {},
-            `Connect the shard to your account on ${siteName} to install script packages from its Resources. The shard is given a key that can only download the packages you may download; it is kept in the shard's data folder and never shown.`,
+            data.byHost
+              ? `This shard's host connects it to your account on ${siteName}: open your service's page there and use Connect, under Installed scripts. Installing a script on it from the site connects it too.`
+              : `Connect the shard to your account on ${siteName} to install script packages from its Resources. The shard is given a key that can only download the packages you may download; it is kept in the shard's data folder and never shown.`,
           ),
           data.outcome && OUTCOMES[data.outcome]
             ? el('p', { class: 'callout warn' }, OUTCOMES[data.outcome])
             : '',
           mayManage &&
+            !data.byHost &&
             el(
               'div',
               { class: 'row' },
