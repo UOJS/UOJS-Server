@@ -10,6 +10,15 @@ import type { EraKey } from './eras.ts';
  */
 import type { VendorDefinition } from './vendors.ts';
 
+/** The least time a step of a chase may be given, in milliseconds. */
+const LEAST_CHASE_MS = 100;
+
+/** A pace for a chase, as a script or staff say it in seconds: nothing, or nought (or no number at all), for the game's rules to say it. */
+export const chasePaceOf = (seconds: number | undefined): number | undefined =>
+  seconds !== undefined && Number.isFinite(seconds) && seconds > 0
+    ? Math.max(LEAST_CHASE_MS, Math.round(seconds * 1000))
+    : undefined;
+
 export interface CreatureDefinition {
   /** Name shown to players, as the client displays it. */
   name: string;
@@ -21,6 +30,8 @@ export interface CreatureDefinition {
   hits: readonly [min: number, max: number];
   /** Milliseconds per step when strolling about. */
   stepMs: number;
+  /** Milliseconds per step when it is after someone, where its kind has a pace of its own for that; the game's rules say it otherwise. */
+  chaseMs?: number | undefined;
   /** How the client colours its name: 3 is a creature that may be attacked, 6 is hostile. */
   notoriety: number;
   damage: readonly [min: number, max: number];

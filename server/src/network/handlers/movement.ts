@@ -12,6 +12,7 @@ import type { World } from '../../world/world.ts';
 import { Layer } from '../../world/item.ts';
 import { reveal } from '../../world/hiding.ts';
 import { checkLight } from '../../world/light.ts';
+import { checkSeason } from '../../world/season.ts';
 import { clilocMessage, tellRefusal } from '../outgoing/items.ts';
 import { stamUpdate } from '../outgoing/combat.ts';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
@@ -136,6 +137,8 @@ export function teleport(
   world.moved?.(mobile);
   // Somewhere else, it may be lighter or darker: a dungeon's stairs lead into the dark.
   checkLight(world, mobile);
+  // And another map may have another season, which its client is told with the map.
+  checkSeason(world, mobile, across);
 }
 
 /** Refuses a request. The client snaps back and restarts its sequence at 0. */

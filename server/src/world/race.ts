@@ -128,7 +128,8 @@ export function changeRace(world: World, mobile: Mobile, race: Race, looks?: Loo
   // Only a gargoyle has wings: one who is no longer one is on the ground.
   if (race !== 'gargoyle') mobile.flying = false;
   const body = bodyOfRace(race, mobile.female, mobile.dead);
-  mobile.record.body = body;
+  // The saved body is the living one, which they are given back as they are raised.
+  mobile.record.body = bodyOfRace(race, mobile.female);
   mobile.body = body;
   const hue = skinOfRace(looks?.hue ?? mobile.record.hue, race);
   mobile.record.hue = hue;
@@ -153,5 +154,36 @@ export function changeRace(world: World, mobile: Mobile, race: Race, looks?: Loo
     hairHueOfRace(looks ? looks.beardHue : (beard?.hue ?? 0), race),
     beardFits(beardGraphic, race, mobile.female),
   );
+  if (!mobile.npc) world.changes.character(mobile.serial);
+}
+
+/**
+ * Makes a character a woman or a man: their body (alive or a ghost) is their
+ * race's for one, and hair or a beard they may then not have is taken off.
+ * Their skin stays as it is. One in another shape for a while (a spell's, a
+ * disguise's) keeps it, and has their new body when it ends. Kept with the
+ * character. The caller shows the change.
+ */
+export function changeGender(
+  world: World,
+  mobile: Mobile,
+  female: boolean,
+  inAnotherShape = false,
+): void {
+  const own = mobile.record.body;
+  const shaped =
+    inAnotherShape ||
+    (mobile.body !== own && mobile.body !== bodyOfRace(mobile.race, mobile.female, true));
+  mobile.female = female;
+  mobile.record.female = female;
+  mobile.record.body = bodyOfRace(mobile.race, female);
+  if (!shaped) mobile.body = bodyOfRace(mobile.race, female, mobile.dead);
+  for (const [layer, fits] of [
+    [HAIR_LAYER, hairFits],
+    [BEARD_LAYER, beardFits],
+  ] as const) {
+    const worn = wornOn(world, mobile, layer);
+    if (worn && !fits(worn.itemId, mobile.race, female)) removeItem(world, worn);
+  }
   if (!mobile.npc) world.changes.character(mobile.serial);
 }

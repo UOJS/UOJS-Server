@@ -402,8 +402,8 @@ export class Mobile {
   onStep: ((running: boolean) => string | undefined) | undefined;
   /** What the character carries, with their own body, in stones. Brought up to date whenever their status bar is sent. */
   weight = 0;
-  /** The weight and gold their status bar last showed. */
-  burdenShown: { weight: number; gold: number } | undefined;
+  /** The weight and gold their status bar last showed, and the most they could carry. */
+  burdenShown: { weight: number; gold: number; limit: number } | undefined;
   /** Steps walked, for the stamina that walking costs. */
   stepsTaken = 0;
   /** Whether they have been told they are carrying too much, so they are told once and not on every change. */
@@ -506,6 +506,9 @@ export class Mobile {
   /** The light levels their client was last sent, the world's and their own (0x4F and 0x4E), so that the same is not sent again. */
   lastGlobalLight = -1;
   lastPersonalLight = -1;
+  /** The season a script has shown them, by the client's number, and the one their client was last sent (0xBC; world/season.ts). Not saved. */
+  season: number | undefined;
+  lastSeason = -1;
   /** While the words are being spoken: when the casting began, how long it takes, and the spell's circle. */
   castStarted: { at: number; delay: number; circle: number; walking?: boolean } | undefined;
   /** A spell is cast and waiting for its target. */

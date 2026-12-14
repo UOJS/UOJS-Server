@@ -115,7 +115,7 @@ export const SkillLock = { up: 0, down: 1, locked: 2 } as const;
 /** Skills are stored in tenths of a point: 1000 is 100.0. */
 export const SKILL_CAP = 1000;
 
-/** How far someone may rise in a skill, in tenths: 100.0, or more where a power scroll has raised it (kept with the character as `skillCaps`), or for a creature where training has (its own `skillCaps`). */
+/** How far someone may rise in a skill, in tenths: 100.0, or more where a power scroll has raised it, or whatever a script has set (kept with the character as `skillCaps`), or for a creature where training has (its own `skillCaps`). */
 export function skillCapOf(
   mobile: {
     npc?: { skillCaps?: Readonly<Record<number, number>> } | undefined;
@@ -125,11 +125,12 @@ export function skillCapOf(
 ): number {
   if (mobile.npc) return Math.max(SKILL_CAP, mobile.npc.skillCaps?.[id] ?? SKILL_CAP);
   const caps = mobile.record?.props?.['skillCaps'] as Record<string, number> | undefined;
-  return Math.max(SKILL_CAP, caps?.[String(id)] ?? SKILL_CAP);
+  const own = caps?.[String(id)];
+  return typeof own === 'number' && own >= 0 ? own : SKILL_CAP;
 }
 export const TOTAL_SKILL_CAP = 7000;
 
-/** How many skill points in all, in tenths, a player may hold: 700.0, or more where a veteran's account has raised it (kept with the character as `totalSkillCap`). */
+/** How many skill points in all, in tenths, a player may hold: 700.0, or more where a veteran's account has raised it, or what a script has set (kept with the character as `totalSkillCap`). */
 export function totalSkillCapOf(mobile: {
   npc?: unknown;
   record?: { props?: Record<string, unknown> };
@@ -309,7 +310,9 @@ export function checkSkill(
   // A pet's skills are weighed against the usual total, though they have none to keep under: each its own cap.
   const totalCap = mobile.npc ? TOTAL_SKILL_CAP : totalSkillCapOf(mobile);
 
-  let gainChance = ((totalCap - total) / totalCap + Math.max(0, cap - base) / cap) / 2;
+  // One that may not be learnt at all (a cap of nought) has no room in it.
+  const room = cap > 0 ? Math.max(0, cap - base) / cap : 0;
+  let gainChance = ((totalCap - total) / totalCap + room) / 2;
   gainChance += (1 - chance) * (success ? 0.5 : atLeast(world.era, 'aos') ? 0 : 0.2);
   gainChance = Math.max(0.01, gainChance / 2);
   if (mobile.npc) gainChance *= 2;

@@ -161,6 +161,15 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
         who.redraw();
       }),
   },
+  female: {
+    get: (who) => who.female,
+    settableFor: (who) => who.isPlayer,
+    // Their body, hair and armour go with it, kept over a restart.
+    set: (who, value) =>
+      who.isPlayer
+        ? yesNo(value, (on) => void who.setFemale(on))
+        : "Only a player's can be set: a creature's goes by its body.",
+  },
   hue: {
     get: (who) => String(who.hue),
     set: (who, value) =>

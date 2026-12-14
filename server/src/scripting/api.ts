@@ -1262,6 +1262,8 @@ export interface Being {
   readonly held: Thing | undefined;
   /** Whether they carry more than their strength allows. */
   readonly overloaded: boolean;
+  /** How many stones they carry before they are overloaded, as the systems' `adjust('carry', ...)` has it. */
+  readonly carryLimit: number;
   /** Changes each time they hide or are revealed: to tell, later, whether they are still hidden by the same hiding. */
   readonly hidingMark: number;
   /** Has them fight someone. */
@@ -1270,6 +1272,12 @@ export interface Being {
   stow(thing: Thing, at?: { x: number; y: number }): void;
   /** Puts something on them, from wherever it is, at a layer that is free. False, and nothing moved, if something is already there. */
   putOn(thing: Thing, layer: number): boolean;
+  /** The season a player sees: what `setSeason` last set, or else the shard's (the "seasons" system's). */
+  readonly season: Season;
+  /** Shows a player a season of their own, or the shard's again if none is said. It lasts until they leave the game. */
+  setSeason(season: Season | undefined): void;
+  /** Tells their client the season, if what the "seasons" system says for them has changed. */
+  checkSeason(): void;
   /** Sets how bright the world is to them alone, from 0 (as it is) upward. */
   setLight(level: number): void;
   /** Shows them the weather (packet 0x65): rain (0), a storm (1), snow (2), a storm brewing (3) or none (0xFE); how thick, up to 70; and how warm, in degrees. */
@@ -1300,6 +1308,8 @@ export interface Being {
         readonly gold: readonly [number, number] | undefined;
         readonly aggroRange: number;
         readonly stepSeconds: number;
+        /** Seconds a step takes it when it is after someone, where its kind says so; otherwise the creatures script works it out. */
+        readonly chaseSeconds: number | undefined;
         readonly taming: number | undefined;
         readonly petSlots: number;
         /** The strongest poison that does nothing to it; the share of health at which it runs; what its body yields; its first sound; its pack; whether it sends back the summoned. */
@@ -1417,6 +1427,15 @@ export interface Being {
     race: 'human' | 'elf' | 'gargoyle',
     looks?: { hue: number; hair: number; hairHue: number; beard: number; beardHue: number },
   ): boolean;
+  /**
+   * Makes a player a woman or a man, for good: their body is their race's for
+   * one (alive or a ghost), hair or a beard they may then not have is taken
+   * off, and armour they may no longer wear goes into their pack. Their skin
+   * stays as it is. Shown at once to all who see them. One in another shape
+   * for a while keeps it until it ends. False for a creature, whose body says
+   * which it is.
+   */
+  setFemale(female: boolean): boolean;
   /** Puts them in or out of war mode. With `tell` false their client is not told. */
   setWarMode(on: boolean, tell?: boolean): void;
   /** Whether they are in war mode: ready to fight, or, a ghost, showing itself. */
@@ -1552,6 +1571,8 @@ export interface Being {
     readonly dex: 'up' | 'down' | 'locked';
     readonly int: 'up' | 'down' | 'locked';
   };
+  /** Locks a player's stat as their status window does, and shows it there. It is saved with them. False for a creature. */
+  setStatLock(stat: 'str' | 'dex' | 'int', lock: 'up' | 'down' | 'locked'): boolean;
   /** Sets a stat as they are born with it (what raises or lowers it for a while is on top), and tells them. */
   setRawStat(stat: 'str' | 'dex' | 'int', value: number): void;
   /** The most their three stats may come to together: 225, or more by a scroll. */
@@ -1561,6 +1582,8 @@ export interface Being {
   setSkillMod(source: string, skill: string, amount: number | undefined): void;
   /** How a skill is locked in their skill window: to rise, to fall, or held (a skill of the shard's own is always to rise). */
   skillLock(name: string): 'up' | 'down' | 'locked';
+  /** Locks a player's skill as their skill window does, and shows it there. It is saved with them. False for a creature, or a skill of the shard's own. */
+  setSkillLock(name: string, lock: 'up' | 'down' | 'locked'): boolean;
   setWard(
     ward: 'reactiveArmour' | 'magicReflect' | 'protection' | 'armourBonus' | 'lockedUntil',
     value: number,
@@ -2023,16 +2046,28 @@ export interface Being {
   /** How far a player may rise in a skill, in points: 100, or more by a power scroll; a creature, or a pet whose training has raised it. */
   skillCap(name: string): number;
   /**
-   * Raises how far a player may rise in a skill, as a power scroll does: to so
-   * many points, from 100 to 120. For a creature, a pet's raised by training,
+   * Sets how far a player may rise in a skill, in points, as a power scroll
+   * raises it: 100 to start with, and anything from 0 (it cannot be learnt)
+   * to 6000. A skill already past it stays as it is, and rises no more. It is
+   * saved with them. The game's own scrolls go to 120 and its rules are made
+   * for no more. For a creature, a pet's raised by training, from 100 to 120,
    * which is not saved (its script gives it again). Checking a skill teaches a
    * player, and a pet; never any other creature, nor what was summoned.
    */
   setSkillCap(name: string, points: number): void;
-  /** How many skill points a player may hold in all: 700, or more where it has been raised. */
+  /** How many skill points a player may hold in all: 700, unless it has been set otherwise. */
   readonly totalSkillCap: number;
-  /** Sets how many skill points a player may hold in all, as a veteran's account raises it: from 700 to 1000. Does nothing for a creature. */
-  setTotalSkillCap(points: number): void;
+  /**
+   * Sets how many skill points a player may hold in all, from 1 to 6000, or
+   * lets the game's rules say again (`undefined`: 700 at once, and what a
+   * veteran or High Seas gives as they next come in). It is saved with them,
+   * and what the game's rules give does not take its place. One with more
+   * than that keeps it and gains no more; a skill they have set to fall gives
+   * way as they train others, until they are within it. With `usual`, it is
+   * itself what the game's rules give, and does nothing for one a script has
+   * set. Does nothing for a creature.
+   */
+  setTotalSkillCap(points: number | undefined, options?: { usual?: boolean }): void;
   /** Makes them wait so many seconds, from now, before they may use another skill: for a skill whose wait depends on how it went. */
   waitBeforeSkill(seconds: number): void;
   /**
@@ -2478,6 +2513,14 @@ export interface Thing {
   keep(kept?: boolean): void;
   /** For a container: how much it holds, in stones, where it is more or less than the 400 most hold. */
   setHolds(stones: number): void;
+  /**
+   * For a container: how many things it holds, counting what is in the
+   * containers inside it, from 1 to 1000, or the usual number again if none
+   * is said (125; a bank box 150 from High Seas). What is in it already stays.
+   * A container inside another is held to the other's number too. Not for the
+   * bank box of an account the shard limits (Endless Journey's free ones).
+   */
+  setHoldsItems(count: number | undefined): void;
   /** What it weighs, in stones, with all it holds. A script may give it a weight of its own with `set('weight', stones)`, in place of what its graphic weighs. */
   readonly weight: number;
   /** Whether it is hidden: lying on the ground, seen by staff alone (a faction's trap). Stepping on it still counts. */
@@ -2726,6 +2769,8 @@ export interface CreatureScript extends CreatureHooks {
   swingSeconds?: number;
   /** Seconds a step takes it when it is not chasing anything. */
   stepSeconds?: number;
+  /** Seconds a step takes it when it is after someone, or running from them. If not said, or 0, it goes by its dexterity, or before Age of Shadows by its kind; 0.1 is the least that may be said. One made quicker for a while (a spell, `setBoost`) goes quicker than this. A player on foot walks a step in 0.4 and runs one in 0.2. */
+  chaseSeconds?: number;
   wrestling?: number;
   tactics?: number;
   anatomy?: number;
@@ -3273,6 +3318,42 @@ export interface Adjustments {
   buyPrice(buyer: Being, vendor: Being, price: number): number | void;
   /** What a vendor pays a player for one of something. */
   sellPrice(seller: Being, vendor: Being, price: number): number | void;
+  /**
+   * How many stones someone carries before they are overloaded. Asked with
+   * every step they take and every status bar they are sent, so keep it
+   * quick. A change is shown to them within a few seconds, or at once with
+   * `refreshStatus()`.
+   */
+  carry(who: Being, nobody: undefined, stones: number): number | void;
+}
+
+/** The seasons the client draws. */
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter' | 'desolation';
+
+/** A character about to be made, as its player asked for it: see `onNewCharacter`. */
+export interface CharacterMade {
+  readonly name: string;
+  readonly account: string;
+  readonly race: 'human' | 'elf' | 'gargoyle';
+  readonly female: boolean;
+  /** The client's number for the profession chosen: 0 for one who chose their own skills. */
+  readonly profession: number;
+  readonly stats: { readonly str: number; readonly dex: number; readonly int: number };
+  /** The skills they start with, in points, by name, in the order chosen. */
+  readonly skills: Readonly<Record<string, number>>;
+  /** Where they begin. */
+  readonly at: Spot;
+}
+
+/**
+ * How a character is to start instead: what is left out stays as it was.
+ * `skills` are all they start with, in points up to 100. One with an `at` of
+ * its own is not sent on to the era's own starting place (Haven).
+ */
+export interface CharacterStart {
+  stats?: { str?: number; dex?: number; int?: number };
+  skills?: Readonly<Record<string, number | undefined>>;
+  at?: Spot;
 }
 
 /** What a system keeps between restarts: anything that can be written as JSON, by key. It is saved with the world. */
@@ -3444,6 +3525,15 @@ export interface SystemTools {
    * Whoever keeps a record of a pile by its serial moves it to `rest` here.
    */
   onSplit(handler: (by: Being, taken: Thing, rest: Thing) => void): void;
+  /**
+   * A player has asked for a new character, which is about to be made. Return
+   * how it is to start instead, or nothing to leave it as asked. What it is
+   * given to start with goes by the skills it then has. It is not in the
+   * world yet: for what needs it there, use `onLogin`.
+   *
+   *     onNewCharacter(({ stats }) => ({ stats: { str: stats.str + 10 }, at: { x: 1475, y: 1645 } }));
+   */
+  onNewCharacter(handler: (made: CharacterMade) => CharacterStart | void): void;
   /** Someone has asked for a virtue window (from a paperdoll: `button` is 1 and `beheld` whose), or chosen a virtue in it (`button` is its picture's number). */
   onVirtueRequest(handler: (by: Being, beheld: Being | undefined, button: number) => void): void;
   /**

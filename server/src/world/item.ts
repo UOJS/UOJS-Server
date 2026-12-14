@@ -65,6 +65,8 @@ export interface ItemData {
   keep?: boolean;
   /** A container that holds more than most, in stones: a pack animal's holds 1600. */
   holds?: number;
+  /** A container with its own say of how many things it holds, where that is not the usual 125. */
+  holdsItems?: number;
   /**
    * A quest item, from Mondain's Legacy on: one a quest counts or gave. It
    * piles with nothing, and a pile of them is lifted whole or not at all.

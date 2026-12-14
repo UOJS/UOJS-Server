@@ -4,7 +4,7 @@
 // what has been changed is laid over the script's own numbers, so a creature
 // nobody has touched is exactly what its script says.
 
-import type { CreatureDefinition } from '../world/creatures.ts';
+import { chasePaceOf, type CreatureDefinition } from '../world/creatures.ts';
 import { SKILL_NAMES } from '../world/skills.ts';
 import type { SettingSpec, SettingSpecs } from './api.ts';
 
@@ -75,6 +75,11 @@ export function creatureSettings(d: CreatureDefinition): SettingSpecs {
       unit: 'seconds',
     }),
     ...pace,
+    chaseSeconds: number('Seconds for each step in a chase', (d.chaseMs ?? 0) / 1000, 0, 5, {
+      step: 0.05,
+      unit: 'seconds',
+      help: 'How long it takes over a step when it is after someone, or runs from them. Less is quicker: a player on foot walks a step in 0.4 and runs one in 0.2. Never less than 0.1. Nothing, to go by its dexterity (before Age of Shadows, by its kind).',
+    }),
     aggroRange: number('How far it sees people to go for', d.aggroRange, 0, 18, {
       unit: 'tiles',
       help: 'Nothing, for one that fights only when it is attacked.',
@@ -154,14 +159,20 @@ export function withCreatureSettings(
     changed(skillKey(id)) === undefined ? [] : [[id, changed(skillKey(id))] as const],
   );
   if (skills.length > 0) out.skills = { ...d.skills, ...Object.fromEntries(skills) };
-  const [swing, step, aggro, flees] = [
+  const [swing, step, chase, aggro, flees] = [
     changed('swingSeconds'),
     changed('stepSeconds'),
+    changed('chaseSeconds'),
     changed('aggroRange'),
     changed('flees'),
   ];
   if (swing !== undefined) out.swingMs = Math.round(swing * 1000);
   if (step !== undefined) out.stepMs = Math.round(step * 1000);
+  if (chase !== undefined) {
+    const pace = chasePaceOf(chase);
+    if (pace !== undefined) out.chaseMs = pace;
+    else delete out.chaseMs;
+  }
   if (aggro !== undefined) {
     out.aggroRange = aggro;
     // Named red if it goes for people and grey if it only fights back, as its script would have had it.

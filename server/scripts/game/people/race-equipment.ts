@@ -33,7 +33,8 @@ import { system, type Being, type Thing } from '@uojs/server/scripting';
  *   what they may not wear without them (features/vice-vs-virtue/items.ts).
  *
  * Offered as "race-equipment": `mayWear(who, thing)`, why not in words, or
- * nothing if they may; and `fits(race, female, thing)`, the same asked of one
+ * nothing if they may; `putAway(who)`, which puts in the pack what they may
+ * not (asked by the server as a player is made a woman or a man); and `fits(race, female, thing)`, the same asked of one
  * of a people (a mannequin dressed as one, game/features/mannequins/index.ts).
  */
 
@@ -62,6 +63,7 @@ const TOL_WOMENS = new Set([0x7823, 0x782b]);
 
 export interface RaceEquipment {
   mayWear(who: Being, thing: Thing): string | undefined;
+  putAway(who: Being): void;
   fits(race: 'human' | 'elf' | 'gargoyle', female: boolean, thing: Thing): string | undefined;
 }
 
@@ -105,8 +107,8 @@ export default system(
 
     forbid('equip', (by, thing) => mayWear(by, thing));
 
-    // What they may no longer wear goes into the pack as they come in.
-    onLogin((who) => {
+    /** What they may not wear goes into the pack, and they are told why. */
+    function putAway(who: Being): void {
       for (const { layer, thing } of who.worn()) {
         if (!WORN.has(layer)) continue;
         const why = mayWear(who, thing);
@@ -114,9 +116,10 @@ export default system(
         who.stow(thing);
         who.tell(why);
       }
-    });
+    }
+    onLogin(putAway);
 
-    provide('race-equipment', { mayWear, fits } satisfies RaceEquipment);
+    provide('race-equipment', { mayWear, putAway, fits } satisfies RaceEquipment);
   },
   {
     about:

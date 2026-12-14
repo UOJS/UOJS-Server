@@ -134,9 +134,10 @@ describe('what creatures do beyond swinging', () => {
     // It fights back, as anything does, until it is hurt enough to think better of it.
     s.combat.attack(doe, hunter);
     s.combat.damage(doe, 50, hunter);
-    // Driven off, it roams where it stopped for a while, so it is judged by how far it ran.
+    // Driven off, it roams where it stopped for a while, so it is judged by how far it ran. It runs no
+    // faster than a person walks.
     let away = 0;
-    for (let t = 0; t < 5000; t += 250) {
+    for (let t = 0; t < 12_000; t += 250) {
       s.clock.advance(250);
       away = Math.max(away, Math.abs(doe.x - hunter.x), Math.abs(doe.y - hunter.y));
     }

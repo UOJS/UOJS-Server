@@ -12,6 +12,7 @@ import { moveMobile } from '../src/world/presence.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { SKILL_NAMES } from '../src/world/skills.ts';
 import { BATTLE, CITIES, START_SILVER } from '../scripts/game/features/vice-vs-virtue/_data.ts';
+import vvvPeople from '../scripts/game/features/vice-vs-virtue/people.ts';
 import vvvSteeds from '../scripts/game/creatures/mounts/vvv-steeds.ts';
 import { scene, withLuck } from './support/scene.ts';
 import { recordWindows } from './support/window-goldens.ts';
@@ -111,12 +112,14 @@ function lastWindow(s: ReturnType<typeof scene>, who: Mobile, kind: number) {
   return { serial, buttons, clilocs };
 }
 
-async function world(era: EraKey = 'hs') {
+async function world(era: EraKey = 'hs', people = false) {
   const s = scene();
   Object.assign(s.world.map(0), { width: 7168, height: 4096 });
   s.world.setEra(era, { by: 'a test', backup: null });
   // The war steeds are of the bestiary, which a test's world leaves out.
   for (const kind of vvvSteeds) s.scripts.builtin(kind);
+  // So are the traders, for the test that has one stand there.
+  if (people) for (const kind of [vvvPeople].flat()) s.scripts.builtin(kind);
   (s.world.content.regions as unknown[]).push({
     name: 'Britain',
     map: 0,
@@ -617,6 +620,13 @@ describe('Vice vs Virtue: what silver buys, in a battle', () => {
     lift(s.world, ann, essence.serial, 1);
     drop(s.world, ann, essence.serial, 0, 0, 0, steed.serial);
     assert.equal(s.clilocs(ann).at(-1), 1155552, "*Your steed's battle readiness has increased!*");
+    // A point of it is lost a day, looked for every ten minutes.
+    const fading = (): number => s.clilocs(ann).filter((one) => one === 1155549).length;
+    s.clock.advance(600_000);
+    assert.equal(fading(), 0, 'not before the day is out');
+    setNow(Date.now() + DAY + MINUTE);
+    s.clock.advance(600_000);
+    assert.equal(fading(), 1, "*Your steed's battle readiness is fading...*");
   });
 
   test('a gargoyle in morph earrings wears what humans wear; taking them off, that goes to the pack', async () => {
@@ -639,6 +649,33 @@ describe('Vice vs Virtue: what silver buys, in a battle', () => {
 });
 
 describe('Vice vs Virtue: the Silver Traders', () => {
+  test('a trader calls out for a gargoyle member near them, not for a human or one who is no member', async () => {
+    const { s, being, vvv, member, pass } = await world('hs', true);
+    assert.equal(vvv.place(), 8);
+    pass(1);
+    const trader = s.scripts.engine.creaturesOfKind((kind) => kind === 'silvertrader')[0]!;
+    const ann = member(1, 'Ann');
+    s.scripts.engine.teleport(being(ann), {
+      map: trader.map,
+      x: trader.x + 1,
+      y: trader.y,
+      z: trader.z,
+    });
+    // Speech in the client's 16-bit letters, read without their high bytes.
+    const spoken = (): number =>
+      s
+        .packets(ann, 0xae)
+        .filter((one) => one.toString('latin1').replaceAll('\0', '').includes('gargoyle versions'))
+        .length;
+    const carl = s.person(3, 'Carl', trader.x, trader.y + 1);
+    being(carl).setRace('gargoyle');
+    pass(31);
+    assert.equal(spoken(), 0, 'a human member, and a gargoyle who is none');
+    being(ann).setRace('gargoyle');
+    pass(30);
+    assert.equal(spoken(), 1);
+  });
+
   test("placed by the eight cities' banks; a member buys for silver, a VvV item only members use; arms are their own, Antique and of 255", async () => {
     const { s, being, vvv, member } = await world();
     assert.equal(vvv.place(), 8);

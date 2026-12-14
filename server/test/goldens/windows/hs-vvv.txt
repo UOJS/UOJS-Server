@@ -299,3 +299,7 @@
 {"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
 { resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
 {"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}
+
+=== Vice vs Virtue: the Silver Traders > a trader calls out for a gargoyle member near them, not for a human or one who is no member
+{ resizepic 0 0 9250 500 300 }{ xmfhtmlgumpcolor 25 20 450 25 1062939 1 0 0 }{ xmfhtmlgumpcolor 25 60 450 60 1062940 0 0 0 }{ xmfhtmlgumpcolor 25 135 120 25 1062941 0 0 0 }{ text 155 135 1153 0 }{ xmfhtmlgumpcolor 25 165 120 25 1011140 0 0 0 }{ resizepic 155 160 3000 320 26 }{ textentry 160 163 315 20 0 1 1 }{ xmfhtmlgumpcolor 25 191 120 26 1063035 0 0 0 }{ resizepic 155 186 3000 320 26 }{ textentry 160 189 315 20 0 2 2 }{ button 415 217 247 248 1 0 1 }{ button 345 217 242 241 1 0 2 }{ button 20 260 211 210 1 0 3 }{ xmfhtmlgumpcolor 45 260 200 30 1062943 0 0 0 }
+{"type":46849,"at":[10,10],"lines":["25000","Guild Name",""]}

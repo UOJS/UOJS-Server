@@ -7,7 +7,7 @@ import { ItemIndex, type ItemRecord } from './item.ts';
 import { SecureTrades } from './secure-trade.ts';
 import { EYE_HEIGHT, lineOfSight } from './line-of-sight.ts';
 import { itemTraits, type ItemTraits } from './item-traits.ts';
-import { directionOffset, type CharacterRecord, type Mobile } from './mobile.ts';
+import { directionOffset, type CharacterRecord, type Mobile, type Race } from './mobile.ts';
 import {
   canFit,
   checkMovement,
@@ -85,6 +85,20 @@ export interface EraMove {
   readonly by: string;
   /** The backup made before the move, which is the way back; none for a world nobody had played in. */
   readonly backup: string | null;
+}
+
+/** A character a player has asked for, before it is made: skills by number, in tenths of a point. */
+export interface NewCharacter {
+  readonly name: string;
+  readonly account: string;
+  readonly race: Race;
+  readonly female: boolean;
+  readonly profession: number;
+  readonly stats: { readonly str: number; readonly dex: number; readonly int: number };
+  readonly skills: ReadonlyMap<number, number>;
+  readonly at: { readonly map: number; readonly x: number; readonly y: number; readonly z: number };
+  /** Where they begin is a script's own choice, which the era's starting places leave alone. */
+  readonly placed?: boolean;
 }
 
 export class World {
@@ -208,6 +222,12 @@ export class World {
         bankItems?(owner: Mobile): number | undefined;
       }
     | undefined;
+  /** Set by the script system: the season a player sees, by the client's number (season.ts): the "seasons" system's to say. */
+  seasonFor: ((mobile: Mobile) => number | undefined) | undefined;
+  /** Set by the script system: what the shard's systems make of a character about to be made ('onNewCharacter'). */
+  newCharacter: ((made: NewCharacter) => NewCharacter) | undefined;
+  /** Set by the script system: how old a character must be before its player may delete it, in days: the "character-rules" system's to say. */
+  deleteAfterDays: (() => number | undefined) | undefined;
   /** Set by the script system: what the shard's systems add to someone's name for a viewer ("(Young)", a guild's "[ABC]" above it). */
   nameParts:
     | ((

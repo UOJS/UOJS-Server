@@ -1,5 +1,6 @@
 import { system, type Being, type Creature, type Spot } from '@uojs/server/scripting';
 import { spawning } from './_spawning.ts';
+import { RUNS_BELOW_MS, chaseMs } from './_chase.ts';
 import { beginsToRun, runsOn } from './_flight.ts';
 import { JUKA_EMPOWERED } from './_tokuno-creatures.ts';
 
@@ -50,6 +51,10 @@ import { JUKA_EMPOWERED } from './_tokuno-creatures.ts';
  * then as it stands (its idle one): its kind's own where it says them
  * (`sounds`), or counted from its first (`sound`).
  *
+ * One after somebody, or running from them, goes at a pace of its own
+ * (_chase.ts), which is seldom quicker than a player walks. Its steps are timed
+ * apart from its thoughts, so it thinks as often whatever that pace is.
+ *
  * One whose kind sends back the summoned (`dispels`) does so as a blow lands
  * between it and something summoned, whichever struck, and only while it is
  * nobody's: a dragon tamed does not.
@@ -62,6 +67,8 @@ const SLEEPERS_ROUND_SECONDS = 30;
 const MAX_PATHS_AT_ONCE = 4;
 /** How quickly a herded creature walks, while it has somewhere to go. */
 const HERDED_STEP_MS = 300;
+/** How late a step in a fight may be for the next to be timed from when it was due: two of the server's ticks. */
+const JUST_NOW_MS = 100;
 /** How long a creature driven off roams where it stopped running before it heads home again. */
 const ROAM_AFTER_FLIGHT_SECONDS = 60;
 
@@ -201,6 +208,10 @@ export default system(
     const routes = new Map<number, { path: number[]; goal: { x: number; y: number } }>();
     /** Earliest time another route may be searched for, so a stuck creature does not search every step. */
     const nextPathAt = new Map<number, number>();
+    /** When each creature in a fight may next take a step, which is not when it thinks. */
+    const nextStepAt = new Map<number, number>();
+    /** Each creature's next step in a fight, where it falls between two thoughts: how to call it off. */
+    const striding = new Map<number, () => void>();
     /** The spawners: what each makes, when, where, and what keeps it waiting (_spawning.ts). */
     const spawners = spawning({ engine, shard, store, after, every, on, onPlaced, use });
     /** When each ghost may next be offered resurrection, by serial. */
@@ -232,6 +243,8 @@ export default system(
       thinking.delete(self.serial);
       routes.delete(self.serial);
       nextPathAt.delete(self.serial);
+      nextStepAt.delete(self.serial);
+      stand(self);
       leftSpawner(self);
     }
 
@@ -299,14 +312,111 @@ export default system(
       return goesFor === 'evil' ? karma < 0 : karma > 0;
     }
 
+    /** The pace a creature's script has set it for a while (a fire beetle's, quickened by a harmful spell), in milliseconds a step. */
+    function paceSet(self: Creature): number | undefined {
+      const paced = self.data['stepSeconds'];
+      return typeof paced === 'number' ? Math.round(paced * 1000) : undefined;
+    }
+
+    /** How long a step takes a wild creature that is after someone, or running from them (_chase.ts). */
+    function chasePace(self: Creature): number {
+      return (
+        paceSet(self) ??
+        chaseMs(
+          {
+            kind: self.kind,
+            dex: self.dex,
+            hits: self.hits,
+            hitsMax: self.hitsMax,
+            stam: self.stam,
+            stamMax: self.stamMax,
+            paragon: self.data['paragon'] === true,
+            quicker: self.boost?.speed ?? 1,
+            chaseSeconds: self.natural?.chaseSeconds,
+          },
+          engine.era.atLeast('aos'),
+        )
+      );
+    }
+
+    /** Calls off the step a creature was to take before its next thought. */
+    function stand(self: Creature): void {
+      striding.get(self.serial)?.();
+      striding.delete(self.serial);
+    }
+
+    /**
+     * Has a creature in a fight go after its foe, or run from them, until it next thinks: a step as each falls due, at
+     * its own pace (`chasePace`). One that could not step tries again at its next thought.
+     */
+    function stride(self: Creature, target: Being, runs: boolean): void {
+      stand(self);
+      // Much may have happened since it thought: it may be gone, at a spell, or after somebody else.
+      if (self.gone || self.casting || !self.fighting?.is(target) || !mayFight(self, target))
+        return;
+      const at = now();
+      const due = nextStepAt.get(self.serial) ?? 0;
+      if (at >= due) {
+        const pace = chasePace(self);
+        const { x, y } = self;
+        // One put to flight since it last thought runs at once.
+        if (runs || putToFlight(self)) runFrom(self, target, pace < RUNS_BELOW_MS);
+        else close(self, target, pace < RUNS_BELOW_MS);
+        // A step can be onto something that takes it out of the world.
+        if (self.gone || (self.x === x && self.y === y)) return;
+        // Timed from when this one was due, if that was only just now: the server's ticks would otherwise slow it.
+        nextStepAt.set(self.serial, (at - due <= JUST_NOW_MS ? due : at) + pace);
+      }
+      const wait = Math.max(1, (nextStepAt.get(self.serial) ?? at) - at);
+      striding.set(
+        self.serial,
+        after(wait / 1000, () => stride(self, target, runs)),
+      );
+    }
+
+    /**
+     * Whether a creature may still fight whom it is after: not once they have hidden or gone, nor dragged too far from
+     * home, when it gives up and goes back. One with no home to keep to follows the fight.
+     */
+    function mayFight(self: Creature, target: Being): boolean {
+      if (use<Combat>('combat')?.canFight(self, target) !== true) return false;
+      const leash = self.range + 12;
+      return (
+        self.roams ||
+        (Math.abs(self.x - self.home.x) <= leash && Math.abs(self.y - self.home.y) <= leash)
+      );
+    }
+
+    /** Whether a creature is put to flight for a while, whatever its health. */
+    const putToFlight = (self: Creature): boolean =>
+      typeof self.data['fleeUntil'] === 'number' && self.data['fleeUntil'] > engine.now();
+
+    /** A step away from someone, or to either side of straight away. */
+    function runFrom(self: Creature, target: Being, running: boolean): void {
+      const away = directionTowards(self.x - target.x, self.y - target.y);
+      for (const facing of [away, (away + 1) & 7, (away + 7) & 7])
+        if (self.step(facing, running)) return;
+    }
+
+    /** A step nearer someone, but for one near enough to fight them, which turns to face them. */
+    function close(self: Creature, target: Being, running: boolean): void {
+      // One that fights from a distance closes only until it has a clear shot.
+      const reach = self.weapon.ranged?.range;
+      if (reach !== undefined && self.distanceTo(target) <= reach && self.lineTo(target)) {
+        const towards = directionTowards(target.x - self.x, target.y - self.y);
+        if (self.facing !== towards) self.face(towards);
+        return;
+      }
+      approach(self, target, running);
+    }
+
     /** One decision for one creature: stand, turn, or take a step, staying near home. */
     function think(self: Creature): void {
       thinking.delete(self.serial);
+      stand(self);
       const numbers = self.natural;
       if (self.gone || !numbers) return;
-      // Its pace, or one its script has set for a while (a fire beetle's, quickened by a harmful spell).
-      const paced = self.data['stepSeconds'];
-      const stepMs = Math.round((typeof paced === 'number' ? paced : numbers.stepSeconds) * 1000);
+      const stepMs = paceSet(self) ?? Math.round(numbers.stepSeconds * 1000);
 
       // A player keeps what is near awake, whether or not they are being played: one lingering after leaving is still there to be found.
       // With none near it sleeps: it has no next thought until a player comes (see `onPlaced` below).
@@ -338,7 +448,9 @@ export default system(
       if (bidden !== undefined) return self.gone ? undefined : thinkAfter(self, bidden);
       // Herded with a shepherd's crook, it walks where it was sent: from Age of Shadows on even in a fight, before it only when not in one.
       if (engine.era.atLeast('aos') && herded(self)) return thinkAfter(self, HERDED_STEP_MS);
-      if (fight(self, numbers.aggroRange)) return thinkAfter(self, Math.round(stepMs * 0.6));
+      // In a fight it thinks as often as its kind does, however fast it goes: how often it uses what it can do is not its pace's to say.
+      if (fight(self, numbers.aggroRange))
+        return self.gone ? undefined : thinkAfter(self, Math.round(numbers.stepSeconds * 600));
       if (herded(self)) return thinkAfter(self, HERDED_STEP_MS);
 
       // Mostly keep still, like an animal grazing; move in short bursts.
@@ -385,8 +497,7 @@ export default system(
      * own business (game/combat/combat.ts); this only moves the creature.
      */
     function fight(self: Creature, aggroRange: number): boolean {
-      const combat = use<Combat>('combat');
-      if (!combat) return false;
+      if (!use<Combat>('combat')) return false;
 
       if (!self.fighting && aggroRange > 0) {
         const far = (other: Being): number =>
@@ -419,25 +530,16 @@ export default system(
 
       const target = self.fighting;
       if (!target) return false;
-      // A creature dragged too far from home gives up and goes back; one with no home to keep to follows the fight.
-      const leash = self.range + 12;
-      if (
-        !combat.canFight(self, target) ||
-        (!self.roams &&
-          (Math.abs(self.x - self.home.x) > leash || Math.abs(self.y - self.home.y) > leash))
-      ) {
+      if (!mayFight(self, target)) {
         self.stopFighting();
         return false;
       }
 
       // Badly hurt, an animal runs: away from whoever it was fighting, and out of the fight.
       // (Or put to flight for a while, as Dispel Evil puts the evil.)
-      const putToFlight =
-        typeof self.data['fleeUntil'] === 'number' && self.data['fleeUntil'] > engine.now();
-      if (fleeing(self, target) || putToFlight) {
-        const away = directionTowards(self.x - target.x, self.y - target.y);
-        for (const facing of [away, (away + 1) & 7, (away + 7) & 7])
-          if (self.step(facing, true)) break;
+      if (fleeing(self, target) || putToFlight(self)) {
+        stride(self, target, true);
+        if (self.gone) return true;
         // Its script hears that it runs.
         self.order('fleeing', target);
         if (self.gone) return true;
@@ -449,14 +551,12 @@ export default system(
         }
         return true;
       }
-      // One that fights from a distance closes only until it has a clear shot.
-      const reach = self.weapon.ranged?.range;
-      if (reach !== undefined && self.distanceTo(target) <= reach && self.lineTo(target)) {
-        const towards = directionTowards(target.x - self.x, target.y - self.y);
-        if (self.facing !== towards) self.face(towards);
-        return true;
-      }
-      approach(self, target);
+      // Near enough already it only turns to face them, whether or not a step is due.
+      const reach = Math.max(1, self.weapon.ranged?.range ?? 1);
+      const near = self.distanceTo(target) <= 1;
+      if (near || (self.distanceTo(target) <= reach && self.lineTo(target)))
+        close(self, target, false);
+      else stride(self, target, false);
       return true;
     }
 

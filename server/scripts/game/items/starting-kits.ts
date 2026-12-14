@@ -633,6 +633,8 @@ interface Fresh {
   skills: number[];
   shirtHue: number;
   pantsHue: number;
+  /** A script of the shard's own chose where they begin (`onNewCharacter`): they are sent nowhere else. */
+  placed: boolean;
 }
 
 export default system('starting-kits', ({ engine, on, onLogin, use }) => {
@@ -649,6 +651,7 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
         .filter(Number.isInteger),
       shirtHue: Number(data['shirtHue'] ?? 0),
       pantsHue: Number(data['pantsHue'] ?? 0),
+      placed: data['placed'] === true,
     });
   });
 
@@ -687,6 +690,7 @@ export default system('starting-kits', ({ engine, on, onLogin, use }) => {
     // Kept for good: the quests offered a new player go by it (game/quests/quests.ts).
     who.save('profession', made.profession);
     give(who, made);
+    if (made.placed) return;
     // Before Age of Shadows a young player is offered Haven as they come in (Publish 5, 27 April 2000: "the option
     // to go through the tutorial or go directly to Haven"); the tutorial gone, they go straight there, to the era's
     // Haven, the one Help's way to Haven leads to (game/social/help.ts). Everyone else begins in the city chosen.

@@ -9,11 +9,12 @@ import {
 } from '../../world/definitions.ts';
 import { disrupt, reveal } from '../../world/hiding.ts';
 import { sendStatus } from '../../world/status.ts';
-import { stepCost } from '../../world/weight.ts';
+import { carryLimit, stepCost } from '../../world/weight.ts';
 import { skillList, stamUpdate } from '../outgoing/combat.ts';
 import { Mobile, type CharacterRecord, type Race } from '../../world/mobile.ts';
 import { announceArrival, showMobile } from '../../world/presence.ts';
 import { Layer } from '../../world/item.ts';
+import type { NewCharacter, World } from '../../world/world.ts';
 import { beardFits, hairFits, hairHueOfRace, skinOfRace } from '../../world/race.ts';
 import { SKILL_COUNT, Skill } from '../../world/skills.ts';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
@@ -31,10 +32,10 @@ import { atLeast, type EraKey } from '../../world/eras.ts';
 import { attachMovement, stepMs } from './movement.ts';
 import { rejoin } from '../../world/departure.ts';
 import { checkLight } from '../../world/light.ts';
+import { checkSeason } from '../../world/season.ts';
 import { acceptableName, REFUSED_NAME } from '../../accounts/name-rules.ts';
 
 const NAME_PATTERN = /^[A-Za-z][A-Za-z '.-]{1,15}$/;
-const SEASON_SPRING = 0;
 
 /** Sends the packets that take the client from the character list into the world. */
 export function enterWorld(conn: Connection, character: CharacterRecord): void {
@@ -66,7 +67,7 @@ export function enterWorld(conn: Connection, character: CharacterRecord): void {
         } else if (mobile.stealthSteps-- <= 0) ctx.skills.scripted?.(mobile, Skill.stealth);
       } else if (mobile.stealthSteps-- <= 0 || running || mounted) reveal(ctx.world, mobile);
     }
-    const cost = stepCost(mobile, running, mounted, ctx.world.era);
+    const cost = stepCost(mobile, running, mounted, ctx.world.era, carryLimit(ctx.world, mobile));
     if (cost.stam !== mobile.stam) {
       mobile.stam = cost.stam;
       conn.send(stamUpdate(mobile));
@@ -104,7 +105,7 @@ export function enterWorld(conn: Connection, character: CharacterRecord): void {
   conn.send(out.loginConfirm(mobile, ctx.world.map(mobile.map)));
   conn.send(out.mapChange(mobile.map));
   conn.send(out.mapPatches(ctx.world.mapPatches));
-  conn.send(out.seasonChange(SEASON_SPRING, true));
+  checkSeason(ctx.world, mobile, true);
   conn.send(supportedFeatures(featuresFor(conn), conn.version));
   conn.send(out.mobileUpdate(mobile));
   // How light it is for them: the hour, or the dark of a dungeon, and their own sight in it.
@@ -202,9 +203,15 @@ const startingSkillTotal = (skillCount: 3 | 4): number => (skillCount === 4 ? 12
 /**
  * How old a character must be before its player may delete it: seven days, as the game has it
  * ("That character is not old enough to delete. The character must be 7 days old before it can
- * be deleted."). A shard for testing sets it to nothing.
+ * be deleted."), where the "character-rules" system does not say otherwise.
  */
 export const characterDeletion = { youngerThanMs: 7 * 24 * 60 * 60 * 1000 };
+
+/** That, as the shard's scripts have it, in milliseconds. */
+function tooYoungMs(world: World): number {
+  const days = world.deleteAfterDays?.();
+  return days === undefined ? characterDeletion.youngerThanMs : days * 24 * 60 * 60 * 1000;
+}
 
 /** Skills no new character starts with: Remove Trap and Spellweaving (and Stealth, but for a ninja). */
 const NOT_AT_CREATION = new Set([48, 54]);
@@ -417,6 +424,19 @@ function createCharacter(skillCount: 3 | 4) {
       now[0];
     if (!city) throw new Error('no start cities defined');
 
+    // As the shard's own scripts would have them start, if any has a say.
+    const asMade = {
+      name,
+      account: account.username,
+      race,
+      female,
+      profession,
+      stats: { str, dex, int },
+      skills: new Map(chosen.map((id) => [id, skills[id] ?? 0])),
+      at: { map: city.map, x: city.x, y: city.y, z: city.z },
+    };
+    const start: NewCharacter = ctx.world.newCharacter?.(asMade) ?? asMade;
+
     const character: CharacterRecord = {
       serial: ctx.world.allocateMobileSerial(),
       name,
@@ -425,15 +445,10 @@ function createCharacter(skillCount: 3 | 4) {
       race,
       // 0x8000 marks a skin hue so the client renders it as partial hue. It is one of the race's own skins, whatever was asked.
       hue: skinOfRace(skinHue, race),
-      map: city.map,
-      x: city.x,
-      y: city.y,
-      z: city.z,
+      ...start.at,
       direction: 4,
-      str,
-      dex,
-      int,
-      skills,
+      ...start.stats,
+      skills: Object.fromEntries(start.skills),
       createdAt: Date.now(),
     };
     ctx.world.addCharacter(character);
@@ -467,7 +482,8 @@ function createCharacter(skillCount: 3 | 4) {
       account: account.username,
       profession,
       race,
-      skills: chosen.map((id) => [id, skills[id] ?? 0]),
+      skills: [...start.skills],
+      ...(start.placed ? { placed: true } : {}),
       shirtHue: shirtHue & 0x3fff,
       pantsHue: pantsHue & 0x3fff,
     });
@@ -493,7 +509,7 @@ async function deleteCharacter(conn: Connection, reader: PacketReader): Promise<
     ? DeleteRefusal.noSuchCharacter
     : ctx.world.mobiles.has(character.serial)
       ? DeleteRefusal.beingPlayed
-      : Date.now() - (character.createdAt ?? 0) < characterDeletion.youngerThanMs &&
+      : Date.now() - (character.createdAt ?? 0) < tooYoungMs(ctx.world) &&
           ctx.roles.levelOf(account.username) === 0
         ? DeleteRefusal.tooYoung
         : undefined;

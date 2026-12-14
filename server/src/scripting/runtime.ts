@@ -21,7 +21,7 @@ import {
   sound,
 } from '../network/outgoing/effects.ts';
 import { gumpLimits, gumpPacket, tooLarge } from '../network/outgoing/gumps.ts';
-import { changeRace } from '../world/race.ts';
+import { changeGender, changeRace } from '../world/race.ts';
 import {
   SpeedMode,
   clearWeaponAbility,
@@ -32,7 +32,13 @@ import {
   toggleSpecialAbility,
   unicodeMessage,
 } from '../network/outgoing/items.ts';
-import { removeObject, statCapOf, statLocksOf } from '../network/outgoing/world.ts';
+import {
+  removeObject,
+  setStatLock,
+  statCapOf,
+  statLocks,
+  statLocksOf,
+} from '../network/outgoing/world.ts';
 import { showGroundItem } from '../world/show-item.ts';
 import {
   houseCustomization,
@@ -139,7 +145,7 @@ function weaponFrom(
     ...(numbers.onlyMarked ? { onlyMarked: true } : {}),
   };
 }
-import type { CreatureDefinition } from '../world/creatures.ts';
+import { chasePaceOf, type CreatureDefinition } from '../world/creatures.ts';
 import type { GameLoop, TimerHandle } from '../world/game-loop.ts';
 import { canSee, hide, reveal, seesHidden } from '../world/hiding.ts';
 import { armourRating } from '../world/armour.ts';
@@ -240,13 +246,14 @@ import {
 } from '../network/outgoing/items.ts';
 import { questArrow, weather } from '../network/outgoing/world.ts';
 import { basePersonalLight, checkLight } from '../world/light.ts';
+import { SEASONS, checkSeason, seasonOf } from '../world/season.ts';
 import {
   chatMessage,
   openBrowser as openBrowserPacket,
   profile as profilePacket,
 } from '../network/outgoing/services.ts';
 import { bodyTypeOf } from '../world/body-types.ts';
-import { maxWeight } from '../world/weight.ts';
+import { carryLimit } from '../world/weight.ts';
 import { areasAt, placeAt, regionAt, regionCovers, regionOpen } from '../world/law.ts';
 import type {
   EffectBlend,
@@ -543,6 +550,20 @@ const SPEECH_RANGE = 12;
 const USE_RANGE = 2;
 const MAX_SEPARATE = 20;
 const MAX_STACK = 60_000;
+/** The highest cap a script may set on a skill, or on them all, in points: the client is told them in tenths, in sixteen bits. */
+const MOST_CAP = 6000;
+/** The most things a script may have a container hold: the client is shown them all at once. */
+const MOST_HELD = 1000;
+/** How often each player's season, and what they can carry, are looked at, to tell them if they have changed. */
+const RULES_CHECK_MS = 5000;
+/** How a skill or a stat is locked, by the client's numbers. */
+const LOCKS = ['up', 'down', 'locked'] as const;
+/** A lock as a script says it, which is one of those. */
+function checkedLock(lock: (typeof LOCKS)[number]): (typeof LOCKS)[number] {
+  if (!LOCKS.includes(lock))
+    throw new TypeError(`"${String(lock)}" is no lock: up, down or locked`);
+  return lock;
+}
 /** The kind a script's window is shown as when it does not say its own. */
 const WINDOW_GUMP = 0x2002;
 /** The window a ghost is asked in whether they would be raised: the same one a healer's offer comes in. */
@@ -2845,6 +2866,37 @@ export class ScriptSystem {
         base
       );
     };
+    // The season someone sees: the "seasons" system's to say.
+    world.seasonFor = (mobile) => {
+      const seasons = world.services.get('seasons') as
+        { seasonFor?(who: Being): string | undefined } | undefined;
+      const said = this.run('system seasons, seasonFor', () =>
+        seasons?.seasonFor?.(this.being(mobile)),
+      );
+      const number = SEASONS.findIndex((one) => one === said);
+      return number < 0 ? undefined : number;
+    };
+    // A player is told of a change of it, or of what they can carry, within a few seconds, whatever changed: a setting, the hour, a system switched off.
+    const showRules = (): void => {
+      for (const mobile of world.players) {
+        if (mobile.entering) continue;
+        checkSeason(world, mobile);
+        if (mobile.burdenShown && mobile.burdenShown.limit !== carryLimit(world, mobile))
+          sendStatus(world, mobile);
+      }
+      deps.loop.after(RULES_CHECK_MS, showRules, 'seasons and carrying');
+    };
+    deps.loop.after(RULES_CHECK_MS, showRules, 'seasons and carrying');
+    // How a character starts, and how soon one may be deleted.
+    world.newCharacter = (made) => this.systems.newCharacter(made);
+    world.deleteAfterDays = () => {
+      const rules = world.services.get('character-rules') as
+        { deleteAfterDays?(): number } | undefined;
+      const days = this.run('system character-rules, deleteAfterDays', () =>
+        rules?.deleteAfterDays?.(),
+      );
+      return typeof days === 'number' && days >= 0 ? days : undefined;
+    };
     // Whose ears someone's words reach as they were said: the "spirit-speak" system's to say, for the dead.
     world.garbled = (speaker, hearers, text) => {
       const spirits = world.services.get('spirit-speak') as
@@ -3529,6 +3581,7 @@ export class ScriptSystem {
       damage,
       stepMs:
         s.stepSeconds !== undefined ? Math.round(s.stepSeconds * 1000) : (base?.stepMs ?? 400),
+      ...(s.chaseSeconds !== undefined ? { chaseMs: chasePaceOf(s.chaseSeconds) } : {}),
       swingMs:
         s.swingSeconds !== undefined ? Math.round(s.swingSeconds * 1000) : (base?.swingMs ?? 2000),
       wrestling: s.wrestling ?? base?.wrestling ?? 50,
@@ -4217,6 +4270,7 @@ export class ScriptSystem {
           gold: definition.gold,
           aggroRange: definition.aggroRange,
           stepSeconds: definition.stepMs / 1000 / quicker,
+          chaseSeconds: definition.chaseMs === undefined ? undefined : definition.chaseMs / 1000,
           taming: definition.taming,
           // A copy, as the kind's own is not a script's to change.
           damageTypes: damageTypes && Object.freeze({ ...damageTypes }),
@@ -5002,7 +5056,11 @@ export class ScriptSystem {
       },
       get overloaded() {
         const mobile = mobileBehind(this);
-        return mobile.weight > maxWeight(mobile, world.era);
+        return mobile.weight > carryLimit(world, mobile);
+      },
+      get carryLimit() {
+        const mobile = mobileBehind(this);
+        return carryLimit(world, mobile);
       },
       get hidingMark() {
         const mobile = mobileBehind(this);
@@ -5073,6 +5131,22 @@ export class ScriptSystem {
         if (!packet || !mobile.client) return false;
         mobile.client.send(packet);
         return true;
+      },
+      get season() {
+        const mobile = mobileBehind(this);
+        return SEASONS[seasonOf(world, mobile)] ?? 'spring';
+      },
+      setSeason(season) {
+        const mobile = mobileBehind(this);
+        const number = season === undefined ? -1 : SEASONS.indexOf(season);
+        if (season !== undefined && number < 0)
+          throw new TypeError(`there is no season "${season}"`);
+        mobile.season = number < 0 ? undefined : number;
+        checkSeason(world, mobile);
+      },
+      checkSeason() {
+        const mobile = mobileBehind(this);
+        checkSeason(world, mobile);
       },
       checkLight(force) {
         const mobile = mobileBehind(this);
@@ -5485,6 +5559,27 @@ export class ScriptSystem {
         this.redraw();
         return true;
       },
+      setFemale(female) {
+        const mobile = mobileBehind(this);
+        if (mobile.npc) return false;
+        if (mobile.female === female) return true;
+        // A disguise goes by what they were, and gives back the hair it hid: it ends first. A shape taken for a while stays.
+        const disguises = world.services.get('disguises') as
+          | { kind?(who: Being): string | undefined; end?(who: Being, quietly?: boolean): void }
+          | undefined;
+        system.run('system disguises, end', () => {
+          const kind = disguises?.kind?.(this);
+          if (kind === 'kit' || kind === 'incognito') disguises?.end?.(this);
+        });
+        // Someone's own body may be the very shape a spell gave them.
+        changeGender(world, mobile, female, disguises?.kind?.(this) === 'polymorph');
+        // What they may no longer wear goes into their pack (the "race-equipment" system).
+        const gear = world.services.get('race-equipment') as
+          { putAway?(who: Being): void } | undefined;
+        system.run('system race-equipment, putAway', () => gear?.putAway?.(this));
+        this.redraw();
+        return true;
+      },
       setWarMode(on, tell = true) {
         const mobile = mobileBehind(this);
         const was = mobile.warMode;
@@ -5779,6 +5874,23 @@ export class ScriptSystem {
         const lock = typeof id === 'number' ? (mobile.skillLocks[id] ?? 0) : 0;
         return lock === 1 ? 'down' : lock === 2 ? 'locked' : 'up';
       },
+      setSkillLock(name, lock) {
+        const mobile = mobileBehind(this);
+        const id = system.skillId(name);
+        if (mobile.npc || typeof id !== 'number') return false;
+        mobile.skillLocks[id] = LOCKS.indexOf(checkedLock(lock));
+        world.changes.character(mobile.serial);
+        mobile.client?.send(skillUpdate(mobile, id));
+        return true;
+      },
+      setStatLock(stat, lock) {
+        const mobile = mobileBehind(this);
+        if (mobile.npc) return false;
+        setStatLock(mobile, ['str', 'dex', 'int'].indexOf(stat), LOCKS.indexOf(checkedLock(lock)));
+        world.changes.character(mobile.serial);
+        mobile.client?.send(statLocks(mobile));
+        return true;
+      },
       get statLocks() {
         const mobile = mobileBehind(this);
         const name = (lock: number): 'up' | 'down' | 'locked' =>
@@ -5827,13 +5939,17 @@ export class ScriptSystem {
         const mobile = mobileBehind(this);
         return totalSkillCapOf(mobile) / 10;
       },
-      setTotalSkillCap(points) {
+      setTotalSkillCap(points, options) {
         const mobile = mobileBehind(this);
-        if (mobile.npc) return;
-        const tenths = Math.round(Math.min(1000, Math.max(700, points)) * 10);
+        if (mobile.npc || Number.isNaN(points)) return;
         const props = { ...mobile.record.props };
+        // What the game's own rules give takes the place of nothing a script has set.
+        if (options?.usual && props['ownTotalSkillCap'] === true) return;
+        const tenths = Math.round(Math.min(MOST_CAP, Math.max(1, points ?? 700)) * 10);
         if (tenths === 7000) delete props['totalSkillCap'];
         else props['totalSkillCap'] = tenths;
+        if (options?.usual || points === undefined) delete props['ownTotalSkillCap'];
+        else props['ownTotalSkillCap'] = true;
         mobile.record.props = props;
         world.changes.character(mobile.serial);
       },
@@ -5851,7 +5967,7 @@ export class ScriptSystem {
       setSkillCap(name, points) {
         const mobile = mobileBehind(this);
         const id = system.skillId(name);
-        if (typeof id !== 'number') return;
+        if (typeof id !== 'number' || Number.isNaN(points)) return;
         // A creature's are its own, not saved: a trained pet's, which its script gives it again.
         if (mobile.npc) {
           const tenths = Math.round(Math.min(120, Math.max(100, points)) * 10);
@@ -5864,7 +5980,7 @@ export class ScriptSystem {
         }
         const caps = {
           ...((mobile.record.props?.['skillCaps'] as Record<string, number> | undefined) ?? {}),
-          [String(id)]: Math.round(Math.min(120, Math.max(100, points)) * 10),
+          [String(id)]: Math.round(Math.min(MOST_CAP, Math.max(0, points)) * 10),
         };
         mobile.record.props = { ...mobile.record.props, skillCaps: caps };
         world.changes.character(mobile.serial);
@@ -7382,6 +7498,17 @@ export class ScriptSystem {
         const item = itemBehind(this);
         if (exists(item))
           world.items.setData(item, { ...item.data, holds: Math.max(1, Math.round(stones)) });
+      },
+      setHoldsItems(count) {
+        const item = itemBehind(this);
+        if (!exists(item) || Number.isNaN(count)) return;
+        const { holdsItems: _was, ...rest } = item.data ?? {};
+        world.items.setData(
+          item,
+          count === undefined
+            ? rest
+            : { ...rest, holdsItems: Math.min(MOST_HELD, Math.max(1, Math.round(count))) },
+        );
       },
       get movable() {
         const item = itemBehind(this);

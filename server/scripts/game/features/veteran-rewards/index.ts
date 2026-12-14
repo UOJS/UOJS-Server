@@ -1020,7 +1020,8 @@ export default system(
       if (who.dead || !who.isPlayer) return;
       // From High Seas' Publish 82, 720 points for everyone, the rewards on or off.
       const highSeas = engine.era.atLeast('hs');
-      if (highSeas && who.totalSkillCap !== 720) who.setTotalSkillCap(720);
+      // What the shard's own scripts have set for someone stays as it is.
+      if (highSeas && who.totalSkillCap !== 720) who.setTotalSkillCap(720, { usual: true });
       if (!mine.enabled) return;
       const { level, chosen, most } = rewardsOf(who);
       // The veterans' skill: a share of the bonus at each level, up to all of it.
@@ -1029,7 +1030,8 @@ export default system(
       const tenths = mine.skillCapRewards
         ? Math.min(7000 + levels * share, 7000 + mine.skillCapBonus * 10)
         : 7000;
-      if (!highSeas && who.totalSkillCap * 10 !== tenths) who.setTotalSkillCap(tenths / 10);
+      if (!highSeas && who.totalSkillCap * 10 !== tenths)
+        who.setTotalSkillCap(tenths / 10, { usual: true });
       giveTitles(who);
       offerStatReward(who);
       if (chosen < most) notice(who);

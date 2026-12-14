@@ -168,6 +168,13 @@ export function statLocksOf(m: Mobile): readonly [number, number, number] {
     : [0, 0, 0];
 }
 
+/** Locks one of a player's stats (0 strength, 1 dexterity, 2 intelligence), and keeps it with them. The caller saves them. */
+export function setStatLock(m: Mobile, stat: number, lock: number): void {
+  const locks = [...statLocksOf(m)];
+  locks[stat] = lock;
+  m.record.props = { ...m.record.props, statLocks: locks };
+}
+
 /** 0xBF 0x19, type 2: the locks on a player's stats, which their status window shows. */
 export function statLocks(m: Mobile): Buffer {
   const [str, dex, int] = statLocksOf(m);

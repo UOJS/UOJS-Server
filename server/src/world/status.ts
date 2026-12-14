@@ -4,7 +4,7 @@ import { atLeast } from './eras.ts';
 import { Layer, type ItemRecord } from './item.ts';
 import { ItemId } from './item-traits.ts';
 import type { Mobile } from './mobile.ts';
-import { carriedWeight, maxWeight } from './weight.ts';
+import { carriedWeight, carryLimit } from './weight.ts';
 import type { World } from './world.ts';
 
 /**
@@ -60,7 +60,7 @@ export function sendStatus(world: World, mobile: Mobile): void {
   if (!client) return;
   mobile.weight = carriedWeight(world, mobile);
   const gold = carriedGold(world, mobile);
-  const limit = maxWeight(mobile, world.era);
+  const limit = carryLimit(world, mobile);
   // What the bar shows of armour and damage is the era's rules' to say: a rating before Age of Shadows, resistances from it on.
   const rules = world.services.get('combat-rules') as
     { status?(who: unknown): Partial<StatusFigures> } | undefined;
@@ -89,7 +89,7 @@ export function sendStatus(world: World, mobile: Mobile): void {
   );
   // That said all there is to say: nothing that changed before it is still to be told. Nor is what the rules
   // themselves changed as they were asked, which would otherwise ask them again without end.
-  mobile.burdenShown = { weight: mobile.weight, gold };
+  mobile.burdenShown = { weight: mobile.weight, gold, limit };
   stale.get(world)?.delete(mobile);
   // Said once on becoming overloaded, not on every change while they stay so.
   const over = mobile.weight > limit && !mobile.dead && mobile.accessLevel === 0;

@@ -1,6 +1,8 @@
 import { systemMessage } from '../network/outgoing/world.ts';
 import type { TimerHandle } from '../world/game-loop.ts';
 import type { Mobile } from '../world/mobile.ts';
+import { SKILL_CAP, SKILL_NAMES } from '../world/skills.ts';
+import type { NewCharacter } from '../world/world.ts';
 import type { ItemRecord } from '../world/item.ts';
 import type {
   Access,
@@ -8,6 +10,8 @@ import type {
   Being,
   CommandScript,
   Creature,
+  CharacterMade,
+  CharacterStart,
   NameParts,
   RegionScript,
   Rules,
@@ -86,6 +90,7 @@ const ADJUSTABLE: readonly (keyof Adjustments)[] = [
   'skillGainAmount',
   'buyPrice',
   'sellPrice',
+  'carry',
 ];
 
 /** The box a shape fits in, as its two corners; the far one is not part of it. */
@@ -236,6 +241,7 @@ export class SystemHost {
   private wardsSpent: { system: string; spent: (who: Being) => void }[] = [];
   private exercised: { system: string; used: (who: Being, skill: string) => void }[] = [];
   private splits: { system: string; split: (by: Being, taken: Thing, rest: Thing) => void }[] = [];
+  private makings: { system: string; start: (made: CharacterMade) => CharacterStart | void }[] = [];
   private virtueRequests: {
     system: string;
     asked: (by: Being, beheld: Being | undefined, button: number) => void;
@@ -304,6 +310,7 @@ export class SystemHost {
     this.wardsSpent = [];
     this.exercised = [];
     this.splits = [];
+    this.makings = [];
     this.virtueRequests = [];
     this.gear = [];
     this.spawns = [];
@@ -361,6 +368,7 @@ export class SystemHost {
     this.wardsSpent = others(this.wardsSpent);
     this.exercised = others(this.exercised);
     this.splits = others(this.splits);
+    this.makings = others(this.makings);
     this.virtueRequests = others(this.virtueRequests);
     this.gear = others(this.gear);
     this.spawns = others(this.spawns);
@@ -570,6 +578,7 @@ export class SystemHost {
       onWardSpent: (handler) => void this.wardsSpent.push({ system, spent: handler }),
       onSkillExercised: (handler) => void this.exercised.push({ system, used: handler }),
       onSplit: (handler) => void this.splits.push({ system, split: handler }),
+      onNewCharacter: (handler) => void this.makings.push({ system, start: handler }),
       onVirtueRequest: (handler) => void this.virtueRequests.push({ system, asked: handler }),
       onGearChange: (handler) => void this.gear.push({ system, changed: handler }),
       onSpawn: (handler) => void this.spawns.push({ system, spawned: handler }),
@@ -1020,6 +1029,96 @@ export class SystemHost {
     const being = this.scripts.being(mobile);
     for (const { system, used } of this.exercised)
       this.scripts.run(`system ${system}, onSkillExercised`, () => used(being, skill));
+  }
+
+  /**
+   * A character is about to be made: each system that minds may have them
+   * start otherwise, and is handed what the one before made of them. What
+   * makes no sense (no number, a skill there is none of, a map the shard has
+   * not) is left out, and one that throws changes nothing.
+   */
+  newCharacter(made: NewCharacter): NewCharacter {
+    let now = made;
+    for (const { system, start } of this.makings) {
+      const { stats, skills, at, placed: _placed, ...who } = now;
+      const asked = this.scripts.run(`system ${system}, onNewCharacter`, () =>
+        start({
+          ...who,
+          stats: { ...stats },
+          skills: Object.fromEntries(
+            [...skills].map(([id, tenths]) => [SKILL_NAMES[id] ?? '', tenths / 10]),
+          ),
+          at: { ...at },
+        }),
+      );
+      if (!asked || typeof asked !== 'object') continue;
+      const stat = (key: 'str' | 'dex' | 'int'): number => {
+        const value = asked.stats?.[key];
+        return typeof value === 'number' && Number.isFinite(value)
+          ? Math.min(1000, Math.max(1, Math.round(value)))
+          : stats[key];
+      };
+      const place = asked.at ? this.startingPlace(system, asked.at) : undefined;
+      now = {
+        ...now,
+        stats: { str: stat('str'), dex: stat('dex'), int: stat('int') },
+        ...(asked.skills ? { skills: this.startingSkills(system, asked.skills) } : {}),
+        ...(place ? { at: place, placed: true } : {}),
+      };
+    }
+    return now;
+  }
+
+  /** Skills as a script names them, in points, by their numbers: none past 100, which every character may learn to. */
+  private startingSkills(
+    system: string,
+    asked: Readonly<Record<string, number | undefined>>,
+  ): ReadonlyMap<number, number> {
+    const skills = new Map<number, number>();
+    for (const [name, points] of Object.entries(asked)) {
+      if (points === undefined) continue;
+      const id = SKILL_NAMES.findIndex((one) => one.toLowerCase() === name.toLowerCase());
+      if (id < 0 || typeof points !== 'number' || !Number.isFinite(points))
+        this.deps.log.warn(
+          `system ${system}, onNewCharacter: "${name}" at ${String(points)} is no skill to start with`,
+        );
+      else if (points > 0) skills.set(id, Math.min(SKILL_CAP, Math.round(points * 10)));
+    }
+    return skills;
+  }
+
+  /** A spot a script has a character begin at: on a map open in the shard's era, at a height there is. */
+  private startingPlace(system: string, asked: Spot): NewCharacter['at'] | undefined {
+    const { world } = this.deps;
+    const number = asked.map ?? 0;
+    const map = world.maps.get(number);
+    const inside =
+      map !== undefined &&
+      world.mapOpen(number) &&
+      (asked.z === undefined || (Number.isInteger(asked.z) && asked.z >= -128 && asked.z <= 127)) &&
+      Number.isInteger(asked.x) &&
+      Number.isInteger(asked.y) &&
+      asked.x >= 0 &&
+      asked.y >= 0 &&
+      asked.x < map.width &&
+      asked.y < map.height;
+    // At the height said, if there is room to stand there, or where one can stand.
+    const { x, y } = asked;
+    const z = !inside
+      ? undefined
+      : asked.z === undefined
+        ? world.standableZ(number, x, y)
+        : world.canFit(number, x, y, asked.z)
+          ? asked.z
+          : undefined;
+    // The client is told a height in a signed byte.
+    if (z === undefined || z < -128 || z > 127) {
+      this.deps.log.warn(
+        `system ${system}, onNewCharacter: no one can begin at ${asked.x}, ${asked.y}, ${asked.z ?? 'its own height'} on map ${number}`,
+      );
+      return undefined;
+    }
+    return { map: number, x, y, z };
   }
 
   /** A player has lifted part of a pile and left the rest where it was. */

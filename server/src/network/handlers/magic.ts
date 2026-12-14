@@ -11,7 +11,7 @@ import { isGargoyleBody, isPersonBody } from '../../world/body-types.ts';
 import { ANIMATION_TYPES, animation, newAnimation } from '../outgoing/combat.ts';
 import { clilocMessage } from '../outgoing/items.ts';
 import { ProtocolError, type Connection, type HandlerEntry } from '../connection.ts';
-import { statLocksOf } from '../outgoing/world.ts';
+import { setStatLock } from '../outgoing/world.ts';
 import { DESIGN_COMMANDS, designCommand, designQuery } from './house-design.ts';
 import { raceWindowReply } from './services.ts';
 
@@ -106,9 +106,7 @@ function extendedCommand(conn: Connection, reader: PacketReader): void {
     // A stat's lock changed in the status window: 0 strength, 1 dexterity, 2 intelligence; to rise, fall or be held.
     const [stat, lock] = [reader.u8(), reader.u8()];
     if (stat > 2 || lock > 2 || mobile.npc) return;
-    const locks = [...statLocksOf(mobile)];
-    locks[stat] = lock;
-    mobile.record.props = { ...mobile.record.props, statLocks: locks };
+    setStatLock(mobile, stat, lock);
     conn.ctx.world.changes.character(mobile.serial);
   } else if (kind === 0x2a) {
     // The race window of Mondain's Legacy's heritage, answered (services.ts).

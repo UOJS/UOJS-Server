@@ -19,7 +19,8 @@ import type { World } from './world.ts';
  *   thing a weight of its own (`weight` in its data).
  * - A character can carry 40 stones plus three and a half per point of
  *   strength. Nothing stops them picking up more: what an overloaded
- *   character pays is stamina, with every step, until they cannot move.
+ *   character pays is stamina, with every step, until they cannot move. A
+ *   script may have someone carry more or less (the "carry" adjustment).
  * - A container holds at most 125 things and 400 stones, counting what is in
  *   the containers inside it; from Mondain's Legacy on a player's own
  *   backpack holds 550 stones, and from High Seas (Publish 68's fifth more
@@ -27,7 +28,8 @@ import type { World } from './world.ts';
  *   script has said so (`weightReduction` in its data, in a hundred: a
  *   quiver's). The bank box, and so anything in it, has no
  *   weight limit. A script may have one thing count as more things than one
- *   (`items` in its data): a bulk order book, one more for every five deeds.
+ *   (`items` in its data): a bulk order book, one more for every five deeds;
+ *   and a container of its own hold more things, or fewer (`holdsItems`).
  *
  * Weights are worked out when asked for, not kept up to date on every item:
  * a character carries at most a few hundred things, and the answer is cached
@@ -160,6 +162,15 @@ export function maxWeight(
   const base = era !== undefined && atLeast(era, 'ml') && human ? 100 : 40;
   return base + Math.floor(3.5 * mobile.str);
 }
+
+/** The most someone carries without being overloaded, as the shard's scripts would have it (the "carry" adjustment). */
+export function carryLimit(world: World, mobile: Mobile): number {
+  const usual = maxWeight(mobile, world.era);
+  const now = world.adjusted?.('carry', mobile, undefined, usual) ?? usual;
+  // The status bar has room for no more.
+  return Math.min(0xffff, Math.max(0, Math.floor(now)));
+}
+
 /** The bodies of the living and dead human: a record without its race goes by them. */
 const HUMAN_BODIES = new Set([400, 401, 402, 403]);
 
@@ -179,16 +190,18 @@ export function weightLimit(world: World, container: ItemRecord): number {
  * The most things a container holds: 125, or from High Seas on 150 for the
  * bank box itself; less for a bank box the shard's scripts limit by its
  * owner's account (`world.accountLimits`: Endless Journey's free accounts).
+ * One a script has given a number of its own holds that many.
  */
 export function itemLimit(world: World, container: ItemRecord): number {
   const place = container.place;
+  const own = container.data?.holdsItems;
   if (place.kind === 'equipped' && place.layer === Layer.bank) {
     const owner = world.mobiles.get(place.parent);
     const limited = owner ? world.accountLimits?.bankItems?.(owner) : undefined;
     if (limited !== undefined) return limited;
-    if (atLeast(world.era, 'hs')) return HS_BANK_ITEMS;
+    if (atLeast(world.era, 'hs')) return own ?? HS_BANK_ITEMS;
   }
-  return MAX_CONTAINER_ITEMS;
+  return own ?? MAX_CONTAINER_ITEMS;
 }
 
 /** Whether a container is the bank box or inside it, where weight is not counted. */
@@ -258,6 +271,8 @@ export function burdenOf(world: World, item: ItemRecord): { weight: number; item
  * a point (one in forty-eight when riding), and a character down to their
  * last tenth loses one more with every step. From Stygian Abyss on a step in
  * ten costs a point, ridden or not, and the last tenth costs nothing more.
+ * `limit` is what they carry without being overloaded, where that is not the
+ * usual (`carryLimit`).
  * The reasons are the client's own words ("#" and the line's number): 500109,
  * too fatigued for the weight; 500108, the mount too fatigued; 500110, too
  * fatigued to move.
@@ -267,11 +282,12 @@ export function stepCost(
   running: boolean,
   mounted = false,
   era?: EraKey,
+  limit = maxWeight(mobile, era),
 ): { stam: number; refused?: string } {
   if (mobile.dead || mobile.accessLevel > 0 || mobile.npc) return { stam: mobile.stam };
   const sa = era !== undefined && atLeast(era, 'sa');
   let stam = mobile.stam;
-  const over = mobile.weight - (maxWeight(mobile, era) + OVERLOAD_ALLOWANCE);
+  const over = mobile.weight - (limit + OVERLOAD_ALLOWANCE);
   if (over > 0) {
     stam = Math.max(
       0,

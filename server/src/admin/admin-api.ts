@@ -79,7 +79,7 @@ import { announceItem, moveGroundItem, removeItem } from '../world/inventory.ts'
 import { Layer, type ItemData, type ItemRecord } from '../world/item.ts';
 import { isSpellbook, spellList } from '../world/spellbook.ts';
 import { sendStatus } from '../world/status.ts';
-import { carriedWeight, maxWeight } from '../world/weight.ts';
+import { carriedWeight, carryLimit } from '../world/weight.ts';
 import { pileOf } from '../world/item-traits.ts';
 import { regionOpen } from '../world/law.ts';
 import { Mobile, raceOfBody, type CharacterRecord } from '../world/mobile.ts';
@@ -2135,7 +2135,7 @@ export function buildApi(deps: AdminDeps): {
         stam: mobile?.stam ?? record.stam ?? record.dex,
         mana: mobile?.mana ?? record.mana ?? record.int,
         weight: carriedWeight(world, mobile ?? record),
-        maxWeight: maxWeight(record, world.era),
+        maxWeight: carryLimit(world, mobile ?? new Mobile(record)),
         armour: armourRating(world, mobile ?? new Mobile(record)),
         // From Age of Shadows on, what they resist of each kind of harm, as their status bar shows it: only while they are in the game.
         resists: (() => {

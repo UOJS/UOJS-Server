@@ -41,7 +41,7 @@ function beginTunnel(self: Creature): void {
   self.engine.later(5, () => !self.gone && self.remove());
 }
 
-/** One step away from whom it flees, as it thinks, until its thirty seconds are up. */
+/** Whether it runs from whom it fights, and until when: the running itself is as any creature's put to flight. */
 function flee(self: Creature): void {
   const from = self.fighting;
   if (!from || self.frozen || self.dead) return;
@@ -50,25 +50,7 @@ function flee(self: Creature): void {
     self.data['fleeFrom'] = from.serial;
     self.data['fleeUntil'] = Math.random() < 0.05 ? 0 : self.engine.now() + 30;
   }
-  if (self.engine.now() >= Number(self.data['fleeUntil'] ?? 0)) return;
-  const dx = Math.sign(self.x - from.x);
-  const dy = Math.sign(self.y - from.y);
-  const away = DIRECTIONS.findIndex(([x, y]) => x === dx && y === dy);
-  if (away < 0) return;
-  for (const facing of [away, (away + 1) & 7, (away + 7) & 7]) if (self.step(facing, true)) break;
 }
-
-/** The eight ways to step, north first and round by the east. */
-const DIRECTIONS: readonly (readonly [number, number])[] = [
-  [0, -1],
-  [1, -1],
-  [1, 0],
-  [1, 1],
-  [0, 1],
-  [-1, 1],
-  [-1, 0],
-  [-1, -1],
-];
 
 const bunny = creature('vorpal bunny', {
   name: 'a vorpal bunny',

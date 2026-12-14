@@ -2267,8 +2267,8 @@ export default system(
     // ---- the steeds ---------------------------------------------------------------------------
 
     const READINESS_MOST = 20;
-    const isSteed = (who: Being): boolean =>
-      who.kind === 'vvvwarhorse' || who.kind === 'vvvwarostard';
+    const steedKind = (kind: string): boolean => kind === 'vvvwarhorse' || kind === 'vvvwarostard';
+    const isSteed = (who: Being): boolean => steedKind(who.kind);
     type PetsApi = {
       adopt(pet: Creature, master: Being): void;
       bond(pet: Being): boolean;
@@ -2332,8 +2332,7 @@ export default system(
     }
     // A point of readiness lost a day.
     every(600, () => {
-      for (const who of engine.creatures()) {
-        if (!isSteed(who)) continue;
+      for (const who of engine.creaturesOfKind(steedKind)) {
         const kept = readinessOf(who);
         if (!kept || kept.at > Date.now()) continue;
         readiness(who, -1, Date.now() + DAY);
@@ -2671,8 +2670,7 @@ export default system(
     }
     every(30, () => {
       // A trader speaks to a gargoyle member nearby now and then.
-      for (const trader of engine.creatures()) {
-        if (trader.kind !== 'silvertrader') continue;
+      for (const trader of engine.creaturesOfKind((kind) => kind === 'silvertrader')) {
         if (Number(trader.data['nextSpeak'] ?? 0) > Date.now()) continue;
         const near = trader
           .nearby(6)
