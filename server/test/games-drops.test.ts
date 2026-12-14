@@ -314,7 +314,10 @@ describe('drops', () => {
     w.join(1, 101, 201);
     d.place(w.run, 'ruby', { x: 102, y: 202 });
     let n = 0;
-    const laid = d.scatter(w.run, () => (n++ % 2 ? 'ruby' : 'amber'), 7, [100, 200, 3, 3]);
+    // All seven tiles left are wanted, and each try is at one by chance: tries enough to find the last.
+    const laid = d.scatter(w.run, () => (n++ % 2 ? 'ruby' : 'amber'), 7, [100, 200, 3, 3], {
+      tries: 1000,
+    });
     assert.equal(laid, 7);
     const tiles = d
       .lying(w.run)

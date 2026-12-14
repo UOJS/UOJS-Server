@@ -40,23 +40,33 @@ test('every page of the panel has a Help link', () => {
   assert.deepEqual(missing, [], 'pages with no Help link');
 });
 
-test('each Help link points at a Guidebook page and heading that are there', () => {
-  for (const [name, target] of help) {
-    const [page, anchor] = target.split('#');
-    const file = new URL(`${page}.md`, guidebook);
-    assert.ok(existsSync(file), `${name}: guidebook/${page}.md is not there`);
-    if (!anchor) continue;
-    const anchors = readFileSync(file, 'utf8')
-      .split('\n')
-      .filter((line) => /^#{1,6} /.test(line))
-      .map((line) =>
-        slug(
-          line
-            .replace(/^#+ /, '')
-            .replace(/<[^>]*>/g, '')
-            .trim(),
-        ),
+// The Guidebook is not shipped with the server: there is nothing to look in without it.
+const noGuidebook = !existsSync(guidebook) && 'the Guidebook is not here';
+
+test(
+  'each Help link points at a Guidebook page and heading that are there',
+  { skip: noGuidebook },
+  () => {
+    for (const [name, target] of help) {
+      const [page, anchor] = target.split('#');
+      const file = new URL(`${page}.md`, guidebook);
+      assert.ok(existsSync(file), `${name}: guidebook/${page}.md is not there`);
+      if (!anchor) continue;
+      const anchors = readFileSync(file, 'utf8')
+        .split('\n')
+        .filter((line) => /^#{1,6} /.test(line))
+        .map((line) =>
+          slug(
+            line
+              .replace(/^#+ /, '')
+              .replace(/<[^>]*>/g, '')
+              .trim(),
+          ),
+        );
+      assert.ok(
+        anchors.includes(anchor),
+        `${name}: guidebook/${page}.md has no heading #${anchor}`,
       );
-    assert.ok(anchors.includes(anchor), `${name}: guidebook/${page}.md has no heading #${anchor}`);
-  }
-});
+    }
+  },
+);

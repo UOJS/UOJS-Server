@@ -109,10 +109,11 @@ describe('creatures that run from a fight', () => {
   test('an animal runs at a tenth of its health, and not at a seventh', async () => {
     const { s, fighter, foe } = await world();
     const wolf = foe('greywolf', 0.15);
-    s.clock.advance(1500);
+    // The dice at the highest: the fighter's blows miss, so it is hurt no more than it is here.
+    withLuck(0.99, () => s.clock.advance(1500));
     assert.equal(wolf.distanceTo(fighter), 1, 'it fights on');
     wolf.setHits(Math.floor(wolf.hitsMax * 0.1));
-    s.clock.advance(1500);
+    withLuck(0.99, () => s.clock.advance(1500));
     assert.ok(wolf.distanceTo(fighter) > 1, 'it runs');
   });
 
