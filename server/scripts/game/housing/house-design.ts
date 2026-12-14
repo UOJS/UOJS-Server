@@ -465,8 +465,7 @@ export default [
         store.get<FoundationRecord>(`foundation:${house}`);
       const keep = (house: number, record: FoundationRecord | undefined): void =>
         record ? store.set(`foundation:${house}`, record) : store.delete(`foundation:${house}`);
-      const houseRecord = (serial: number) =>
-        engine.allHouses().find((house) => house.serial === serial);
+      const houseRecord = (serial: number) => engine.house(serial);
       const info = (graphic: number): { height: number; roof: boolean } => engine.tileInfo(graphic);
       /** The grid of a foundation: its multi's bounds and one more row to the south, for its steps. */
       const gridOf = (

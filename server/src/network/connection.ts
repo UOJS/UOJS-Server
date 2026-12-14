@@ -28,6 +28,7 @@ import type { TradeSystem } from '../../scripts/game/engines/trade.ts';
 import type { World } from '../world/world.ts';
 import type { EraKey } from '../world/eras.ts';
 import { noCipher, type Cipher } from './cipher.ts';
+import type { SharedPackets } from './shared-packets.ts';
 import { formatVersion, type ClientVersion } from '@uojs/protocol';
 import { ProtocolError, framePacket, readSeed } from './framing.ts';
 import { readForwardHeader } from '../login/forwarding.ts';
@@ -111,7 +112,7 @@ export interface ServerContext {
   /** The world's change journal, unless config.journalHours turns it off. */
   journal?: Journal;
   /** Closes the journal's open batch now (journal.ts), so its newest moment is this minute. */
-  closeBatch?(): void;
+  closeBatch?(): Promise<void>;
   /** Port actually bound, which differs from config.port when that is 0. */
   listenPort: number;
   /** The login service, on a shard that shares its accounts with others (config.loginService). */
@@ -172,6 +173,20 @@ function writeWaiting(): void {
   }
 }
 
+/**
+ * How long other people's movement may wait in a crowd to be written with what follows it
+ * (`Connection.share`). With hundreds in one place someone steps every millisecond or so, and a
+ * write to every client for each step was a third of all the server did. It is a fraction of the
+ * quickest step (a tenth of a second), so their walking looks no different.
+ */
+const GATHER_MS = 25;
+/** The connections with nothing to write but what may wait so: written together when the time is up. */
+const gathering: Connection[] = [];
+
+function writeGathered(): void {
+  for (const conn of gathering.splice(0)) conn.gathered();
+}
+
 export class Connection {
   readonly id = nextConnectionId++;
   /** The player's address: the socket's, or for a login forwarded by the login service, the one it vouches for. */
@@ -196,6 +211,9 @@ export class Connection {
   private input: Buffer = Buffer.alloc(0);
   /** What has been sent and not yet written to the socket, as it will go: compressed and enciphered. */
   private outgoing: Buffer[] = [];
+  /** Whether it is among those to be written when this turn of the server's work is done (`waiting`), or a little later (`gathering`). */
+  private isWaiting = false;
+  private isGathering = false;
   /** Plain packets held back while a character is entering the world so they go out after LoginComplete (0x55). */
   private deferred: Buffer[] | undefined;
   private pumping = false;
@@ -251,17 +269,46 @@ export class Connection {
     }
     const body = this.compression ? compress(packet) : packet;
     const bytes = this.cipher.encrypt(body);
-    if (this.outgoing.length === 0) {
-      // The first to wait arranges the writing, for when this turn of the server's work is done.
-      if (waiting.length === 0) setImmediate(writeWaiting);
-      waiting.push(this);
-    }
+    this.writeSoon();
     // A packet that goes as it was made is copied: whoever made it may send it to others, or change it, before it is written.
     this.outgoing.push(bytes === packet ? Buffer.from(bytes) : bytes);
   }
 
+  /** Sends packets that others are sent alike, compressed once for them all. */
+  share(shared: SharedPackets, soon = false): void {
+    if (this.closed) return;
+    // Held back, not compressed, or watched packet by packet (admin/staff-buttons.ts): each goes as any other does.
+    if (this.deferred || !this.compression || this.send !== Connection.prototype.send) {
+      for (const packet of shared.packets) this.send(packet);
+      return;
+    }
+    const bytes = this.cipher.encrypt(shared.compressed());
+    if (!soon) this.writeSoon();
+    else if (!this.isWaiting && !this.isGathering) {
+      if (gathering.length === 0) setTimeout(writeGathered, GATHER_MS);
+      gathering.push(this);
+      this.isGathering = true;
+    }
+    this.outgoing.push(bytes);
+  }
+
+  /** Has what is sent written when this turn of the server's work is done: the first to wait arranges it. */
+  private writeSoon(): void {
+    if (this.isWaiting) return;
+    this.isWaiting = true;
+    if (waiting.length === 0) setImmediate(writeWaiting);
+    waiting.push(this);
+  }
+
+  /** The time is up for what could wait: it is written, unless something sent since has taken it along. */
+  gathered(): void {
+    this.isGathering = false;
+    if (this.outgoing.length > 0 && !this.closed) this.writeSoon();
+  }
+
   /** Writes what has been sent and is waiting, in the order it was sent, as one write. */
   writeNow(): void {
+    this.isWaiting = false;
     const sent = this.outgoing;
     if (sent.length === 0) return;
     this.outgoing = [];

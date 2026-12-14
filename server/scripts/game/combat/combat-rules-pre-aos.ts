@@ -172,9 +172,9 @@ export default system(
        * quarters of a second for a master. Waiting for mana trains Meditation.
        * Armour slows it, and a trance doubles the rate.
        */
-      manaMs(who) {
+      manaMs(who, starting) {
         const meditation = who.skill('Meditation');
-        if (!who.meditating) trainByWaiting(who, 'Meditation', who.mana, who.manaMax);
+        if (!starting && !who.meditating) trainByWaiting(who, 'Meditation', who.mana, who.manaMax);
         const points = (who.int + meditation) * 0.5;
         let seconds = 7;
         if (points >= 120) seconds = 0.75;

@@ -399,10 +399,10 @@ export default system(
     // ---- the Soulbound -------------------------------------------------------------------------
 
     const isSoulbound = (who: Being): boolean =>
-      running() &&
       !who.isPlayer &&
       who.masterSerial === undefined &&
-      (who.data['soulbound'] === true || SOULBOUND_KINDS.has(bare(who.kind)));
+      (who.data['soulbound'] === true || SOULBOUND_KINDS.has(bare(who.kind))) &&
+      running();
 
     function soulbind(creature: Creature): void {
       if (!running() || creature.isPlayer) return;

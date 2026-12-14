@@ -12,6 +12,7 @@ import { WIND_CHIMES } from './se-decoration.ts';
  * paces), which is enough to tell coming near from staying near.
  */
 const RANGE = 2;
+const CHIMES: ReadonlySet<number> = new Set(WIND_CHIMES);
 /** How far off someone is watched, to know where they were when they come near. */
 const WATCH = 4;
 
@@ -30,8 +31,8 @@ export default system(
     onArrive((who: Being) => {
       if (!engine.era.atLeast('se')) return;
       const chimes = engine
-        .thingsNear(who, WATCH)
-        .filter((thing) => WIND_CHIMES.includes(thing.graphic) && thing.spot !== undefined);
+        .thingsNear(who, WATCH, { graphics: CHIMES })
+        .filter((thing) => thing.spot !== undefined);
       const before = last.get(who.serial);
       if (chimes.length === 0) {
         if (before) last.delete(who.serial);

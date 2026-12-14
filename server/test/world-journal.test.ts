@@ -430,12 +430,12 @@ describe('the journal through the API', () => {
         lockdowns: { [lamp.serial]: pat.serial },
       });
       await server.ctx.save();
-      server.ctx.closeBatch!();
+      await server.ctx.closeBatch!();
       await run('/api/backup', {});
       await tick();
       world.items.setAmount(coins, 300);
       await server.ctx.save();
-      server.ctx.closeBatch!();
+      await server.ctx.closeBatch!();
       await tick();
       const then = new Date().toISOString();
       await tick();

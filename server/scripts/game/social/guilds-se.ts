@@ -963,6 +963,8 @@ previews(
 export interface NewGuilds {
   guildOf(who: Being): { id: string; name: string; abbreviation: string } | undefined;
   relation(viewer: Being, target: Being): 'ally' | 'enemy' | undefined;
+  /** The same, to be asked of many who see someone at once: undefined if they are of no guild. */
+  relationTo(target: Being): ((viewer: Being) => 'ally' | 'enemy' | undefined) | undefined;
   warring(who: Being): boolean;
   /** The paperdoll's guild button. */
   guildButton(who: Being): void;
@@ -2635,13 +2637,21 @@ export default system(
 
     // ---- how members stand to others, and how they are named ---------------------------------
 
-    function relation(viewer: Being, target: Being): 'ally' | 'enemy' | undefined {
-      const [a, b] = [idOf(viewer), idOf(target)];
-      if (!a || !b) return undefined;
-      if (a === b || isAlly(a, b)) return 'ally';
-      if (isWar(a, b)) return 'enemy';
-      return undefined;
+    /** How each who looks stands to someone, theirs worked out once; nothing for one of no guild. */
+    function relationTo(
+      target: Being,
+    ): ((viewer: Being) => 'ally' | 'enemy' | undefined) | undefined {
+      const b = idOf(target);
+      if (!b) return undefined;
+      return (viewer) => {
+        const a = idOf(viewer);
+        if (!a) return undefined;
+        if (a === b || isAlly(a, b)) return 'ally';
+        return isWar(a, b) ? 'enemy' : undefined;
+      };
     }
+    const relation = (viewer: Being, target: Being): 'ally' | 'enemy' | undefined =>
+      relationTo(target)?.(viewer);
     const warring = (who: Being): boolean => {
       const id = idOf(who);
       const g = guild(id);
@@ -2842,6 +2852,7 @@ export default system(
           : undefined;
       },
       relation,
+      relationTo,
       warring,
       details: (id: string) => {
         const g = guild(id);

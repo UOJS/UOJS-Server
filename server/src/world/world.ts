@@ -27,8 +27,10 @@ import type { MultiData } from './multis.ts';
 import type { SpawnerRecord } from '../../scripts/game/engines/npcs.ts';
 import { TileFlag } from './tile-data.ts';
 import { DEFAULT_ERA, atLeast, isEraKey, type EraKey } from './eras.ts';
+import { burdenChanged } from './status.ts';
 import { contentsChanged, itemChanged, itemGone, type Describer } from './tooltips.ts';
 import type { TileData } from './tile-data.ts';
+import { SECTOR_SHIFT, sectorKeyOf, stripSectors, type Spot2 } from './sectors.ts';
 import type { BoardRequest, BookRequest } from '../network/handlers/text.ts';
 import type { ClientRequest } from '../network/handlers/services.ts';
 import type { BodyType } from './body-types.ts';
@@ -51,7 +53,20 @@ export const UPDATE_RANGE = 18;
  */
 export const MAX_UPDATE_RANGE = 24;
 
-const SECTOR_SHIFT = 4;
+/** Puts a mobile into a sector of an index, or takes it out. */
+function file(sectors: Map<number, Set<Mobile>>, key: number, mobile: Mobile): void {
+  let sector = sectors.get(key);
+  if (!sector) sectors.set(key, (sector = new Set()));
+  sector.add(mobile);
+}
+function unfile(sectors: Map<number, Set<Mobile>>, key: number, mobile: Mobile): void {
+  const sector = sectors.get(key);
+  if (sector?.delete(mobile) && sector.size === 0) sectors.delete(key);
+}
+
+/** Whether a mobile is a player, or a creature that serves someone (it has a master, or was summoned). */
+const isPerson = (mobile: Mobile): boolean =>
+  !mobile.npc || mobile.npc.master !== undefined || mobile.npc.summoned === true;
 /** The graphic of a wall of stone, which the client data marks as impassable. */
 const BARRIER = 0x80;
 /** The staff's grey body: whoever wears it walks through doors. */
@@ -123,6 +138,8 @@ export class World {
   /** Multi definitions from the client data, when loaded. */
   multis: MultiData | undefined;
   private readonly houseRecords = new Map<number, HouseRecord>();
+  /** The houses each character owns, by the owner's serial: kept as houses come, go and change hands. */
+  private readonly housesByOwner = new Map<number, Set<HouseRecord>>();
   /** Set by the house system: the pieces of any house standing on a tile. */
   houseStatics:
     ((map: number, x: number, y: number) => readonly StaticTile[] | undefined) | undefined;
@@ -198,6 +215,8 @@ export class World {
         viewer: Mobile | undefined,
       ) => { before: string; after: string; above: string })
     | undefined;
+  /** Set by the server: told of something that went wrong in work nobody waits for. */
+  trouble: ((what: string, error: unknown) => void) | undefined;
   /** Set by the script system: how many seconds a player's character stays in the world once their connection has closed (the "logout" rule); none if not set. */
   lingerFor: ((mobile: Mobile) => number) | undefined;
   /**
@@ -302,6 +321,11 @@ export class World {
   private readonly sectors = new Map<number, Set<Mobile>>();
   /** The players among them, by the same sectors: asked by `playerNear`. */
   private readonly playerSectors = new Map<number, Set<Mobile>>();
+  /** The players, and the creatures that serve someone (a pet, something summoned): asked by `peopleInRange`. */
+  private readonly peopleSectors = new Map<number, Set<Mobile>>();
+  /** The creatures at rest, with no player near to think for: asked by `restingInRange`. */
+  private readonly restingSectors = new Map<number, Set<Mobile>>();
+  private readonly resting = new Set<Mobile>();
 
   private readonly corpseRecords = new Map<number, CorpseRecord>();
 
@@ -330,6 +354,8 @@ export class World {
     this.items.onChanged = (item) => itemChanged(this, item);
     // And a container says what it weighs with all it holds.
     this.items.onContentsChanged = (container) => contentsChanged(this, container);
+    // As does the status bar of whoever carries it.
+    this.items.onBurdenChanged = (holder) => burdenChanged(this, holder);
     this.items.onWornChanged = (serial) => {
       const mobile = this.mobiles.get(serial);
       if (mobile) this.wornChanged?.(mobile);
@@ -366,8 +392,39 @@ export class World {
     return this.houseRecords;
   }
 
-  addHouse(house: HouseRecord): void {
+  /** The houses a character owns. */
+  housesOwnedBy(owner: number): Iterable<HouseRecord> {
+    return this.housesByOwner.get(owner) ?? [];
+  }
+
+  /** Keeps a house's record, and whose it is. */
+  private keepHouse(house: HouseRecord): void {
+    this.forgetHouse(house.serial);
     this.houseRecords.set(house.serial, house);
+    this.own(house);
+  }
+
+  private forgetHouse(serial: number): HouseRecord | undefined {
+    const house = this.houseRecords.get(serial);
+    if (!house) return undefined;
+    this.houseRecords.delete(serial);
+    this.disown(house);
+    return house;
+  }
+
+  private own(house: HouseRecord): void {
+    let theirs = this.housesByOwner.get(house.owner);
+    if (!theirs) this.housesByOwner.set(house.owner, (theirs = new Set()));
+    theirs.add(house);
+  }
+
+  private disown(house: HouseRecord): void {
+    const theirs = this.housesByOwner.get(house.owner);
+    if (theirs?.delete(house) && theirs.size === 0) this.housesByOwner.delete(house.owner);
+  }
+
+  addHouse(house: HouseRecord): void {
+    this.keepHouse(house);
     this.changes.house(house);
     this.events.emit('house.placed', {
       serial: house.serial,
@@ -383,19 +440,23 @@ export class World {
   changeHouse(serial: number, change: { owner?: number; name?: string }): void {
     const house = this.houseRecords.get(serial);
     if (!house) return;
-    if (change.owner !== undefined) house.owner = change.owner;
+    if (change.owner !== undefined && change.owner !== house.owner) {
+      this.disown(house);
+      house.owner = change.owner;
+      this.own(house);
+    }
     if (change.name !== undefined) house.name = change.name.slice(0, 60);
     this.changes.house(house);
   }
 
   /** Puts back a house read from the database, without marking it as changed. */
   restoreHouse(house: HouseRecord): void {
-    this.houseRecords.set(house.serial, house);
+    this.keepHouse(house);
   }
 
   deleteHouse(serial: number): void {
-    const house = this.houseRecords.get(serial);
-    if (!house || !this.houseRecords.delete(serial)) return;
+    const house = this.forgetHouse(serial);
+    if (!house) return;
     this.changes.houseDeleted(serial);
     this.events.emit('house.demolished', {
       serial,
@@ -538,7 +599,7 @@ export class World {
   }
 
   private static sectorKey(map: number, sectorX: number, sectorY: number): number {
-    return (map * 4096 + sectorX) * 4096 + sectorY;
+    return sectorKeyOf(map, sectorX, sectorY);
   }
 
   private sectorOf(mobile: Mobile): number {
@@ -547,24 +608,39 @@ export class World {
 
   private enterSector(mobile: Mobile): void {
     const key = this.sectorOf(mobile);
-    let sector = this.sectors.get(key);
-    if (!sector) this.sectors.set(key, (sector = new Set()));
-    sector.add(mobile);
-    if (!mobile.npc) {
-      let players = this.playerSectors.get(key);
-      if (!players) this.playerSectors.set(key, (players = new Set()));
-      players.add(mobile);
-    }
+    file(this.sectors, key, mobile);
+    if (!mobile.npc) file(this.playerSectors, key, mobile);
+    if (isPerson(mobile)) file(this.peopleSectors, key, mobile);
+    if (this.resting.has(mobile)) file(this.restingSectors, key, mobile);
   }
 
   private leaveSector(mobile: Mobile): void {
     const key = this.sectorOf(mobile);
-    const players = this.playerSectors.get(key);
-    if (players?.delete(mobile) && players.size === 0) this.playerSectors.delete(key);
-    const sector = this.sectors.get(key);
-    if (!sector) return;
-    sector.delete(mobile);
-    if (sector.size === 0) this.sectors.delete(key);
+    unfile(this.sectors, key, mobile);
+    unfile(this.playerSectors, key, mobile);
+    unfile(this.peopleSectors, key, mobile);
+    if (this.resting.has(mobile)) unfile(this.restingSectors, key, mobile);
+  }
+
+  /** A creature has got a master or lost one, or has become something summoned or stopped being it: call it after the change. */
+  servingChanged(mobile: Mobile): void {
+    if (this.mobiles.get(mobile.serial) !== mobile) return;
+    const key = this.sectorOf(mobile);
+    if (isPerson(mobile)) file(this.peopleSectors, key, mobile);
+    else unfile(this.peopleSectors, key, mobile);
+  }
+
+  /** Marks a creature as at rest, or as no longer so: `restingInRange` finds those that are. One that leaves the world is not. */
+  setResting(mobile: Mobile, on: boolean): void {
+    if (this.resting.has(mobile) === on) return;
+    if (on) {
+      if (this.mobiles.get(mobile.serial) !== mobile) return;
+      this.resting.add(mobile);
+      file(this.restingSectors, this.sectorOf(mobile), mobile);
+    } else {
+      this.resting.delete(mobile);
+      unfile(this.restingSectors, this.sectorOf(mobile), mobile);
+    }
   }
 
   add(mobile: Mobile): void {
@@ -580,6 +656,7 @@ export class World {
     this.mobiles.delete(mobile.serial);
     this.players.delete(mobile);
     this.leaveSector(mobile);
+    this.resting.delete(mobile);
   }
 
   /**
@@ -605,13 +682,20 @@ export class World {
   }
 
   /** Moves a mobile, to another map if one is said, keeping the sector index right. Use this instead of assigning x/y. */
-  relocate(mobile: Mobile, to: Point3 & { map?: number }): void {
-    this.leaveSector(mobile);
+  relocate(mobile: Mobile, to: Point3 & { map?: number }, walking = false): void {
+    // Most steps stay within a sector, and leave the index as it is.
+    const stays =
+      (to.map === undefined || to.map === mobile.map) &&
+      to.x >> SECTOR_SHIFT === mobile.x >> SECTOR_SHIFT &&
+      to.y >> SECTOR_SHIFT === mobile.y >> SECTOR_SHIFT;
+    if (!stays) this.leaveSector(mobile);
     if (to.map !== undefined) mobile.map = to.map;
     mobile.x = to.x;
     mobile.y = to.y;
     mobile.z = to.z;
-    this.enterSector(mobile);
+    if (!stays) this.enterSector(mobile);
+    // Put there by something, and not by a step of its own: a creature is saved with what moved it (a ship, a house).
+    if (!walking) mobile.changed?.(mobile);
     if (this.characterRecords.has(mobile.serial)) this.changes.character(mobile.serial);
     if (!mobile.npc) this.placed?.(mobile);
   }
@@ -661,16 +745,103 @@ export class World {
     return found;
   }
 
+  /**
+   * After a step from `from` to `to`, the watchers (`watchersOf`) who saw both, those who see only
+   * where it went, and those who saw only where it was: all found in one look about.
+   */
+  watchersOfMove(
+    map: number,
+    from: Spot2,
+    to: Spot2,
+    but: Mobile,
+  ): { still: Mobile[]; met: Mobile[]; left: Mobile[] } {
+    const [still, met, left]: [Mobile[], Mobile[], Mobile[]] = [[], [], []];
+    const most = this.maxViewRange();
+    // Far apart (a script sent them on as they stepped), nothing is gained by one look about the two.
+    if (Math.abs(from.x - to.x) > most || Math.abs(from.y - to.y) > most) {
+      const saw = new Set(this.watchersOf(map, from.x, from.y));
+      saw.delete(but);
+      for (const player of this.watchersOf(map, to.x, to.y))
+        if (player !== but) (saw.delete(player) ? still : met).push(player);
+      return { still, met, left: [...saw] };
+    }
+    const minX = Math.max(0, Math.min(from.x, to.x) - most) >> SECTOR_SHIFT;
+    const minY = Math.max(0, Math.min(from.y, to.y) - most) >> SECTOR_SHIFT;
+    const maxX = (Math.max(from.x, to.x) + most) >> SECTOR_SHIFT;
+    const maxY = (Math.max(from.y, to.y) + most) >> SECTOR_SHIFT;
+    for (let sx = minX; sx <= maxX; sx++) {
+      for (let sy = minY; sy <= maxY; sy++) {
+        const players = this.playerSectors.get(World.sectorKey(map, sx, sy));
+        if (!players) continue;
+        for (const player of players) {
+          if (!player.client || player === but) continue;
+          const range = most === UPDATE_RANGE ? most : this.viewRangeOf(player);
+          const sees = Math.abs(player.x - to.x) <= range && Math.abs(player.y - to.y) <= range;
+          const saw = Math.abs(player.x - from.x) <= range && Math.abs(player.y - from.y) <= range;
+          if (sees) (saw ? still : met).push(player);
+          else if (saw) left.push(player);
+        }
+      }
+    }
+    return { still, met, left };
+  }
+
   /** Mobiles within `range` tiles of a point (a square, as the client measures it). */
   mobilesInRange(map: number, x: number, y: number, range = UPDATE_RANGE): Mobile[] {
+    return World.inRangeOf(this.sectors, map, x, y, range);
+  }
+
+  /**
+   * The players within `range` tiles of a point, with the creatures that serve someone (a pet,
+   * something summoned), the dead and the hidden among them: whom a monster may go for. It costs
+   * the same however many wild creatures stand about.
+   */
+  peopleInRange(map: number, x: number, y: number, range: number): Mobile[] {
+    return World.inRangeOf(this.peopleSectors, map, x, y, range);
+  }
+
+  /** The creatures at rest (`setResting`) within `range` tiles of a point. */
+  restingInRange(map: number, x: number, y: number, range: number): Mobile[] {
+    return World.inRangeOf(this.restingSectors, map, x, y, range);
+  }
+
+  /**
+   * The mobiles within `range` tiles of `at` that are not within it of `but`: who has come into
+   * sight after a step from `but` to `at`, and the other way about who has gone out of it. Only
+   * the sectors of the strip between the two are looked through.
+   */
+  mobilesComeInto(map: number, at: Spot2, but: Spot2, range: number): Mobile[] {
     const found: Mobile[] = [];
+    for (const key of stripSectors(map, at, but, range)) {
+      const sector = this.sectors.get(key);
+      if (!sector) continue;
+      for (const mobile of sector)
+        if (
+          Math.abs(mobile.x - at.x) <= range &&
+          Math.abs(mobile.y - at.y) <= range &&
+          (Math.abs(mobile.x - but.x) > range || Math.abs(mobile.y - but.y) > range)
+        )
+          found.push(mobile);
+    }
+    return found;
+  }
+
+  private static inRangeOf(
+    sectors: ReadonlyMap<number, ReadonlySet<Mobile>>,
+    map: number,
+    x: number,
+    y: number,
+    range: number,
+  ): Mobile[] {
+    const found: Mobile[] = [];
+    if (sectors.size === 0) return found;
     const minX = Math.max(0, x - range) >> SECTOR_SHIFT;
     const minY = Math.max(0, y - range) >> SECTOR_SHIFT;
     const maxX = (x + range) >> SECTOR_SHIFT;
     const maxY = (y + range) >> SECTOR_SHIFT;
     for (let sx = minX; sx <= maxX; sx++) {
       for (let sy = minY; sy <= maxY; sy++) {
-        const sector = this.sectors.get(World.sectorKey(map, sx, sy));
+        const sector = sectors.get(World.sectorKey(map, sx, sy));
         if (!sector) continue;
         for (const mobile of sector) {
           if (Math.abs(mobile.x - x) <= range && Math.abs(mobile.y - y) <= range)

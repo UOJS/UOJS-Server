@@ -66,6 +66,8 @@ const KINDS: Readonly<
   'harmless stone face trap': { reset: 0, passive: { range: 2, delay: 0 } },
 };
 const FURTHEST = 3;
+/** Every kind that goes off as someone comes by. */
+const SET_OFF: ReadonlySet<string> = new Set([...Object.keys(KINDS), 'flame spurt trap']);
 
 export interface Traps {
   /** Sets a trap off, as though `who` had stepped onto it. */
@@ -207,7 +209,7 @@ export default system(
       last.set(who.serial, { map: who.map, x: who.x, y: who.y, z: who.z });
       if (who.isStaff) return;
       const from = was && was.map === who.map ? { x: was.x, y: was.y, z: was.z } : undefined;
-      for (const trap of engine.thingsNear(who, FURTHEST)) {
+      for (const trap of engine.thingsNear(who, FURTHEST, { kinds: SET_OFF })) {
         if (trap.kind === undefined || trap.container !== undefined) continue;
         const at = where(trap);
         if (!at) continue;

@@ -35,9 +35,19 @@ import type { CombatSystem } from './combat.ts';
  * How many seconds it takes to look over every creature for changes that marked nothing (what
  * changed inside an object in its scripts' notes, its skills): a share of them each second. All
  * else marks the creature as it changes (its setters, its notes, its master and home), and is
- * written within a second.
+ * written at the next save; but for what DRIFT_SECONDS says.
  */
 const CHECK_ROUND_SECONDS = 300;
+
+/**
+ * How many seconds at most before a creature that has only walked, or been hurt, healed or tired, is
+ * written: thousands do at every moment, and after a crash nobody misses their last minute. Each
+ * second writes those whose turn it is, by serial, so that they never come all at once. A pet, and
+ * anything as tough as a boss, is written at the next save as all else is.
+ */
+const DRIFT_SECONDS = 60;
+/** The hit points from which a creature counts as a boss: its wounds are many players' work. */
+const BOSS_HITS = 1000;
 
 export interface SpawnerRecord {
   id: number;
@@ -114,12 +124,18 @@ export class NpcSystem {
   private readonly passing = new Set<number>();
   /** Each saved creature's fingerprint as last written, by serial: one that differs is written again. */
   private readonly written = new Map<number, number>();
+  /** The creatures, by serial, that have only drifted since they were last written: by the second of DRIFT_SECONDS that writes them. */
+  private readonly drifting = Array.from({ length: DRIFT_SECONDS }, () => new Set<number>());
+  /** The last second of the game's clock whose turn at the drifting creatures has been. */
+  private driftedTo: number;
   /** The creatures still to be looked over in this round of looking for changes. */
   private checking: Mobile[] = [];
   /** Set by the script system: what its scripts keep about a creature, to be saved with it. */
   remembered:
     | ((mobile: Mobile) => Pick<SavedCreature, 'data' | 'title' | 'noKillAwards'> | undefined)
     | undefined;
+  /** Set by the script system: told of each creature gone from the world. */
+  removed: ((mobile: Mobile) => void) | undefined;
   /** Set once the combat system exists. */
   combat: CombatSystem | undefined;
   /** Set once the script system exists; without it creatures have no behaviour beyond their numbers. */
@@ -127,8 +143,12 @@ export class NpcSystem {
 
   private readonly world: World;
 
-  constructor(world: World, _loop: GameLoop) {
+  private readonly loop: GameLoop;
+
+  constructor(world: World, loop: GameLoop) {
     this.world = world;
+    this.loop = loop;
+    this.driftedTo = Math.floor(loop.now() / 1000);
     world.items.passing = (serial) => this.passing.has(serial);
     world.creatureKeeper = {
       record: (serial) => {
@@ -138,7 +158,16 @@ export class NpcSystem {
           : undefined;
       },
       check: (all) => this.check(all),
-      written: (serial, text) => void this.written.set(serial, fingerprint(text)),
+      settle: () => {
+        for (const turn of this.drifting) {
+          for (const serial of turn) this.world.changes.creature(serial);
+          turn.clear();
+        }
+      },
+      written: (serial, text) => {
+        this.written.set(serial, fingerprint(text));
+        this.turnOf(serial).delete(serial);
+      },
       nextSerial: () => this.nextSerial,
     };
     if (world.savedNextCreatureSerial > this.nextSerial)
@@ -246,6 +275,28 @@ export class NpcSystem {
       this.world.changes.creature(mobile.serial);
   };
 
+  /** Marks a creature that has only moved, or been hurt, healed or tired: for its turn within the minute, or at once for a pet or a boss. */
+  private readonly drift = (mobile: Mobile): void => {
+    if (mobile.npc?.master !== undefined || mobile.hitsMax >= BOSS_HITS) return this.mark(mobile);
+    if (!this.passing.has(mobile.serial)) this.turnOf(mobile.serial).add(mobile.serial);
+  };
+
+  private turnOf(serial: number): Set<number> {
+    return this.drifting[serial % DRIFT_SECONDS]!;
+  }
+
+  /** Marks for the save the drifting creatures whose second has come since the last look. */
+  private writeDrifted(): void {
+    const now = Math.floor(this.loop.now() / 1000);
+    const turns = Math.min(DRIFT_SECONDS, now - this.driftedTo);
+    for (let i = 0; i < turns; i++) {
+      const turn = this.drifting[(now - i) % DRIFT_SECONDS]!;
+      for (const serial of turn) this.world.changes.creature(serial);
+      turn.clear();
+    }
+    if (turns > 0) this.driftedTo = now;
+  }
+
   /** Puts a creature into the world and the lists of them. */
   private enter(mobile: Mobile): void {
     const kind = mobile.npc!.kind;
@@ -257,6 +308,7 @@ export class NpcSystem {
     announceArrival(this.world, mobile);
     // From here on, what changes of it is marked for the save as it changes.
     mobile.changed = this.mark;
+    mobile.drifted = this.drift;
   }
 
   /**
@@ -377,6 +429,7 @@ export class NpcSystem {
     if (!this.npcs.has(mobile)) return;
     if (on) {
       this.written.delete(mobile.serial);
+      this.turnOf(mobile.serial).delete(mobile.serial);
       this.world.changes.creatureDeleted(mobile.serial);
     } else this.world.changes.creature(mobile.serial);
   }
@@ -386,6 +439,7 @@ export class NpcSystem {
    * each time, so that every one is looked at within CHECK_ROUND_SECONDS; or every one.
    */
   private check(all: boolean): void {
+    this.writeDrifted();
     if (all || this.checking.length === 0) {
       if (this.npcs.size === 0) return;
       this.checking = [...this.npcs];
@@ -396,6 +450,8 @@ export class NpcSystem {
     for (let i = 0; i < share && this.checking.length > 0; i++) {
       const mobile = this.checking.pop()!;
       if (!this.npcs.has(mobile) || this.passing.has(mobile.serial)) continue;
+      // One that has drifted is written whole at its turn, with whatever else has changed of it.
+      if (!all && this.turnOf(mobile.serial).has(mobile.serial)) continue;
       try {
         const print = fingerprint(JSON.stringify(this.saveOf(mobile)));
         if (this.written.get(mobile.serial) === print) continue;
@@ -409,6 +465,8 @@ export class NpcSystem {
   remove(mobile: Mobile): void {
     if (!mobile.npc || !this.npcs.delete(mobile)) return;
     mobile.changed = undefined;
+    mobile.drifted = undefined;
+    this.turnOf(mobile.serial).delete(mobile.serial);
     if (!this.passing.has(mobile.serial)) this.world.changes.creatureDeleted(mobile.serial);
     this.written.delete(mobile.serial);
     const ofKind = this.byKind.get(mobile.npc.kind);
@@ -420,6 +478,7 @@ export class NpcSystem {
     this.world.remove(mobile);
     for (const item of this.world.items.childrenOf(mobile.serial)) this.world.items.delete(item);
     this.passing.delete(mobile.serial);
+    this.removed?.(mobile);
   }
 
   /** A creature put back is as it was saved: it is written again only once it changes. */

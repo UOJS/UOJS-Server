@@ -1,4 +1,3 @@
-import { matchesType } from '../events.ts';
 import { systemMessage } from '../network/outgoing/world.ts';
 import type { TimerHandle } from '../world/game-loop.ts';
 import type { Mobile } from '../world/mobile.ts';
@@ -202,6 +201,8 @@ interface Running {
   failed?: boolean;
 }
 
+/** What is done no more often than this may be put off a moment by a busy server (GameLoop.after's `canWait`). */
+const UPKEEP_MS = 5_000;
 const LEVELS: Readonly<Record<Access, number>> = { player: 0, gm: 1, admin: 2 };
 const NAME = /^[a-z][a-z0-9]{0,23}$/;
 
@@ -528,9 +529,7 @@ export class SystemHost {
     const on: SystemTools['on'] = (type, handler) => {
       running.events.push(type);
       const call = guarded(`on ${type}`, handler);
-      const stop = world.events.subscribe(
-        (event) => void (matchesType(event.type, [type]) && call(event.data, event.type)),
-      );
+      const stop = world.events.subscribe((event) => void call(event.data, event.type), [type]);
       this.unsubscribe.push(stop);
       running.stops.push(stop);
     };
@@ -628,6 +627,7 @@ export class SystemHost {
       },
       every: (seconds, run) => {
         const ms = waitMs(seconds, 0.05);
+        const upkeep = ms >= UPKEEP_MS;
         running.timers++;
         const call = guarded('a timer', run);
         let timer: TimerHandle;
@@ -635,16 +635,22 @@ export class SystemHost {
           waited(timer);
           call();
           // One taken down by what it just did (its setup threw after this was set going) does not go round again.
-          if (!running.failed) waits((timer = loop.after(ms, again)));
+          if (!running.failed) waits((timer = loop.after(ms, again, undefined, upkeep)));
         };
-        waits((timer = loop.after(ms, again)));
+        // Begun at a moment of its own, so that what every system does each minute does not fall in one tick.
+        waits((timer = loop.after(ms + loop.phase(ms), again, undefined, upkeep)));
       },
-      after: (seconds, run) => {
+      after: (seconds, run, { canWait = false } = {}) => {
         const call = guarded('a timer', run);
-        const timer = loop.after(waitMs(seconds), () => {
-          waited(timer);
-          call();
-        });
+        const timer = loop.after(
+          waitMs(seconds),
+          () => {
+            waited(timer);
+            call();
+          },
+          undefined,
+          canWait,
+        );
         waits(timer);
         return () => {
           waited(timer);
@@ -1088,10 +1094,13 @@ export class SystemHost {
    */
   moved(mobile: Mobile, already = false): void {
     if (this.regions.length === 0 || mobile.npc || !mobile.client) return;
-    const now = new Set(
-      this.regions.filter((region) => covers(region, mobile.map, mobile.x, mobile.y, mobile.z)),
+    const here = this.regions.filter((region) =>
+      covers(region, mobile.map, mobile.x, mobile.y, mobile.z),
     );
     const kept = this.within.get(mobile.serial);
+    // Nearly every step is from nowhere in particular to nowhere in particular.
+    if (here.length === 0 && !kept) return;
+    const now = new Set(here);
     // What is kept of the same character in an earlier stay in the world is not this one's.
     const before = kept?.mobile === mobile ? kept.regions : new Set<Region>();
     if (now.size > 0) this.within.set(mobile.serial, { mobile, regions: now });

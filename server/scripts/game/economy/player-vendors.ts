@@ -1342,7 +1342,8 @@ const vendors = system(
     };
     const isVendor = (who: Being): boolean => recordOf(who)?.kind === 'vendor';
     const isBarkeeper = (who: Being): boolean => recordOf(who)?.kind === 'barkeeper';
-    const live = (): Creature[] => engine.creatures().filter((one) => idOf(one) !== undefined);
+    const live = (): Creature[] =>
+      engine.creaturesWith('playerVendor').filter((one) => idOf(one) !== undefined);
     const bank = (): Bank | undefined => use<Bank>('trade');
     const houses = (): Houses | undefined => use<Houses>('houses');
     /** Whether someone is held to Endless Journey's free account's limits: no vendor of their own, placed or rented (Publish 99; game/social/endless-accounts.ts). */
@@ -1593,7 +1594,7 @@ const vendors = system(
      */
     function vendorRoom(house: number): { used: number; most: number } | undefined {
       if (!aos()) return undefined;
-      const multi = engine.allHouses().find((one) => one.serial === house)?.multi;
+      const multi = engine.house(house)?.multi;
       const kind =
         multi === undefined ? 0 : (VENDORS_BY_MULTI[multi] ?? foundationOf(multi)?.vendors ?? 0);
       const bonus = engine.era.atLeast('hs') ? 1.4 : engine.era.atLeast('ml') ? 1.2 : 1;
@@ -1851,13 +1852,13 @@ const vendors = system(
       const things = pack?.contents() ?? [];
       const held = record.held ?? 0;
       const house =
-        record.house !== undefined && engine.allHouses().some((one) => one.serial === record.house)
+        record.house !== undefined && engine.house(record.house) !== undefined
           ? record.house
           : undefined;
       // A rented vendor gone, however it went: the rent the landlord has not collected goes into the house's crate, from Time of Legends to the landlord's account.
       const rent = record.rental?.gold ?? 0;
       if (rent > 0 && house !== undefined) {
-        const landlord = engine.allHouses().find((one) => one.serial === house)?.owner;
+        const landlord = engine.house(house)?.owner;
         if (!(landlord !== undefined && payIntoAccountOf(engine, landlord, rent, 'vendor')))
           houses()?.dropInCrate(house, { gold: rent });
       }
@@ -1925,10 +1926,7 @@ const vendors = system(
         let record = recordOf(vendor);
         if (!record) continue;
         // A vendor whose house is gone leaves.
-        if (
-          record.house !== undefined &&
-          !engine.allHouses().some((house) => house.serial === record!.house)
-        ) {
+        if (record.house !== undefined && engine.house(record!.house) === undefined) {
           leave(vendor, 'homeless');
           continue;
         }
@@ -2509,7 +2507,7 @@ const vendors = system(
     every(60, () => {
       for (const [id, one] of Object.entries(inventories())) {
         if (one.expires > Date.now()) continue;
-        if (engine.allHouses().some((house) => house.serial === one.house)) {
+        if (engine.house(one.house) !== undefined) {
           for (const thing of shard.thing(one.holder)?.contents() ?? [])
             houses()?.dropInCrate(one.house, thing);
           // From Time of Legends its gold to its owner's account (account gold).
@@ -2570,7 +2568,7 @@ const vendors = system(
     // ---- vendor rental contracts -------------------------------------------------------------
 
     const contractsIn = (house: number): Thing[] => {
-      const found = engine.allHouses().find((one) => one.serial === house);
+      const found = engine.house(house);
       if (!found) return [];
       return (store.get<number[]>('contracts') ?? [])
         .map((serial) => shard.thing(serial))
@@ -2823,9 +2821,7 @@ const vendors = system(
       if (as === 'renter') expiryMessage(vendor, by);
       const landlordName =
         record.house !== undefined
-          ? (shard.nameOf(
-              engine.allHouses().find((one) => one.serial === record.house)?.owner ?? 0,
-            ) ?? '')
+          ? (shard.nameOf(engine.house(record.house)?.owner ?? 0) ?? '')
           : '';
       rentalSheet({
         look: as,

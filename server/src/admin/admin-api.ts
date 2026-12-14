@@ -63,7 +63,12 @@ import { armourRating } from '../world/armour.ts';
 import { lingerers } from '../world/departure.ts';
 import { hide, unhide } from '../world/hiding.ts';
 import { systemMessage } from '../network/outgoing/world.ts';
-import { SCHEMA_VERSION, type CheckpointStats, type SqliteStore } from '../storage/sqlite-store.ts';
+import {
+  SCHEMA_VERSION,
+  type CheckpointStats,
+  type WritingStats,
+  type SqliteStore,
+} from '../storage/sqlite-store.ts';
 import { baseFor, reach } from '../storage/journal.ts';
 import { lookBack, type LookedItem } from '../storage/look-back.ts';
 import { loadContent, type WeaponDefinition } from '../world/content.ts';
@@ -150,6 +155,18 @@ const checkpointsNow = (stats: CheckpointStats | undefined) =>
         worstMs: stats.maxMs,
         walPages: stats.walPages,
         copiedPages: stats.copiedPages,
+        stopped: stats.stopped ?? null,
+      }
+    : null;
+
+/** How saves are written to disk, as the Performance page and the API show it; null for a store that does not say. */
+const writingNow = (stats: WritingStats | undefined) =>
+  stats
+    ? {
+        apart: stats.running,
+        runs: stats.runs,
+        lastMs: stats.lastMs,
+        worstMs: stats.maxMs,
         stopped: stats.stopped ?? null,
       }
     : null;
@@ -803,7 +820,7 @@ export function buildApi(deps: AdminDeps): {
   };
   /** Tells the owner's client, if they are online, that what they carry has changed. */
   /** The journal's moment at or before a time asked for (an ISO time, or milliseconds), its batch closed then. */
-  const momentAsked = (value: unknown): { seq: number; at: number } => {
+  const momentAsked = async (value: unknown): Promise<{ seq: number; at: number }> => {
     const journal = ctx.journal;
     if (!journal)
       throw new HttpError(
@@ -815,7 +832,7 @@ export function buildApi(deps: AdminDeps): {
     if (!Number.isFinite(at))
       throw new HttpError(400, 'Say when: "at", as a time such as 2026-12-04T15:42:00Z.');
     // This minute's changes too, so the newest moment is now.
-    ctx.closeBatch?.();
+    await ctx.closeBatch?.();
     const moment = journal.momentAt(at);
     if (!moment) throw new HttpError(404, 'The journal has nothing from that far back.');
     return { seq: moment.seq, at: moment.at };
@@ -1749,6 +1766,11 @@ export function buildApi(deps: AdminDeps): {
 
     '/api/status': () => {
       const map = world.map(0);
+      // Ships are multis as houses are, kept with them, but are counted as ships, as `/api/world` lists them.
+      const boats = world.services.get('boats') as
+        { find?(serial: number): number | undefined } | undefined;
+      let ships = 0;
+      for (const serial of world.houses.keys()) if (boats?.find?.(serial) === serial) ships++;
       return {
         serverName: config.serverName,
         loginService: loginService(),
@@ -1760,7 +1782,8 @@ export function buildApi(deps: AdminDeps): {
         creatures: npcs.npcs.size,
         items: world.items.size,
         spawners: world.spawners.size,
-        houses: world.houses.size,
+        houses: world.houses.size - ships,
+        ships,
         accounts: accounts.size,
         characters: world.characters.size,
         tick: {
@@ -1844,6 +1867,7 @@ export function buildApi(deps: AdminDeps): {
           lastParts: ctx.saveStats.lastParts ?? {},
           lastCounts: ctx.saveStats.lastCounts ?? {},
           checkpoints: checkpointsNow(ctx.saveStats.checkpoints),
+          writing: writingNow(ctx.saveStats.writing),
         },
         eventLoop: profiler.loopDelay(),
         top: {
@@ -3520,7 +3544,7 @@ export function buildApi(deps: AdminDeps): {
     // What a character wore and carried at a moment the journal has, and where each thing is now.
     '/api/characters/look-back': async (_admin, query) => {
       const { record } = character({ serial: Number(query.get('serial')) });
-      const moment = momentAsked(query.get('at') ?? '');
+      const moment = await momentAsked(query.get('at') ?? '');
       const looked = await lookedBack(record.serial, moment.seq);
       return { ...looked, moment: { at: new Date(moment.at).toISOString() } };
     },
@@ -3730,11 +3754,16 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/save': {
-      run: async () => (await ctx.save(), `Saved in ${ctx.saveStats.lastMs.toFixed(1)} ms.`),
+      run: async () => (
+        world.creatureKeeper?.settle(),
+        await ctx.save(),
+        `Saved. The game was held for ${ctx.saveStats.lastMs.toFixed(1)} ms.`
+      ),
     },
 
     '/api/backup': {
       run: async () => {
+        world.creatureKeeper?.settle();
         await ctx.save();
         const file = await store.backup(
           join(config.dataDir, 'backups'),
@@ -3750,9 +3779,9 @@ export function buildApi(deps: AdminDeps): {
     '/api/backups/restore': {
       adminOnly: true,
       sensitive: true,
-      run: (body, admin) => {
+      run: async (body, admin) => {
         if (body['at'] !== undefined) {
-          const moment = momentAsked(body['at']);
+          const moment = await momentAsked(body['at']);
           const base = baseFor(
             ctx.journal!,
             backupsDir(config.dataDir),
@@ -7071,6 +7100,7 @@ export function buildApi(deps: AdminDeps): {
         world.deleteCharacter(record.serial);
         if (owner) {
           owner.characters[owner.characters.indexOf(record.serial)] = null;
+          accounts.forgetCharacter(record.serial);
           accounts.touch(owner);
         }
         return `${record.name} was deleted with everything they carried and wore. Their houses pass to another character of their account, or else are condemned where they have co-owners, or else pulled down; their ships are abandoned and sink in five minutes; their pets are let go, and those in the stables are gone.`;
@@ -8961,7 +8991,7 @@ export function buildApi(deps: AdminDeps): {
       sensitive: true,
       run: async (body, admin) => {
         const { record, mobile } = character({ serial: body['serial'] });
-        const moment = momentAsked(body['at']);
+        const moment = await momentAsked(body['at']);
         const wanted = body['items'];
         if (
           !Array.isArray(wanted) ||
@@ -9343,8 +9373,7 @@ export function buildApi(deps: AdminDeps): {
             );
           owner = named[0]!;
         }
-        house.owner = owner.serial;
-        world.changes.house(house);
+        world.changeHouse(house.serial, { owner: owner.serial });
         return `"${house.name}" now belongs to ${owner.name}.`;
       },
     },

@@ -113,6 +113,58 @@ describe('boats', () => {
     return { s, settle, captain, ship, store };
   }
 
+  test('with nobody in sight it sails on with all aboard, and whoever comes by sees it where it is', async () => {
+    const { s, captain, ship } = await afloat();
+    const crate = s.world.items.create(0x0e3d, {
+      kind: 'world',
+      map: 0,
+      x: ship.x,
+      y: ship.y,
+      z: ship.z,
+    });
+    const hand = s.npcs.spawn('nightmare', { map: 0, x: ship.x, y: ship.y, z: ship.z })!;
+    // A lamp of the ship's own, which goes with it from beyond the test building's few tiles too.
+    const lamp = s.world.items.create(0x0a22, {
+      kind: 'world',
+      map: 0,
+      x: ship.x,
+      y: ship.y + 9,
+      z: ship.z,
+    });
+    new HouseSystem(s.world, s.loop).addFitting(ship, lamp);
+    const offset = (item: typeof crate): [number, number] => {
+      assert.ok(item.place.kind === 'world');
+      return [item.place.x - ship.x, item.place.y - ship.y];
+    };
+    const where = [offset(crate), offset(lamp)];
+    s.scripts.heard(captain, 'slow forward');
+    // The captain is carried off, out of sight of it.
+    s.world.relocate(captain, { x: 110, y: 110, z: 0 });
+    const seen = [0xf3, 0x1a, 0xf6, 0x78, 0x77].map((id) => s.packets(captain, id).length);
+    const from = ship.y;
+    s.clock.advance(5_000);
+    assert.ok(ship.y < from - 3, 'it sailed on');
+    assert.deepEqual([offset(crate), offset(lamp)], where, 'what is aboard went with it');
+    assert.deepEqual([hand.x, hand.y], [ship.x, ship.y]);
+    assert.deepEqual(
+      [0xf3, 0x1a, 0xf6, 0x78, 0x77].map((id) => s.packets(captain, id).length),
+      seen,
+      'and nobody was told',
+    );
+    for (const item of [crate, lamp]) {
+      assert.ok(item.place.kind === 'world');
+      const { x, y } = item.place;
+      assert.ok(s.world.items.at(0, x, y).includes(item), 'found where it lies');
+      assert.ok(!s.world.items.at(0, x, y + 3).includes(item), 'and nowhere else');
+    }
+    // One just near enough to see the ship is told of its next step.
+    s.world.relocate(captain, { x: ship.x, y: ship.y + 20, z: 0 });
+    const before = s.packets(captain, 0xf3).length + s.packets(captain, 0x1a).length;
+    s.clock.advance(1_100);
+    assert.ok(s.packets(captain, 0xf3).length + s.packets(captain, 0x1a).length > before);
+    assert.deepEqual(s.scripts.errors, []);
+  });
+
   test('an anchored ship neither sails nor turns', async () => {
     const { s, captain, ship, store } = await afloat();
     s.scripts.heard(captain, 'drop anchor');
@@ -223,8 +275,11 @@ describe('boats', () => {
     t.mock.method(Date, 'now', () => real() + ahead);
     const boats = s.world.services.get('boats') as unknown as {
       tillerTooltip(tiller: unknown): { cliloc: number }[];
+      find(serial: number): number | undefined;
     };
     const tiller = store().tiller;
+    // What the panel tells a ship from a house by.
+    for (const serial of s.world.houses.keys()) assert.equal(boats.find(serial), serial);
     const shows = (): number[] =>
       boats.tillerTooltip(s.scripts.thing(s.world.items.get(tiller)!)).map((line) => line.cliloc);
     assert.deepEqual(shows(), [1043010], 'This structure is like new.');

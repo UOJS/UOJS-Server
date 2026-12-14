@@ -1,5 +1,5 @@
 import type { Region } from './content.ts';
-import { inEra } from './eras.ts';
+import { inEra, type EraKey } from './eras.ts';
 import type { CorpseRecord } from '../../scripts/game/engines/corpses.ts';
 import type { Mobile } from './mobile.ts';
 import type { World } from './world.ts';
@@ -61,6 +61,11 @@ export interface Aggression {
 export interface Law {
   /** How `target` appears to `viewer`: one of Noto's numbers. */
   notoriety(viewer: Mobile, target: Mobile): number;
+  /**
+   * How `target` appears to each of many who are told of it together: what is
+   * the same for them all is worked out once. To be asked at once, and not kept.
+   */
+  seenAs(target: Mobile): (viewer: Mobile) => number;
   isMurderer(of: { kills?: number | undefined }): boolean;
   /** Shows a mobile afresh to everyone who can see it, since how it looks to each may have changed. */
   refresh(mobile: Mobile): void;
@@ -85,6 +90,7 @@ export interface Law {
 /** No law at all: creatures are what their kind is, everyone else is innocent, and nothing has consequences. */
 export const LAWLESS: Law = {
   notoriety: (_viewer, target) => target.npc?.definition.notoriety ?? Noto.innocent,
+  seenAs: (target) => (viewer) => LAWLESS.notoriety(viewer, target),
   isMurderer: () => false,
   refresh: () => undefined,
   harmful: () => undefined,
@@ -133,12 +139,73 @@ export function placeAt(
   at: { map: number; x: number; y: number },
   kind: 'town' | 'dungeon' | 'no housing',
 ): Region | undefined {
-  return world.content.regions.find(
-    (region) =>
-      (region.kind ?? 'town') === kind &&
-      regionOpen(world, region) &&
-      regionCovers(region, { map: at.map, x: at.x, y: at.y }),
-  );
+  const { map, x, y } = at;
+  const near = regionsNear(world, kind, at);
+  // Nearly everywhere there is nothing to look through.
+  return near.length === 0 ? undefined : near.find((region) => regionCovers(region, { map, x, y }));
+}
+
+/** The regions of one kind on one map, and by each square of the map asked about, those that reach into it. */
+interface Laid {
+  all: Region[];
+  bySquare: Map<number, readonly Region[]>;
+}
+
+/** The regions the world's era has, by kind and map, each in the content's order: gathered once for each content and era. */
+const gathered = new WeakMap<
+  readonly Region[],
+  { era: EraKey; count: number; by: Map<string, Laid> }
+>();
+
+/** The squares regions are found by are 32 tiles a side; no map is wider or taller than `WIDEST`. */
+const SQUARE_SHIFT = 5;
+const WIDEST = 8192;
+const NOWHERE: readonly Region[] = [];
+
+/** The regions of a kind that may cover a spot, in the content's order: those that reach into its square of the map. */
+function regionsNear(
+  world: World,
+  kind: string,
+  at: { map: number; x: number; y: number },
+): readonly Region[] {
+  const laid = openRegions(world).get(`${kind} ${at.map}`);
+  if (!laid) return NOWHERE;
+  // Off every map, nothing is remembered: there is no end to the squares that could be asked about.
+  if (!(at.x >= 0 && at.y >= 0 && at.x < WIDEST && at.y < WIDEST)) return laid.all;
+  const sx = at.x >> SQUARE_SHIFT;
+  const sy = at.y >> SQUARE_SHIFT;
+  const key = sx * WIDEST + sy;
+  let near = laid.bySquare.get(key);
+  if (!near) {
+    const left = sx << SQUARE_SHIFT;
+    const top = sy << SQUARE_SHIFT;
+    const side = 1 << SQUARE_SHIFT;
+    const found = laid.all.filter((region) =>
+      region.rects.some(
+        ([x, y, w, h]) => x < left + side && x + w > left && y < top + side && y + h > top,
+      ),
+    );
+    laid.bySquare.set(key, (near = found.length > 0 ? found : NOWHERE));
+  }
+  return near;
+}
+
+function openRegions(world: World): Map<string, Laid> {
+  const { regions } = world.content;
+  const { era } = world;
+  let kept = gathered.get(regions);
+  if (!kept || kept.era !== era || kept.count !== regions.length) {
+    const by = new Map<string, Laid>();
+    for (const region of regions) {
+      if (!regionOpen(world, region)) continue;
+      const key = `${region.kind ?? 'town'} ${region.map ?? 0}`;
+      const those = by.get(key);
+      if (those) those.all.push(region);
+      else by.set(key, { all: [region], bySquare: new Map() });
+    }
+    gathered.set(regions, (kept = { era, count: regions.length, by }));
+  }
+  return kept.by;
 }
 
 /** The areas a spot is in (a dungeon's icy river, a quest's forest) that the world's era has, in the content's order. */
@@ -146,7 +213,5 @@ export function areasAt(
   world: World,
   at: { map: number; x: number; y: number; z?: number | undefined },
 ): Region[] {
-  return world.content.regions.filter(
-    (region) => region.kind === 'area' && regionOpen(world, region) && regionCovers(region, at),
-  );
+  return regionsNear(world, 'area', at).filter((region) => regionCovers(region, at));
 }

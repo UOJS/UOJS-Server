@@ -2,7 +2,9 @@ import { houseRevision } from '../network/outgoing/house-design.ts';
 import { bondedStatus, healthBarPoison, multiItem } from '../network/outgoing/items.ts';
 import { showGroundItem } from './show-item.ts';
 import { canSee } from './hiding.ts';
-import { sendRevisions } from './tooltips.ts';
+import { revisionPackets } from './tooltips.ts';
+import { SharedPackets } from '../network/shared-packets.ts';
+import { ProtocolChange, supports } from '@uojs/protocol';
 import { HOUSE_RANGE } from './doors.ts';
 import * as out from '../network/outgoing/world.ts';
 import { Layer } from './item.ts';
@@ -33,10 +35,49 @@ function inSightOf(world: World, mobile: Mobile): Mobile[] {
     .filter((other) => other !== mobile);
 }
 
+/** Sends a player's client packets that others are sent alike. */
+function share(to: Mobile, packets: SharedPackets, soon = false): void {
+  const client = to.client;
+  if (!client) return;
+  if (client.share) client.share(packets, soon);
+  else for (const packet of packets.packets) client.send(packet);
+}
+
+/** How many watchers make a crowd: told of a step, they are told with whatever else moves in the next moment (`PacketSink.share`). */
+const CROWD = 20;
+
+/** Tells those of them who can see a mobile that it has moved, turned or looks otherwise. */
+export function tellMoved(world: World, mobile: Mobile, viewers: readonly Mobile[]): void {
+  if (viewers.length === 0) return;
+  // Whoever is still to be shown it after an arrival knows nothing of it yet: in a moment they are shown it as it then stands.
+  const waiting = showings.get(world)?.waiting.get(mobile);
+  if (waiting) viewers = viewers.filter((viewer) => !waiting.has(viewer));
+  const seen = world.law.seenAs(mobile);
+  const crowd = viewers.length > CROWD;
+  // One packet for each colour its name is seen in.
+  const packets = new Map<number, SharedPackets>();
+  for (const viewer of viewers) {
+    if (!viewer.client || !canSee(viewer, mobile, world)) continue;
+    const notoriety = seen(viewer);
+    let packet = packets.get(notoriety);
+    if (!packet)
+      packets.set(notoriety, (packet = new SharedPackets(out.mobileMoving(mobile, notoriety))));
+    share(viewer, packet, crowd && viewer !== mobile);
+  }
+}
+
 /** Sends `to` the full description of `about`, including what it is wearing. */
 export function showMobile(world: World, to: Mobile, about: Mobile): void {
+  showMobileTo(world, about, [to]);
+}
+
+/** Sends each of them the full description of `about`, worked out once for them all. */
+export function showMobileTo(world: World, about: Mobile, viewers: readonly Mobile[]): void {
   // The hidden, and the ghosts the living do not see, are not told about to those who cannot see them.
-  if (!canSee(to, about, world)) return;
+  const to = viewers.filter((viewer) => viewer.client && canSee(viewer, about, world));
+  if (to.length === 0) return;
+  // Those still to be shown it after an arrival: not once they have been shown it here.
+  const waiting = showings.get(world)?.waiting.get(about);
   // What they wear, and what they ride: the client draws a rider by the mount's item (and knows by it one who steers a ship).
   const worn = world.items
     .childrenOf(about.serial)
@@ -45,15 +86,91 @@ export function showMobile(world: World, to: Mobile, about: Mobile): void {
         item.place.kind === 'equipped' &&
         (item.place.layer <= Layer.lastWorn || item.place.layer === Layer.mount),
     );
-  to.client?.send(
-    out.mobileIncoming(about, worn, to.client.version, world.law.notoriety(to, about)),
-  );
   // From Age of Shadows on, the revision of its tooltip and of each thing it wears.
-  sendRevisions(world, to, [about.serial, ...worn.map((item) => item.serial)]);
+  const rest = revisionPackets(world, [about.serial, ...worn.map((item) => item.serial)]);
   // A green health bar is not part of how a mobile is described, so it is said separately.
-  if (about.poison) to.client?.send(healthBarPoison(about.serial, about.poison.level + 1));
+  if (about.poison) rest.push(healthBarPoison(about.serial, about.poison.level + 1));
   // A creature that is dead and still here (a bonded pet's ghost) is drawn so.
-  if (about.npc && about.dead) to.client?.send(bondedStatus(about.serial, true));
+  if (about.npc && about.dead) rest.push(bondedStatus(about.serial, true));
+  const seen = world.law.seenAs(about);
+  // One description for each colour its name is seen in, and for older and newer clients.
+  const shown = new Map<number, SharedPackets>();
+  for (const viewer of to) {
+    const version = viewer.client?.version;
+    const notoriety = seen(viewer);
+    const key = notoriety * 2 + (supports(version, ProtocolChange.newMobileIncoming) ? 1 : 0);
+    let packets = shown.get(key);
+    if (!packets)
+      shown.set(
+        key,
+        (packets = new SharedPackets(out.mobileIncoming(about, worn, version, notoriety), ...rest)),
+      );
+    share(viewer, packets);
+    waiting?.delete(viewer);
+  }
+}
+
+/**
+ * How many times one mobile may be shown to another in one turn of the server's work before the
+ * rest wait for the next ones, and how long, in milliseconds, a turn may then spend on those. One
+ * arrival is far below it, in a crowd too. Hundreds arriving together (a gate for an event) are
+ * each shown to all the others, and it was seconds before the server did anything else.
+ */
+const SHOWN_AT_ONCE = 600;
+const SHOWING_MS = 8;
+
+interface Showing {
+  /** How many have been shown in this turn. */
+  shown: number;
+  /** Who is still to be shown, and to whom. */
+  waiting: Map<Mobile, Set<Mobile>>;
+  running: boolean;
+}
+const showings = new WeakMap<World, Showing>();
+
+/** Shows a mobile that has arrived to each of them, or to some now and the others in the next turns if too much has been shown in this one. */
+function showArrival(world: World, about: Mobile, viewers: readonly Mobile[]): void {
+  let showing = showings.get(world);
+  if (!showing) showings.set(world, (showing = { shown: 0, waiting: new Map(), running: false }));
+  const now = viewers.slice(0, Math.max(0, SHOWN_AT_ONCE - showing.shown));
+  showing.shown += now.length;
+  if (now.length > 0) showMobileTo(world, about, now);
+  if (now.length < viewers.length) {
+    let waiting = showing.waiting.get(about);
+    if (!waiting) showing.waiting.set(about, (waiting = new Set()));
+    for (const viewer of viewers.slice(now.length)) waiting.add(viewer);
+  }
+  if (!showing.running) {
+    showing.running = true;
+    setImmediate(showWaiting, world, showing);
+  }
+}
+
+/** A turn's share of those still to be shown: as each stands now, to whoever is still there to see it. */
+function showWaiting(world: World, showing: Showing): void {
+  showing.shown = 0;
+  const until = performance.now() + SHOWING_MS;
+  for (const [about, viewers] of showing.waiting) {
+    showing.waiting.delete(about);
+    if (world.mobiles.get(about.serial) !== about) continue;
+    try {
+      showMobileTo(
+        world,
+        about,
+        [...viewers].filter(
+          (viewer) =>
+            world.mobiles.get(viewer.serial) === viewer &&
+            world.inViewOf(viewer, about.map, about.x, about.y),
+        ),
+      );
+    } catch (error) {
+      // One that cannot be described is not to keep the others from being shown.
+      world.trouble?.(`showing ${about.name}`, error);
+    }
+    if (performance.now() >= until) break;
+  }
+  showing.running = showing.waiting.size > 0;
+  if (showing.running) setImmediate(showWaiting, world, showing);
 }
 
 /** Sends a player the ground items in range, skipping those already in range of `from`. */
@@ -64,14 +181,10 @@ function showItems(
 ): void {
   if (!mobile.client) return;
   const range = world.viewRangeOf(mobile);
-  const fromRange = from?.range ?? range;
-  for (const item of world.items.inRange(mobile.map, mobile.x, mobile.y, range)) {
-    const place = item.place;
-    if (place.kind !== 'world') continue;
-    const alreadySeen =
-      from && Math.abs(place.x - from.x) <= fromRange && Math.abs(place.y - from.y) <= fromRange;
-    if (!alreadySeen) showGroundItem(world, mobile, item);
-  }
+  const items = from
+    ? world.items.comeInto(mobile.map, mobile, range, from, from.range)
+    : world.items.inRange(mobile.map, mobile.x, mobile.y, range);
+  for (const item of items) showGroundItem(world, mobile, item);
   // Houses are shown from further off. Checking every house on every step would be wasteful,
   // so they are only looked at on arrival and each time the mobile crosses into a new 8-tile square.
   if (
@@ -95,8 +208,13 @@ function showItems(
 
 /** A mobile that is already in the world appears to those nearby, and they and the items around appear to it. */
 export function announceArrival(world: World, mobile: Mobile): void {
-  for (const other of othersNear(world, mobile)) showMobile(world, other, mobile);
-  for (const other of inSightOf(world, mobile)) showMobile(world, mobile, other);
+  // The nearest first, as the furthest may have to wait.
+  const far = (other: Mobile): number =>
+    Math.max(Math.abs(other.x - mobile.x), Math.abs(other.y - mobile.y));
+  const nearest = (a: Mobile, b: Mobile): number => far(a) - far(b);
+  if (mobile.client)
+    for (const other of inSightOf(world, mobile).sort(nearest)) showArrival(world, other, [mobile]);
+  showArrival(world, mobile, othersNear(world, mobile).sort(nearest));
   showItems(world, mobile);
 }
 
@@ -133,16 +251,13 @@ export function viewRangeChanged(world: World, mobile: Mobile, before: number): 
 
 /** Call before removing the mobile from the world. */
 export function announceDeparture(world: World, mobile: Mobile): void {
-  for (const other of othersNear(world, mobile))
-    other.client?.send(out.removeObject(mobile.serial));
+  const removed = new SharedPackets(out.removeObject(mobile.serial));
+  for (const other of othersNear(world, mobile)) share(other, removed);
 }
 
 /** Tells nearby clients about a change that does not move the mobile (turning, war mode). */
 export function announceUpdate(world: World, mobile: Mobile): void {
-  for (const other of othersNear(world, mobile)) {
-    if (canSee(other, mobile, world))
-      other.client?.send(out.mobileMoving(mobile, world.law.notoriety(other, mobile)));
-  }
+  tellMoved(world, mobile, othersNear(world, mobile));
 }
 
 /**
@@ -161,39 +276,46 @@ export function carried(
   told: ReadonlySet<Mobile>,
 ): void {
   if (!told.has(mobile)) mobile.client?.send(out.mobileUpdate(mobile));
-  meet(world, mobile, from, before, told);
+  const left = new Set(before);
+  const still: Mobile[] = [];
+  const met: Mobile[] = [];
+  for (const other of othersNear(world, mobile)) {
+    if (!left.delete(other)) met.push(other);
+    else if (!told.has(other)) still.push(other);
+  }
+  meet(world, mobile, from, { still, met, left });
   showItems(world, mobile, from);
 }
 
 /**
- * After a mobile has gone from `from` to where it is: its watchers before
- * (`before`) who still see it are told it moved (but `told`), new ones are
- * shown it, and those who no longer see it lose it; and the mobile is shown
- * those who came into its own sight, and loses those who went out of it.
+ * After a mobile has gone from `from` to where it is: its watchers who saw it
+ * and still do are told it moved, new ones (`met`) are shown it, and those who
+ * no longer see it (`left`) lose it; and the mobile is shown those who came
+ * into its own sight, and loses those who went out of it.
  */
 function meet(
   world: World,
   mobile: Mobile,
   from: { x: number; y: number },
-  before: ReadonlySet<Mobile>,
-  told: ReadonlySet<Mobile> = new Set(),
+  {
+    still,
+    met,
+    left,
+  }: { still: readonly Mobile[]; met: readonly Mobile[]; left: Iterable<Mobile> },
 ): void {
-  const left = new Set(before);
-  for (const other of othersNear(world, mobile)) {
-    if (left.delete(other)) {
-      if (!told.has(other) && canSee(other, mobile, world))
-        other.client?.send(out.mobileMoving(mobile, world.law.notoriety(other, mobile)));
-    } else showMobile(world, other, mobile);
+  tellMoved(world, mobile, still);
+  if (met.length > 0) showMobileTo(world, mobile, met);
+  const lost = [...left];
+  if (lost.length > 0) {
+    const removed = new SharedPackets(out.removeObject(mobile.serial));
+    for (const other of lost) share(other, removed);
   }
-  for (const other of left) other.client?.send(out.removeObject(mobile.serial));
   if (!mobile.client) return;
   const range = world.viewRangeOf(mobile);
-  const sawBefore = (other: Mobile): boolean =>
-    Math.abs(other.x - from.x) <= range && Math.abs(other.y - from.y) <= range;
-  const now = new Set(inSightOf(world, mobile));
-  for (const other of now) if (!sawBefore(other)) showMobile(world, mobile, other);
-  for (const other of world.mobilesInRange(mobile.map, from.x, from.y, range))
-    if (other !== mobile && !now.has(other)) mobile.client.send(out.removeObject(other.serial));
+  for (const other of world.mobilesComeInto(mobile.map, mobile, from, range))
+    if (other !== mobile) showMobile(world, mobile, other);
+  for (const other of world.mobilesComeInto(mobile.map, from, mobile, range))
+    if (other !== mobile) mobile.client.send(out.removeObject(other.serial));
 }
 
 /** Those near a mobile, but for itself: whom a move is told to. */
@@ -202,12 +324,20 @@ export const nearMobile = (world: World, mobile: Mobile): Mobile[] => othersNear
 /** Moves a mobile and updates everyone who can see it before or after the move. */
 export function moveMobile(world: World, mobile: Mobile, to: Point3, direction: number): void {
   const from = { x: mobile.x, y: mobile.y };
-  const before = new Set(othersNear(world, mobile));
-  world.relocate(mobile, to);
+  const { map } = mobile;
+  world.relocate(mobile, to, true);
   mobile.direction = direction;
 
   // Whoever saw it before and no longer does loses it; whoever went out of its sight is lost to it.
-  meet(world, mobile, from, before);
-  showItems(world, mobile, from);
+  if (mobile.map === map) {
+    meet(world, mobile, from, world.watchersOfMove(map, from, mobile, mobile));
+    showItems(world, mobile, from);
+  } else {
+    // A script that was told of the step has sent it to another map: nothing there was in sight before.
+    const removed = new SharedPackets(out.removeObject(mobile.serial));
+    for (const other of world.watchersOf(map, from.x, from.y))
+      if (other !== mobile) share(other, removed);
+    announceArrival(world, mobile);
+  }
   world.arrived?.(mobile);
 }

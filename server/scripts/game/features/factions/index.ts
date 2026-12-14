@@ -271,6 +271,8 @@ export interface Factions {
   factionOf(who: Being | number): string | undefined;
   /** Whether two are enemies by faction on the factions' map. */
   enemies(viewer: Being, target: Being): boolean;
+  /** The same, to be asked of many who see someone at once: undefined if they are nobody's enemy so. */
+  enemiesOf(target: Being): ((viewer: Being) => boolean) | undefined;
   rankOf(serial: number): number;
   /** Whether someone carries a town's sigil: they may not be helped out of where they are stuck. */
   carriesSigil(who: Being): boolean;
@@ -1094,11 +1096,16 @@ export default system(
 
     // ---- who stands how to whom ---------------------------------------------------
 
-    function enemies(viewer: Being, target: Being): boolean {
-      if (viewer.map !== FACET || target.map !== FACET) return false;
-      const [a, b] = [factionOf(viewer), factionOf(target)];
-      return a !== undefined && b !== undefined && a !== b;
+    /** Whether each who looks is an enemy of someone; nothing for one who is nobody's enemy by faction. */
+    function enemiesOf(target: Being): ((viewer: Being) => boolean) | undefined {
+      const theirs = target.map === FACET ? factionOf(target) : undefined;
+      if (theirs === undefined) return undefined;
+      return (viewer) => {
+        const ours = viewer.map === FACET ? factionOf(viewer) : undefined;
+        return ours !== undefined && ours !== theirs;
+      };
     }
+    const enemies = (viewer: Being, target: Being): boolean => enemiesOf(target)?.(viewer) ?? false;
 
     // Nobody but a member of the same faction helps a faction's member, or a member's creature:
     // anywhere before Mondain's Legacy, and on Felucca from it on.
@@ -3184,6 +3191,7 @@ export default system(
       factionOf,
       carriesSigil: (who: Being) => TOWNS.some((town) => sstate(town.key)?.carrier === who.serial),
       enemies,
+      enemiesOf,
       rankOf,
       inStronghold,
       stealSigil,

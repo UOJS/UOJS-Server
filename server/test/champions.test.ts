@@ -6,6 +6,8 @@ import { CHAMPION_LOOT } from '../scripts/game/features/champion-spawns/_artifac
 import { dressArtifact } from '../scripts/game/items/_artifacts.ts';
 import { scheduleOf } from '../scripts/game/schedule/_api.ts';
 import { creature } from '../src/scripting/index.ts';
+import { SqliteStore } from '../src/storage/sqlite-store.ts';
+import { World } from '../src/world/world.ts';
 import { scene, type Scene } from './support/scene.ts';
 
 interface State {
@@ -327,6 +329,36 @@ describe('champion spawns', () => {
       );
     assert.equal(scrolls.length, 16, 'sixteen stat scrolls to the only one who fought it');
     assert.equal(state().gate, undefined, 'its gate is gone');
+  });
+
+  test('a crash in the middle of a spawn: its creatures, its dead and its progress are as they were, only where they stood may lag', async () => {
+    const { s, spawns, stateOf } = await felucca();
+    spawns.generate();
+    const id = spawns.status().find((one) => one.active)!.id;
+    s.clock.advance(3_000);
+    const store = SqliteStore.open(':memory:');
+    store.flush(s.world);
+    const [first, second] = stateOf(id).out.map((serial) => s.world.mobiles.get(serial)!);
+    assert.ok(first && second);
+    s.world.relocate(second, { map: 0, x: second.x + 1, y: second.y, z: second.z }, true);
+    const hero = s.person(1, 'Hero', first.x + 1, first.y);
+    s.world.relocate(hero, { map: 0, x: first.x + 1, y: first.y, z: first.z });
+    s.combat.kill(first, hero);
+    s.clock.advance(1_000);
+    // The save of every second, and then the crash.
+    store.flush(s.world);
+    const after = new World([FELUCCA]);
+    store.load(after);
+    const kept = after.scriptData.get('champion-spawns')?.get(`spawn:${id}`) as State;
+    assert.deepEqual(kept, stateOf(id), 'the spawn as it was at the crash');
+    const creatures = new Set(after.savedCreatures?.map((one) => one.serial));
+    assert.equal(creatures.has(first.serial), false, 'the dead stay dead');
+    assert.deepEqual(
+      kept.out.filter((serial) => !creatures.has(serial)),
+      [],
+      'and every one it counts is there',
+    );
+    store.close();
   });
 
   test('over a restart the Harrower in his true form and his tentacles are kept: none made again, the fight goes on', async () => {

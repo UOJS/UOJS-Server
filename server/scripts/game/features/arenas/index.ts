@@ -732,6 +732,8 @@ export interface Arenas {
   enterGate(gate: Thing, by: Being): void;
   /** How two players stand in a duel being fought: the same side, the other side, or neither (game/law/crime.ts). */
   relation(viewer: Being, target: Being): 'ally' | 'enemy' | undefined;
+  /** The same, to be asked of many who see someone at once: undefined if they are in no duel being fought. */
+  relationTo(target: Being): ((viewer: Being) => 'ally' | 'enemy' | undefined) | undefined;
   /** Whether a player is on an arena's guarded ground (game/law/guards.ts). */
   guards(who: Being): boolean;
   /** Whether someone may not ask another into a party: a duellist in a duel they are no part of (game/social/parties.ts). */
@@ -1935,6 +1937,16 @@ export default system(
       if (a < 0 || b < 0) return undefined;
       return a === b ? 'ally' : 'enemy';
     }
+    /** How each who looks stands to someone; nothing for one not in a duel being fought. */
+    function relationTo(
+      target: Being,
+    ): ((viewer: Being) => 'ally' | 'enemy' | undefined) | undefined {
+      if (!quick(target)) return undefined;
+      const arena = arenaAt(target);
+      const duel = arena ? stateOf(arena).current : undefined;
+      if (!duel || duel.stage !== 'fighting' || teamOf(duel, target.serial) < 0) return undefined;
+      return (viewer) => relation(viewer, target);
+    }
     const guards = (who: Being): boolean =>
       hs() &&
       quick(who) &&
@@ -2148,6 +2160,7 @@ export default system(
       useBanner,
       enterGate,
       relation,
+      relationTo,
       guards,
       barsInvite,
       statsOf,

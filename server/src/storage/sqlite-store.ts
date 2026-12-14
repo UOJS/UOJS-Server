@@ -1,12 +1,21 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { DatabaseSync, type StatementSync } from 'node:sqlite';
+import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
-import type { CheckpointAsk, CheckpointDone } from './checkpoint-worker.ts';
+import { ChangeLog } from './change-log.ts';
+import type { StoreAnswer, StoreAsk, StoreWork } from './store-worker.ts';
 import { copyBackup, keptName, pendingRestore } from './backups.ts';
-import { TABLE_KEYS, type Journal, type JournalRow } from './journal.ts';
+import type { Journal } from './journal.ts';
+import {
+  WorldWriter,
+  messageOf,
+  type RowRefused,
+  type RowWrite,
+  type SqlValue,
+  type Table,
+} from './world-writer.ts';
 import { securityOf, type AccountRecord } from '../accounts/account-store.ts';
 import type { CorpseRecord } from '../../scripts/game/engines/corpses.ts';
 import type { HouseRecord } from '../world/houses.ts';
@@ -31,7 +40,9 @@ import type { World } from '../world/world.ts';
  * and from then on only written to. Each flush writes the records that changed
  * since the last one in a single transaction, so accounts, characters and
  * items can never disagree on disk, and a crash loses at most what changed
- * since the last flush.
+ * since the last flush. While the server runs, the game's thread only gathers what changed; a
+ * thread of the store's own writes it (`saveApart`, store-worker.ts), one save at a time and in
+ * order, so what is on disk is always the whole world as it stood at one save.
  *
  * The database runs in write-ahead-log mode with normal sync. A crash of the
  * server or the machine cannot corrupt it; a power cut can lose the last few
@@ -191,6 +202,9 @@ const THINNED_MS = 6 * 60 * 60_000;
 /** How long the game's clock may run before it is written by itself, with nothing else to save. */
 const CLOCK_WRITE_MS = 10_000;
 
+/** What a column can be given, besides nothing. */
+const STORABLE: ReadonlySet<string> = new Set(['string', 'number', 'bigint']);
+
 const KIND_WORLD = 0;
 const KIND_CONTAINER = 1;
 const KIND_EQUIPPED = 2;
@@ -230,11 +244,13 @@ export interface StoreUpgrade {
 export interface FlushStats {
   flushes: number;
   rows: number;
+  /** How long the game was held by the last flush, and by the longest. */
   lastMs: number;
   maxMs: number;
   /**
    * Where the last flush's time went, in milliseconds, and how many of each it wrote: `check`
-   * (finding changed creatures and held items), then each kind of row, then `commit`.
+   * (finding changed creatures and held items), then gathering each kind of row, then `handOver`
+   * to the store's own thread, or `write` and `commit` where the game's thread wrote them.
    */
   lastParts?: Record<string, number>;
   lastCounts?: Record<string, number>;
@@ -242,24 +258,24 @@ export interface FlushStats {
   unsaved?: ReadonlyMap<string, { message: string; since: string }>;
   /** How the database's checkpoints on their own thread are going (SqliteStore.checkpoints). */
   checkpoints?: CheckpointStats;
+  /** How the writing on the store's own thread is going (SqliteStore.writing). */
+  writing?: WritingStats;
 }
 
-/** How often the world database is checkpointed on its own thread (`checkpointApart`). */
-export const CHECKPOINT_EVERY_MS = 10_000;
-/** SQLite's own limit, in pages of the -wal file, for checkpointing inside a commit: put back if the thread fails. */
-const SQLITE_AUTOCHECKPOINT_PAGES = 1000;
+/** How saves have gone on the store's own thread. */
+export interface WritingStats {
+  /** True while saves are written there; false if on the game's thread. */
+  running: boolean;
+  runs: number;
+  /** From a save handed over to its being on disk, the last and the longest. */
+  lastMs: number;
+  maxMs: number;
+  /** Why they are no longer written there, if they are not. */
+  stopped: string | undefined;
+}
 
-/**
- * Whether this SQLite may checkpoint from another connection while this one commits. Those
- * without the fix for SQLite's WAL-reset bug could reset the -wal file under a commit and damage
- * the database: it came in 3.51.3, and was put back into 3.50.7 and 3.44.6.
- */
-export const walResetFixed = (version: string): boolean => {
-  const [major = 0, minor = 0, patch = 0] = version.split('.').map(Number);
-  if (major !== 3) return major > 3;
-  if (minor > 51 || (minor === 51 && patch >= 3)) return true;
-  return (minor === 50 && patch >= 7) || (minor === 44 && patch >= 6);
-};
+/** How often the world database is checkpointed on its own thread (`writeApart`). */
+export const CHECKPOINT_EVERY_MS = 10_000;
 /** How the checkpoints on their own thread have gone. */
 export interface CheckpointStats {
   /** True while they are done on their own thread; false if SQLite does them inside saves. */
@@ -274,6 +290,51 @@ export interface CheckpointStats {
   copiedPages: number;
   /** Why they are no longer done on their own thread, if they are not. */
   stopped: string | undefined;
+}
+
+/** A record that could not be written: why, and how to mark it as changed again. */
+interface Failed {
+  message: string;
+  again: (changes: ChangeLog) => void;
+}
+
+/** What a flush gathered to write. */
+interface Gathered {
+  writes: RowWrite[];
+  /** By a write's place, what it is of, in words, and how to mark that changed; undefined for a deletion and the world's own numbers. */
+  of: (readonly [what: string, again: Failed['again']] | undefined)[];
+  /** What no row could even be made of. */
+  failed: Map<string, Failed>;
+  clock: number | undefined;
+  rows: number;
+  counts: Record<string, number>;
+  parts: Record<string, number>;
+  began: number;
+}
+
+/** A save done: how many changes it had, how long it held the game, where that went and how many of each kind it had. */
+export interface Saved {
+  rows: number;
+  heldMs: number;
+  parts: Record<string, number>;
+  counts: Record<string, number>;
+}
+
+/** The store's own thread went before it answered: what it was asked may or may not be done. */
+class ThreadGone extends Error {}
+
+/** The store's own thread, and what it has been asked and not yet answered. */
+interface StoreThread {
+  worker: Worker;
+  timer: NodeJS.Timeout;
+  waiting: Map<number, { done: (made: never) => void; failed: (error: Error) => void }>;
+  /** Gives it up, saying why: all it did is done on the game's thread again. */
+  quit: (why: string) => void;
+}
+
+function characterRow(character: CharacterRecord): SqlValue[] {
+  const { serial, name, map, x, y, z, direction, ...rest } = character;
+  return [serial, name, map, x, y, z, direction, JSON.stringify(rest)];
 }
 
 export class SqliteStore {
@@ -294,8 +355,6 @@ export class SqliteStore {
    * the world, its row kept as it was, and listed with what is unsaved until it is written anew.
    */
   private readonly unreadable = new Map<string, { message: string; since: string }>();
-  /** Of the flush under way: what failed, and how to mark each as changed again once the rest is cleared. */
-  private failed = new Map<string, { message: string; again: () => void }>();
   /**
    * What the last `load` found with nothing to belong to and cleared away: things in a container
    * that is not there (with all inside them), and corpses' records whose corpse is gone.
@@ -303,24 +362,9 @@ export class SqliteStore {
   swept = { items: 0, corpses: 0 };
   /** The game's clock as last written, in milliseconds: written again once it has run on a while. */
   private clockWritten = -Infinity;
-  private readonly putItem: StatementSync;
-  private readonly dropItem: StatementSync;
-  private readonly putCharacter: StatementSync;
-  private readonly dropCharacter: StatementSync;
-  private readonly putAccount: StatementSync;
-  private readonly dropAccount: StatementSync;
-  private readonly putSpawner: StatementSync;
-  private readonly dropSpawner: StatementSync;
-  private readonly putCreature: StatementSync;
-  private readonly dropCreature: StatementSync;
-  private readonly putCorpse: StatementSync;
-  private readonly dropCorpse: StatementSync;
-  private readonly putHouse: StatementSync;
-  private readonly dropHouse: StatementSync;
-  private readonly putMeta: StatementSync;
-  private readonly putScriptData: StatementSync;
-  private readonly dropScriptData: StatementSync;
-  private readonly notePending: StatementSync;
+  private readonly writer: WorldWriter;
+  /** Set by the server: measures what of a save holds the game (profiler.ts). */
+  measure: <T>(run: () => T) => T = (run) => run();
   /** The change journal, once the server has started it: each flush notes what it wrote for it. */
   private journal: Journal | undefined;
 
@@ -342,87 +386,8 @@ export class SqliteStore {
     this.isNew = isNew;
     this.upgrade = upgrade;
     this.stats.checkpoints = this.checkpoints;
-    const upsert = (table: string, key: string, columns: readonly string[]): StatementSync =>
-      db.prepare(
-        `INSERT INTO ${table} (${[key, ...columns].join(', ')}) VALUES (${[key, ...columns].map(() => '?').join(', ')})
-         ON CONFLICT(${key}) DO UPDATE SET ${columns.map((c) => `${c} = excluded.${c}`).join(', ')}`,
-      );
-    this.putItem = upsert('items', 'serial', [
-      'item_id',
-      'hue',
-      'amount',
-      'kind',
-      'parent',
-      'x',
-      'y',
-      'z',
-      'extra',
-      'flags',
-      'data',
-      'ground_since',
-    ]);
-    this.dropItem = db.prepare('DELETE FROM items WHERE serial = ?');
-    this.putCharacter = upsert('characters', 'serial', [
-      'name',
-      'map',
-      'x',
-      'y',
-      'z',
-      'direction',
-      'data',
-    ]);
-    this.dropCharacter = db.prepare('DELETE FROM characters WHERE serial = ?');
-    this.putAccount = upsert('accounts', 'key', [
-      'username',
-      'salt',
-      'hash',
-      'banned',
-      'created',
-      'characters',
-      'security',
-      'gold',
-      'kind',
-      'last_seen',
-    ]);
-    this.dropAccount = db.prepare('DELETE FROM accounts WHERE key = ?');
-    this.putSpawner = upsert('spawners', 'id', [
-      'kind',
-      'count',
-      'map',
-      'x',
-      'y',
-      'z',
-      'range',
-      'respawn_seconds',
-      'spec',
-    ]);
-    this.dropSpawner = db.prepare('DELETE FROM spawners WHERE id = ?');
-    this.putHouse = upsert('houses', 'serial', [
-      'multi_id',
-      'owner',
-      'name',
-      'map',
-      'x',
-      'y',
-      'z',
-      'fittings',
-    ]);
-    this.dropHouse = db.prepare('DELETE FROM houses WHERE serial = ?');
-    this.putCreature = upsert('creatures', 'serial', ['data']);
-    this.dropCreature = db.prepare('DELETE FROM creatures WHERE serial = ?');
-    this.putCorpse = upsert('corpses', 'serial', ['data']);
-    this.dropCorpse = db.prepare('DELETE FROM corpses WHERE serial = ?');
-    this.putMeta = upsert('meta', 'key', ['value']);
-    this.putScriptData = db.prepare(
-      'INSERT INTO script_data (system, key, value) VALUES (?, ?, ?) ON CONFLICT(system, key) DO UPDATE SET value = excluded.value',
-    );
-    this.dropScriptData = db.prepare('DELETE FROM script_data WHERE system = ? AND key = ?');
-    this.notePending = db.prepare('INSERT OR IGNORE INTO journal_pending (tbl, key) VALUES (?, ?)');
-  }
-
-  /** Notes a row written, for the journal's next batch (in the flush's own transaction). */
-  private noted(table: string, ...key: (string | number)[]): void {
-    if (this.journal) this.notePending.run(table, JSON.stringify(key));
+    this.stats.writing = this.writing;
+    this.writer = new WorldWriter(db);
   }
 
   static open(path: string): SqliteStore {
@@ -693,7 +658,7 @@ export class SqliteStore {
       this.swept.items += before - world.items.size;
     }
     for (const [what, entry] of this.unreadable) this.unsaved.set(what, entry);
-    for (const serial of lostCorpses) this.dropCorpse.run(serial);
+    for (const serial of lostCorpses) this.writer.drop('corpses', serial);
 
     // An account is not left out as other rows are: one made again in its place would lose its characters.
     const parsed = <T>(row: Record<string, string | number>, column: string): T => {
@@ -734,7 +699,7 @@ export class SqliteStore {
   }
 
   finishJsonArchive(): void {
-    this.putMeta.run('legacy_json_archive', 0);
+    this.writer.putMeta('legacy_json_archive', 0);
   }
 
   emptyForJsonImport(): boolean {
@@ -753,11 +718,11 @@ export class SqliteStore {
   }
 
   /**
-   * Writes everything that has changed, in one transaction. This runs on the
-   * game thread, so its duration is a pause in the game; it is kept short by
-   * only ever writing changes.
+   * Gathers the rows of everything that has changed. This runs on the game's thread, so its
+   * duration is a pause in the game; it is kept short by only ever gathering changes. It marks
+   * nothing as saved. Undefined with nothing to write.
    */
-  flush(world: World, jsonArchiveMask?: number): number {
+  private gather(world: World, always: boolean): Gathered | undefined {
     const changes = world.changes;
     const began = performance.now();
     const parts: Record<string, number> = {};
@@ -774,12 +739,10 @@ export class SqliteStore {
     if (changes.size > 0)
       for (const item of world.items.held()) if (!item.transient) changes.item(item);
     const rows = changes.size;
-    this.newlyUnsaved = [];
-    this.failed = new Map();
     // The game's clock is written with what changed, and at least every little while by itself.
     const clock = world.gameClockMs?.();
     const clockDue = clock !== undefined && clock - this.clockWritten >= CLOCK_WRITE_MS;
-    if (rows === 0 && !clockDue && jsonArchiveMask === undefined) return 0;
+    if (rows === 0 && !clockDue && !always) return undefined;
     lap('check');
     const counts = {
       items: changes.items.size + changes.deletedItems.size,
@@ -788,265 +751,341 @@ export class SqliteStore {
       scriptData: changes.scriptData.size,
     };
 
-    if (jsonArchiveMask !== undefined) this.db.exec('PRAGMA synchronous = FULL');
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      if (jsonArchiveMask !== undefined && !this.emptyForJsonImport())
-        throw new Error('Database changed during legacy import. Restart to load the saved world.');
-      for (const item of changes.items) {
-        // Only an item still in the world is written: one changed and then deleted is not put back.
-        if (world.items.get(item.serial) !== item) continue;
-        try {
-          this.noted('items', item.serial);
-          this.writeItem(world, item);
-        } catch (error) {
-          this.passedOver(`item ${item.serial}`, error, () => changes.item(item));
-        }
-      }
-      lap('items');
-      for (const serial of changes.deletedItems) {
-        // One that is in the world and saved (it left a place that is not saved, or was made again) keeps its row.
-        const live = world.items.get(serial);
-        if (!live || live.transient) {
-          this.noted('items', serial);
-          this.dropItem.run(serial);
-        }
-      }
-      lap('items');
-      for (const serial of changes.characters) {
-        // A player who is online has their live position on the mobile, not yet on the record.
-        world.mobiles.get(serial)?.writeBack();
-        const character = world.characters.get(serial);
-        if (!character) continue;
-        try {
-          this.noted('characters', serial);
-          this.writeCharacter(character);
-        } catch (error) {
-          this.passedOver(`character ${serial}`, error, () => changes.character(serial));
-        }
-      }
-      for (const serial of changes.deletedCharacters) {
-        this.noted('characters', serial);
-        this.dropCharacter.run(serial);
-      }
-      lap('characters');
-      for (const serial of changes.creatures) {
-        let text: string | undefined;
-        try {
-          const creature = world.creatureKeeper?.record(serial);
-          if (creature) text = JSON.stringify(creature);
-        } catch (error) {
-          this.passedOver(`creature ${serial}`, error, () => changes.creature(serial));
-          continue;
-        }
-        this.noted('creatures', serial);
-        // One no longer in the world, or no longer one to keep, goes from the save.
-        if (text === undefined) {
-          this.dropCreature.run(serial);
-          continue;
-        }
-        try {
-          this.putCreature.run(serial, text);
-          world.creatureKeeper?.written(serial, text);
-        } catch (error) {
-          this.passedOver(`creature ${serial}`, error, () => changes.creature(serial));
-        }
-      }
-      for (const serial of changes.deletedCreatures) {
-        this.noted('creatures', serial);
-        this.dropCreature.run(serial);
-      }
-      lap('creatures');
-      for (const account of changes.accounts) {
-        try {
-          this.noted('accounts', account.username.toLowerCase());
-          this.putAccount.run(
-            account.username.toLowerCase(),
-            account.username,
-            account.salt,
-            account.hash,
-            account.banned ? 1 : 0,
-            account.created,
-            JSON.stringify(account.characters),
-            securityOf(account),
-            account.gold ?? 0,
-            account.kind ?? null,
-            account.lastSeen ?? null,
-          );
-        } catch (error) {
-          this.passedOver(`account ${account.username}`, error, () => changes.account(account));
-        }
-      }
-      for (const key of changes.deletedAccounts) {
-        this.noted('accounts', key);
-        this.dropAccount.run(key);
-      }
-      for (const s of changes.spawners) {
-        try {
-          this.noted('spawners', s.id);
-          this.putSpawner.run(
-            s.id,
-            s.kind,
-            s.count,
-            s.map,
-            s.x,
-            s.y,
-            s.z,
-            s.range,
-            s.respawnSeconds,
-            s.spec && Object.keys(s.spec).length > 0 ? JSON.stringify(s.spec) : null,
-          );
-        } catch (error) {
-          this.passedOver(`spawner ${s.id}`, error, () => changes.spawner(s));
-        }
-      }
-      for (const id of changes.deletedSpawners) {
-        this.noted('spawners', id);
-        this.dropSpawner.run(id);
-      }
-      for (const h of changes.houses) {
-        try {
-          this.noted('houses', h.serial);
-          this.putHouse.run(
-            h.serial,
-            h.multiId,
-            h.owner,
-            h.name,
-            h.map,
-            h.x,
-            h.y,
-            h.z,
-            JSON.stringify(h.fittings),
-          );
-        } catch (error) {
-          this.passedOver(`house ${h.serial}`, error, () => changes.house(h));
-        }
-      }
-      for (const serial of changes.deletedHouses) {
-        this.noted('houses', serial);
-        this.dropHouse.run(serial);
-      }
-      for (const corpse of changes.corpses) {
-        try {
-          this.noted('corpses', corpse.serial);
-          this.putCorpse.run(corpse.serial, JSON.stringify(corpse));
-        } catch (error) {
-          this.passedOver(`corpse ${corpse.serial}`, error, () => changes.corpse(corpse));
-        }
-      }
-      for (const serial of changes.deletedCorpses) {
-        this.noted('corpses', serial);
-        this.dropCorpse.run(serial);
-      }
-      lap('other');
-      for (const { system, key } of changes.scriptData.values()) {
-        const value = world.scriptData.get(system)?.get(key);
-        this.noted('script_data', system, key);
-        // Written anew, what could not be read is no longer kept as it was.
-        this.unreadable.delete(`what the ${system} system keeps as ${key}`);
-        if (value === undefined) {
-          this.dropScriptData.run(system, key);
-          continue;
-        }
-        try {
-          this.putScriptData.run(system, key, JSON.stringify(value));
-        } catch (error) {
-          this.passedOver(`what the ${system} system keeps as ${key}`, error, () =>
-            changes.script(system, key),
-          );
-        }
-      }
-      for (const key of [
-        'next_mobile_serial',
-        'next_item_serial',
-        'next_spawner_id',
-        'game_clock_ms',
-        'creatures_saved_since',
-        'next_creature_serial',
-      ])
-        this.noted('meta', key);
-      this.putMeta.run('next_mobile_serial', world.nextMobileSerial);
-      this.putMeta.run('next_item_serial', world.items.nextSerial);
-      // Spawner numbers are never given out twice: systems keep the numbers of spawners they placed.
-      this.putMeta.run('next_spawner_id', world.nextSpawnerId);
-      if (clock !== undefined) this.putMeta.run('game_clock_ms', Math.round(clock));
-      this.putMeta.run('creatures_saved_since', world.creaturesSavedSince);
-      const nextCreature = world.creatureKeeper?.nextSerial();
-      if (nextCreature !== undefined) this.putMeta.run('next_creature_serial', nextCreature);
-      if (jsonArchiveMask !== undefined) {
-        if (this.failed.size)
-          throw new Error(
-            [...this.failed]
-              .map(([what, f]) => `${what} could not be saved: ${f.message}`)
-              .join('\n'),
-          );
-        this.putMeta.run('legacy_json_archive', jsonArchiveMask);
-      }
-      lap('scriptData');
-      this.db.exec('COMMIT');
-      lap('commit');
-      if (clock !== undefined) this.clockWritten = clock;
-    } catch (error) {
-      // Nothing is cleared, so the same changes are tried again on the next flush.
+    const writes: RowWrite[] = [];
+    const of: Gathered['of'] = [];
+    const failed: Gathered['failed'] = new Map();
+    const drop = (table: Table, ...key: SqlValue[]): void => {
+      writes.push({ table, drop: true, values: key });
+      of.push(undefined);
+    };
+    /** Adds a record's row. One no row can be made of is passed over: it stays on disk as it last was. */
+    const put = (
+      table: Table,
+      what: string,
+      again: Failed['again'],
+      row: () => SqlValue[] | undefined,
+    ): void => {
       try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // The database has rolled back by itself, as it does when the disk is full: the first error is the one to tell.
+        const values = row();
+        if (!values) return;
+        for (const value of values)
+          if (value !== null && !STORABLE.has(typeof value))
+            throw new TypeError(
+              `it has ${value === undefined ? 'nothing' : `a value of type ${typeof value}`} where the database wants a number or words`,
+            );
+        writes.push({ table, drop: false, values });
+        of.push([what, again]);
+      } catch (error) {
+        failed.set(what, { message: messageOf(error), again });
       }
-      throw error;
-    } finally {
-      if (jsonArchiveMask !== undefined) this.db.exec('PRAGMA synchronous = NORMAL');
-    }
-    changes.clear();
-    // What failed is tried again at the next flush; what was written, or is gone, is no longer unsaved.
-    const before = new Map(this.unsaved);
-    this.unsaved.clear();
-    const now = new Date().toISOString();
-    for (const [what, { message, again }] of this.failed) {
-      again();
-      const known = before.get(what);
-      this.unsaved.set(what, { message, since: known?.since ?? now });
-      if (known?.message !== message) this.newlyUnsaved.push({ what, message });
-    }
-    for (const [what, entry] of this.unreadable) this.unsaved.set(what, entry);
+    };
 
-    const elapsed = performance.now() - began;
-    this.stats.lastParts = parts;
-    this.stats.lastCounts = counts;
-    this.stats.flushes++;
-    this.stats.rows += rows;
-    this.stats.lastMs = elapsed;
-    this.stats.maxMs = Math.max(this.stats.maxMs, elapsed);
-    return rows;
+    for (const item of changes.items) {
+      // Only an item still in the world is written: one changed and then deleted is not put back.
+      if (world.items.get(item.serial) !== item) continue;
+      put(
+        'items',
+        `item ${item.serial}`,
+        (into) => into.item(item),
+        () => this.itemRow(world, item),
+      );
+    }
+    for (const serial of changes.deletedItems) {
+      // One that is in the world and saved (it left a place that is not saved, or was made again) keeps its row.
+      const live = world.items.get(serial);
+      if (!live || live.transient) drop('items', serial);
+    }
+    lap('items');
+    for (const serial of changes.characters) {
+      // A player who is online has their live position on the mobile, not yet on the record.
+      world.mobiles.get(serial)?.writeBack();
+      const character = world.characters.get(serial);
+      if (!character) continue;
+      put(
+        'characters',
+        `character ${serial}`,
+        (into) => into.character(serial),
+        () => characterRow(character),
+      );
+    }
+    for (const serial of changes.deletedCharacters) drop('characters', serial);
+    lap('characters');
+    for (const serial of changes.creatures)
+      put(
+        'creatures',
+        `creature ${serial}`,
+        (into) => into.creature(serial),
+        () => {
+          const creature = world.creatureKeeper?.record(serial);
+          // One no longer in the world, or no longer one to keep, goes from the save.
+          if (!creature) {
+            drop('creatures', serial);
+            return undefined;
+          }
+          const text = JSON.stringify(creature);
+          // Should it not be written after all, it is marked as changed again, whatever its keeper holds.
+          world.creatureKeeper?.written(serial, text);
+          return [serial, text];
+        },
+      );
+    for (const serial of changes.deletedCreatures) drop('creatures', serial);
+    lap('creatures');
+    for (const account of changes.accounts)
+      put(
+        'accounts',
+        `account ${account.username}`,
+        (into) => into.account(account),
+        () => [
+          account.username.toLowerCase(),
+          account.username,
+          account.salt,
+          account.hash,
+          account.banned ? 1 : 0,
+          account.created,
+          JSON.stringify(account.characters),
+          securityOf(account),
+          account.gold ?? 0,
+          account.kind ?? null,
+          account.lastSeen ?? null,
+        ],
+      );
+    for (const key of changes.deletedAccounts) drop('accounts', key);
+    for (const s of changes.spawners)
+      put(
+        'spawners',
+        `spawner ${s.id}`,
+        (into) => into.spawner(s),
+        () => [
+          s.id,
+          s.kind,
+          s.count,
+          s.map,
+          s.x,
+          s.y,
+          s.z,
+          s.range,
+          s.respawnSeconds,
+          s.spec && Object.keys(s.spec).length > 0 ? JSON.stringify(s.spec) : null,
+        ],
+      );
+    for (const id of changes.deletedSpawners) drop('spawners', id);
+    for (const h of changes.houses)
+      put(
+        'houses',
+        `house ${h.serial}`,
+        (into) => into.house(h),
+        () => [
+          h.serial,
+          h.multiId,
+          h.owner,
+          h.name,
+          h.map,
+          h.x,
+          h.y,
+          h.z,
+          JSON.stringify(h.fittings),
+        ],
+      );
+    for (const serial of changes.deletedHouses) drop('houses', serial);
+    for (const corpse of changes.corpses)
+      put(
+        'corpses',
+        `corpse ${corpse.serial}`,
+        (into) => into.corpse(corpse),
+        () => [corpse.serial, JSON.stringify(corpse)],
+      );
+    for (const serial of changes.deletedCorpses) drop('corpses', serial);
+    lap('other');
+    for (const { system, key } of changes.scriptData.values()) {
+      const what = `what the ${system} system keeps as ${key}`;
+      const value = world.scriptData.get(system)?.get(key);
+      // Written anew, what could not be read is no longer kept as it was.
+      this.unreadable.delete(what);
+      if (value === undefined) drop('script_data', system, key);
+      else
+        put(
+          'script_data',
+          what,
+          (into) => into.script(system, key),
+          () => [system, key, JSON.stringify(value)],
+        );
+    }
+    const meta = (key: string, value: number): void => {
+      writes.push({ table: 'meta', drop: false, values: [key, value] });
+      of.push(undefined);
+    };
+    meta('next_mobile_serial', world.nextMobileSerial);
+    meta('next_item_serial', world.items.nextSerial);
+    // Spawner numbers are never given out twice: systems keep the numbers of spawners they placed.
+    meta('next_spawner_id', world.nextSpawnerId);
+    if (clock !== undefined) meta('game_clock_ms', Math.round(clock));
+    meta('creatures_saved_since', world.creaturesSavedSince);
+    const nextCreature = world.creatureKeeper?.nextSerial();
+    if (nextCreature !== undefined) meta('next_creature_serial', nextCreature);
+    lap('scriptData');
+    return { writes, of, failed, clock, rows, counts, parts, began };
   }
 
   /**
-   * A record that could not be written. One that cannot be for what it is (a
-   * number that is not whole where the table wants one, something that cannot
-   * be put as JSON) is passed over, so that it does not hold back the saving of
-   * everything else; it stays on disk as it last was, is kept in `unsaved`, and
-   * `again` marks it changed so that every flush tries it anew. Trouble that is
-   * not the record's (a full disk, a locked file) is thrown, and the whole flush
-   * is tried again.
+   * A flush's rows are on disk. Records that could not be written for what they are (a number that
+   * is not whole where the table wants one, something that cannot be put as JSON) were passed over,
+   * so that they do not hold back the saving of everything else: each stays on disk as it last was,
+   * is kept in `unsaved`, and is marked as changed, so that every flush tries it anew.
    */
-  private passedOver(what: string, error: unknown, again: () => void): void {
-    const code = (error as { errcode?: unknown } | null | undefined)?.errcode;
-    // SQLite's constraint errors (19, and its extended kinds) are about the row; an error with no code is JavaScript's own.
-    if (typeof code === 'number' && (code & 0xff) !== 19) throw error;
-    this.failed.set(what, {
-      message: error instanceof Error ? error.message : String(error),
-      again,
-    });
+  private saved(world: World, gathered: Gathered, refused: readonly RowRefused[]): void {
+    const { of, failed, clock, writes } = gathered;
+    for (const { at, message } of refused) {
+      const one = of[at];
+      if (one) failed.set(one[0], { message, again: one[1] });
+      // A deletion, or one of the world's own numbers: told, though there is no record to try anew.
+      else this.newlyUnsaved.push({ what: `a row of ${writes[at]!.table}`, message });
+    }
+    if (clock !== undefined) this.clockWritten = clock;
+    const before = new Map(this.unsaved);
+    this.unsaved.clear();
+    const now = new Date().toISOString();
+    const again = new ChangeLog();
+    for (const [what, entry] of failed) {
+      entry.again(again);
+      const known = before.get(what);
+      this.unsaved.set(what, { message: entry.message, since: known?.since ?? now });
+      if (known?.message !== entry.message)
+        this.newlyUnsaved.push({ what, message: entry.message });
+    }
+    if (again.size > 0) world.changes.putBack(again);
+    for (const [what, entry] of this.unreadable) this.unsaved.set(what, entry);
+    this.stats.flushes++;
+    this.stats.rows += gathered.rows;
   }
 
-  private writeItem(world: World, item: ItemRecord): void {
-    if (item.transient) return;
+  /** A flush held the game from when it began gathering until now. */
+  private held({ began, parts, counts }: Gathered): void {
+    const elapsed = performance.now() - began;
+    this.stats.lastParts = parts;
+    this.stats.lastCounts = counts;
+    this.stats.lastMs = elapsed;
+    this.stats.maxMs = Math.max(this.stats.maxMs, elapsed);
+  }
+
+  /**
+   * Writes everything that has changed, in one transaction, on the thread it is called on: as the
+   * server starts and stops. While it runs, saves are `saveApart`'s.
+   */
+  flush(world: World, jsonArchiveMask?: number): number {
+    this.here();
+    this.newlyUnsaved = [];
+    const gathered = this.gather(world, jsonArchiveMask !== undefined);
+    if (!gathered) return 0;
+    const importing = jsonArchiveMask !== undefined && {
+      before: (): void => {
+        if (!this.emptyForJsonImport())
+          throw new Error(
+            'Database changed during legacy import. Restart to load the saved world.',
+          );
+      },
+      after: (refused: readonly RowRefused[]): void => {
+        const all = [
+          ...[...gathered.failed].map(([what, { message }]) => ({ what, message })),
+          ...refused.map(({ at, message }) => ({ what: gathered.of[at]?.[0] ?? 'a row', message })),
+        ];
+        if (all.length > 0)
+          throw new Error(
+            all.map(({ what, message }) => `${what} could not be saved: ${message}`).join('\n'),
+          );
+        this.writer.putMeta('legacy_json_archive', jsonArchiveMask);
+      },
+    };
+    if (importing) this.db.exec('PRAGMA synchronous = FULL');
+    try {
+      // Should this fail, nothing is cleared, so the same changes are tried again on the next flush.
+      const { refused, writeMs, commitMs } = this.writer.write(
+        gathered.writes,
+        importing || undefined,
+      );
+      gathered.parts['write'] = writeMs;
+      gathered.parts['commit'] = commitMs;
+      world.changes.clear();
+      this.saved(world, gathered, refused);
+    } finally {
+      if (importing) this.db.exec('PRAGMA synchronous = NORMAL');
+    }
+    this.held(gathered);
+    return gathered.rows;
+  }
+
+  /** Saves and the journal's batches, each begun once the one asked for before it is done; undefined with none under way. */
+  private turns: Promise<void> | undefined;
+
+  /** Does something in its turn: at once if nothing is under way. */
+  private inTurn<T>(job: () => Promise<T>): Promise<T> {
+    const made = this.turns ? this.turns.then(job) : job();
+    const over = (): void => {
+      if (this.turns === turn) this.turns = undefined;
+    };
+    const turn: Promise<void> = made.then(over, over);
+    this.turns = turn;
+    return made;
+  }
+
+  /**
+   * Saves everything that has changed: gathered now, written on the store's own thread where it has
+   * one (`writeApart`), and done once it is on disk. One save is written at a time, so a later one
+   * never lands before it, and each has in it all that changed up to when it was gathered. Should
+   * it fail, all of it is marked as changed again and the next save has it.
+   */
+  saveApart(world: World): Promise<Saved> {
+    return this.inTurn(() => this.saveNow(world));
+  }
+
+  private async saveNow(world: World): Promise<Saved> {
+    if (this.leaving) await this.leaving;
+    if (!this.thread)
+      return this.measure(() => {
+        const rows = this.flush(world);
+        return this.savedNow(rows);
+      });
+    const handed = this.measure(() => {
+      const gathered = this.gather(world, false);
+      if (!gathered) return undefined;
+      const handing = performance.now();
+      const taken = world.changes.take();
+      const writing = this.ask('save', { writes: gathered.writes });
+      gathered.parts['handOver'] = performance.now() - handing;
+      this.held(gathered);
+      return { gathered, taken, writing, handing, held: this.savedNow(gathered.rows) };
+    });
+    if (!handed) return this.savedNow(0);
+    const { gathered, taken, writing, handing, held } = handed;
+    try {
+      const { refused } = await writing;
+      this.saved(world, gathered, refused);
+    } catch (error) {
+      world.changes.putBack(taken);
+      // The thread went, and whether it had written them is not known: they are written again, over whatever it did.
+      if (error instanceof ThreadGone) return this.saveNow(world);
+      throw error;
+    }
+    const took = performance.now() - handing;
+    this.writing.runs++;
+    this.writing.lastMs = took;
+    this.writing.maxMs = Math.max(this.writing.maxMs, took);
+    return held;
+  }
+
+  private savedNow(rows: number): Saved {
+    const { lastMs, lastParts = {}, lastCounts = {} } = this.stats;
+    return { rows, heldMs: rows > 0 ? lastMs : 0, parts: lastParts, counts: lastCounts };
+  }
+
+  /** A thing's row as it is saved, or nothing for one that has none now. */
+  private itemRow(world: World, item: ItemRecord): SqlValue[] | undefined {
+    if (item.transient) return undefined;
     let place = item.place;
     if (place.kind === 'held') {
       // Save the same return location putBack would use, substituting for containers that have no saved row.
       const mobile = world.mobiles.get(place.by);
       const holding = mobile?.holding;
-      if (!mobile || holding?.item !== item) return;
+      if (!mobile || holding?.item !== item) return undefined;
       place = heldReturnPlace(world, mobile, holding, (parent) => {
         if (!parent.transient) return true;
         const tradePack =
@@ -1058,7 +1097,7 @@ export class SqliteStore {
       // In a secure trade's box, which is not saved: saved as in its owner's pack, so that a crash gives it back.
       const trade = world.items.get(place.parent)?.trade;
       const pack = trade && world.items.equippedOn(trade.owner, Layer.backpack);
-      if (trade && !pack) return;
+      if (trade && !pack) return undefined;
       if (pack)
         place = {
           kind: 'container',
@@ -1071,7 +1110,7 @@ export class SqliteStore {
     const flags = item.fixed ? FLAG_FIXED : 0;
     const data = item.data ? JSON.stringify(item.data) : null;
     if (place.kind === 'world')
-      this.putItem.run(
+      return [
         serial,
         itemId,
         hue,
@@ -1085,9 +1124,9 @@ export class SqliteStore {
         flags,
         data,
         groundSinceOf(world, serial),
-      );
-    else if (place.kind === 'container')
-      this.putItem.run(
+      ];
+    if (place.kind === 'container')
+      return [
         serial,
         itemId,
         hue,
@@ -1101,9 +1140,9 @@ export class SqliteStore {
         flags,
         data,
         null,
-      );
-    else if (place.kind === 'equipped')
-      this.putItem.run(
+      ];
+    if (place.kind === 'equipped')
+      return [
         serial,
         itemId,
         hue,
@@ -1117,12 +1156,8 @@ export class SqliteStore {
         flags,
         data,
         null,
-      );
-  }
-
-  private writeCharacter(character: CharacterRecord): void {
-    const { serial, name, map, x, y, z, direction, ...rest } = character;
-    this.putCharacter.run(serial, name, map, x, y, z, direction, JSON.stringify(rest));
+      ];
+    return undefined;
   }
 
   /**
@@ -1131,65 +1166,44 @@ export class SqliteStore {
    */
   startJournal(journal: Journal): void {
     this.journal = journal;
-    const open = this.metaValue('journal_seq');
+    this.writer.journalled = true;
+    const open = this.writer.metaValue('journal_seq');
     if (open === undefined || open <= journal.highest()) {
       // A world the journal has gone past (one started from a backup) carries on above it.
       if (open !== undefined && journal.has(open)) return;
-      this.putMeta.run('journal_seq', journal.highest() + 1);
+      this.writer.putMeta('journal_seq', journal.highest() + 1);
     }
   }
 
   /** The batch the world has open: the journal's next. */
   get openBatch(): number | undefined {
-    return this.metaValue('journal_seq');
-  }
-
-  private metaValue(key: string): number | undefined {
-    const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as
-      { value: number } | undefined;
-    return row?.value;
+    return this.writer.metaValue('journal_seq');
   }
 
   /**
-   * Closes the open batch: every row written since the last, read back as it now is (or as deleted),
-   * goes to the journal as one batch, and the next is opened. Nothing written, nothing is done.
-   * Says how many rows the batch kept.
+   * Closes the journal's open batch (WorldWriter.closeBatch) on the thread it is called on: where
+   * the store does not write on its own (`writeApart`), and once it has stopped. Says how many rows
+   * the batch kept.
    */
   closeBatch(at = Date.now()): number {
-    const journal = this.journal;
-    if (!journal) return 0;
-    const pending = this.db.prepare('SELECT tbl, key FROM journal_pending').all() as {
-      tbl: string;
-      key: string;
-    }[];
-    if (pending.length === 0) return 0;
-    const open = this.metaValue('journal_seq') ?? journal.highest() + 1;
-    const rows: JournalRow[] = [];
-    for (const { tbl, key } of pending) {
-      const keys = TABLE_KEYS[tbl];
-      if (!keys) continue;
-      const k = JSON.parse(key) as (string | number)[];
-      const row = this.db
-        .prepare(`SELECT * FROM ${tbl} WHERE ${keys.map((one) => `${one} = ?`).join(' AND ')}`)
-        .get(...k) as Record<string, string | number | null> | undefined;
-      rows.push({ t: tbl, k, r: row ?? null });
-    }
-    journal.write(open, at, SCHEMA_VERSION, rows);
-    this.db.exec('BEGIN IMMEDIATE');
-    try {
-      this.db.exec('DELETE FROM journal_pending');
-      this.putMeta.run('journal_seq', Math.max(open, journal.highest()) + 1);
-      this.db.exec('COMMIT');
-    } catch (error) {
-      try {
-        this.db.exec('ROLLBACK');
-      } catch {
-        // Rolled back by itself.
-      }
-      // The batch is written again, whole, next time: the journal keeps the newer.
-      throw error;
-    }
-    return rows.length;
+    this.here();
+    return this.journal ? this.writer.closeBatch(this.journal, at, SCHEMA_VERSION) : 0;
+  }
+
+  /**
+   * Closes the journal's open batch on the store's own thread, where it has one, and lets go of
+   * batches closed before `keepFrom`. The batch has every save asked for before it.
+   */
+  closeBatchApart(keepFrom?: number): Promise<number> {
+    return this.inTurn(() => {
+      // Its time is taken once the saves before it are done: nothing in it is from later than it says.
+      const at = Date.now();
+      return this.apart('batch', { at, ...(keepFrom === undefined ? {} : { keepFrom }) }, () => {
+        const rows = this.closeBatch(at);
+        if (keepFrom !== undefined) this.journal?.prune(keepFrom);
+        return rows;
+      });
+    });
   }
 
   /**
@@ -1206,7 +1220,7 @@ export class SqliteStore {
     const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const made = `world-${stamp}-${randomUUID()}.db`;
     const target = join(directory, made);
-    await copyBackup(this.db, target);
+    await this.copy(target);
     // Read the marker after the asynchronous copy. A restore may have been requested meanwhile.
     const pinned = pendingRestore(dirname(this.path))?.backup;
     const old = readdirSync(directory)
@@ -1239,14 +1253,44 @@ export class SqliteStore {
   async keep(directory: string, reason: string): Promise<string> {
     mkdirSync(directory, { recursive: true });
     const target = join(directory, keptName(reason));
-    await copyBackup(this.db, target);
+    await this.copy(target);
     return target;
   }
 
-  /** A failed checkpoint thread being ended, until it has let go of the database. */
+  /** Copies the database, on the connection that writes to it: another's writing would start the copy over each time. */
+  private copy(target: string): Promise<undefined> {
+    const copying = this.apart('copy', { target }, async () => {
+      // A thread ended in the middle of the copy leaves what it had made of it.
+      for (const name of readdirSync(dirname(target)))
+        if (name.startsWith(`${basename(target)}.`) && name.endsWith('.partial'))
+          rmSync(join(dirname(target), name), { force: true });
+      if (this.stopping) throw new Error('the server is stopping');
+      await copyBackup(this.db, target);
+      return undefined;
+    });
+    this.copies.add(copying);
+    const over = (): void => void this.copies.delete(copying);
+    copying.then(over, over);
+    return copying;
+  }
+
+  /** The store's own thread, once asked for. */
+  private thread: StoreThread | undefined;
+  /** A thread that is going, until it has let go of the database. */
   private leaving: Promise<void> | undefined;
-  /** The thread checkpointing the database, once asked for. */
-  private checkpointer: { worker: Worker; timer: NodeJS.Timeout; asked: boolean } | undefined;
+  /** How many things the thread has been asked: each is answered by its number. */
+  private asked = 0;
+  private checkpointing = false;
+  /** Set once the store is asked to stop: no backup is begun from then on. */
+  private stopping = false;
+  private readonly copies = new Set<Promise<undefined>>();
+  readonly writing: WritingStats = {
+    running: false,
+    runs: 0,
+    lastMs: 0,
+    maxMs: 0,
+    stopped: undefined,
+  };
   readonly checkpoints: CheckpointStats = {
     runs: 0,
     lastMs: 0,
@@ -1259,109 +1303,173 @@ export class SqliteStore {
   };
 
   /**
-   * Checkpoints the database on a thread of its own every so often, rather than inside a save's
-   * commit on the game's thread (see checkpoint-worker.ts). Should the thread fail, or SQLite be
-   * too old to checkpoint safely from another connection while this one commits, SQLite is left
-   * to checkpoint as it does by itself, and `trouble` is told why.
+   * From here on the database is written to on a thread of the store's own (store-worker.ts):
+   * saves, the journal's batches, backups and, every so often, checkpoints. Nothing is written on
+   * the game's connection meanwhile. Should the thread fail, all of it is done on the game's thread
+   * again, and `trouble` is told why.
    */
-  checkpointApart(
-    everyMs = CHECKPOINT_EVERY_MS,
+  writeApart(
+    checkpointMs = CHECKPOINT_EVERY_MS,
     trouble: (message: string) => void = () => undefined,
   ): void {
     // Not again while a failed thread is still being ended: stopping waits only for the one running.
-    if (this.checkpointer || this.leaving) return;
-    const version = (this.db.prepare('SELECT sqlite_version() AS v').get() as { v: string }).v;
-    if (!walResetFixed(version)) {
-      this.checkpoints.stopped = `SQLite ${version} could damage the database checkpointing from another thread while saving (fixed in 3.51.3, 3.50.7 and 3.44.6)`;
-      return trouble(this.checkpoints.stopped);
-    }
-    let worker: Worker;
-    try {
-      worker = new Worker(new URL('./checkpoint-worker.ts', import.meta.url), {
-        workerData: { path: this.path },
-      });
-    } catch (error) {
-      this.checkpoints.stopped = `the checkpoint thread could not be started: ${error instanceof Error ? error.message : String(error)}`;
-      return trouble(this.checkpoints.stopped);
-    }
-    this.db.exec('PRAGMA wal_autocheckpoint = 0');
-    this.checkpoints.stopped = undefined;
-    this.checkpoints.running = true;
-    this.checkpoints.everyMs = everyMs;
-    const timer = setInterval(() => this.checkpointNow(), everyMs);
-    timer.unref();
-    const quit = (why: string): void => {
-      if (this.checkpointer?.worker !== worker) return;
-      clearInterval(timer);
-      this.checkpointer = undefined;
-      this.checkpoints.stopped = why;
-      this.checkpoints.running = false;
-      try {
-        this.db.exec(`PRAGMA wal_autocheckpoint = ${SQLITE_AUTOCHECKPOINT_PAGES}`);
-      } catch {
-        // The database is closed: there is nothing left to checkpoint.
-      }
-      // Awaited by stopCheckpointing, so the world is not unlocked while the thread still holds the database.
-      this.leaving = worker.terminate().then(
-        () => {
-          this.leaving = undefined;
-        },
-        () => {
-          this.leaving = undefined;
-        },
-      );
+    if (this.thread || this.leaving) return;
+    const stopped = (why: string): void => {
+      this.writing.stopped = this.checkpoints.stopped = why;
       trouble(why);
     };
-    worker.on('message', (done: CheckpointDone) => {
-      if (this.checkpointer?.worker !== worker) return;
-      this.checkpointer.asked = false;
-      if (done.error) return quit(`checkpointing the world database failed: ${done.error}`);
-      const stats = this.checkpoints;
-      stats.runs++;
-      stats.lastMs = done.ms;
-      stats.maxMs = Math.max(stats.maxMs, done.ms);
-      stats.walPages = done.log;
-      stats.copiedPages = done.checkpointed;
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./store-worker.ts', import.meta.url), {
+        workerData: {
+          path: this.path,
+          schema: SCHEMA_VERSION,
+          journalled: this.journal !== undefined,
+        },
+      });
+    } catch (error) {
+      return stopped(`the thread that saves the world could not be started: ${messageOf(error)}`);
+    }
+    const timer = setInterval(() => this.checkpointNow(), checkpointMs);
+    timer.unref();
+    const thread: StoreThread = {
+      worker,
+      timer,
+      waiting: new Map(),
+      quit: (why) => {
+        if (this.thread !== thread) return;
+        // Waited for before anything is written here, so that the two never write at once.
+        this.leaving = worker.terminate().then(
+          () => void (this.leaving = undefined),
+          () => void (this.leaving = undefined),
+        );
+        this.letGo(thread);
+        stopped(why);
+      },
+    };
+    this.thread = thread;
+    this.writing.stopped = this.checkpoints.stopped = undefined;
+    this.writing.running = this.checkpoints.running = true;
+    this.checkpoints.everyMs = checkpointMs;
+    worker.on('message', (answer: StoreAnswer) => {
+      const asked = thread.waiting.get(answer.id);
+      if (!asked) return;
+      thread.waiting.delete(answer.id);
+      if (thread.waiting.size === 0 && this.thread === thread) worker.unref();
+      if ('error' in answer) asked.failed(new Error(answer.error));
+      else asked.done(answer.made as never);
     });
     worker.on('error', (error) =>
-      quit(
-        `the checkpoint thread failed: ${error instanceof Error ? error.message : String(error)}`,
-      ),
+      thread.quit(`the thread that saves the world failed: ${messageOf(error)}`),
     );
-    worker.on('exit', (code) => quit(`the checkpoint thread stopped (exit code ${code})`));
-    // After the listeners, which would hold the process open again: the thread never keeps it running.
+    worker.on('exit', (code) =>
+      thread.quit(`the thread that saves the world stopped (exit code ${code})`),
+    );
+    // After the listeners, which would hold the process open again: it is held only while the thread is asked for something.
     worker.unref();
-    this.checkpointer = { worker, timer, asked: false };
   }
 
-  /** Asks the checkpoint thread for a checkpoint now, unless one is under way; false if there is no thread. */
+  /** Forgets the thread: whoever waits for an answer it never gave is told so. */
+  private letGo(thread: StoreThread): void {
+    clearInterval(thread.timer);
+    if (this.thread === thread) this.thread = undefined;
+    this.writing.running = this.checkpoints.running = false;
+    this.checkpointing = false;
+    const waiting = [...thread.waiting.values()];
+    thread.waiting.clear();
+    for (const { failed } of waiting)
+      failed(new ThreadGone('the thread that saves the world has stopped'));
+  }
+
+  /** Asks the store's thread for something. */
+  private ask<W extends keyof StoreWork>(
+    work: W,
+    what: StoreWork[W]['ask'],
+  ): Promise<StoreWork[W]['answer']> {
+    return new Promise((resolve, reject) => {
+      const thread = this.thread;
+      if (!thread) return reject(new ThreadGone('the store has no thread of its own'));
+      const id = ++this.asked;
+      thread.worker.postMessage({ id, work, ...what } as unknown as StoreAsk);
+      thread.waiting.set(id, { done: resolve, failed: reject });
+      thread.worker.ref();
+    });
+  }
+
+  /** Does something on the store's thread; `here`, where there is none or it goes before it answers. */
+  private async apart<W extends keyof StoreWork>(
+    work: W,
+    what: StoreWork[W]['ask'],
+    here: () => StoreWork[W]['answer'] | Promise<StoreWork[W]['answer']>,
+  ): Promise<StoreWork[W]['answer']> {
+    if (this.thread)
+      try {
+        return await this.ask(work, what);
+      } catch (error) {
+        if (!(error instanceof ThreadGone)) throw error;
+      }
+    if (this.leaving) await this.leaving;
+    return here();
+  }
+
+  /** Refuses to write on the game's connection while the store's thread may be writing on its own. */
+  private here(): void {
+    if (this.thread || this.leaving)
+      throw new Error('the world is saved on a thread of its own while the server runs');
+  }
+
+  /** Asks the store's thread for a checkpoint now, unless one is under way; false if there is no thread. */
   checkpointNow(): boolean {
-    const checkpointer = this.checkpointer;
-    if (!checkpointer) return false;
+    const thread = this.thread;
+    if (!thread) return false;
     // One at a time: a slow disk does not pile them up.
-    if (checkpointer.asked) return true;
-    checkpointer.asked = true;
-    checkpointer.worker.postMessage('checkpoint' satisfies CheckpointAsk);
+    if (this.checkpointing) return true;
+    this.checkpointing = true;
+    const stats = this.checkpoints;
+    this.ask('checkpoint', {}).then(
+      (done) => {
+        this.checkpointing = false;
+        stats.runs++;
+        stats.lastMs = done.ms;
+        stats.maxMs = Math.max(stats.maxMs, done.ms);
+        stats.walPages = done.log;
+        stats.copiedPages = done.checkpointed;
+      },
+      (error: unknown) => {
+        // Gone already: that has been told.
+        if (!(error instanceof ThreadGone))
+          thread.quit(`copying the world database failed: ${messageOf(error)}`);
+      },
+    );
     return true;
   }
 
   /**
-   * Has the checkpoint thread finish what it is doing and let go of the database, then copies
-   * what it had not yet into the database: for a server stopping, before it unlocks the world.
+   * Has the store's thread finish what it was asked and let go of the database, then copies what is
+   * left in the -wal file into it. Saving is the game's thread's again: for a server stopping.
    */
-  async stopCheckpointing(waitMs = 5_000): Promise<void> {
-    const checkpointer = this.checkpointer;
-    if (!checkpointer) return void (await this.leaving);
-    clearInterval(checkpointer.timer);
-    this.checkpointer = undefined;
-    this.checkpoints.running = false;
-    const { worker } = checkpointer;
-    const exited = new Promise<void>((resolve) => worker.once('exit', () => resolve()));
-    worker.postMessage('close' satisfies CheckpointAsk);
+  async stopWriting(waitMs = 30_000): Promise<void> {
+    this.stopping = true;
+    while (this.turns) await this.turns;
+    const thread = this.thread;
+    if (!thread) {
+      if (this.leaving) await this.leaving;
+      return void (await Promise.allSettled([...this.copies]));
+    }
+    const { worker } = thread;
+    // Expected to go now, so that is no trouble; until it has, nothing is written here.
+    this.thread = undefined;
+    worker.ref();
     const late = setTimeout(() => void worker.terminate(), waitMs);
-    await exited;
-    clearTimeout(late);
-    this.db.exec(`PRAGMA wal_autocheckpoint = ${SQLITE_AUTOCHECKPOINT_PAGES}`);
+    this.leaving = new Promise<void>((resolve) => worker.once('exit', () => resolve())).then(() => {
+      clearTimeout(late);
+      this.leaving = undefined;
+      this.letGo(thread);
+    });
+    worker.postMessage({ work: 'close' } satisfies StoreAsk);
+    await this.leaving;
+    // One cut short by that is told it was.
+    await Promise.allSettled([...this.copies]);
     try {
       this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     } catch {
@@ -1370,13 +1478,11 @@ export class SqliteStore {
   }
 
   close(): void {
-    const checkpointer = this.checkpointer;
-    if (checkpointer) {
-      // Closed without stopCheckpointing (a server that failed to start): the thread is ended at once.
-      clearInterval(checkpointer.timer);
-      this.checkpointer = undefined;
-      this.checkpoints.running = false;
-      void checkpointer.worker.terminate();
+    const thread = this.thread;
+    if (thread) {
+      // Closed without stopWriting (a server that failed to start): the thread is ended at once.
+      this.letGo(thread);
+      void thread.worker.terminate();
     }
     this.db.close();
   }

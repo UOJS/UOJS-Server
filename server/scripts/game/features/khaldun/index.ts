@@ -155,11 +155,11 @@ export default system(
     /** Where each one about Khaldun last stood, for the sounds heard on coming up to a spot. */
     const lastAt = new Map<number, { x: number; y: number }>();
     onArrive((who) => {
-      const before = lastAt.get(who.serial);
       if (!inArea(who)) {
-        if (before) lastAt.delete(who.serial);
+        if (lastAt.size > 0) lastAt.delete(who.serial);
         return;
       }
+      const before = lastAt.get(who.serial);
       lastAt.set(who.serial, { x: who.x, y: who.y });
       if (morphs.length === 0 && sounds.length === 0 && !hiddenSwitch) return;
       for (const one of morphs)

@@ -32,7 +32,7 @@ import {
   toggleSpecialAbility,
   unicodeMessage,
 } from '../network/outgoing/items.ts';
-import { mobileMoving, removeObject, statCapOf, statLocksOf } from '../network/outgoing/world.ts';
+import { removeObject, statCapOf, statLocksOf } from '../network/outgoing/world.ts';
 import { showGroundItem } from '../world/show-item.ts';
 import {
   houseCustomization,
@@ -192,7 +192,7 @@ import {
 import { ItemId, containerGumpFor } from '../world/item-traits.ts';
 import { type World } from '../world/world.ts';
 import type { Canvas, Engine } from './api.ts';
-import type { HouseSystem } from '../world/houses.ts';
+import type { HouseRecord, HouseSystem } from '../world/houses.ts';
 import {
   RUNE,
   bookKind,
@@ -230,7 +230,7 @@ import {
 import { disrupt, refreshView, showChange, unhide } from '../world/hiding.ts';
 import { RUNNING, ghostBodyOf, raceOfBody } from '../world/mobile.ts';
 import { findPath } from '../world/pathfinding.ts';
-import { announceUpdate, moveMobile } from '../world/presence.ts';
+import { announceUpdate, moveMobile, tellMoved } from '../world/presence.ts';
 import { putBack } from '../world/inventory.ts';
 import { CursorMood, targetCursor } from '../network/outgoing/effects.ts';
 import {
@@ -248,7 +248,15 @@ import {
 import { bodyTypeOf } from '../world/body-types.ts';
 import { maxWeight } from '../world/weight.ts';
 import { areasAt, placeAt, regionAt, regionCovers, regionOpen } from '../world/law.ts';
-import type { EffectBlend, EffectPlace, EffectSpec, NameParts, Picked } from './api.ts';
+import type {
+  EffectBlend,
+  EffectPlace,
+  EffectSpec,
+  EraInfo,
+  HouseFacts,
+  NameParts,
+  Picked,
+} from './api.ts';
 import type { SettingSpec, SettingSpecs, SettingValues, SpellInfo } from './api.ts';
 import type {
   Ability,
@@ -393,6 +401,16 @@ const clashes = (
   earlier.file !== 'built in' && Boolean(earlier.game) === Boolean(later.game) && !later.mixed;
 
 /** Names compared as the computer orders them, whatever the language the server runs in. */
+const houseFacts = (house: HouseRecord): HouseFacts => ({
+  serial: house.serial,
+  name: house.name,
+  owner: house.owner,
+  multi: house.multiId,
+  map: house.map,
+  x: house.x,
+  y: house.y,
+  z: house.z,
+});
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
@@ -1032,6 +1050,9 @@ export class ScriptSystem {
     world.wornChanged = (mobile) => this.systems.gearChanged(mobile);
     // The save keeps the game's clock, so that it runs on from there at the next start.
     world.gameClockMs = () => deps.loop.now();
+    deps.npcs.removed = (mobile) => {
+      for (const those of this.marked.values()) those.delete(mobile);
+    };
     // And what scripts keep about each creature, with the creature.
     deps.npcs.remembered = (mobile) => {
       const memory = this.memory.get(mobile);
@@ -1154,6 +1175,8 @@ export class ScriptSystem {
     this.bankBoxOf = bankBoxOf;
     /** The trades as scripts are handed them, by the content's own trades they were worked out from. */
     const craftsFor = new WeakMap<Content['crafts'], Readonly<Record<string, Trade>>>();
+    /** What scripts are told of the era, made anew only as it changes: they ask at every turn. */
+    let era: EraInfo | undefined;
     this.engine = {
       armourMaterial: (graphic) => world.content.materials.get(graphic),
       resistsOf: (graphic) => {
@@ -1192,7 +1215,9 @@ export class ScriptSystem {
       },
       get era() {
         const key = world.era;
-        return { key, name: eraOf(key).name, atLeast: (other: EraKey) => atLeast(key, other) };
+        if (era?.key !== key)
+          era = { key, name: eraOf(key).name, atLeast: (other: EraKey) => atLeast(key, other) };
+        return era;
       },
       conjure: (graphic, at, field, seconds) => {
         const maker = this.mobileOf(field.by);
@@ -1857,7 +1882,15 @@ export class ScriptSystem {
       gateOf: (thing) => itemOf(thing)?.data?.gate,
       beingsNear: (at, range) =>
         world.mobilesInRange(at.map ?? 0, at.x, at.y, range).map((m) => this.being(m)),
+      peopleNear: (at, range) =>
+        world.peopleInRange(at.map ?? 0, at.x, at.y, range).map((m) => this.being(m)),
       playerNear: (at, range) => world.playerNear(at.map ?? 0, at.x, at.y, range),
+      rest: (creature, on) => {
+        const mobile = this.mobileOf(creature);
+        if (mobile?.npc) world.setResting(mobile, on);
+      },
+      restingNear: (at, range) =>
+        world.restingInRange(at.map ?? 0, at.x, at.y, range).map((m) => this.being(m) as Creature),
       glow: (on, graphic, speed, duration, soundId, loose = false) => {
         const mobile = this.mobileOf(on);
         if (!mobile) return;
@@ -2109,13 +2142,16 @@ export class ScriptSystem {
         const lying = world.items.get(thing.serial);
         if (lying && !lying.transient) world.changes.item(lying);
       },
-      thingsNear: (who, range) => {
+      thingsNear: (who, range, only) => {
         const mobile = this.mobileOf(who);
-        return mobile
-          ? world.items
-              .inRange(mobile.map, mobile.x, mobile.y, range)
-              .map((found) => this.thing(found))
-          : [];
+        if (!mobile) return [];
+        const found: Thing[] = [];
+        for (const item of world.items.inRange(mobile.map, mobile.x, mobile.y, range)) {
+          if (only?.graphics && !only.graphics.has(item.itemId)) continue;
+          if (only?.kinds && !only.kinds.has(this.itemKind(item)?.key ?? '')) continue;
+          found.push(this.thing(item));
+        }
+        return found;
       },
       thingsWithin: (map, x1, y1, x2, y2) => {
         const [left, right] = [Math.min(x1, x2), Math.max(x1, x2)];
@@ -2245,6 +2281,7 @@ export class ScriptSystem {
           if (matches(kind)) for (const mobile of ofKind) found.push(this.being(mobile));
         return found;
       },
+      creaturesWith: (key) => this.creaturesWith(key).map((mobile) => this.being(mobile)),
       teleporters: () => world.content.teleporters ?? [],
       decoration: () => world.content.decoration ?? { lists: [], books: {}, classes: {} },
       treasureSpots: () => world.content.treasure ?? [],
@@ -2434,17 +2471,12 @@ export class ScriptSystem {
           );
         return house ? { serial: house.serial, name: house.name } : undefined;
       },
-      allHouses: () =>
-        [...world.houses.values()].map((h) => ({
-          serial: h.serial,
-          name: h.name,
-          owner: h.owner,
-          multi: h.multiId,
-          map: h.map,
-          x: h.x,
-          y: h.y,
-          z: h.z,
-        })),
+      allHouses: () => [...world.houses.values()].map(houseFacts),
+      house: (serial) => {
+        const house = world.houses.get(serial);
+        return house && houseFacts(house);
+      },
+      housesOf: (owner) => [...world.housesOwnedBy(owner)].map(houseFacts),
       setHouse: (serial, change) => {
         world.changeHouse(serial, change);
       },
@@ -2659,6 +2691,7 @@ export class ScriptSystem {
         if (house) this.houses?.demolish(house);
       },
       save: async () => {
+        world.creatureKeeper?.settle();
         await this.server?.save();
         return this.server?.saveStats.lastMs ?? 0;
       },
@@ -3309,6 +3342,7 @@ export class ScriptSystem {
         ),
       );
     this.creatures = sorted(creatures, byName);
+    this.naturals = new WeakMap();
     this.items = sortedItems;
     this.plainKinds = plainKinds.sort((a, b) => byName(a.key, b.key));
     this.wearersByGraphic = undefined;
@@ -3848,15 +3882,24 @@ export class ScriptSystem {
   private settingValues(script: string): Readonly<Record<string, number | boolean | string>> {
     const values = {};
     for (const name of Object.keys(this.offered.get(script) ?? {})) {
+      // Read again and again by scripts, and almost never changed: worked out afresh only when something it came of has.
+      let from: { spec: SettingSpec; kept: unknown; era: EraKey } | undefined;
+      let value: number | boolean | string;
       Object.defineProperty(values, name, {
         enumerable: true,
         get: (): number | boolean | string | undefined => {
           const spec = this.offered.get(script)?.[name];
           if (!spec) return undefined;
           const kept = this.keptSettings(script)[name];
-          return kept !== undefined && settingProblem(spec, kept) === undefined
-            ? (kept as number | boolean | string)
-            : this.defaultOf(spec);
+          const { era } = this.deps.world;
+          if (!from || from.spec !== spec || from.kept !== kept || from.era !== era) {
+            value =
+              kept !== undefined && settingProblem(spec, kept) === undefined
+                ? (kept as number | boolean | string)
+                : this.defaultOf(spec);
+            from = { spec, kept, era };
+          }
+          return value;
         },
       });
     }
@@ -4154,6 +4197,72 @@ export class ScriptSystem {
     };
   }
 
+  /**
+   * What creatures are by nature, by their kind's definition: worked out once for a kind, and
+   * afresh when its definition is (another era, a changed setting) or the scripts are read again.
+   */
+  private naturals = new WeakMap<
+    CreatureDefinition,
+    { kind: string; natural: Creature['natural'] }
+  >();
+
+  private naturalOf(mobile: Mobile): Creature['natural'] {
+    const definition = mobile.npc?.definition;
+    const boost = mobile.npc?.boost;
+    const quicker = boost?.speed ?? 1;
+    const damageTypes = mobile.npc?.damageTypes ?? definition?.damageTypes;
+    return definition
+      ? {
+          swingSeconds: definition.swingMs / 1000 / quicker,
+          gold: definition.gold,
+          aggroRange: definition.aggroRange,
+          stepSeconds: definition.stepMs / 1000 / quicker,
+          taming: definition.taming,
+          // A copy, as the kind's own is not a script's to change.
+          damageTypes: damageTypes && Object.freeze({ ...damageTypes }),
+          hits: definition.hits,
+          resists: Object.fromEntries(
+            Object.entries(definition.resists ?? {}).map(([kind, range]) => [
+              kind,
+              typeof range === 'number' ? [range, range] : range,
+            ]),
+          ) as Partial<Record<ResistKind, readonly [number, number]>>,
+          stats: {
+            str: definition.str ?? definition.hits[1],
+            dex: definition.dex ?? 10,
+            int: definition.int ?? 10,
+          },
+          petSlots: definition.petSlots ?? 1,
+          poisonImmune: definition.poisonImmune,
+          flees: definition.flees,
+          carves: definition.carves,
+          fame: Math.trunc((definition.fame ?? 0) * (boost?.fame ?? 1)),
+          karma: Math.trunc((definition.karma ?? 0) * (boost?.karma ?? 1)),
+          treasureLevel: definition.treasureLevel,
+          hideKind: definition.hideKind,
+          ridable: definition.ridable === true,
+          packAnimal: definition.packAnimal === true,
+          sound: definition.sound,
+          pack: definition.pack,
+          dispels: definition.dispels === true,
+          bleedImmune: definition.bleedImmune === true,
+          fleesByChance: definition.fleesByChance === true,
+          rummages: definition.rummages === true,
+          subdueBeforeTame: definition.subdueBeforeTame === true,
+          statLossAfterTame: definition.statLossAfterTame === true,
+          ignoresYoungProtection: definition.ignoresYoungProtection === true,
+          sounds: definition.sounds,
+          eats: definition.eats,
+          goesFor: definition.goesFor,
+          initialInnocent: definition.initialInnocent === true,
+          swims: definition.swims === true || definition.waterOnly === true,
+          waterOnly: definition.waterOnly === true,
+          noKillAwards: this.scriptSays(mobile, 'noKillAwards') === true,
+          ...this.abilitiesOf(mobile),
+        }
+      : undefined;
+  }
+
   /** What a creature does beyond swinging: its own (a trained pet's), or else its kind's. */
   abilitiesFor(mobile: Mobile): readonly Ability[] {
     return mobile.npc?.abilities ?? this.creatureKind(mobile)?.script.abilities ?? [];
@@ -4230,20 +4339,47 @@ export class ScriptSystem {
    */
   private watched(mobile: Mobile, data: Record<string, unknown>): Record<string, unknown> {
     const { npcs } = this.deps;
+    const { marked } = this;
+    const list = (key: string | symbol, kept: boolean): void => {
+      if (marked.size === 0 || !mobile.npc) return;
+      const those = marked.get(key as string);
+      if (kept && npcs.npcs.has(mobile)) those?.add(mobile);
+      else those?.delete(mobile);
+    };
+    for (const key of marked.keys()) list(key, data[key] !== undefined);
     return new Proxy(data, {
       set(target, key, value) {
         const was = Reflect.get(target, key);
         const done = Reflect.set(target, key, value);
+        if (was !== value) list(key, value !== undefined);
         if (was !== value || typeof value === 'object') npcs.mark(mobile);
         return done;
       },
       deleteProperty(target, key) {
         const had = Reflect.has(target, key);
         const done = Reflect.deleteProperty(target, key);
-        if (had) npcs.mark(mobile);
+        if (had) {
+          list(key, false);
+          npcs.mark(mobile);
+        }
         return done;
       },
     });
+  }
+
+  /** The creatures with something kept under a name in their data, by the names asked for so far. */
+  private readonly marked = new Map<string, Set<Mobile>>();
+
+  private creaturesWith(key: string): Mobile[] {
+    const { npcs } = this.deps.npcs;
+    let those = this.marked.get(key);
+    if (!those) {
+      those = new Set();
+      for (const mobile of npcs)
+        if (this.memory.get(mobile)?.data[key] !== undefined) those.add(mobile);
+      this.marked.set(key, those);
+    }
+    return [...those].filter((mobile) => npcs.has(mobile));
   }
 
   private memoryOf(mobile: Mobile): Memory {
@@ -4515,9 +4651,7 @@ export class ScriptSystem {
         mobile.paralyzed = on;
         if (!here(mobile)) return;
         // Shown afresh, frozen or free, to everyone who can see them.
-        for (const viewer of viewers(mobile))
-          if (canSee(viewer, mobile, world))
-            viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+        tellMoved(world, mobile, viewers(mobile));
       },
       get wards() {
         const mobile = mobileBehind(this);
@@ -4719,9 +4853,7 @@ export class ScriptSystem {
       showAfresh() {
         const mobile = mobileBehind(this);
         if (!here(mobile)) return;
-        for (const viewer of world.watchersOf(mobile.map, mobile.x, mobile.y))
-          if (canSee(viewer, mobile, world))
-            viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+        tellMoved(world, mobile, viewers(mobile));
         // And what their tooltip says, which may be what changed ("(Young)" after their name).
         mobileChanged(world, mobile);
       },
@@ -5035,58 +5167,21 @@ export class ScriptSystem {
       },
       get natural() {
         const mobile = mobileBehind(this);
-        const definition = mobile.npc?.definition;
-        const boost = mobile.npc?.boost;
-        const quicker = boost?.speed ?? 1;
-        return definition
-          ? {
-              swingSeconds: definition.swingMs / 1000 / quicker,
-              gold: definition.gold,
-              aggroRange: definition.aggroRange,
-              stepSeconds: definition.stepMs / 1000 / quicker,
-              taming: definition.taming,
-              damageTypes: mobile.npc?.damageTypes ?? definition.damageTypes,
-              hits: definition.hits,
-              resists: Object.fromEntries(
-                Object.entries(definition.resists ?? {}).map(([kind, range]) => [
-                  kind,
-                  typeof range === 'number' ? [range, range] : range,
-                ]),
-              ) as Partial<Record<ResistKind, readonly [number, number]>>,
-              stats: {
-                str: definition.str ?? definition.hits[1],
-                dex: definition.dex ?? 10,
-                int: definition.int ?? 10,
-              },
-              petSlots: definition.petSlots ?? 1,
-              poisonImmune: definition.poisonImmune,
-              flees: definition.flees,
-              carves: definition.carves,
-              fame: Math.trunc((definition.fame ?? 0) * (boost?.fame ?? 1)),
-              karma: Math.trunc((definition.karma ?? 0) * (boost?.karma ?? 1)),
-              treasureLevel: definition.treasureLevel,
-              hideKind: definition.hideKind,
-              ridable: definition.ridable === true,
-              packAnimal: definition.packAnimal === true,
-              sound: definition.sound,
-              pack: definition.pack,
-              dispels: definition.dispels === true,
-              bleedImmune: definition.bleedImmune === true,
-              fleesByChance: definition.fleesByChance === true,
-              rummages: definition.rummages === true,
-              subdueBeforeTame: definition.subdueBeforeTame === true,
-              statLossAfterTame: definition.statLossAfterTame === true,
-              ignoresYoungProtection: definition.ignoresYoungProtection === true,
-              sounds: definition.sounds,
-              eats: definition.eats,
-              goesFor: definition.goesFor,
-              initialInnocent: definition.initialInnocent === true,
-              swims: definition.swims === true || definition.waterOnly === true,
-              waterOnly: definition.waterOnly === true,
-              noKillAwards: system.scriptSays(mobile, 'noKillAwards') === true,
-              ...system.abilitiesOf(mobile),
-            }
-          : undefined;
+        const npc = mobile.npc;
+        if (!npc) return undefined;
+        // The same for every creature of the kind, but for one with something of its own (a paragon, a trained pet).
+        if (npc.boost || npc.damageTypes || npc.abilities) return system.naturalOf(mobile);
+        let kept = system.naturals.get(npc.definition);
+        if (kept?.kind !== npc.kind) {
+          const natural = system.naturalOf(mobile);
+          // Shared by them all, so nobody's to change.
+          if (natural)
+            for (const part of [natural.resists, natural.stats, natural.abilities, natural])
+              Object.freeze(part);
+          kept = { kind: npc.kind, natural };
+          system.naturals.set(npc.definition, kept);
+        }
+        return kept.natural;
       },
       get shieldRating() {
         const mobile = mobileBehind(this);
@@ -5324,9 +5419,11 @@ export class ScriptSystem {
         if (!here(mobile)) return;
         // Drawn in the air, or on the ground, to everyone who can see them, themselves included.
         mobile.client?.send(mobileUpdate(mobile));
-        for (const viewer of viewers(mobile))
-          if (viewer !== mobile && canSee(viewer, mobile, world))
-            viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+        tellMoved(
+          world,
+          mobile,
+          viewers(mobile).filter((viewer) => viewer !== mobile),
+        );
       },
       get overFlightPath() {
         const mobile = mobileBehind(this);
@@ -5495,9 +5592,7 @@ export class ScriptSystem {
         });
         if (!here(mobile)) return;
         // Their name's colour is told afresh to everyone who can see them, themselves too.
-        for (const viewer of viewers(mobile))
-          if (canSee(viewer, mobile, world))
-            viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+        tellMoved(world, mobile, viewers(mobile));
       },
       seesHidden(other) {
         const mobile = mobileBehind(this);
@@ -5857,9 +5952,7 @@ export class ScriptSystem {
         mobile.frozen = on;
         if (!here(mobile)) return;
         // Shown afresh, frozen or free, to everyone who can see them.
-        for (const viewer of viewers(mobile))
-          if (canSee(viewer, mobile, world))
-            viewer.client?.send(mobileMoving(mobile, world.law.notoriety(viewer, mobile)));
+        tellMoved(world, mobile, viewers(mobile));
       },
       logOut() {
         const mobile = mobileBehind(this);
@@ -6098,6 +6191,7 @@ export class ScriptSystem {
         if (!npc) return;
         if (master !== undefined) npc.master = typeof master === 'number' ? master : master.serial;
         else delete npc.master;
+        world.servingChanged(mobile);
         // Its spawner makes another in its place: one with a master is nobody's to count.
         if (master !== undefined && npc.spawner !== undefined) {
           (
@@ -6116,6 +6210,7 @@ export class ScriptSystem {
         const mobile = mobileBehind(this);
         if (!mobile.npc) return;
         mobile.npc.summoned = on;
+        world.servingChanged(mobile);
         // What is summoned is not saved.
         if (on) npcs.setPassing(mobile, true);
       },
@@ -6429,7 +6524,7 @@ export class ScriptSystem {
       prey(range) {
         const mobile = mobileBehind(this);
         return world
-          .mobilesInRange(mobile.map, mobile.x, mobile.y, range)
+          .peopleInRange(mobile.map, mobile.x, mobile.y, range)
           .filter(
             (m) => m.client && !m.dead && !m.hidden && m.accessLevel === 0 && world.sees(mobile, m),
           )
@@ -7982,12 +8077,22 @@ function handleClass(members: Creature): new (mobile: Mobile) => Creature {
   return Handle as unknown as new (mobile: Mobile) => Creature;
 }
 
-/** Where a handle on an item keeps its item. */
-const HELD_ITEM = Symbol('the item a handle is of');
+/** Where a handle on an item keeps its item: out of every script's reach, and quick to make, as there are very many. */
+class ItemHeld {
+  readonly #item: ItemRecord;
+  constructor(item: ItemRecord) {
+    this.#item = item;
+  }
+  static of(handle: unknown): ItemRecord | undefined {
+    return typeof handle === 'object' && handle !== null && #item in handle
+      ? handle.#item
+      : undefined;
+  }
+}
 
 /** The item a handle is of, for a member of the handle to act on: see `mobileBehind`. */
 function itemBehind(handle: unknown): ItemRecord {
-  const item = (handle as { [HELD_ITEM]?: ItemRecord } | undefined)?.[HELD_ITEM];
+  const item = ItemHeld.of(handle);
   if (item === undefined)
     throw new TypeError(
       'a method of a thing was called apart from the thing: call it as thing.method(...), or bind it first (thing.method.bind(thing))',
@@ -7997,11 +8102,7 @@ function itemBehind(handle: unknown): ItemRecord {
 
 /** The kind of object a handle on an item is: its item, and behind it the members all such handles share. */
 function thingClass(members: Thing): new (item: ItemRecord) => Thing {
-  class Handle {
-    constructor(item: ItemRecord) {
-      Object.defineProperty(this, HELD_ITEM, { value: item });
-    }
-  }
+  class Handle extends ItemHeld {}
   Object.setPrototypeOf(Handle.prototype, members);
   return Handle as unknown as new (item: ItemRecord) => Thing;
 }

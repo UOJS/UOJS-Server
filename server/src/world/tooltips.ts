@@ -95,6 +95,83 @@ function mobileList(world: World, mobile: Mobile): Listed {
   return { lines, hash: listHash(lines) };
 }
 
+/**
+ * How long a mobile's revision is remembered, in milliseconds. What a mobile says of itself comes
+ * from many systems, none of which tells of every change, so it is not kept for longer: but in a
+ * crowd, or when many arrive at once, the same one is shown to dozens within a second. Only the
+ * revision is remembered: whoever then asks for the list is answered with it worked out afresh.
+ */
+const REVISION_MS = 1000;
+/** How often those told from memory are looked at again, and how many at a time. */
+const RECHECK_MS = 50;
+const RECHECKED_AT_ONCE = 40;
+const revisions = new WeakMap<Mobile, { name: string; hash: number; until: number }>();
+/**
+ * The mobiles whose remembered revision someone has been told, by world: each is worked out once
+ * more when its time is up, and those who see it are told if it has changed meanwhile.
+ */
+class Told {
+  readonly mobiles = new Map<Mobile, { hash: number; due: number; changed: boolean }>();
+  private running = false;
+  private readonly world: World;
+  constructor(world: World) {
+    this.world = world;
+  }
+
+  add(mobile: Mobile, hash: number, due: number): void {
+    if (!this.mobiles.has(mobile)) this.mobiles.set(mobile, { hash, due, changed: false });
+    this.run();
+  }
+
+  private run(): void {
+    if (this.running || this.mobiles.size === 0) return;
+    this.running = true;
+    setTimeout(() => {
+      this.running = false;
+      this.recheck();
+      this.run();
+    }, RECHECK_MS).unref();
+  }
+
+  private recheck(): void {
+    const { world } = this;
+    const now = performance.now();
+    let checked = 0;
+    for (const [mobile, said] of this.mobiles) {
+      if (said.due > now) continue;
+      this.mobiles.delete(mobile);
+      if (world.mobiles.get(mobile.serial) !== mobile) continue;
+      try {
+        const { hash } = mobileList(world, mobile);
+        if (said.changed || hash !== said.hash) mobileChanged(world, mobile);
+        else revisions.set(mobile, { name: mobile.name, hash, until: now + REVISION_MS });
+      } catch (error) {
+        revisions.delete(mobile);
+        world.trouble?.(`the tooltip of ${mobile.name}`, error);
+      }
+      if (++checked >= RECHECKED_AT_ONCE) break;
+    }
+  }
+}
+const told = new WeakMap<World, Told>();
+
+function mobileHash(world: World, mobile: Mobile): number {
+  const now = performance.now();
+  const known = revisions.get(mobile);
+  if (known && known.until > now && known.name === mobile.name) {
+    let telling = told.get(world);
+    if (!telling) told.set(world, (telling = new Told(world)));
+    telling.add(mobile, known.hash, known.until);
+    return known.hash;
+  }
+  const { hash } = mobileList(world, mobile);
+  revisions.set(mobile, { name: mobile.name, hash, until: now + REVISION_MS });
+  // Others were told something else, and are still to be told of this.
+  const said = told.get(world)?.mobiles.get(mobile);
+  if (said && said.hash !== hash) said.changed = true;
+  return hash;
+}
+
 /** The list of whatever has this serial, if it is anything. */
 function listOf(world: World, serial: number): Listed | undefined {
   const mobile = world.mobiles.get(serial);
@@ -104,15 +181,34 @@ function listOf(world: World, serial: number): Listed | undefined {
 }
 
 /** The revision a client is told: ServUO sets a high bit on it. */
-const revision = (listed: Listed): number => (0x40000000 + listed.hash) >>> 0;
+const revision = (listed: { hash: number }): number => (0x40000000 + listed.hash) >>> 0;
 
 /** Tells a client the revision of each of these, as they are shown to it. Nothing before Age of Shadows. */
 export function sendRevisions(world: World, to: Mobile, serials: Iterable<number>): void {
-  if (!to.client || !tooltipsOn(world)) return;
+  if (!to.client) return;
+  for (const packet of revisionPackets(world, serials)) to.client.send(packet);
+}
+
+/** The packets that tell a client the revision of each of these. None before Age of Shadows. */
+export function revisionPackets(world: World, serials: Iterable<number>): Buffer[] {
+  const packets: Buffer[] = [];
+  if (!tooltipsOn(world)) return packets;
   for (const serial of serials) {
-    const listed = listOf(world, serial);
-    if (listed) to.client.send(propertyListRevision(serial, revision(listed)));
+    const mobile = world.mobiles.get(serial);
+    const item = mobile ? undefined : world.items.get(serial);
+    try {
+      const hash = mobile
+        ? mobileHash(world, mobile)
+        : item
+          ? itemList(world, item).hash
+          : undefined;
+      if (hash !== undefined) packets.push(propertyListRevision(serial, revision({ hash })));
+    } catch (error) {
+      // A script that fails to describe one thing: it is shown all the same, and the others say theirs.
+      world.trouble?.(`the tooltip of 0x${serial.toString(16)}`, error);
+    }
   }
+  return packets;
 }
 
 /** Sends a client the whole lists of these, wherever they are: for a window that shows their properties as the pointer rests on them (a gump's itemproperty). */
@@ -247,7 +343,10 @@ function settle(world: World): void {
 /** A mobile's name or the like has changed: those who can see it are told its new revision. */
 export function mobileChanged(world: World, mobile: Mobile): void {
   if (!tooltipsOn(world)) return;
-  const listed = mobileList(world, mobile);
+  // Everyone near is told, so whoever was told from memory has nothing more to wait for.
+  revisions.delete(mobile);
+  told.get(world)?.mobiles.delete(mobile);
+  const listed = { hash: mobileHash(world, mobile) };
   for (const viewer of world.watchersOf(mobile.map, mobile.x, mobile.y)) {
     if (viewer.client && canSee(viewer, mobile, world))
       viewer.client.send(propertyListRevision(mobile.serial, revision(listed)));
@@ -267,4 +366,5 @@ export function listsKept(world: World): number {
 /** Forgets every item's list: when the scripts that describe things are read again, or the era moves. */
 export function forgetLists(world: World): void {
   cached.get(world)?.clear();
+  for (const mobile of world.mobiles.values()) revisions.delete(mobile);
 }

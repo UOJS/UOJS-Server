@@ -10,7 +10,18 @@ interface Timer extends TimerHandle {
   run: () => void;
   /** What the profiler calls it: said where it is set, or the function's own name. */
   label?: string;
+  /** Whether it may be put off from a tick that has taken long already (CAN_WAIT_MS). */
+  canWait?: boolean;
 }
+
+/** How long a tick runs its timers before it puts off those that can wait to the next. */
+const LONG_TICK_MS = 12;
+/** How long a timer that can wait may be put off before it has a share of every tick, however long the tick. */
+const CAN_WAIT_MS = 250;
+/** That share. All that has waited long enough is not run at once: after a crowd moves, that can be thousands of creatures. */
+const WAITED_SHARE_MS = 12;
+/** The most that work done over and over is started later by than it would be, to spread it (GameLoop.phase). */
+const SPREAD_MS = 10_000;
 
 /** What the loop tells of its work, to be measured (profiler.ts). */
 export interface LoopProfile {
@@ -31,6 +42,12 @@ export interface LoopProfile {
  * Timers fire on the first tick at or after their due time, so they are
  * accurate to one tick. A timer set from inside a tick never fires in that
  * same tick, which keeps a callback that reschedules itself from spinning.
+ *
+ * Between ticks the players' packets are answered, so a long tick is a pause they
+ * feel. A timer set as one that can wait (a creature grazing, a shop's upkeep) is put
+ * off to the next tick from one that has taken long already. Once it has waited a quarter
+ * of a second it has a share of every tick, so it is always got through; everything else
+ * runs in the tick it is due.
  */
 export class GameLoop {
   tick = 0;
@@ -42,6 +59,12 @@ export class GameLoop {
   private readonly heap: Timer[] = [];
   private readonly systems: { label: string; run: (now: number) => void }[] = [];
   private order = 0;
+  /**
+   * Whether work done over and over is begun at moments of its own (`phase`), as the server has
+   * it: all set up at once, what comes round every second or every minute would come in one tick.
+   */
+  spreads = false;
+  private phases = 0;
   private running: unknown;
   private startedAt = 0;
 
@@ -78,16 +101,28 @@ export class GameLoop {
    * than nothing, counts as none: a timer due at "not a number" would never
    * come due, and would hold back every timer behind it in the queue.
    */
-  after(delayMs: number, run: () => void, label?: string): TimerHandle {
+  after(delayMs: number, run: () => void, label?: string, canWait = false): TimerHandle {
     const timer: Timer = {
       due: this.now() + (delayMs > 0 ? delayMs : 0),
       order: this.order++,
       run,
       cancelled: false,
       ...(label === undefined ? {} : { label }),
+      ...(canWait ? { canWait } : {}),
     };
     this.push(timer);
     return timer;
+  }
+
+  /**
+   * How much later something done every `everyMs` is to be begun, so that no two fall together:
+   * less than one round, and 10 seconds at most. Nothing unless the loop `spreads`.
+   */
+  phase(everyMs: number): number {
+    if (!this.spreads) return 0;
+    // Each a golden section on from the last: however many there are, they lie evenly.
+    this.phases = (this.phases + 0.618034) % 1;
+    return this.phases * Math.min(everyMs, SPREAD_MS);
   }
 
   cancel(handle: TimerHandle | undefined): void {
@@ -123,13 +158,20 @@ export class GameLoop {
     this.running = this.clock.setTimer(() => this.runTick(), Math.max(0, next - now));
   }
 
-  private runTick(): void {
-    this.tick++;
-    const started = this.now();
+  /**
+   * Runs what is due now, before the loop goes round: what scripts put off until all of them were
+   * loaded is done while a server starts, and not as the first players come in.
+   */
+  runWaiting(): void {
+    this.runDue(this.now());
+  }
+
+  /** Runs the timers due by a time, but for those set while it does. */
+  private runDue(started: number): void {
     const firstNewTimer = this.order;
     const profile = this.profile;
-    profile?.tickStarted();
-
+    let putOff: Timer[] | undefined;
+    let waitedMs = 0;
     for (
       let timer = this.heap[0];
       timer && timer.due <= started && timer.order < firstNewTimer;
@@ -137,13 +179,33 @@ export class GameLoop {
     ) {
       this.pop();
       if (timer.cancelled) continue;
+      let begun = 0;
+      if (timer.canWait) {
+        begun = this.now();
+        const waited = begun + this.tickMs - timer.due > CAN_WAIT_MS;
+        if (begun - started > LONG_TICK_MS && !(waited && waitedMs < WAITED_SHARE_MS)) {
+          (putOff ??= []).push(timer);
+          continue;
+        }
+      }
       this.stats.timersRun++;
       if (profile)
         this.guard(() =>
           profile.measure(timer.label ?? `timer ${timer.run.name || '(unnamed)'}`, timer.run),
         );
       else this.guard(timer.run);
+      if (timer.canWait) waitedMs += this.now() - begun;
     }
+    // First in the next tick, as they were due first.
+    if (putOff) for (const timer of putOff) this.push(timer);
+  }
+
+  private runTick(): void {
+    this.tick++;
+    const started = this.now();
+    const profile = this.profile;
+    profile?.tickStarted();
+    this.runDue(started);
     for (const system of this.systems)
       this.guard(() =>
         profile ? profile.measure(system.label, () => system.run(started)) : system.run(started),
@@ -212,6 +274,8 @@ export class GameLoop {
  */
 export function namedLoop(loop: GameLoop, owner: string): GameLoop {
   const named = Object.create(loop) as GameLoop;
-  named.after = (delayMs, run, label) => loop.after(delayMs, run, label ?? `timer ${owner}`);
+  named.after = (delayMs, run, label, canWait) =>
+    loop.after(delayMs, run, label ?? `timer ${owner}`, canWait);
+  named.phase = (everyMs) => loop.phase(everyMs);
   return named;
 }

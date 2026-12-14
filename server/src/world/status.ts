@@ -10,7 +10,8 @@ import type { World } from './world.ts';
 /**
  * A player's status bar: the one place that says what goes on it, so the gold
  * armour and weight it shows are always worked out the same way. It is sent again
- * whenever something it shows may have changed (see the callers).
+ * whenever something it shows may have changed: by the world itself when what they
+ * carry does (`burdenChanged`), and by its callers for the rest.
  */
 
 /** Every pile of gold in a container, however deeply nested. */
@@ -58,6 +59,7 @@ export function sendStatus(world: World, mobile: Mobile): void {
   const client = mobile.client;
   if (!client) return;
   mobile.weight = carriedWeight(world, mobile);
+  const gold = carriedGold(world, mobile);
   const limit = maxWeight(mobile, world.era);
   // What the bar shows of armour and damage is the era's rules' to say: a rating before Age of Shadows, resistances from it on.
   const rules = world.services.get('combat-rules') as
@@ -72,7 +74,7 @@ export function sendStatus(world: World, mobile: Mobile): void {
     mobileStatus(
       mobile,
       {
-        gold: carriedGold(world, mobile),
+        gold,
         armour: armourRating(world, mobile),
         weight: mobile.weight,
         maxWeight: limit,
@@ -85,6 +87,10 @@ export function sendStatus(world: World, mobile: Mobile): void {
       atLeast(world.era, 'aos'),
     ),
   );
+  // That said all there is to say: nothing that changed before it is still to be told. Nor is what the rules
+  // themselves changed as they were asked, which would otherwise ask them again without end.
+  mobile.burdenShown = { weight: mobile.weight, gold };
+  stale.get(world)?.delete(mobile);
   // Said once on becoming overloaded, not on every change while they stay so.
   const over = mobile.weight > limit && !mobile.dead && mobile.accessLevel === 0;
   if (over && !mobile.overloaded)
@@ -94,4 +100,57 @@ export function sendStatus(world: World, mobile: Mobile): void {
       ),
     );
   mobile.overloaded = over;
+}
+
+/** Players whose things have changed and whose status bars are still to be looked at, by world. */
+const stale = new WeakMap<World, Set<Mobile>>();
+
+/**
+ * What a container holds, or what a mobile has on, has changed (`serial` is the
+ * container's or the mobile's): if a player has it on them, their weight and gold
+ * are worked out again when the work in hand is done, so that a hundred things
+ * moved make one status bar and not a hundred. It is sent only if either is other
+ * than it last showed, and not at all if it has been sent since. What is in the
+ * bank is not on them.
+ */
+export function burdenChanged(world: World, serial: number): void {
+  let carrier = serial;
+  const visited = new Set<number>();
+  for (let item = world.items.get(serial); item; item = world.items.get(carrier)) {
+    const { place } = item;
+    if (place.kind === 'world' || visited.has(item.serial)) return;
+    visited.add(item.serial);
+    if (place.kind === 'equipped' && place.layer > Layer.lastWorn && !item.trade) return;
+    carrier = place.kind === 'held' ? place.by : place.parent;
+  }
+  const mobile = world.mobiles.get(carrier);
+  if (!mobile?.client) return;
+  let waiting = stale.get(world);
+  if (!waiting) {
+    stale.set(world, (waiting = new Set()));
+    queueMicrotask(() => settle(world));
+  }
+  waiting.add(mobile);
+}
+
+/** Sends their status bars to those whose weight or gold is no longer what theirs shows. */
+function settle(world: World): void {
+  const waiting = [...(stale.get(world) ?? [])];
+  stale.delete(world);
+  for (const mobile of waiting) {
+    // One who has left, or is still coming in (and is sent it as they arrive), is not told.
+    if (!mobile.client || mobile.entering || world.mobiles.get(mobile.serial) !== mobile) continue;
+    try {
+      // What tires them goes by it, told or not.
+      mobile.weight = carriedWeight(world, mobile);
+      if (
+        mobile.weight !== mobile.burdenShown?.weight ||
+        carriedGold(world, mobile) !== mobile.burdenShown.gold
+      )
+        sendStatus(world, mobile);
+    } catch (error) {
+      // Nothing waits on this to catch what a script's rules throw.
+      world.trouble?.(`the status bar of ${mobile.name}`, error);
+    }
+  }
 }

@@ -402,6 +402,20 @@ describe('admin panel', () => {
       world.houses.map((h) => [h.name, h.owner]),
       [['Panel House', 'Boss']],
     );
+    // The overview counts as the World page lists: a ship is kept with the houses, but is not one.
+    const counts = async (): Promise<unknown[]> => {
+      const status = await json(await call('/api/status'));
+      return [status['houses'], status['ships']];
+    };
+    assert.deepEqual(await counts(), [1, 0]);
+    const { services } = server.ctx.world;
+    const boats = services.get('boats')!;
+    services.set('boats', { ...boats, find: (serial: number) => serial });
+    try {
+      assert.deepEqual(await counts(), [0, 1]);
+    } finally {
+      services.set('boats', boats);
+    }
 
     assert.equal(
       (await call('/api/houses/demolish', { body: { serial: world.houses[0]?.serial } })).status,

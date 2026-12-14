@@ -32,6 +32,82 @@ describe('game loop', () => {
     ]);
   });
 
+  test('what can wait is put off from a long tick to the next, and has its share once it has waited', () => {
+    // A clock on which the work done takes its time.
+    let time = 0;
+    const loop = new GameLoop(
+      { now: () => time, setTimer: () => 1, clearTimer: () => undefined },
+      50,
+    );
+    const tick = (): void => (loop as unknown as { runTick(): void }).runTick();
+    const ran: string[] = [];
+    const work = (name: string, ms: number) => (): void => {
+      ran.push(name);
+      time += ms;
+    };
+    loop.after(0, work('fight', 30));
+    loop.after(0, work('grazing', 5), undefined, true);
+    loop.after(0, work('another fight', 1));
+    loop.after(0, work('cancelled', 1), undefined, true).cancelled = true;
+    tick();
+    assert.deepEqual(ran.splice(0), ['fight', 'another fight']);
+    // Put off, it comes before what was due after it.
+    loop.after(0, work('later', 1), undefined, true);
+    tick();
+    assert.deepEqual(ran.splice(0), ['grazing', 'later']);
+    // With more than there is time for, each tick does its share, and never all that is left at once.
+    for (let i = 0; i < 100; i++) loop.after(0, work('grazing', 5), undefined, true);
+    const shares: number[] = [];
+    while (ran.length < 100 && shares.length < 100) {
+      const before = ran.length;
+      tick();
+      shares.push(ran.length - before);
+    }
+    assert.deepEqual([...new Set(shares.slice(0, -1))], [3]);
+    ran.length = 0;
+    // And however long every tick is with other work, what has waited long enough is got through.
+    loop.after(0, work('fight', 100));
+    for (let i = 0; i < 6; i++) loop.after(10, work('grazing', 5), undefined, true);
+    time += 10;
+    const grazed: number[] = [];
+    for (let i = 0; i < 6; i++) {
+      const at = ran.length;
+      tick();
+      grazed.push(ran.slice(at).filter((one) => one === 'grazing').length);
+      // Due before all that waits, so that each tick is long before its turn comes.
+      loop.after(0, work('fight', 100));
+      const fight = (loop as unknown as { heap: { due: number }[] }).heap;
+      fight.find((one) => one.due === time)!.due = -1;
+      fight.sort((a, b) => a.due - b.due);
+    }
+    assert.deepEqual(grazed, [0, 0, 3, 3, 0, 0]);
+  });
+
+  test('work done over and over is begun at moments of its own, where the loop spreads it', () => {
+    const { loop } = setup();
+    assert.equal(loop.phase(1000), 0);
+    loop.spreads = true;
+    const phases = Array.from({ length: 40 }, () => loop.phase(1000));
+    assert.ok(phases.every((ms) => ms >= 0 && ms < 1000));
+    // No tick of the twenty in a second has more than its share.
+    const ticks = new Array<number>(20).fill(0);
+    for (const ms of phases) ticks[Math.floor(ms / 50)]!++;
+    assert.ok(Math.max(...ticks) <= 4);
+    assert.ok(loop.phase(60_000) < 10_000);
+  });
+
+  test('what waits at the start is run before the loop goes round', () => {
+    const loop = new GameLoop(new ManualClock(), 50);
+    const ran: string[] = [];
+    loop.after(0, () => {
+      ran.push('set up');
+      loop.after(0, () => ran.push('after it'));
+    });
+    loop.after(100, () => ran.push('later'));
+    loop.runWaiting();
+    assert.deepEqual(ran, ['set up']);
+  });
+
   test('a cancelled timer does not fire', () => {
     const { clock, loop } = setup();
     let fired = false;

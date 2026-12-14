@@ -1709,8 +1709,7 @@ export default system(
       visits: 0,
       strongboxes: {},
     });
-    const houseRecord = (serial: number) =>
-      engine.allHouses().find((house) => house.serial === serial);
+    const houseRecord = (serial: number) => engine.house(serial);
     /** The record and its data together; a house built by staff before this system kept data gets fresh data. */
     const houseOf = (
       serial: number | undefined,
@@ -1898,13 +1897,9 @@ export default system(
     const ownsHouse = (who: Being): boolean => {
       if (who.isStaff) return false;
       const theirs = who.account ? engine.charactersOf(who.account) : [who.serial];
-      return engine
-        .allHouses()
-        .some(
-          (house) =>
-            !isBoatMulti(house.multi) &&
-            (theirs.includes(house.owner) || house.owner === who.serial),
-        );
+      return [...theirs, who.serial].some((one) =>
+        engine.housesOf(one).some((house) => !isBoatMulti(house.multi)),
+      );
     };
 
     /** Raises a house of a type at a spot, for someone: its keys before Age of Shadows. */
@@ -2286,9 +2281,10 @@ export default system(
         // Each account's newest house is refreshed of itself.
         const account = owner?.account ?? engine.accountOfCharacter(found.house.owner);
         const theirs = account ? engine.charactersOf(account) : [found.house.owner];
-        const newest = engine
-          .allHouses()
-          .filter((one) => !isBoatMulti(one.multi) && theirs.includes(one.owner))
+        const newest = [...new Set(theirs)]
+          .flatMap((one) => engine.housesOf(one))
+          .filter((one) => !isBoatMulti(one.multi))
+          .sort((a, b) => a.serial - b.serial)
           .sort(
             (a, b) =>
               (dataOf(b.serial)?.lastTraded ?? dataOf(b.serial)?.builtOn ?? 0) -

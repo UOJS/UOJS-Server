@@ -94,6 +94,22 @@ function definitionOf(
   };
 }
 
+/** The tiles each kind of building covers, from its centre: worked out once. */
+const footprints = new WeakMap<MultiDefinition, readonly (readonly [number, number])[]>();
+
+function footprintOf(def: MultiDefinition): readonly (readonly [number, number])[] {
+  let tiles = footprints.get(def);
+  if (!tiles) {
+    // One for each tile of the footprint, not for each piece.
+    tiles = [...def.at.keys()].map((key) => {
+      const [dx = 0, dy = 0] = key.split(',').map(Number);
+      return [dx, dy] as const;
+    });
+    footprints.set(def, tiles);
+  }
+  return tiles;
+}
+
 export class HouseSystem {
   /** Houses by the map sectors their footprint touches. */
   private readonly bySector = new Map<number, Set<HouseRecord>>();
@@ -245,13 +261,15 @@ export class HouseSystem {
     | undefined {
     const def = this.world.multis?.get(multiId);
     if (!def) return undefined;
+    // Where it is now: who asks may pass someone who walks on.
+    const { x, y } = centre;
+    let reach: { x: number; y: number }[] | undefined;
     return {
-      // One for each tile of the footprint, not for each piece.
-      tiles: [...def.at.keys()].map((key) => {
-        const [dx = 0, dy = 0] = key.split(',').map(Number);
-        return { x: centre.x + dx, y: centre.y + dy };
-      }),
-      reach: def.structure.map((part) => ({ x: centre.x + part.x, y: centre.y + part.y })),
+      tiles: footprintOf(def).map(([dx, dy]) => ({ x: x + dx, y: y + dy })),
+      // Made only for who asks: a ship at sea looks at its tiles alone, at every step.
+      get reach() {
+        return (reach ??= def.structure.map((part) => ({ x: x + part.x, y: y + part.y })));
+      },
       maxY: def.maxY,
     };
   }
@@ -349,15 +367,31 @@ export class HouseSystem {
       .filter(
         (item) => item.place.kind === 'world' && aboard(item.place.x, item.place.y, item.place.z),
       );
+    const found = new Set(items);
     for (const serial of house.fittings) {
       const item = world.items.get(serial);
-      if (item?.place.kind === 'world' && !items.includes(item)) items.push(item);
+      if (item?.place.kind === 'world' && !found.has(item)) items.push(item);
     }
     const from = { x: house.x, y: house.y };
-    const sawIt = new Set(this.viewers(house));
+    // With no player near enough to see any of it, where it was or where it goes, there is nobody to tell:
+    // most ships sail so, most of the time.
+    let far = reach;
+    for (const { place } of items)
+      if (place.kind === 'world')
+        far = Math.max(far, Math.abs(place.x - house.x), Math.abs(place.y - house.y));
+    const sight = Math.max(HOUSE_RANGE, far + world.maxViewRange()) + 8;
+    // A fitting left far from it is not looked about for: anyone at all may see that.
+    const watched =
+      far > reach + HOUSE_RANGE
+        ? world.players.size > 0
+        : world.playerNear(house.map, house.x, house.y, sight) ||
+          world.playerNear(house.map, house.x + by.dx, house.y + by.dy, sight);
+    const sawIt = new Set(watched ? this.viewers(house) : []);
     // Who saw each thing and each one aboard where they were.
-    const itemsSeenBy = items.map((item) => new Set(audience(world, item.place)));
-    const mobilesSeenBy = mobiles.map((mobile) => new Set(nearMobile(world, mobile)));
+    const itemsSeenBy = watched ? items.map((item) => new Set(audience(world, item.place))) : [];
+    const mobilesSeenBy = watched
+      ? mobiles.map((mobile) => new Set(nearMobile(world, mobile)))
+      : [];
     const mobilesFrom = mobiles.map((mobile) => ({ x: mobile.x, y: mobile.y }));
 
     this.index(house, false);
@@ -382,6 +416,7 @@ export class HouseSystem {
     }
     for (const mobile of mobiles)
       world.relocate(mobile, { ...placeOf(mobile.x, mobile.y), z: mobile.z });
+    if (!watched) return true;
 
     const seeIt = this.viewers(house);
     // Whoever saw it where it was, and is too far from where it has gone (a ship a serpent pillar carries off), is told it is gone.

@@ -204,6 +204,10 @@ export class UoServer {
       dir: join(config.dataDir, 'logs'),
     });
     const world = new World(config.maps);
+    world.trouble = (what, error) =>
+      log.error(
+        `${what}: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`,
+      );
 
     // One server to a world: a second one on it is refused here, before it changes anything.
     // A server that fails to start leaves the lock behind, and it is taken over as its process is gone.
@@ -235,7 +239,7 @@ export class UoServer {
     // The change journal: what changed, a minute at a time, so the world can be started from any minute it keeps.
     const journal = config.journalHours > 0 ? Journal.open(config.dataDir) : undefined;
     if (journal) store.startJournal(journal);
-    // The database's checkpoints, which wait on the disk, are done on a thread of their own: never inside a save.
+    // The world is written to disk on a thread of the store's own: the game only gathers what changed, and never waits for the disk.
     // Trouble found while starting is announced once the server has started, when webhooks and the login service listen.
     let started = false;
     const checkpointTrouble: string[] = [];
@@ -249,8 +253,8 @@ export class UoServer {
           world.events.emit('server.checkpoints', { reason });
       });
     });
-    store.checkpointApart(CHECKPOINT_EVERY_MS, (why) => {
-      log.warn(`${why}; SQLite checkpoints inside saves instead`);
+    store.writeApart(CHECKPOINT_EVERY_MS, (why) => {
+      log.warn(`${why}; it is saved on the game's own thread instead, until the shard restarts`);
       if (started) world.events.emit('server.checkpoints', { reason: why });
       else checkpointTrouble.push(why);
     });
@@ -281,7 +285,7 @@ export class UoServer {
     const maginciaWarning = maginciaProblem(world.maginciaOnMap, world.era);
     if (maginciaWarning) log.warn(maginciaWarning);
     log.info(
-      `world loaded: ${accounts.size} accounts, ${world.characters.size} characters, ${world.items.size} items, ${world.savedCreatures?.length ?? 0} creatures, ${world.spawners.size} spawners, ${world.houses.size} houses`,
+      `world loaded: ${accounts.size} accounts, ${world.characters.size} characters, ${world.items.size} items, ${world.savedCreatures?.length ?? 0} creatures, ${world.spawners.size} spawners, ${world.houses.size} houses and ships`,
     );
 
     // What is taking the server's time: measured from here on, by label (profiler.ts).
@@ -292,8 +296,8 @@ export class UoServer {
     // it; a character is written for it at least once a minute (more often whenever anything else changes).
     const playedWritten = new Map<number, number>();
     const countPlayed = (now: number): void => {
-      for (const mobile of world.mobiles.values()) {
-        if (mobile.npc || world.characters.get(mobile.serial) !== mobile.record) continue;
+      for (const mobile of world.players) {
+        if (world.characters.get(mobile.serial) !== mobile.record) continue;
         if (now <= mobile.enteredAt) continue;
         mobile.record.playedMs = (mobile.record.playedMs ?? 0) + (now - mobile.enteredAt);
         mobile.enteredAt = now;
@@ -302,39 +306,32 @@ export class UoServer {
         world.changes.character(mobile.serial);
       }
     };
-    const save = (): Promise<void> => {
-      try {
-        // The loop is made below; nothing saves before it is.
-        profiler.measure('save: time played', () => countPlayed(loop.now()));
-        const flushesBefore = store.stats.flushes;
-        profiler.measure('save', () => store.flush(world));
-        // A save with nothing to write leaves the last one's figures: they are not this one's to tell.
-        const wrote = store.stats.flushes > flushesBefore;
-        // What could not be written for what it is: everything else was, it is tried again at every
-        // save, and each is said once.
-        for (const { what, message } of store.newlyUnsaved) {
-          log.error(
-            `saving: ${what} could not be saved, and is tried again at every save: ${message}`,
-          );
-          world.events.emit('server.unsaved', { what, message });
-        }
-        if (wrote && store.stats.lastMs > SLOW_FLUSH_MS) {
-          // Where the time went, and how much was written: what a slow save is to be looked at by.
-          const parts = Object.entries(store.stats.lastParts ?? {})
-            .filter(([, ms]) => ms >= 1)
-            .map(([part, ms]) => `${part} ${ms.toFixed(0)}`)
-            .join(', ');
-          const counts = Object.entries(store.stats.lastCounts ?? {})
-            .filter(([, n]) => n > 0)
-            .map(([what, n]) => `${n} ${what}`)
-            .join(', ');
-          log.warn(
-            `saving took ${store.stats.lastMs.toFixed(0)} ms${parts ? ` (${parts} ms)` : ''}${counts ? `, writing ${counts}` : ''}`,
-          );
-        }
-        return Promise.resolve();
-      } catch (error) {
-        return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    store.measure = (run) => profiler.measure('save', run);
+    const save = async (): Promise<void> => {
+      // The loop is made below; nothing saves before it is.
+      profiler.measure('save: time played', () => countPlayed(loop.now()));
+      const { heldMs, parts: spent, counts: wrote } = await store.saveApart(world);
+      // What could not be written for what it is: everything else was, it is tried again at every
+      // save, and each is said once.
+      for (const { what, message } of store.newlyUnsaved.splice(0)) {
+        log.error(
+          `saving: ${what} could not be saved, and is tried again at every save: ${message}`,
+        );
+        world.events.emit('server.unsaved', { what, message });
+      }
+      if (heldMs > SLOW_FLUSH_MS) {
+        // Where the time went, and how much was written: what a slow save is to be looked at by.
+        const parts = Object.entries(spent)
+          .filter(([, ms]) => ms >= 1)
+          .map(([part, ms]) => `${part} ${ms.toFixed(0)}`)
+          .join(', ');
+        const counts = Object.entries(wrote)
+          .filter(([, n]) => n > 0)
+          .map(([what, n]) => `${n} ${what}`)
+          .join(', ');
+        log.warn(
+          `saving held the game for ${heldMs.toFixed(0)} ms${parts ? ` (${parts} ms)` : ''}${counts ? `, writing ${counts}` : ''}`,
+        );
       }
     };
     // The game's clock runs on from where it stood when the server last stopped.
@@ -348,6 +345,7 @@ export class UoServer {
       world.savedClockMs,
     );
     loop.profile = profiler;
+    loop.spreads = true;
     // The game's engines are scripts: each is read from the scripts folders as the server starts, the shard's own first.
     const engineFolders = [scriptsPath(config.scriptsDir), scriptsPath(config.gameScriptsDir)];
     const engine = <Module>(name: string): Promise<Module> =>
@@ -400,7 +398,7 @@ export class UoServer {
     const skills = new SkillUseSystem(world, namedLoop(loop, 'skills'));
     // The characters on each account, for the scripts: one house to an account, young players' time played.
     const accountOf = (serial: number): string | undefined =>
-      [...accounts.all()].find((account) => account.characters.includes(serial))?.username;
+      accounts.ofCharacter(serial)?.username;
     const accountChars = (name: string): readonly number[] =>
       (accounts.get(name)?.characters ?? []).filter((serial): serial is number => serial !== null);
     // What the staff's commands may do to accounts and the server: ServUO's [ban, [firewall and [shutdown.
@@ -658,8 +656,8 @@ export class UoServer {
       ...(journal
         ? {
             journal,
-            closeBatch: () => {
-              store.closeBatch();
+            closeBatch: async () => {
+              await store.closeBatchApart();
             },
           }
         : {}),
@@ -815,10 +813,7 @@ export class UoServer {
     if (journal)
       every(
         BATCH_MS,
-        () => {
-          this.store.closeBatch();
-          journal.prune(Date.now() - config.journalHours * 3_600_000);
-        },
+        () => this.store.closeBatchApart(Date.now() - config.journalHours * 3_600_000),
         'the change journal',
       );
     if (config.backupIntervalMinutes > 0) {
@@ -838,6 +833,8 @@ export class UoServer {
   listen(): Promise<number> {
     const { config, log } = this.ctx;
     this.armTimers();
+    // What the scripts left for when all of them were loaded (an older world's spawners brought over, say): done before anyone can connect.
+    this.ctx.loop.runWaiting();
     this.ctx.loop.start();
     this.ctx.profiler?.start();
     void this.ctx.cpu?.load().catch(() => undefined);
@@ -962,6 +959,8 @@ export class UoServer {
     await new Promise<void>((resolve) => this.server.close(() => resolve()));
     // Every creature as it stands now, not only those looked over lately.
     this.ctx.world.creatureKeeper?.check(true);
+    // The store's thread ends what it is doing and lets go of the database; the last of it is written here, before the world is unlocked for another server.
+    await this.store.stopWriting();
     await this.ctx.save();
     try {
       this.store.closeBatch();
@@ -970,8 +969,6 @@ export class UoServer {
       reportStorageError(this.ctx.log, `closing the journal's batch failed: ${String(error)}`);
     }
     this.ctx.journal?.close();
-    // The checkpoint thread lets go of the database before the world is unlocked for another server.
-    await this.store.stopCheckpointing();
     this.store.close();
     this.unlockWorld();
     this.ctx.world.closeMaps();

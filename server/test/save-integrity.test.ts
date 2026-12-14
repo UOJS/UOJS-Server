@@ -231,9 +231,13 @@ describe('a save kept whole', () => {
       await player.createCharacter({ name: 'Pat', cityIndex: 1 });
       const mobile = [...server.ctx.world.mobiles.values()].find((m) => m.name === 'Pat');
       assert.ok(mobile);
+      // Saved as they came in, so that what is below is the same whether or not the server's own save came first.
+      await server.ctx.save();
       const before = mobile.record.playedMs ?? 0;
       // An hour in the world, without waiting one.
       mobile.enteredAt = server.ctx.loop.now() - 3_600_000;
+      // Time alone is written once a minute, or with anything else of theirs that changes: here, at once.
+      server.ctx.world.changes.character(mobile.serial);
       await server.ctx.save();
       await server.ctx.save();
       const saved = new DatabaseSync(join(dataDir, 'world.db'), { readOnly: true });

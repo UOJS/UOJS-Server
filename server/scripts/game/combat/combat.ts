@@ -251,8 +251,15 @@ export default system(
     const needsAmmo = (who: Being, weapon: Weapon): boolean =>
       weapon.ranged !== undefined && who.isPlayer && weapon.ranged.ammo !== 0 && !thrown(weapon);
 
-    /** Those below full health, stamina or mana, which are the only ones regeneration looks at, with when each is next due a point. */
-    const recovering = new Map<number, { who: Being; hits: number; stam: number; mana: number }>();
+    /**
+     * Those below full health, stamina or mana, which are the only ones regeneration looks at, with
+     * when each is next due a point (`FULL` for one that was full), and when they were last looked at.
+     */
+    const recovering = new Map<
+      number,
+      { who: Being; seen: number; hits: number; stam: number; mana: number }
+    >();
+    const FULL = -1;
     /** Each fighter's swing: the timer for the next, if one is coming, and the moment before which none may be made. */
     const swings = new Map<number, { cancel?: () => void; nextAt: number }>();
     /** Arrows a beast has carried off in its hide, by graphic: they are found on its body. */
@@ -276,6 +283,9 @@ export default system(
       if (who.hits < who.hitsMax && !who.dead) recover(who);
     }
 
+    /** Whether someone's health is all it will be: a summoned creature never heals itself, and what it lost stays lost until it is dispelled or its time runs out. */
+    const mended = (who: Being): boolean => who.hits >= who.hitsMax || who.summoned;
+
     /** Call after spending stamina or mana, so regeneration picks them up. */
     function recover(who: Being): void {
       // Someone who left and came back is another being under the same serial: what was kept for the one who left is no use.
@@ -284,9 +294,10 @@ export default system(
       const era = rules();
       recovering.set(who.serial, {
         who,
-        hits: at + era.hitsMs(who),
-        stam: at + era.stamMs(who),
-        mana: at + era.manaMs(who),
+        seen: at,
+        hits: mended(who) ? FULL : at + era.hitsMs(who),
+        stam: who.stam >= who.stamMax ? FULL : at + era.stamMs(who),
+        mana: who.mana >= who.manaMax ? FULL : at + era.manaMs(who),
       });
     }
 
@@ -300,35 +311,43 @@ export default system(
           recovering.delete(serial);
           continue;
         }
-        // Each clock starts when that vital drops below full, so the first point is a full interval away.
-        // A summoned creature never heals itself: what it lost stays lost until it is dispelled or its time runs out.
+        const { seen } = due;
+        due.seen = at;
+        // Each clock starts when that vital drops below full, so the first point is a full interval
+        // away from when it was last seen full. What is full is not timed: the pace is dear to work out.
         // Poison does not stop it: hit points come back through poison in every era.
-        if (who.hits >= who.hitsMax || who.summoned) due.hits = at + era.hitsMs(who);
-        else if (at >= due.hits) {
-          // Counted from when the point was due, not from when it was noticed, so the rate is exact.
-          due.hits += era.hitsMs(who);
-          setHits(who, who.hits + 1);
-        }
-        if (who.stam >= who.stamMax) due.stam = at + era.stamMs(who);
-        else if (at >= due.stam) {
-          due.stam += era.stamMs(who);
-          who.setStam(who.stam + 1);
-        }
-        if (who.mana >= who.manaMax) due.mana = at + era.manaMs(who);
-        else if (at >= due.mana) {
-          who.setMana(who.mana + 1);
-          due.mana += era.manaMs(who);
-          // Full: the trance has done its work.
-          if (who.meditating && who.mana >= who.manaMax) {
-            who.meditate(false);
-            who.tell('You are at peace.');
+        if (mended(who)) due.hits = FULL;
+        else {
+          if (due.hits === FULL) due.hits = seen + era.hitsMs(who, true);
+          if (at >= due.hits) {
+            // Counted from when the point was due, not from when it was noticed, so the rate is exact.
+            due.hits += era.hitsMs(who);
+            setHits(who, who.hits + 1);
           }
         }
-        if (
-          (who.hits >= who.hitsMax || who.summoned) &&
-          who.stam >= who.stamMax &&
-          who.mana >= who.manaMax
-        )
+        if (who.stam >= who.stamMax) due.stam = FULL;
+        else {
+          if (due.stam === FULL) due.stam = seen + era.stamMs(who, true);
+          if (at >= due.stam) {
+            due.stam += era.stamMs(who);
+            who.setStam(who.stam + 1);
+          }
+        }
+        if (who.mana >= who.manaMax) due.mana = FULL;
+        else {
+          if (due.mana === FULL) due.mana = seen + era.manaMs(who, true);
+          if (at >= due.mana) {
+            who.setMana(who.mana + 1);
+            due.mana += era.manaMs(who);
+            // Full: the trance has done its work.
+            if (who.meditating && who.mana >= who.manaMax) {
+              who.meditate(false);
+              who.tell('You are at peace.');
+            }
+          }
+        }
+        // Asked afresh: waiting may have raised a skill, and a stat with it, and so what full is.
+        if (mended(who) && who.stam >= who.stamMax && who.mana >= who.manaMax)
           recovering.delete(serial);
       }
     }
@@ -339,16 +358,17 @@ export default system(
     function canFight(attacker: Being, target: Being | undefined): target is Being {
       return (
         target !== undefined &&
+        // What is quick to tell first: the shard's rules are asked only of one who could be fought at all.
         !target.is(attacker) &&
-        attacker.notices(target) &&
-        !target.invulnerable &&
-        engine.forbidden('harm', attacker, target) === undefined &&
         !attacker.dead &&
         !target.dead &&
         target.map === attacker.map &&
+        attacker.distanceTo(target) <= SIGHT &&
         !target.gone &&
         !attacker.gone &&
-        attacker.distanceTo(target) <= SIGHT
+        !target.invulnerable &&
+        attacker.notices(target) &&
+        engine.forbidden('harm', attacker, target) === undefined
       );
     }
 

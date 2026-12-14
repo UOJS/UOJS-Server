@@ -15080,7 +15080,11 @@ const sections = {
           ['Memory', `${s.memoryMb} MB`],
           ['Accounts', s.accounts.toLocaleString(), `${s.characters.toLocaleString()} characters`],
           ['Creatures', s.creatures.toLocaleString(), `${s.spawners.toLocaleString()} spawners`],
-          ['Items', s.items.toLocaleString(), `${s.houses.toLocaleString()} houses`],
+          [
+            'Items',
+            s.items.toLocaleString(),
+            `${plural(s.houses, 'house', 'houses')}${s.ships ? `, ${plural(s.ships, 'ship', 'ships')}` : ''}`,
+          ],
         ]),
       );
       drawShards(s.loginService);
@@ -26842,8 +26846,24 @@ const sections = {
             `worst ${ms(data.tick.worstMs)}, meant to take ${data.tick.ms} ms`,
           ],
           ['Ticks missed', data.tick.missed.toLocaleString()],
-          ['Last save', ms(data.save.lastMs), `worst ${ms(data.save.worstMs)}`],
-          // The world database's copying from its -wal file: on its own thread, or back inside saves and why.
+          ['Last save', ms(data.save.lastMs), `held the game; worst ${ms(data.save.worstMs)}`],
+          // Writing it to disk: on a thread of its own, or on the game's and why.
+          ...(data.save.writing
+            ? [
+                data.save.writing.apart
+                  ? [
+                      'On disk after',
+                      data.save.writing.runs ? ms(data.save.writing.lastMs) : 'Not yet',
+                      `written on its own thread; worst ${ms(data.save.writing.worstMs)}`,
+                    ]
+                  : [
+                      'On disk after',
+                      'During the save',
+                      data.save.writing.stopped ?? 'not on its own thread',
+                    ],
+              ]
+            : []),
+          // The world database's copying from its -wal file: on that thread, or inside saves and why.
           ...(data.save.checkpoints
             ? [
                 data.save.checkpoints.apart

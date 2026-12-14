@@ -581,7 +581,7 @@ const boards = system(
 
     /** The Set Access window: Guild Members from Samurai Empire on, for an owner ranked above ronin in a guild. */
     function setLevel(board: Thing, by: Being, house: number): void {
-      const owner = engine.allHouses().find((one) => one.serial === house)?.owner;
+      const owner = engine.house(house)?.owner;
       const se = engine.era.atLeast('se');
       const guildOffered =
         se && owner === by.serial && (use<Guilds>('guilds')?.rankOf?.(by.serial) ?? 0) >= 1;

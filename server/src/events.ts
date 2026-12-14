@@ -23,7 +23,7 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'server.unsaved':
     'Something in the world could not be saved for what it is (`what`, `message`), such as a value a script keeps that cannot be written. The rest was saved; it is tried again at every save, and told once.',
   'server.checkpoints':
-    "The world database's checkpoints (copying its -wal file into it) could not be kept on their own thread (`reason`), so SQLite does them inside saves again, which can make saves slower until the shard restarts.",
+    "The thread that writes the world to disk stopped (`reason`), so saves are written on the game's own thread again, which can hold the game for longer until the shard restarts. Nothing is lost by it.",
   'server.slow-tick':
     'A tick of the game loop took longer than the profiler allows (`ms`), with the work that took most of it (`within`: `label`, `ms`); the same again within a minute is counted (`repeats`, `worstMs`) and not announced again.',
   'server.slow-call':
@@ -1192,9 +1192,17 @@ export const EVENT_TYPES: Readonly<Record<string, string>> = {
 
 const KEEP_EVENTS = 1000;
 
+interface Listening {
+  readonly after: number;
+  readonly types: readonly string[];
+}
+
 export class EventBus {
   private readonly kept: GameEvent[] = [];
-  private readonly listeners = new Map<(event: GameEvent) => void, number>();
+  /** Each listener, with the last event there was as it began listening, and the types it listens for. */
+  private readonly listeners = new Map<(event: GameEvent) => void, Listening>();
+  /** The listeners for each type announced so far, in the order they began: gathered afresh as any comes or goes. */
+  private readonly byType = new Map<string, [(event: GameEvent) => void, Listening][]>();
   private readonly queued: GameEvent[] = [];
   private nextId = 1;
   /** Measures what each event's listeners take, under "event <type>" (the server's profiler). */
@@ -1211,8 +1219,9 @@ export class EventBus {
       for (let index = 0; index < this.queued.length; index++) {
         const next = this.queued[index]!;
         const measure = this.measure;
-        for (const [listener, after] of this.listeners) {
-          if (next.id <= after) continue;
+        for (const [listener, listening] of this.listenersFor(next.type)) {
+          // One that stopped listening while this was being told is told no more.
+          if (next.id <= listening.after || this.listeners.get(listener) !== listening) continue;
           try {
             if (measure) measure(`event ${next.type}`, () => listener(next));
             else listener(next);
@@ -1226,10 +1235,27 @@ export class EventBus {
     }
   }
 
-  /** Calls `listener` for every event from now on. Returns the way to stop. */
-  subscribe(listener: (event: GameEvent) => void): () => void {
-    if (!this.listeners.has(listener)) this.listeners.set(listener, this.lastId);
-    return () => this.listeners.delete(listener);
+  /**
+   * Calls `listener` for every event from now on, or for those of some types (see `matchesType`).
+   * Returns the way to stop.
+   */
+  subscribe(listener: (event: GameEvent) => void, types: readonly string[] = ['*']): () => void {
+    if (!this.listeners.has(listener)) {
+      this.listeners.set(listener, { after: this.lastId, types });
+      this.byType.clear();
+    }
+    return () => {
+      if (this.listeners.delete(listener)) this.byType.clear();
+    };
+  }
+
+  private listenersFor(type: string): [(event: GameEvent) => void, Listening][] {
+    let those = this.byType.get(type);
+    if (!those) {
+      those = [...this.listeners].filter(([, { types }]) => matchesType(type, types));
+      this.byType.set(type, those);
+    }
+    return those;
   }
 
   /** The kept events that came after the one with this id, oldest first. */

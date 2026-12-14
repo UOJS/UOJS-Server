@@ -1,3 +1,4 @@
+import type { SharedPackets } from '../network/shared-packets.ts';
 import type { ClientVersion } from '@uojs/protocol';
 import type { HueRequest, OpenGump, PromptRequest, TargetRequest } from './interaction.ts';
 import type { ItemPlace, ItemRecord } from './item.ts';
@@ -116,6 +117,12 @@ export interface MoveRequest {
 /** Whatever receives packets on a player's behalf (their connection). */
 export interface PacketSink {
   send(packet: Buffer): void;
+  /**
+   * Sends packets that others are sent alike. With `soon` they may wait a few
+   * hundredths of a second to go with what follows them, in the order they
+   * were sent: anything sent plainly takes them along at once.
+   */
+  share?(packets: SharedPackets, soon?: boolean): void;
   /** Client version, which decides the layout of some packets. */
   readonly version: ClientVersion | undefined;
   /** Closes the connection, as if the player had quit. */
@@ -164,11 +171,16 @@ export class Mobile {
   int: number;
   warMode = false;
   /**
-   * Told when something saved of this mobile changes: where it is, its looks, its vitals, whether it
+   * Told when something saved of this mobile changes but what `drifted` tells: its map, its looks, whether it
    * is dead or hidden, its notoriety. Set by the creatures engine on a creature, so that the save
    * writes it; nothing for a player, whose record is written its own way.
    */
   changed: ((mobile: Mobile) => void) | undefined;
+  /**
+   * Told when what changes all the time does: where it stands on its map, which way it faces, and
+   * its hit points, stamina and mana. Set with `changed`, for a save that need not follow each step.
+   */
+  drifted: ((mobile: Mobile) => void) | undefined;
   private held_name!: string;
   private held_female!: boolean;
   private held_body!: number;
@@ -235,7 +247,7 @@ export class Mobile {
     if (this.held_x === value) return;
     this.held_x = value;
     this.bankOpenAt = undefined;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   get y(): number {
     return this.held_y;
@@ -244,7 +256,7 @@ export class Mobile {
     if (this.held_y === value) return;
     this.held_y = value;
     this.bankOpenAt = undefined;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   get z(): number {
     return this.held_z;
@@ -253,7 +265,7 @@ export class Mobile {
     if (this.held_z === value) return;
     this.held_z = value;
     this.bankOpenAt = undefined;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   /** Facing 0-7, with RUNNING set while running. */
   get direction(): number {
@@ -262,7 +274,7 @@ export class Mobile {
   set direction(value: number) {
     if (this.held_direction === value) return;
     this.held_direction = value;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   get hits(): number {
     return this.held_hits;
@@ -270,7 +282,7 @@ export class Mobile {
   set hits(value: number) {
     if (this.held_hits === value) return;
     this.held_hits = value;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   get hitsMax(): number {
     return this.held_hitsMax;
@@ -286,7 +298,7 @@ export class Mobile {
   set stam(value: number) {
     if (this.held_stam === value) return;
     this.held_stam = value;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   get stamMax(): number {
     return this.held_stamMax;
@@ -302,7 +314,7 @@ export class Mobile {
   set mana(value: number) {
     if (this.held_mana === value) return;
     this.held_mana = value;
-    this.changed?.(this);
+    this.drifted?.(this);
   }
   get manaMax(): number {
     return this.held_manaMax;
@@ -390,6 +402,8 @@ export class Mobile {
   onStep: ((running: boolean) => string | undefined) | undefined;
   /** What the character carries, with their own body, in stones. Brought up to date whenever their status bar is sent. */
   weight = 0;
+  /** The weight and gold their status bar last showed. */
+  burdenShown: { weight: number; gold: number } | undefined;
   /** Steps walked, for the stamina that walking costs. */
   stepsTaken = 0;
   /** Whether they have been told they are carrying too much, so they are told once and not on every change. */

@@ -744,7 +744,7 @@ export default system(
         .keys()
         .filter((key) => key.startsWith('boat:'))
         .map((key) => Number(key.slice(5)));
-    const recordOf = (ship: number) => engine.allHouses().find((house) => house.serial === ship);
+    const recordOf = (ship: number) => engine.house(ship);
     const typeOf = (data: BoatData): BoatType => boatType(data.type);
     /** The ship a thing is a part of: a galleon's or a rowboat's by what it knows, a boat of before's by its store. */
     const partOf = (thing: Thing): number | undefined => {
@@ -1440,6 +1440,8 @@ export default system(
       0x3e84: [0, 1],
       0x3e89: [0, -1],
     };
+    /** How long a ship sails before its being used is written again. */
+    const USED_WRITE_MS = 60_000;
     /** How far beyond its plank a ship's crew may step ashore. */
     const PLANK_REACH = 6;
 
@@ -1654,7 +1656,9 @@ export default system(
           ? { smooth: { moving: heading, facing: data.facing * 2, speed } }
           : {}),
       });
-      save(ship, { ...data, lastUsed: Date.now() });
+      // A ship wears over days: that it is under way need not be written at every step.
+      if (Math.abs(Date.now() - data.lastUsed) >= USED_WRITE_MS)
+        save(ship, { ...data, lastUsed: Date.now() });
       followTracked(ship);
       return true;
     }

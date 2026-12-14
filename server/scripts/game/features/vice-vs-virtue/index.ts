@@ -716,6 +716,8 @@ export interface ViceVsVirtue {
   foes(a: Being, b: Being): boolean;
   /** As `foes`, where they may fight: on Felucca. */
   enemies(viewer: Being, target: Being): boolean;
+  /** The same, to be asked of many who see someone at once: undefined if they have no part in it. */
+  enemiesOf(target: Being): ((viewer: Being) => boolean) | undefined;
   isVvVItem(thing: Thing): boolean;
   carriesSigil(who: Being): boolean;
   /** Whether someone stands in the city of a battle being fought, where the guards are off. */
@@ -821,6 +823,11 @@ export default system(
     }
     const enemies = (viewer: Being, target: Being): boolean =>
       viewer.map === FACET && target.map === FACET && foes(viewer, target);
+    /** Whether each who looks is an enemy of someone; nothing for one who has no part in it. */
+    const enemiesOf = (target: Being): ((viewer: Being) => boolean) | undefined =>
+      target.map === FACET && isCombatant(owner(target))
+        ? (viewer) => enemies(viewer, target)
+        : undefined;
 
     /** A side of a battle: its alliance, or the guild alone. */
     function teamKeyOf(who: Being): { key: string; name: string; guild: string } | undefined {
@@ -2900,6 +2907,7 @@ export default system(
       isCombatant,
       foes,
       enemies,
+      enemiesOf,
       isVvVItem,
       carriesSigil,
       unguarded,

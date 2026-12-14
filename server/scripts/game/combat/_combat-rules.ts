@@ -35,10 +35,13 @@ export interface CombatRules {
   ): number;
   /** Milliseconds between one blow and the next. */
   swingMs(who: Being, weapon: Weapon): number;
-  /** Milliseconds until the next point of each comes back. Waiting for them is what trains the skills that hasten them. */
-  hitsMs(who: Being): number;
-  stamMs(who: Being): number;
-  manaMs(who: Being): number;
+  /**
+   * Milliseconds until the next point of each comes back. Waiting for them is what trains the skills
+   * that hasten them: `starting` is said as one that was full begins to come back, which trains nothing.
+   */
+  hitsMs(who: Being, starting?: boolean): number;
+  stamMs(who: Being, starting?: boolean): number;
+  manaMs(who: Being, starting?: boolean): number;
   /** How long an archer must have stood still before loosing, in milliseconds. (A function, as everything a system offers is.) */
   aimMs(): number;
   /** Whether someone can swing at all just now. */

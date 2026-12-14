@@ -6,6 +6,7 @@
  */
 
 import type { ChangeLog } from '../storage/change-log.ts';
+import { SECTOR_SHIFT, sectorKeyOf, stripSectors, type Spot2 } from './sectors.ts';
 
 export const ITEM_SERIAL_BASE = 0x40000000;
 
@@ -109,10 +110,9 @@ export interface ItemRecord {
 /** Serials from here up to the item range belong to creatures, which are never saved. */
 export const TRANSIENT_MOBILE_BASE = 0x20000000;
 
-const SECTOR_SHIFT = 4;
 const NO_ITEMS: readonly ItemRecord[] = [];
 const sectorKey = (map: number, x: number, y: number): number =>
-  (map * 4096 + (x >> SECTOR_SHIFT)) * 4096 + (y >> SECTOR_SHIFT);
+  sectorKeyOf(map, x >> SECTOR_SHIFT, y >> SECTOR_SHIFT);
 
 /** What an item knows that changes what its container weighs or counts (see weight.ts). */
 const BURDEN = ['weight', 'items', 'weightReduction'] as const;
@@ -137,6 +137,8 @@ export class ItemIndex {
   onChanged: ((item: ItemRecord) => void) | undefined;
   /** Told, with the container's serial, when what a container holds changes: something put in, taken out or gone, or of another number, graphic or weight. Not for what is deeper in it. */
   onContentsChanged: ((container: number) => void) | undefined;
+  /** Told, with the serial of the container or the mobile it is in or on, when what that weighs may have changed: something put in or on, taken away, or of another number, graphic or weight. Packs and bank boxes are told of too. */
+  onBurdenChanged: ((holder: number) => void) | undefined;
   /** Told, with the mobile's serial, when something is taken into or out of a mobile's hands. */
   onHandsChanged: ((mobile: number) => void) | undefined;
   /** Told, with the mobile's serial, when what a mobile wears changes: something put on, taken off, altered or gone (not their pack or bank box). */
@@ -155,9 +157,11 @@ export class ItemIndex {
       : undefined;
   }
 
-  /** Tells of a change to what the container a place is in holds, if it is in one. */
+  /** Tells of a change to what the container a place is in holds, if it is in one, and to what whoever has it carries. */
   private contentsChanged(place: ItemPlace): void {
     if (place.kind === 'container') this.onContentsChanged?.(place.parent);
+    if (place.kind === 'container' || place.kind === 'equipped')
+      this.onBurdenChanged?.(place.parent);
   }
 
   /** Every change made through this index is recorded in `changes`, which is what gets saved. */
@@ -240,9 +244,19 @@ export class ItemIndex {
   /** Moves an item. Always use this, so the indexes follow. */
   move(item: ItemRecord, place: ItemPlace): void {
     const was = item.place;
-    this.index(item, false);
-    item.place = place;
-    this.index(item, true);
+    if (
+      was.kind === 'world' &&
+      place.kind === 'world' &&
+      sectorKey(was.map, was.x, was.y) === sectorKey(place.map, place.x, place.y)
+    ) {
+      // Found where it was found before (a ship's fittings at each step): only when it was put down is new.
+      item.place = place;
+      this.groundSince.set(item.serial, this.now());
+    } else {
+      this.index(item, false);
+      item.place = place;
+      this.index(item, true);
+    }
     for (const hand of [was, place]) {
       if (
         hand.kind === 'equipped' &&
@@ -391,6 +405,32 @@ export class ItemIndex {
             found.push(item);
           }
         }
+      }
+    }
+    return found;
+  }
+
+  /** Items on the ground within `range` tiles of `at` and not within `butRange` of `but`: what comes into sight on going from `but` to `at`. */
+  comeInto(
+    map: number,
+    at: Spot2,
+    range: number,
+    but: Spot2,
+    butRange: number = range,
+  ): ItemRecord[] {
+    const found: ItemRecord[] = [];
+    for (const key of stripSectors(map, at, but, range, butRange)) {
+      const sector = this.bySector.get(key);
+      if (!sector) continue;
+      for (const item of sector) {
+        const place = item.place;
+        if (
+          place.kind === 'world' &&
+          Math.abs(place.x - at.x) <= range &&
+          Math.abs(place.y - at.y) <= range &&
+          (Math.abs(place.x - but.x) > butRange || Math.abs(place.y - but.y) > butRange)
+        )
+          found.push(item);
       }
     }
     return found;

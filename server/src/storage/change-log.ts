@@ -130,6 +130,78 @@ export class ChangeLog {
     );
   }
 
+  /** Everything marked as changed, taken out of this log: what is marked from now on is a later save's. */
+  take(): ChangeLog {
+    const taken = new ChangeLog();
+    for (const item of this.items) taken.items.add(item);
+    for (const serial of this.deletedItems) taken.deletedItems.add(serial);
+    for (const serial of this.characters) taken.characters.add(serial);
+    for (const serial of this.deletedCharacters) taken.deletedCharacters.add(serial);
+    for (const serial of this.creatures) taken.creatures.add(serial);
+    for (const serial of this.deletedCreatures) taken.deletedCreatures.add(serial);
+    for (const account of this.accounts) taken.accounts.add(account);
+    for (const key of this.deletedAccounts) taken.deletedAccounts.add(key);
+    for (const spawner of this.spawners) taken.spawners.add(spawner);
+    for (const id of this.deletedSpawners) taken.deletedSpawners.add(id);
+    for (const corpse of this.corpses) taken.corpses.add(corpse);
+    for (const serial of this.deletedCorpses) taken.deletedCorpses.add(serial);
+    for (const house of this.houses) taken.houses.add(house);
+    for (const serial of this.deletedHouses) taken.deletedHouses.add(serial);
+    for (const [id, one] of this.scriptData) taken.scriptData.set(id, one);
+    this.clear();
+    return taken;
+  }
+
+  /**
+   * Marks again what was taken and could not be saved. What has been marked since is newer and
+   * stands: a record deleted meanwhile stays deleted, and one made anew is not laid under its old self.
+   */
+  putBack(taken: ChangeLog): void {
+    // Things and characters are written as the world then has them, so marking one twice does no harm.
+    for (const item of taken.items) this.items.add(item);
+    for (const serial of taken.deletedItems) this.deletedItems.add(serial);
+    for (const serial of taken.characters) this.characters.add(serial);
+    for (const serial of taken.deletedCharacters) this.deletedCharacters.add(serial);
+    for (const [id, one] of taken.scriptData) this.scriptData.set(id, one);
+    // Of the rest, one marked since, as changed or as deleted, is left as it was marked.
+    const back = <T, K>(
+      of: ReadonlySet<T>,
+      gone: ReadonlySet<K>,
+      into: Set<T>,
+      intoGone: Set<K>,
+      keyOf: (one: T) => K,
+    ): void => {
+      const newer = new Set([...[...into].map(keyOf), ...intoGone]);
+      for (const one of of) if (!newer.has(keyOf(one))) into.add(one);
+      for (const key of gone) if (!newer.has(key)) intoGone.add(key);
+    };
+    back(
+      taken.creatures,
+      taken.deletedCreatures,
+      this.creatures,
+      this.deletedCreatures,
+      (one) => one,
+    );
+    back(taken.accounts, taken.deletedAccounts, this.accounts, this.deletedAccounts, (one) =>
+      one.username.toLowerCase(),
+    );
+    back(
+      taken.spawners,
+      taken.deletedSpawners,
+      this.spawners,
+      this.deletedSpawners,
+      (one) => one.id,
+    );
+    back(
+      taken.corpses,
+      taken.deletedCorpses,
+      this.corpses,
+      this.deletedCorpses,
+      (one) => one.serial,
+    );
+    back(taken.houses, taken.deletedHouses, this.houses, this.deletedHouses, (one) => one.serial);
+  }
+
   clear(): void {
     this.items.clear();
     this.deletedItems.clear();

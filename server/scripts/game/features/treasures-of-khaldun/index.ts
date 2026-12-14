@@ -733,12 +733,12 @@ export default system(
     let spokeAt = 0;
     onArrive((who) => {
       if (!who.isPlayer || who.dead) return;
-      if (!running() || who.map !== campMap()) return;
+      // Nearly every step is nowhere near, so that is asked first.
       if (
         Math.max(Math.abs(who.x - RESEARCHER.x), Math.abs(who.y - RESEARCHER.y)) > NEAR_RESEARCHER
       )
         return;
-      if (Date.now() < spokeAt) return;
+      if (Date.now() < spokeAt || who.map !== campMap() || !running()) return;
       const researcher = who.nearby(NEAR_RESEARCHER).find((one) => isResearcher(one));
       if (!researcher) return;
       spokeAt = Date.now() + SPEAK_EVERY;

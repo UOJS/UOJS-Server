@@ -1,6 +1,7 @@
 import { system, type Being, type Spot, type Thing } from '@uojs/server/scripting';
 import type { Damageable, DamageableOwner } from '../combat/damageable.ts';
 import type { EndlessAccounts } from '../social/endless-accounts.ts';
+import type { Houses } from './houses.ts';
 
 /**
  * Endless Journey's house decay with barrels (Publish 108, 24 March 2020:
@@ -315,10 +316,9 @@ export default system(
         .creaturesOfKind((kind) => kind.replace(/[^a-z]/g, '') === 'trademinister')
         .filter((one) => !one.dead);
       if (ministers.length === 0) return;
-      const danger =
-        use<{ inDanger(): { name: string; map: number; x: number; y: number }[] }>(
-          'houses',
-        )?.inDanger() ?? [];
+      // Every house is looked over for it, so only once someone has come up to a minister.
+      let found: { name: string; map: number; x: number; y: number }[] | undefined;
+      const danger = () => (found ??= use<Pick<Houses, 'inDanger'>>('houses')?.inDanger() ?? []);
       const now = engine.now();
       for (const minister of ministers) {
         const before = near.get(minister.serial) ?? new Set<number>();
@@ -326,14 +326,15 @@ export default system(
         for (const who of engine.beingsNear(minister, MINISTER_RANGE)) {
           if (!who.isPlayer || who.dead) continue;
           here.add(who.serial);
-          if (before.has(who.serial) || danger.length === 0) continue;
+          if (before.has(who.serial)) continue;
           if (now - (toldAt.get(who.serial) ?? -Infinity) < MINISTER_COOLDOWN) continue;
+          if (danger().length === 0) continue;
           toldAt.set(who.serial, now);
           const where = (house: { map: number; x: number; y: number }): string =>
             use<{ coordinates(at: { map: number; x: number; y: number }): string | undefined }>(
               'fishing',
             )?.coordinates(house) ?? `${house.x}, ${house.y}`;
-          for (const house of danger.slice(0, 5))
+          for (const house of danger().slice(0, 5))
             who.tell(
               `${minister.name}: A structure is in danger of collapsing at ${where(house)} (${engine.mapName(house.map)}).`,
             );

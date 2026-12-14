@@ -68,6 +68,7 @@ describe('justice in simulated time', () => {
     const justice: Scene['justice'] = {
       heard: (speaker, text, keywords) => scripts.heard(speaker, text, keywords),
       notoriety: (viewer, target) => world.law.notoriety(viewer, target),
+      seenAs: (target) => world.law.seenAs(target),
       isMurderer: (of) => world.law.isMurderer(of),
       refresh: (mobile) => world.law.refresh(mobile),
       harmful: (attacker, target) => world.law.harmful(attacker, target),

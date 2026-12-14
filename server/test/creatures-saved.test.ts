@@ -207,7 +207,7 @@ describe('creatures: what changes is saved as it changes', () => {
     }
   });
 
-  test('a step, a hurt, its notes, its title, its master and a skill each mark it for the save at once', async () => {
+  test('its notes, its title, its master and a skill each mark it for the save at once; a step or a hurt within the minute', async () => {
     const s = await started();
     const mobile = s.npcs.spawn('orc', spot, 4)!;
     const orc = s.scripts.being(mobile);
@@ -216,11 +216,24 @@ describe('creatures: what changes is saved as it changes', () => {
     const settle = (): void => void store.flush(s.world);
     settle();
     assert.equal(marked(), false);
-    s.world.relocate(mobile, { map: 0, x: 41, y: 40, z: 0 });
-    assert.ok(marked(), 'a step');
-    settle();
+    /** The seconds of saves until what it did is written; every save until then leaves it out. */
+    const writtenAfter = (): number => {
+      for (let seconds = 0; seconds <= 61; seconds++) {
+        const row = new World(TEST_MAPS);
+        settle();
+        store.load(row);
+        const kept = row.savedCreatures?.find((one) => one.serial === orc.serial);
+        if (kept && kept.x === mobile.x && kept.hits === mobile.hits) return seconds;
+        s.clock.advance(1000);
+      }
+      return Infinity;
+    };
+    s.world.relocate(mobile, { map: 0, x: 41, y: 40, z: 0 }, true);
+    assert.equal(marked(), false, 'a step waits its turn');
+    assert.ok(writtenAfter() <= 60, 'a step is written within the minute');
     orc.damage(3);
-    assert.ok(marked(), 'a hurt');
+    assert.equal(marked(), false, 'a hurt waits its turn');
+    assert.ok(writtenAfter() <= 60, 'a hurt is written within the minute');
     settle();
     orc.data['phase'] = 2;
     assert.ok(marked(), 'a note set');
@@ -235,12 +248,34 @@ describe('creatures: what changes is saved as it changes', () => {
     orc.setMaster(owner.serial);
     assert.ok(marked(), 'its master');
     settle();
+    s.world.relocate(mobile, { map: 0, x: 42, y: 40, z: 0 }, true);
+    assert.ok(marked(), 'a step of a pet');
+    settle();
     orc.setSkill('wrestling', 77);
     assert.ok(marked(), 'a skill');
     settle();
     // The same again is no change.
-    s.world.relocate(mobile, { map: 0, x: 41, y: 40, z: 0 });
+    s.world.relocate(mobile, { map: 0, x: 42, y: 40, z: 0 }, true);
     assert.equal(marked(), false);
+    // Put somewhere by something else (a ship, a teleporter), it is saved with what put it there.
+    const wild = s.npcs.spawn('orc', { ...spot, x: 43 }, 4)!;
+    settle();
+    s.world.relocate(wild, { map: 0, x: 45, y: 40, z: 0 });
+    assert.ok(s.world.changes.creatures.has(wild.serial), 'one put elsewhere');
+    settle();
+    // A save asked for has every creature as it stands.
+    s.world.relocate(wild, { map: 0, x: 46, y: 40, z: 0 }, true);
+    assert.equal(s.world.changes.creatures.has(wild.serial), false);
+    s.world.creatureKeeper!.settle();
+    assert.ok(s.world.changes.creatures.has(wild.serial), 'a save asked for');
+    settle();
+    // Anything as tough as a boss is written as it is hurt.
+    const boss = s.npcs.spawn('orc', { ...spot, x: 44 }, 4)!;
+    boss.hitsMax = 5000;
+    boss.hits = 5000;
+    settle();
+    boss.hits = 4000;
+    assert.ok(s.world.changes.creatures.has(boss.serial), 'a hurt of a boss');
   });
 
   test('what changes inside an object in its notes is found by the slow check, and what passes is never marked', async () => {
@@ -269,7 +304,7 @@ describe('creatures: what changes is saved as it changes', () => {
     orc.damage(4);
     orc.data['seen'] = 'the gate';
     const hits = orc.hits;
-    // The save of every second, and then nothing more: no look over every creature as a stop gives.
+    // The save of every second, and then nothing more: no look over every creature as a stop gives. Its note has it written now, whole.
     store.flush(s.world);
     const world = new World(TEST_MAPS);
     store.load(world);

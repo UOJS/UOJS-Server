@@ -68,6 +68,8 @@ export interface CreatureKeeper {
    * with `all`, every one (as the server stops).
    */
   check(all: boolean): void;
+  /** Marks at once the creatures that have only moved or been hurt, whose turn to be written is still to come: for a save asked for. */
+  settle(): void;
   /** Told what was written of a creature, so that the check above does not write it again for nothing. */
   written(serial: number, text: string): void;
   /** The serial the next creature made will have: kept, so that no serial is given twice, even a creature's that was not saved. */

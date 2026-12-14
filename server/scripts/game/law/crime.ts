@@ -156,78 +156,141 @@ function helpForbidden(by: Being, target: Being): boolean {
  * How `viewer` sees `target`. `ownerOfPet` is set when `target` is asked about for a pet it owns: the pet is
  * not blessed with its owner, so it takes the owner's standing as it would be without the blessing.
  */
-function notoriety(viewer: Being, target: Being, ownerOfPet = false): number {
+const notoriety = (viewer: Being, target: Being, ownerOfPet = false): number =>
+  seenAs(target, ownerOfPet)(viewer);
+
+/** How someone is seen by each who looks. */
+type Seen = (viewer: Being) => number;
+/** Seen so by everyone. */
+const byAll =
+  (standing: number): Seen =>
+  () =>
+    standing;
+
+/**
+ * How `target` is seen, to be asked of each who sees it at this moment: what is the same for all of
+ * them (its kind, its crimes, its guild and the like) is worked out once, as everyone near is told of
+ * every step, and a crowd is hundreds.
+ */
+function seenAs(target: Being, ownerOfPet = false): Seen {
+  const standing = standingOf(target, ownerOfPet);
   // A paladin's chosen enemy is seen as one (Enemy of One, from Age of Shadows on).
-  if (
-    !viewer.is(target) &&
-    viewer.engine
-      .service<{ isEnemy(viewer: Being, target: Being): boolean }>('chivalry')
-      ?.isEnemy(viewer, target)
-  )
-    return ENEMY;
+  const chivalry = target.engine.service<{ isEnemy(viewer: Being, target: Being): boolean }>(
+    'chivalry',
+  );
+  if (!chivalry) return standing;
+  return (viewer) =>
+    !viewer.is(target) && chivalry.isEnemy(viewer, target) ? ENEMY : standing(viewer);
+}
+
+/** As `seenAs`, but for a paladin's chosen enemy. */
+function standingOf(target: Being, ownerOfPet: boolean): Seen {
+  const { engine } = target;
   // What serves someone is seen as they are: a pet of the innocent is not to be struck, and one's own is no enemy.
   const master = target.master;
   if (master) {
-    // From Mondain's Legacy on: a pet that attacked the viewer, or that its master has attacked, is fair game to them.
-    if (viewer.isPlayer && viewer.engine.era.atLeast('ml')) {
-      if (viewer.quarrels.aggressors.has(target.serial)) return Noto.attackable;
-      if (viewer.is(master) && target.quarrels.aggressors.has(viewer.serial))
-        return Noto.attackable;
-    }
-    return viewer.is(master) ? Noto.innocent : notoriety(viewer, master, true);
+    const quarrels = engine.era.atLeast('ml');
+    let asMaster: Seen | undefined;
+    return (viewer) => {
+      // From Mondain's Legacy on: a pet that attacked the viewer, or that its master has attacked, is fair game to them.
+      if (quarrels && viewer.isPlayer) {
+        if (viewer.quarrels.aggressors.has(target.serial)) return Noto.attackable;
+        if (viewer.is(master) && target.quarrels.aggressors.has(viewer.serial))
+          return Noto.attackable;
+      }
+      if (viewer.is(master)) return Noto.innocent;
+      return (asMaster ??= seenAs(master, true))(viewer);
+    };
   }
   // One whose standing is its own, not its kind's: a creature of Despise's armies, by the side it is on now (game/features/despise/index.ts).
   const own = target.data['notoriety'];
-  if (typeof own === 'number') return own;
+  if (typeof own === 'number') return byAll(own);
   // A creature is what its kind is: an animal may be attacked, a monster is an enemy, townsfolk cannot be harmed.
   const kind = target.kindNotoriety;
-  if (kind !== undefined) return kind;
+  if (kind !== undefined) return byAll(kind);
   // One blessed cannot be harmed, and is named so: in yellow, as the invulnerable are ([blessed). Not their pets.
-  if (target.blessed && !ownerOfPet) return Noto.invulnerable;
+  if (target.blessed && !ownerOfPet) return byAll(Noto.invulnerable);
   // Staff are nobody's victim: harming one is never a crime.
-  if (target.isStaff) return Noto.attackable;
+  if (target.isStaff) return byAll(Noto.attackable);
+  const person = target.isPlayer;
   // In a duel being fought, the other side are enemies and one's own allies (game/features/arenas/index.ts, from High Seas).
-  const duelling = target.isPlayer ? arenaRelation(viewer, target) : undefined;
-  if (duelling === 'enemy') return ENEMY;
-  if (duelling === 'ally') return ALLY;
-  if (isMurderer(target.murders.long)) return Noto.murderer;
+  const duelling = person ? relationTo(target, 'arenas') : undefined;
+  const standing = outsideDuels(target, person);
+  if (!duelling) return standing;
+  return (viewer) => {
+    const side = duelling(viewer);
+    return side === 'enemy' ? ENEMY : side === 'ally' ? ALLY : standing(viewer);
+  };
+}
+
+type Relation = 'ally' | 'enemy' | undefined;
+/**
+ * A system that knows how two stand to each other. Those of the game are asked once about whoever is
+ * seen (undefined where they stand no way to anyone), and then for each viewer; a shard's own that
+ * knows only the question about two is asked that.
+ */
+type Standings = {
+  relation(viewer: Being, target: Being): Relation;
+  relationTo?(target: Being): ((viewer: Being) => Relation) | undefined;
+};
+type Enemies = {
+  enemies(viewer: Being, target: Being): boolean;
+  enemiesOf?(target: Being): ((viewer: Being) => boolean) | undefined;
+};
+/** Asks about each viewer; where that goes wrong, the system's own question about two, which says what is wrong with it and holds nothing else up. */
+const orAsked =
+  <T>(ask: (viewer: Being) => T, two: (viewer: Being) => T): ((viewer: Being) => T) =>
+  (viewer) => {
+    try {
+      return ask(viewer);
+    } catch {
+      return two(viewer);
+    }
+  };
+const relationTo = (target: Being, name: string): ((viewer: Being) => Relation) | undefined => {
+  const system = target.engine.service<Standings>(name);
+  if (!system) return undefined;
+  const two = (viewer: Being): Relation => system.relation(viewer, target);
+  if (!system.relationTo) return two;
+  const ask = system.relationTo(target);
+  return ask && orAsked(ask, two);
+};
+const enemiesOf = (target: Being, name: string): ((viewer: Being) => boolean) | undefined => {
+  const system = target.engine.service<Enemies>(name);
+  if (!system) return undefined;
+  const two = (viewer: Being): boolean => system.enemies(viewer, target);
+  if (!system.enemiesOf) return two;
+  const ask = system.enemiesOf(target);
+  return ask && orAsked(ask, two);
+};
+
+function outsideDuels(target: Being, person: boolean): Seen {
+  if (isMurderer(target.murders.long)) return byAll(Noto.murderer);
   // Under Trammel's rules a criminal is not shown as one: there is nothing anyone may do about it there.
-  if (target.criminal && !trammelRules(viewer, target.map)) return Noto.criminal;
+  if (target.criminal && !trammelRules(target, target.map)) return byAll(Noto.criminal);
   // Guildmates and allies are green, guilds at war orange (game/social/guilds.ts).
-  const relation =
-    target.isPlayer && !viewer.is(target) ? guildsOf(viewer)?.relation(viewer, target) : undefined;
-  if (relation === 'ally') return ALLY;
-  if (relation === 'enemy') return ENEMY;
+  const relation = person ? relationTo(target, 'guilds') : undefined;
   // Members of different factions are enemies on the factions' map (game/features/factions/index.ts).
-  if (
-    target.isPlayer &&
-    !viewer.is(target) &&
-    viewer.engine
-      .service<{ enemies(viewer: Being, target: Being): boolean }>('factions')
-      ?.enemies(viewer, target)
-  )
-    return ENEMY;
+  const faction = person ? enemiesOf(target, 'factions') : undefined;
   // From High Seas, Vice vs Virtue's members (and those who joined their fights) not of one guild or alliance are enemies on Felucca (game/features/vice-vs-virtue/index.ts).
-  if (
-    target.isPlayer &&
-    !viewer.is(target) &&
-    viewer.engine
-      .service<{ enemies(viewer: Being, target: Being): boolean }>('vvv')
-      ?.enemies(viewer, target)
-  )
-    return ENEMY;
+  const vvv = person ? enemiesOf(target, 'vvv') : undefined;
   // A thief is fair game, from then on, to the players they stole from or tried to.
-  if (!viewer.is(target) && target.isPlayer && permaFlagged(target).includes(viewer.serial))
-    return Noto.attackable;
-  if (!viewer.is(target)) {
+  const robbed = person ? permaFlagged(target) : [];
+  return (viewer) => {
+    if (viewer.is(target)) return Noto.innocent;
+    const related = relation?.(viewer);
+    if (related === 'ally') return ALLY;
+    if (related === 'enemy') return ENEMY;
+    if (faction?.(viewer)) return ENEMY;
+    if (vvv?.(viewer)) return ENEMY;
+    if (robbed.includes(viewer.serial)) return Noto.attackable;
     const mine = viewer.quarrels;
     // Whoever attacked the viewer has given cause, whatever kind of attack it was.
     if (mine.aggressors.has(target.serial)) return Noto.attackable;
     // Someone the viewer attacked stays fair game only if that attack was no crime; an innocent victim stays innocent.
     const attacked = mine.aggressed.get(target.serial);
-    if (attacked && !attacked.criminal) return Noto.attackable;
-  }
-  return Noto.innocent;
+    return attacked && !attacked.criminal ? Noto.attackable : Noto.innocent;
+  };
 }
 
 const REPORT_WINDOW = windowKind(0x7d43, import.meta.url, 'a murder to report');
@@ -700,6 +763,7 @@ export default system(
 
     provide('law', {
       notoriety,
+      seenAs: (target: Being) => seenAs(target),
       isMurderer,
       harmful,
       beneficial,

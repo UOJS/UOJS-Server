@@ -1529,11 +1529,13 @@ export default system(
       });
 
     const levelAt = (spot: Spot): number | undefined => {
-      const site = raised().find(
+      // Asked at every player's step: where it is first, and only then whether it is raised.
+      const site = SITES.find(
         (one) =>
           (spot.map ?? 0) === one.map &&
           Math.abs(spot.x - one.x) <= one.radius &&
-          Math.abs(spot.y - one.y) <= one.radius,
+          Math.abs(spot.y - one.y) <= one.radius &&
+          stateOf(one.id) !== undefined,
       );
       const state = site && stateOf(site.id);
       return state?.active ? state.level : undefined;

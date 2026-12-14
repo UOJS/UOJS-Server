@@ -928,9 +928,9 @@ export default system(
             1000,
 
       /** Focus quickens stamina: a tenth of a point a second more for every point of it; so does Stamina Regeneration. Waiting trains Focus. */
-      stamMs(who) {
+      stamMs(who, starting) {
         if (who.data['paragon']) return 3_600_000;
-        trainByWaiting(who, 'Focus', who.stam, who.stamMax);
+        if (!starting) trainByWaiting(who, 'Focus', who.stam, who.stamMax);
         // From Mondain's Legacy on a player's Stamina Regeneration is held at 24.
         const worn = propertyOf(who, 'regenStam');
         const regen = Math.max(-1, ml() && who.isPlayer ? Math.min(24, worn) : worn);
@@ -947,10 +947,12 @@ export default system(
        * much again, up to thirteen; Focus adds a twentieth of itself. Waiting
        * trains Meditation, and Focus.
        */
-      manaMs(who) {
+      manaMs(who, starting) {
         const meditation = who.skill('Meditation');
-        if (!who.meditating) trainByWaiting(who, 'Meditation', who.mana, who.manaMax);
-        trainByWaiting(who, 'Focus', who.mana, who.manaMax);
+        if (!starting) {
+          if (!who.meditating) trainByWaiting(who, 'Meditation', who.mana, who.manaMax);
+          trainByWaiting(who, 'Focus', who.mana, who.manaMax);
+        }
         if (ml()) return manaMsML(who, meditation);
         const meditated = who.meditationHindered
           ? 0

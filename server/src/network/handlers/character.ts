@@ -454,6 +454,12 @@ function createCharacter(skillCount: 3 | 4) {
     await ctx.save();
     // Gone while the character was being saved: it is theirs to play when they come back, and nobody enters the world.
     const left = conn.isClosed;
+    // Deleted by staff meanwhile: there is nobody to play, and the client is let go to look at its list again.
+    if (ctx.world.characters.get(character.serial) !== character) {
+      ctx.log.info(`${conn} created character ${name}, which was deleted as it was being saved`);
+      conn.close();
+      return;
+    }
     ctx.log.info(`${conn} created character ${name} in slot ${slot}`);
     ctx.world.events.emit('character.created', {
       serial: character.serial,
@@ -502,6 +508,7 @@ async function deleteCharacter(conn: Connection, reader: PacketReader): Promise<
 
   ctx.world.deleteCharacter(character.serial);
   account.characters[slot] = null;
+  ctx.accounts.forgetCharacter(character.serial);
   ctx.accounts.touch(account);
   await ctx.save();
   ctx.log.info(`${conn} deleted character ${character.name}`);

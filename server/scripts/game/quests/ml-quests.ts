@@ -29,6 +29,8 @@ import {
   ML_STARTERS,
   ML_VARIANTS,
   ML_VARIANT_ODDS,
+  SPEAK_RANGE,
+  speakReach,
   kindKey,
   type HeldQuest,
   type ItemMatch,
@@ -1753,13 +1755,13 @@ export default system(
         before !== undefined &&
         before.map === npc.map &&
         Math.max(Math.abs(before.x - npc.x), Math.abs(before.y - npc.y)) <= range;
-      for (const npc of who.nearby(18)) {
+      for (const npc of who.nearby(speakReach())) {
         const quester = questerOf(npc);
         if (!quester) continue;
         const talkRange = quester.autoTalkRange ?? -1;
         if (talkRange >= 0 && who.distanceTo(npc) <= talkRange && !was(npc, talkRange))
           talk(npc, who);
-        const speakRange = quester.autoSpeakRange ?? 10;
+        const speakRange = quester.autoSpeakRange ?? SPEAK_RANGE;
         const now = Date.now();
         if (
           speakRange >= 0 &&

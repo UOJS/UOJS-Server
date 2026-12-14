@@ -320,8 +320,18 @@ export function chain(key: string, quests: readonly string[]): readonly string[]
 /** Names a kind of creature as a quest giver. */
 export function mlQuester(kind: string, def: MlQuesterDef): MlQuesterDef {
   ML_QUESTERS.set(bare(kind), def);
+  for (const range of [def.autoTalkRange ?? -1, def.autoSpeakRange ?? SPEAK_RANGE])
+    if (range > furthest) furthest = range;
   return def;
 }
+
+/** How far off a quest giver calls out to someone coming near, where it does not say. */
+export const SPEAK_RANGE = 10;
+/** Nobody is heard from further off than this. */
+const FURTHEST_SPOKEN = 18;
+let furthest = 0;
+/** The furthest any quest giver speaks or calls out from: no one further off need be looked for. */
+export const speakReach = (): number => Math.min(FURTHEST_SPOKEN, furthest);
 
 /**
  * Quests offered as one of several forms, by a name a giver lists in place of

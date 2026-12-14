@@ -170,7 +170,7 @@ export default system(
       const ends = { ...days() };
       const now = engine.wallClock();
       for (const hireling of engine
-        .creatures()
+        .creaturesWith('hireling')
         .filter((one) => isHireling(one) && one.masterSerial !== undefined)) {
         const id = idOf(hireling);
         if (id === undefined) continue;

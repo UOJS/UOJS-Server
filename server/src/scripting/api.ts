@@ -111,6 +111,19 @@ export interface EraInfo {
   atLeast(era: EraKey): boolean;
 }
 
+/** A house (or ship) as it stands: whose it is, its building and where its centre is. */
+export interface HouseFacts {
+  serial: number;
+  name: string;
+  /** The owner's serial. */
+  owner: number;
+  multi: number;
+  map: number;
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface Engine {
   /** What a piece of armour is made of, by its graphic, as the content has it: "Plate", "Chainmail", "Studded". */
   armourMaterial(graphic: number): string | undefined;
@@ -236,11 +249,21 @@ export interface Engine {
   /** Everyone within so many tiles of a spot, the hidden and the dead among them. */
   beingsNear(at: Spot, range: number): Being[];
   /**
+   * The players within so many tiles of a spot, and the creatures that serve someone (a pet,
+   * something summoned), the hidden and the dead among them. Cheap however many wild creatures
+   * stand about: the way to look for whom a monster may go for.
+   */
+  peopleNear(at: Spot, range: number): Being[];
+  /**
    * Whether a player is within so many tiles of a spot: one being played, one lingering after
    * leaving, or one dead. Cheap however many creatures stand about, where `beingsNear` is not:
    * the way to ask whether anyone is there to see.
    */
   playerNear(at: Spot, range: number): boolean;
+  /** Marks a creature as at rest, or no longer so, for `restingNear` to find: one that does nothing until something comes near it. */
+  rest(creature: Being, on: boolean): void;
+  /** The creatures at rest (`rest`) within so many tiles of a spot, wherever they have been moved to since. */
+  restingNear(at: Spot, range: number): Creature[];
   /** An effect that plays on someone, with a sound if one is given. `loose` is for one that is not tied to them, as a fizzle is not. */
   glow(
     on: Being,
@@ -622,8 +645,15 @@ export interface Engine {
   mayDecay(thing: Thing): boolean;
   /** Counts a thing as put down this moment, so that its time on the ground starts again. */
   putDownAfresh(thing: Thing): void;
-  /** Everything lying on the ground within so many tiles of someone. */
-  thingsNear(who: Being, range: number): Thing[];
+  /**
+   * Everything lying on the ground within so many tiles of someone; or only what is of some kinds,
+   * or has some looks, which costs much less for a question asked at every step.
+   */
+  thingsNear(
+    who: Being,
+    range: number,
+    only?: { kinds?: ReadonlySet<string>; graphics?: ReadonlySet<number> },
+  ): Thing[];
   /** Everything lying on the ground between two corners of a map, both corners included. */
   thingsWithin(map: number, x1: number, y1: number, x2: number, y2: number): Thing[];
   /** Every thing in the world: on the ground, worn, carried and inside containers. For staff tools that act on the whole world, so costly on a full shard. */
@@ -695,6 +725,12 @@ export interface Engine {
    * for something that runs on a timer to find its own among tens of thousands.
    */
   creaturesOfKind(matches: (kind: string) => boolean): Creature[];
+  /**
+   * Every creature with something kept under this name in its `data`: those a script has marked as
+   * its own. They are listed as they are marked, so asking often costs little, however many
+   * creatures there are.
+   */
+  creaturesWith(key: string): Creature[];
   /** The trades the server knows, by name ("Blacksmithy"): each with its skill by name, the chance of success with just enough skill, and what it makes. */
   crafts(): Readonly<Record<string, Trade>>;
   /**
@@ -927,16 +963,11 @@ export interface Engine {
   /** Gives a thing another graphic, and shows it so: a house's sign changed for a shop's. */
   setGraphic(thing: Thing, graphic: number): void;
   /** Every house there is, on any map: its serial, owner, multi and where it stands. */
-  allHouses(): {
-    serial: number;
-    name: string;
-    owner: number;
-    multi: number;
-    map: number;
-    x: number;
-    y: number;
-    z: number;
-  }[];
+  allHouses(): HouseFacts[];
+  /** One house (or ship) by its serial, without listing them all; undefined if there is none. */
+  house(serial: number): HouseFacts | undefined;
+  /** The houses (and ships) a character owns, by the owner's serial, without listing them all. */
+  housesOf(owner: number): HouseFacts[];
   /** Hands a house to another owner, or renames it. */
   setHouse(serial: number, change: { owner?: number; name?: string }): void;
   /** The characters on an account, by serial. */
@@ -1264,58 +1295,58 @@ export interface Being {
   /** For a creature: what its kind says of how it fights and what it carries. Nothing for a player. */
   readonly natural:
     | {
-        swingSeconds: number;
-        gold: readonly [number, number] | undefined;
-        aggroRange: number;
-        stepSeconds: number;
-        taming: number | undefined;
-        petSlots: number;
+        readonly swingSeconds: number;
+        readonly gold: readonly [number, number] | undefined;
+        readonly aggroRange: number;
+        readonly stepSeconds: number;
+        readonly taming: number | undefined;
+        readonly petSlots: number;
         /** The strongest poison that does nothing to it; the share of health at which it runs; what its body yields; its first sound; its pack; whether it sends back the summoned. */
-        poisonImmune: number | undefined;
-        flees: number | undefined;
-        carves: CreatureScript['carves'];
+        readonly poisonImmune: number | undefined;
+        readonly flees: number | undefined;
+        readonly carves: CreatureScript['carves'];
         /** Its fame and karma, which its killer gains a share of. */
-        fame: number;
-        karma: number;
+        readonly fame: number;
+        readonly karma: number;
         /** How rich a treasure it would guard, and the sort of its hides where not plain. */
-        treasureLevel: number | undefined;
-        hideKind: 'spined' | 'horned' | 'barbed' | undefined;
+        readonly treasureLevel: number | undefined;
+        readonly hideKind: 'spined' | 'horned' | 'barbed' | undefined;
         /** Whether its master may ride it, and whether it carries a pack for them. */
-        ridable: boolean;
-        packAnimal: boolean;
-        sound: number | undefined;
-        pack: string | undefined;
-        dispels: boolean;
+        readonly ridable: boolean;
+        readonly packAnimal: boolean;
+        readonly sound: number | undefined;
+        readonly pack: string | undefined;
+        readonly dispels: boolean;
         /** What its blows are made of, in percent of each kind of harm, from Age of Shadows on: all physical if not said. */
-        damageTypes: Partial<Record<ResistKind, number>> | undefined;
+        readonly damageTypes: Readonly<Partial<Record<ResistKind, number>>> | undefined;
         /** The hit points its kind's script gives it, least and most, before any era's scaling. */
-        hits: readonly [number, number];
+        readonly hits: readonly [number, number];
         /** The ranges its kind's resistances are drawn from, least and most in percent (a kind said as one number, both the same); a kind it has none of is left out. */
-        resists: Partial<Record<ResistKind, readonly [number, number]>>;
+        readonly resists: Readonly<Partial<Record<ResistKind, readonly [number, number]>>>;
         /** The strength, dexterity and intelligence its kind's script gives it (strength its most hit points, the others ten, where not said). */
-        stats: { readonly str: number; readonly dex: number; readonly int: number };
+        readonly stats: { readonly str: number; readonly dex: number; readonly int: number };
         /** The names of its abilities ("casts spells", "fire breath"), and the strongest poison its blows carry, if any. */
-        abilities: readonly string[];
-        poisonLevel: number | undefined;
+        readonly abilities: readonly string[];
+        readonly poisonLevel: number | undefined;
         /** Whether no bleeding harms it; whether it rummages through corpses; whether it must be beaten into submission before it is first tamed, and whether taming costs it half its stats. */
-        bleedImmune: boolean;
-        rummages: boolean;
-        subdueBeforeTame: boolean;
+        readonly bleedImmune: boolean;
+        readonly rummages: boolean;
+        readonly subdueBeforeTame: boolean;
         /** Whether it runs from a fight as a fighter does, now and then, and not as an animal does (`fleesByChance`). */
-        fleesByChance: boolean;
-        statLossAfterTame: boolean;
+        readonly fleesByChance: boolean;
+        readonly statLossAfterTame: boolean;
         /** Whether its kind says it attacks young players where they would otherwise be spared (`ignoresYoungProtection`). */
-        ignoresYoungProtection: boolean;
+        readonly ignoresYoungProtection: boolean;
         /** What its kind says of its own sounds, its food and whom it goes for, where it says anything (`CreatureScript`). */
-        sounds: CreatureScript['sounds'];
-        eats: CreatureScript['eats'];
-        goesFor: CreatureScript['goesFor'];
+        readonly sounds: CreatureScript['sounds'];
+        readonly eats: CreatureScript['eats'];
+        readonly goesFor: CreatureScript['goesFor'];
         /** Whether it is blue by kind and may be fought freely; whether it goes over water, and over nothing else. */
-        initialInnocent: boolean;
-        swims: boolean;
-        waterOnly: boolean;
+        readonly initialInnocent: boolean;
+        readonly swims: boolean;
+        readonly waterOnly: boolean;
         /** Whether its kind's death gives no awards (`noKillAwards`): what is so of this one is `Being.noKillAwards`. */
-        noKillAwards: boolean;
+        readonly noKillAwards: boolean;
       }
     | undefined;
   /** What the shield on their arm is worth; nothing if they hold none. */
@@ -1660,7 +1691,7 @@ export interface Being {
     | undefined;
   /** For a creature: whether it is a banker. */
   readonly banker: boolean;
-  /** Sends them their own status bar afresh: what they carry, their gold, their armour. */
+  /** Sends them their own status bar afresh: what they carry, their gold, their armour. Not needed after putting things in their pack or taking them out: the weight and gold they carry are kept up to date for them. */
   refreshStatus(): void;
   /** Puts something on them, made for the purpose, by its graphic. `passing` is for what should never be saved, like a ghost's shroud. */
   dress(graphic: number, layer: number, options?: { hue?: number; passing?: boolean }): Thing;
@@ -3443,10 +3474,15 @@ export interface SystemTools {
   command(name: string, script: CommandScript): void;
   /** Adds lines to what "[help" shows someone, after the commands they may use. */
   help(more: (by: Being) => readonly string[] | void): void;
-  /** Does something every so many seconds, for as long as the system runs. */
+  /**
+   * Does something every so many seconds, for as long as the system runs. Each is begun at a moment
+   * of its own, so the first time may come up to one round later (10 seconds at most): what must be
+   * done as the system starts is done there, and not left to it. What is done every 5 seconds or
+   * more may come a moment late when the server is busy.
+   */
   every(seconds: number, run: () => void): void;
-  /** Does something once, later. Returns a way to call it off. Called off, like `every`, when the scripts are read again: what must be finished whatever comes (someone held fast let go) is `engine.later`'s. */
-  after(seconds: number, run: () => void): () => void;
+  /** Does something once, later (with `canWait`, later still when the server is busy: after about a quarter of a second it shares a small part of each tick with all else that has waited as long, so the more there is waiting, the longer it takes; for what no player would miss). Returns a way to call it off. Called off, like `every`, when the scripts are read again: what must be finished whatever comes (someone held fast let go) is `engine.later`'s. */
+  after(seconds: number, run: () => void, options?: { canWait?: boolean }): () => void;
   /**
    * Counts more work as this system's on the Performance page, and in `work()`: each label
    * (`creature <kind>, onThink`, `item <kind>, onStep`) `match` says, whatever its first word.

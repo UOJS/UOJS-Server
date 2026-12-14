@@ -408,6 +408,28 @@ export class AccountStore {
     return this.accounts.get(AccountStore.key(username));
   }
 
+  /** Where each character's account was last found: checked at each use, as characters come and go. */
+  private readonly found = new Map<number, AccountRecord>();
+
+  /** The account a character is on. */
+  ofCharacter(serial: number): AccountRecord | undefined {
+    const known = this.found.get(serial);
+    if (known && this.get(known.username) === known && known.characters.includes(serial))
+      return known;
+    for (const account of this.accounts.values())
+      if (account.characters.includes(serial)) {
+        this.found.set(serial, account);
+        return account;
+      }
+    this.found.delete(serial);
+    return undefined;
+  }
+
+  /** Says a character is off its account, once deleted. */
+  forgetCharacter(serial: number): void {
+    this.found.delete(serial);
+  }
+
   /**
    * Gives an account the slots of the world's era, where it has fewer: one made in an earlier era,
    * or before the later slots were given. No slot is ever taken away.
@@ -589,6 +611,7 @@ export class AccountStore {
       this.accounts.set(AccountStore.key(username), account);
       throw error;
     }
+    for (const [serial, on] of this.found) if (on === account) this.found.delete(serial);
     this.announce('account.deleted', account);
     return account;
   }

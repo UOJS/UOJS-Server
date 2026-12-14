@@ -140,8 +140,7 @@ export class Moderation {
     this.accounts = deps.accounts;
     this.events = deps.events;
     this.closeSession = deps.closeSession;
-    this.accountOf = (serial) =>
-      [...this.accounts.all()].find((account) => account.characters.includes(serial));
+    this.accountOf = (serial) => this.accounts.ofCharacter(serial);
     // A timed ban found run out as its account logged in is lifted, and told as any other lifting.
     this.accounts.banEnded = (account, ban) =>
       this.events.emit('account.unbanned', {

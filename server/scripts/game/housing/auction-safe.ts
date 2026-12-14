@@ -1465,7 +1465,7 @@ const auctionSafes = system(
      */
     function setAccess(safe: Thing, by: Being): void {
       const house = houseOf(safe);
-      const owner = engine.allHouses().find((one) => one.serial === house)?.owner;
+      const owner = house === undefined ? undefined : engine.house(house)?.owner;
       const guilds = use<{ rankOf?(serial: number): number | undefined }>('guilds');
       const guild =
         engine.era.atLeast('se') && owner === by.serial && (guilds?.rankOf?.(by.serial) ?? 0) >= 1;

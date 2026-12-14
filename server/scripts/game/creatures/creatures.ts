@@ -210,23 +210,24 @@ export default system(
 
     // ---- thinking -------------------------------------------------------------
 
-    function thinkAfter(self: Creature, ms: number): void {
-      asleep.delete(self.serial);
+    /** Sets a creature's next thought. One at peace `canWait` a moment for it when the server is busy; one in a fight, or doing as it is bid, never does. */
+    function thinkAfter(self: Creature, ms: number, canWait = false): void {
+      if (asleep.delete(self.serial)) engine.rest(self, false);
       thinking.get(self.serial)?.();
       thinking.set(
         self.serial,
-        after(ms / 1000, () => think(self)),
+        after(ms / 1000, () => think(self), { canWait }),
       );
     }
 
     /** A creature has come into the world: it has its first thought a moment later. */
     function wake(self: Creature): void {
-      thinkAfter(self, between(200, 1500));
+      thinkAfter(self, between(200, 1500), true);
     }
 
     /** A creature is leaving the world: nothing more is thought for it, and its spawner may make another in a while. */
     function forget(self: Creature): void {
-      asleep.delete(self.serial);
+      if (asleep.delete(self.serial)) engine.rest(self, false);
       thinking.get(self.serial)?.();
       thinking.delete(self.serial);
       routes.delete(self.serial);
@@ -309,7 +310,10 @@ export default system(
 
       // A player keeps what is near awake, whether or not they are being played: one lingering after leaving is still there to be found.
       // With none near it sleeps: it has no next thought until a player comes (see `onPlaced` below).
-      if (!engine.playerNear(self, AWAKE_RANGE)) return void asleep.set(self.serial, self);
+      if (!engine.playerNear(self, AWAKE_RANGE)) {
+        asleep.set(self.serial, self);
+        return engine.rest(self, true);
+      }
 
       // What its kind does of its own accord. That may be the end of it: a script can take a creature out of the world.
       engine.creatureThinks(self);
@@ -338,7 +342,7 @@ export default system(
       if (herded(self)) return thinkAfter(self, HERDED_STEP_MS);
 
       // Mostly keep still, like an animal grazing; move in short bursts.
-      if (Math.random() < 0.35) return thinkAfter(self, between(1500, 5000));
+      if (Math.random() < 0.35) return thinkAfter(self, between(1500, 5000), true);
 
       const dx = self.home.x - self.x;
       const dy = self.home.y - self.y;
@@ -353,7 +357,7 @@ export default system(
       // game's spawners: a creature with a home and no range to wander goes only home).
       if (self.range === 0 && !strayed && !free) {
         if (Math.random() < 0.4) self.face(rand(8));
-        return thinkAfter(self, between(1500, 5000));
+        return thinkAfter(self, between(1500, 5000), true);
       }
       let facing = self.facing;
       if (strayed) facing = directionTowards(dx, dy);
@@ -363,7 +367,7 @@ export default system(
         const [ox, oy] = STEP_OFFSETS[facing & 7]!;
         if (Math.abs(dx - ox) > self.range || Math.abs(dy - oy) > self.range) {
           self.face(directionTowards(dx, dy));
-          return thinkAfter(self, between(1500, 5000));
+          return thinkAfter(self, between(1500, 5000), true);
         }
       }
 
@@ -371,7 +375,7 @@ export default system(
         // Blocked straight ahead: face that way if it was not already, and somewhere else next time if it was.
         self.face(self.facing !== facing ? facing : rand(8));
       }
-      thinkAfter(self, stepMs + rand(200));
+      thinkAfter(self, stepMs + rand(200), true);
     }
 
     /**
@@ -390,7 +394,7 @@ export default system(
         // Staff are left alone, so they can watch without being chased. What it cannot see, hidden or behind a wall, it does not go for.
         // It goes for people, and for what serves them: a pet, or something summoned.
         const [prey] = engine
-          .beingsNear(self, aggroRange)
+          .peopleNear(self, aggroRange)
           // Nor whom a rule says it may not harm: a savage leaves those in its tribe's paint alone (tribes.ts).
           .filter(
             (other) =>
@@ -641,9 +645,9 @@ export default system(
     // has its next thought on the next tick.
     onPlaced((player) => {
       if (asleep.size === 0) return;
-      for (const other of engine.beingsNear(player, AWAKE_RANGE)) {
+      for (const other of engine.restingNear(player, AWAKE_RANGE)) {
         const sleeper = asleep.get(other.serial);
-        if (sleeper) thinkAfter(sleeper, 0);
+        if (sleeper) thinkAfter(sleeper, 0, true);
       }
     });
     // And a net under that: each sleeper is looked at again about twice a minute, in case something other than a player's
@@ -659,13 +663,14 @@ export default system(
         }
         const sleeper = next.value;
         if (sleeper.gone) asleep.delete(sleeper.serial);
-        else if (engine.playerNear(sleeper, AWAKE_RANGE)) thinkAfter(sleeper, 0);
+        else if (engine.playerNear(sleeper, AWAKE_RANGE)) thinkAfter(sleeper, 0, true);
       }
     });
 
     // Whatever was alive when the scripts were last read, or was put back from the save, is picked up here.
     for (const creature of engine.creatures()) {
       spawners.adopt(creature);
+      engine.rest(creature, false);
       wake(creature);
     }
 

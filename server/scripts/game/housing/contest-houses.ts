@@ -63,7 +63,7 @@ export default system(
     const known = (multi: number): boolean => engine.multiPieces(multi) !== undefined;
 
     function founded(houseSerial: number): void {
-      const house = engine.allHouses().find((one) => one.serial === houseSerial);
+      const house = engine.house(houseSerial);
       const design = house && contestHouseOf(house.multi);
       const pieces = house && engine.multiPieces(house.multi);
       if (!house || !design || !pieces) return;

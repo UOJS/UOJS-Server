@@ -753,7 +753,7 @@ export default system(
 
     /** Whether a house's own pieces stand above a spot: a roof, or a floor overhead. */
     function roofed(at: Required<Spot>, house: number): boolean {
-      const one = engine.allHouses().find((h) => h.serial === house);
+      const one = engine.house(house);
       if (!one) return false;
       const pieces =
         engine.houseDesign(house)?.pieces ?? engine.multiPieces(one.multi)?.pieces ?? [];

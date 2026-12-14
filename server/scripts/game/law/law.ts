@@ -16,6 +16,7 @@ import type { Being } from '@uojs/server/scripting';
 /** What the script offers under the name "law". */
 export interface LawScript {
   notoriety(viewer: Being, target: Being): number;
+  seenAs?(target: Being): (viewer: Being) => number;
   isMurderer(kills: number): boolean;
   harmful(attacker: Being, target: Being): void;
   beneficial(helper: Being, target: Being): void;
@@ -52,6 +53,20 @@ export default kernel('law', ({ world }) => {
   const law: Law = {
     notoriety: (viewer, target) =>
       ask(LAWLESS.notoriety(viewer, target), (s) => s.notoriety(being(viewer), being(target))),
+    seenAs: (target) => {
+      const seen = ask<((viewer: Being) => number) | undefined>(undefined, (s) =>
+        s.seenAs?.(being(target)),
+      );
+      if (!seen) return (viewer) => law.notoriety(viewer, target);
+      return (viewer) => {
+        try {
+          return seen(being(viewer)) ?? LAWLESS.notoriety(viewer, target);
+        } catch {
+          // Asked of the two alone, what is wrong is told in the log, and nobody else's view of them is held up.
+          return law.notoriety(viewer, target);
+        }
+      };
+    },
     isMurderer: (of) => ask(false, (s) => s.isMurderer(of.kills ?? 0)),
     refresh: (mobile) => being(mobile)?.showAfresh(),
     harmful: (attacker, target) => ask(undefined, (s) => s.harmful(being(attacker), being(target))),
