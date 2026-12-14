@@ -272,7 +272,7 @@ const starterPack = system(
     );
     forbid('equip', (by, thing) => (boundAway(thing, by) ? refused(by) : undefined));
     forbid('trade', (by, { to, thing }) =>
-      to.isPlayer && boundWithin(thing, to) ? refused(by) : undefined,
+      thing && to.isPlayer && boundWithin(thing, to) ? refused(by) : undefined,
     );
     forbid('put', (by, { thing, into }) =>
       !('graphic' in into) && into.isPlayer && boundWithin(thing, into) ? refused(by) : undefined,

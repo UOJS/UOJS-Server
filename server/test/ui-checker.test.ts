@@ -1,8 +1,18 @@
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { readGump } from '@uojs/protocol';
 import { renderGump } from '@uojs/protocol/gump-render';
-import { buildWindowChecksApi, checkWindowPreview, hueColour } from '../src/admin/window-checks.ts';
+import { hueColour } from '../src/admin/window-art.ts';
+import {
+  buildWindowChecksApi,
+  checkWindowPreview,
+  checkWindowPreviewAside,
+} from '../src/admin/window-checks.ts';
+import { withClientWords } from '../src/admin/client-words.ts';
+import { ClientArt } from '../src/world/client-art.ts';
 import type { ServerContext } from '../src/network/connection.ts';
 import { ClientMetrics, useClientMetrics } from '../src/world/client-metrics.ts';
 import {
@@ -27,7 +37,7 @@ import {
   type CheckRule,
   type Finding,
 } from '../scripts/game/_ui/index.ts';
-import { fixtureAssets } from './support/gump-art.ts';
+import { fixtureArt, fixtureAssets, writeFixtureFolder } from './support/gump-art.ts';
 import { scene } from './support/scene.ts';
 import { testMetrics } from './support/test-metrics.ts';
 import { errorsOf, everyOne } from './support/ui-checks.ts';
@@ -328,6 +338,12 @@ describe('the server side: the packets, and the client art', () => {
       sheet.picture(20, 80, 12345).cliloc(20, 96, 30, 18, 1060658, { args: 'Gold\t5000' });
       return sheet;
     },
+    // A script's part may have more to it than is drawn, such as a function: it is checked like any.
+    'a part with a function of its own': () => {
+      const sheet = new Sheet<string>({ width: 220, height: 120 });
+      const part = { x: 20, y: 20, picture: 12345, then: () => undefined };
+      return sheet.add(part);
+    },
     'ink on its own backing': () =>
       new Sheet<string>({ width: 220, height: 120 })
         .tiled(10, 10, 200, 60, 2624)
@@ -380,37 +396,89 @@ describe('the server side: the packets, and the client art', () => {
     assert.notEqual(hueColour(hues, 5), hueColour(hues, 6));
   });
 
-  test('the read: one preview, or every one with totals; mistakes said', () => {
+  test('the read: one preview, or every one with totals; mistakes said', async () => {
     const ctx = { config: {}, world: { era: 'ej' } } as unknown as ServerContext;
     const read = buildWindowChecksApi({ ctx }).reads['/api/windows/checks'] as (
       admin: string,
       query: URLSearchParams,
-    ) => unknown;
-    const one = read('admin', new URLSearchParams('window=notice&preview=words&art=0')) as {
+    ) => Promise<unknown>;
+    const one = (await read('admin', new URLSearchParams('window=notice&preview=words&art=0'))) as {
       window: string;
       findings: unknown[];
       bytes: { plain: number };
     };
     assert.equal(one.window, 'notice');
     assert.ok(Array.isArray(one.findings) && one.bytes.plain > 0);
-    const all = read('admin', new URLSearchParams('art=0&theme=stone')) as {
+    const all = (await read('admin', new URLSearchParams('art=0&theme=stone'))) as {
       checks: { window: string }[];
       errors: number;
     };
     assert.equal(all.checks.length, previewSets().flatMap((s) => s.previews).length);
-    assert.throws(
+    await assert.rejects(
       () => read('admin', new URLSearchParams('window=nothing&preview=x&art=0')),
       /no window "nothing"/,
     );
-    assert.throws(
+    await assert.rejects(
       () => read('admin', new URLSearchParams('window=notice&preview=x&art=0')),
       /no preview "x"/,
     );
-    assert.throws(
+    await assert.rejects(
       () => read('admin', new URLSearchParams('window=notice&art=0')),
       /Say which preview/,
     );
-    assert.throws(() => read('admin', new URLSearchParams('theme=nope&art=0')), /no theme "nope"/);
+    await assert.rejects(
+      () => read('admin', new URLSearchParams('theme=nope&art=0')),
+      /no theme "nope"/,
+    );
+  });
+
+  test("drawn on the pictures' own thread, every preview is found the same of", async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'uojs-checks-'));
+    try {
+      writeFixtureFolder(folder);
+      const assets = new ClientArt(folder);
+      let ofArt = 0;
+      for (const set of previewSets())
+        for (const { name } of set.previews) {
+          const here = checkWindowPreview(set.window, name, { assets });
+          assert.deepEqual(await checkWindowPreviewAside(set.window, name, { folder }), here);
+          ofArt += here.findings.filter((f) => /missing-art|cut-off|contrast/.test(f.rule)).length;
+        }
+      assert.ok(ofArt > 0, 'something is found with the art');
+      const themed = { theme: 'stone' };
+      assert.deepEqual(
+        await checkWindowPreviewAside('notice', 'words', { ...themed, folder }),
+        checkWindowPreview('notice', 'words', { ...themed, assets }),
+      );
+    } finally {
+      await rm(folder, { recursive: true });
+    }
+  });
+
+  test("what is made with the client's words: those that others name too, and without a folder", async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'uojs-words-'));
+    try {
+      writeFixtureFolder(folder);
+      const [[first, words], [second, others]] = [...fixtureArt().clilocs] as [
+        [number, string],
+        [number, string],
+      ];
+      // The second is asked for only once the first is known.
+      const make = (cliloc: (id: number) => string | undefined): unknown[] => [
+        cliloc(first),
+        cliloc(first) === undefined ? undefined : cliloc(second),
+        cliloc(7),
+      ];
+      assert.deepEqual(await withClientWords(folder, make), [words, others, undefined]);
+      assert.deepEqual(await withClientWords(null, make), [undefined, undefined, undefined]);
+      assert.deepEqual(await withClientWords(join(folder, 'none'), make), [
+        undefined,
+        undefined,
+        undefined,
+      ]);
+    } finally {
+      await rm(folder, { recursive: true });
+    }
   });
 
   test('the bridge has the checker beside the previews', () => {

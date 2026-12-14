@@ -1514,6 +1514,7 @@ const accountVaults = system(
     // A vault token bound to one account goes to nobody of another.
     forbid('trade', (by, offer) => {
       const { thing, to } = offer;
+      if (!thing) return undefined;
       const bound = (one: Thing): boolean =>
         one.kind === 'vault token' &&
         typeof one.data['account'] === 'string' &&

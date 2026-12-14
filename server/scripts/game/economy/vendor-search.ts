@@ -1173,7 +1173,7 @@ const vendorSearch = system(
 
     // A vendor map is not to be traded.
     forbid('trade', (by, offer) => {
-      const { thing } = offer as { thing: Thing };
+      const { thing } = offer;
       return thing !== undefined && (isMap(thing) || thing.contents().some(isMap)) && by.isPlayer
         ? true
         : false;

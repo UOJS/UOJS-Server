@@ -1168,7 +1168,10 @@ export class SystemHost {
           : what === 'trade'
             ? {
                 to: this.scripts.being((about as { to: Mobile }).to),
-                thing: this.scripts.thing((about as { item: ItemRecord }).item),
+                // A trade opened with nothing in it yet has no thing to tell of.
+                thing: (about as { item?: ItemRecord }).item
+                  ? this.scripts.thing((about as { item: ItemRecord }).item)
+                  : undefined,
               }
             : what === 'put'
               ? this.putOffer(

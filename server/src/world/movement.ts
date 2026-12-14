@@ -101,6 +101,20 @@ function landHeights(
   };
 }
 
+/** What the movement rules ask of one tile, read once: its ground, and everything solid standing on it. */
+export interface Footing {
+  landId: number;
+  low: number;
+  center: number;
+  top: number;
+  statics: readonly StaticTile[];
+}
+
+export function footingAt(tiles: TerrainTiles, x: number, y: number): Footing {
+  const { low, center, top } = landHeights(tiles, x, y);
+  return { landId: tiles.landId(x, y), low, center, top, statics: tiles.staticsAt(x, y) };
+}
+
 /** True if nothing solid overlaps the space from ourZ to ourTop. */
 function isClear(
   data: TileData,
@@ -118,15 +132,14 @@ function isClear(
   return true;
 }
 
-/** The bottom and top of whatever the mobile is standing on. */
-function standingOn(
-  terrain: Terrain,
-  loc: Point3,
+/** The bottom and top of whatever a mobile at a height on a tile is standing on. */
+export function standingOn(
+  data: TileData,
+  land: Footing,
+  standing: number,
   gait: Gait = ON_FOOT,
 ): { z: number; top: number } {
-  const { tiles, data } = terrain;
-  const landId = tiles.landId(loc.x, loc.y);
-  const land = landHeights(tiles, loc.x, loc.y);
+  const { landId } = land;
   const landBlocks = landClosed(data, landId, gait);
   const swimmer = gait.swims === true || gait.waterOnly === true;
 
@@ -135,19 +148,19 @@ function standingOn(
   let top = 0;
   let found = false;
 
-  if (!landIgnored(landId) && !landBlocks && loc.z >= land.center) {
+  if (!landIgnored(landId) && !landBlocks && standing >= land.center) {
     low = land.low;
     center = land.center;
     top = land.top;
     found = true;
   }
 
-  for (const tile of tiles.staticsAt(loc.x, loc.y)) {
+  for (const tile of land.statics) {
     const calcTop = tile.z + data.itemCalcHeight(tile.id);
     const flags = data.itemFlag(tile.id);
     const wet = (flags & TileFlag.wet) !== 0;
     const isSurface = (flags & TileFlag.surface) !== 0 || (swimmer && wet);
-    if ((!found || calcTop >= center) && isSurface && loc.z >= calcTop) {
+    if ((!found || calcTop >= center) && isSurface && standing >= calcTop) {
       if (gait.waterOnly && !wet) continue;
       low = tile.z;
       center = calcTop;
@@ -157,8 +170,8 @@ function standingOn(
     }
   }
 
-  if (!found) return { z: loc.z, top: loc.z };
-  return { z: low, top: Math.max(top, loc.z) };
+  if (!found) return { z: standing, top: standing };
+  return { z: low, top: Math.max(top, standing) };
 }
 
 /**
@@ -203,27 +216,22 @@ export function canFit(terrain: Terrain, x: number, y: number, z: number, height
   return surface;
 }
 
-/** Returns the height a mobile would stand at on (x, y), or undefined if it cannot step there. */
-function checkTile(
-  terrain: Terrain,
+/** Returns the height a mobile would stand at on a tile beside its own, or undefined if it cannot step there. `start` is what it stands on (`standingOn`). */
+export function checkTile(
+  data: TileData,
+  land: Footing,
   mobileZ: number,
-  x: number,
-  y: number,
-  startZ: number,
-  startTop: number,
+  start: { z: number; top: number },
   gait: Gait = ON_FOOT,
 ): number | undefined {
-  const { tiles, data } = terrain;
-  const statics = tiles.staticsAt(x, y);
+  const { landId, statics } = land;
   // One in the air crosses a tile made to be flown over at its height, whatever else is there.
   if (gait.flying) for (const tile of statics) if (hoverTile(data, tile.id)) return tile.z;
-  const landId = tiles.landId(x, y);
-  const land = landHeights(tiles, x, y);
   const landBlocks = landClosed(data, landId, gait);
   const considerLand = !landIgnored(landId);
 
-  const stepTop = startTop + STEP_HEIGHT;
-  const checkTop = startZ + PERSON_HEIGHT;
+  const stepTop = start.top + STEP_HEIGHT;
+  const checkTop = start.z + PERSON_HEIGHT;
   let newZ: number | undefined;
 
   // Prefer the candidate closest to the current height; on a tie, the lower one.
@@ -361,16 +369,17 @@ export function checkMovement(
   const y = loc.y + dy;
   if (!terrain.tiles.contains(x, y)) return undefined;
 
-  const start = standingOn(terrain, loc, how);
-  const newZ = checkTile(terrain, loc.z, x, y, start.z, start.top, how);
+  const { tiles, data } = terrain;
+  const start = standingOn(data, footingAt(tiles, loc.x, loc.y), loc.z, how);
+  const newZ = checkTile(data, footingAt(tiles, x, y), loc.z, start, how);
   if (newZ === undefined) return undefined;
 
   if ((facing & 1) === 1) {
     let clear = 0;
     for (const side of [(facing + 7) & 7, (facing + 1) & 7]) {
       const [sx, sy] = directionOffset(side);
-      if (checkTile(terrain, loc.z, loc.x + sx, loc.y + sy, start.z, start.top, how) !== undefined)
-        clear++;
+      const beside = footingAt(tiles, loc.x + sx, loc.y + sy);
+      if (checkTile(data, beside, loc.z, start, how) !== undefined) clear++;
     }
     if (clear < (how.cutsCorners ? 1 : 2)) return undefined;
   }

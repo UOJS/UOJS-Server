@@ -1,13 +1,7 @@
-import { gzipSync } from 'node:zlib';
-import {
-  clientArtOf,
-  encodeFontBlock,
-  encodeHues,
-  encodePictures,
-  type ClientArt,
-} from '../world/client-art.ts';
 import { HttpError } from './admin-api.ts';
 import type { PanelAnswer } from './panel-requests.ts';
+import type { PictureAsk } from './pictures.ts';
+import { pictureOf } from './pictures-thread.ts';
 
 /**
  * The client's art for the panel, so it can draw windows as the client
@@ -35,7 +29,8 @@ import type { PanelAnswer } from './panel-requests.ts';
  *   (for the art browser).
  * All little-endian, gzipped, and kept by the browser for an hour: the
  * client's files do not change while the server runs. What has been sent
- * is kept here too, the most recently asked for.
+ * is kept here too, the most recently asked for. The reading and packing are
+ * done on a thread of their own (pictures.ts): the game does not wait for them.
  */
 
 const MOST_IDS = 100;
@@ -49,19 +44,12 @@ const headers = (type: string): Record<string, string> => ({
 
 export class ArtRequests {
   private readonly folder: () => string | null;
-  private readonly answers = new Map<string, PanelAnswer>();
+  /** What has been answered, or is being: asked twice at once, it is made once. */
+  private readonly answers = new Map<string, Promise<PanelAnswer>>();
 
   /** `folder` is the client folder the shard reads now (its era's). */
   constructor(folder: () => string | null) {
     this.folder = folder;
-  }
-
-  /** The client's art, or a 404 where the shard has no client folder. */
-  private art(): ClientArt {
-    const folder = this.folder();
-    if (!folder)
-      throw new HttpError(404, 'The client folder is not set, so there is no art to show.');
-    return clientArtOf(folder);
   }
 
   /** Whether a path is one of these. */
@@ -69,34 +57,42 @@ export class ArtRequests {
     return path.startsWith('/api/art/');
   }
 
-  answer(path: string, query: URLSearchParams): PanelAnswer {
-    const key = this.keyOf(path, query);
+  answer(path: string, query: URLSearchParams): Promise<PanelAnswer> {
+    const ask = this.read(path, query);
+    const key = JSON.stringify(ask);
     const kept = this.answers.get(key);
     if (kept) {
       this.answers.delete(key);
       this.answers.set(key, kept);
       return kept;
     }
-    const answer = this.make(path, query);
-    // The index is kept only once its pictures' sizes have all been read.
-    if (path === '/api/art/index' && this.art().index().sizes === null) return answer;
+    const forget = (): void => {
+      if (this.answers.get(key) === answer) this.answers.delete(key);
+    };
+    const answer = pictureOf(ask).then((made): PanelAnswer => {
+      if ('missing' in made) throw new HttpError(404, made.missing);
+      if (!('data' in made)) throw new HttpError(404, 'There is nothing here.');
+      const type = made.json ? 'application/json; charset=utf-8' : 'application/octet-stream';
+      // The index is kept, here and by the browser, only once its pictures' sizes have all been read.
+      if (made.unfinished) forget();
+      return {
+        status: 200,
+        binary: Buffer.from(made.data.buffer, made.data.byteOffset, made.data.byteLength),
+        headers: {
+          ...headers(type),
+          ...(made.unfinished ? { 'Cache-Control': 'no-store' } : {}),
+        },
+      };
+    });
+    // What could not be made is asked of the files again the next time.
+    answer.catch(forget);
     this.answers.set(key, answer);
     if (this.answers.size > KEPT_ANSWERS)
       this.answers.delete(this.answers.keys().next().value ?? key);
     return answer;
   }
 
-  /** The same ask, however it is written: ids in order, once each. */
-  private keyOf(path: string, query: URLSearchParams): string {
-    if (path === '/api/art/animations')
-      return `${this.folder() ?? ''}|${path}|${this.ids(query, 0xffff).join(',')}`;
-    if (path === '/api/art/gumps' || path === '/api/art/items' || path === '/api/art/clilocs')
-      return `${this.folder() ?? ''}|${path}|${this.ids(query, path === '/api/art/clilocs' ? 0x7fffffff : 0xffff).join(',')}`;
-    if (path === '/api/art/font')
-      return `${this.folder() ?? ''}|${path}|${query.get('font') ?? ''}|${query.get('block') ?? ''}`;
-    return `${this.folder() ?? ''}|${path}`;
-  }
-
+  /** The ids asked for, in order and once each: the same ask, however it is written. */
   private ids(query: URLSearchParams, most: number): number[] {
     const words = (query.get('ids') ?? '').split(',').filter((word) => word.trim() !== '');
     if (words.length === 0) throw new HttpError(400, 'Say which, with ids=1,2,3.');
@@ -114,67 +110,32 @@ export class ArtRequests {
     return value;
   }
 
-  private make(path: string, query: URLSearchParams): PanelAnswer {
-    const binary = (data: Buffer, type = 'application/octet-stream'): PanelAnswer => ({
-      status: 200,
-      binary: gzipSync(data),
-      headers: headers(type),
-    });
-    switch (path) {
-      case '/api/art/gumps': {
-        const art = this.art();
-        return binary(
-          encodePictures(this.ids(query, 0xffff).map((id) => [id, art.gump(id)] as const)),
-        );
-      }
-      case '/api/art/items': {
-        const art = this.art();
-        return binary(
-          encodePictures(this.ids(query, 0xffff).map((id) => [id, art.item(id)] as const)),
-        );
-      }
-      case '/api/art/hues': {
-        const art = this.art();
-        const colors = art.hues();
-        if (!colors) throw new HttpError(404, 'The client folder has no hues.mul.');
-        return binary(encodeHues(colors, art.hueNames()));
-      }
-      case '/api/art/font': {
-        const font = this.whole(query, 'font', 0, 12);
-        const block = this.whole(query, 'block', 0, 255);
-        const face = this.art().font(font);
-        if (!face) throw new HttpError(404, `The client folder has no unicode font ${font}.`);
-        return binary(encodeFontBlock(face, block));
-      }
-      case '/api/art/index': {
-        const index = this.art().index();
-        const answer = binary(
-          Buffer.from(JSON.stringify(index)),
-          'application/json; charset=utf-8',
-        );
-        // Asked again until the pictures' sizes are all read: not kept by the browser before.
-        if (index.sizes === null && 'headers' in answer)
-          answer.headers['Cache-Control'] = 'no-store';
-        return answer;
-      }
-      case '/api/art/animations': {
-        const art = this.art();
-        const animations: Record<string, { frames: number[]; interval: number }> = {};
-        for (const id of this.ids(query, 0xffff)) {
-          const one = art.animation(id);
-          if (one) animations[String(id)] = one;
-        }
-        return binary(Buffer.from(JSON.stringify(animations)), 'application/json; charset=utf-8');
-      }
-      case '/api/art/clilocs': {
-        const art = this.art();
-        const words: Record<string, string> = {};
-        for (const id of this.ids(query, 0x7fffffff)) {
-          const text = art.cliloc(id);
-          if (text !== undefined) words[String(id)] = text;
-        }
-        return binary(Buffer.from(JSON.stringify(words)), 'application/json; charset=utf-8');
-      }
+  /** What a request asks for; one asked wrongly is refused. */
+  private read(path: string, query: URLSearchParams): PictureAsk {
+    const kind = path.slice('/api/art/'.length);
+    const folder = (): string => {
+      const found = this.folder();
+      if (!found)
+        throw new HttpError(404, 'The client folder is not set, so there is no art to show.');
+      return found;
+    };
+    switch (kind) {
+      case 'gumps':
+      case 'items':
+      case 'animations':
+        return { kind, ids: this.ids(query, 0xffff), folder: folder() };
+      case 'clilocs':
+        return { kind, ids: this.ids(query, 0x7fffffff), folder: folder() };
+      case 'font':
+        return {
+          kind,
+          font: this.whole(query, 'font', 0, 12),
+          block: this.whole(query, 'block', 0, 255),
+          folder: folder(),
+        };
+      case 'hues':
+      case 'index':
+        return { kind, folder: folder() };
     }
     throw new HttpError(404, 'There is nothing here.');
   }

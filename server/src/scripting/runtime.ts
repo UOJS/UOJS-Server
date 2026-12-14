@@ -1462,13 +1462,13 @@ export class ScriptSystem {
         const found = (one: { serial: number }): Mobile | ItemRecord | undefined =>
           world.mobiles.get(one.serial) ?? world.items.get(one.serial);
         // Putting and trading are asked about an offer: the thing, and what it goes into or whom it is offered to.
-        // Without both there is nothing to ask the rules about.
+        // Without both there is nothing to ask the rules about, but for a trade opened with nothing in it yet.
         if (what === 'put' || what === 'trade') {
           const offer = about as unknown as { thing?: Thing; into?: Being | Thing; to?: Being };
           const item = offer.thing ? itemOf(offer.thing) : undefined;
           const into = what === 'put' && offer.into ? found(offer.into) : undefined;
           const to = what === 'trade' ? this.mobileOf(offer.to) : undefined;
-          if (!item || !(into ?? to)) return undefined;
+          if (!(into ?? to) || (!item && (what === 'put' || offer.thing))) return undefined;
           return world.forbidden?.(what, mobile, into ? { item, into } : { to, item });
         }
         if (typeof about !== 'object' || !('serial' in about))

@@ -653,7 +653,7 @@ export default system(
     forbid(
       'trade',
       (_by, { thing }) =>
-        anOrder(thing) || thing.contents().some(anOrder)
+        thing && (anOrder(thing) || thing.contents().some(anOrder))
           ? 'That item cannot be traded.'
           : undefined, // 1076256
     );

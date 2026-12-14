@@ -1525,7 +1525,7 @@ const auctionSafes = system(
 
     // An auction map is not to be traded.
     forbid('trade', (by, offer) => {
-      const { thing } = offer as { thing?: Thing };
+      const { thing } = offer;
       return (
         thing !== undefined &&
         by.isPlayer &&

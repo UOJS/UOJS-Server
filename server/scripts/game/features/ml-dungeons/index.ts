@@ -500,7 +500,7 @@ export default system(
         ? undefined
         : destroyTicket(by, thing),
     );
-    forbid('trade', (by, { thing }) => destroyTicket(by, thing));
+    forbid('trade', (by, { thing }) => thing && destroyTicket(by, thing));
     onGive((giver, _receiver, thing) => {
       if (thing.kind !== KINDS.ticket || !giver.isPlayer || giver.isStaff) return undefined;
       giver.tellCliloc(500424); // You destroyed the item.

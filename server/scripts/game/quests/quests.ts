@@ -824,7 +824,7 @@ export default system(
         : undefined; // 1049344
     });
     forbid('trade', (by, { thing }) =>
-      !by.isStaff && needs(by, thing)
+      thing && !by.isStaff && needs(by, thing)
         ? 'You decide against trading the item.  You still need it for your quest.'
         : undefined,
     );

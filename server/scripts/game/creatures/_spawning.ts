@@ -22,12 +22,13 @@ import type { Schedule } from '../schedule/_api.ts';
  *
  * A spawner is looked at when it may be short (placed, changed, one of its
  * own gone, let go from a hold, woken, set off, its hours come) and every
- * spawner once a minute besides, so that a full world of them costs little.
+ * spawner about once a minute besides, a share of them each second, so that a
+ * full world of them costs little.
  */
 
 /** The most creatures and items the spawners make in one tick: a world newly filled has tens of thousands to make. */
 const MADE_A_TICK = 100;
-/** How often every spawner is looked at, besides those known to be short. */
+/** How long a look at every spawner takes, besides those known to be short: a share of them each second, as a full world's six thousand in one tick held the server for half of it or more. */
 const ALL_AGAIN_SECONDS = 60;
 /** How far round a spawner its creatures may be placed with nowhere found: tries before it gives up for a while. */
 const PLACE_TRIES = 12;
@@ -726,15 +727,24 @@ export function spawning(tools: SpawningTools) {
 
   /** A round of the spawners that had more to make than one tick may: the ids of those it looks at, and the next. */
   let spawnRound: { ids: number[]; next: number } | undefined;
-  let allAt = -Infinity;
+  /** The round of every spawner, short or not: those of it, and how far it has come. None yet as the scripts begin. */
+  let everyId: number[] | undefined;
+  let everyNext = 0;
+  /** Asks for the next share of every spawner to be looked at: all of them at first, and a round of them in about a minute from then on. */
+  function askForShare(): void {
+    const first = everyId === undefined;
+    if (!everyId || everyNext >= everyId.length) {
+      everyId = engine.spawners().map((spawner) => spawner.id);
+      everyNext = 0;
+    }
+    const share = first ? everyId.length : Math.ceil(everyId.length / ALL_AGAIN_SECONDS);
+    for (const id of everyId.slice(everyNext, everyNext + share)) needy.add(id);
+    everyNext += share;
+  }
 
   function tendSpawners(): void {
     if (spawnRound) return;
-    const at = now();
-    if (at - allAt >= ALL_AGAIN_SECONDS * 1000) {
-      allAt = at;
-      for (const spawner of engine.spawners()) needy.add(spawner.id);
-    }
+    askForShare();
     if (needy.size === 0) return;
     spawnRound = { ids: [...needy], next: 0 };
     tendMore();

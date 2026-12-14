@@ -1,18 +1,20 @@
-import {
-  color16To32,
-  measureText,
-  renderGump,
-  translate,
-  type GumpAssets,
-} from '@uojs/protocol/gump-render';
+import type { GumpAssets } from '@uojs/protocol/gump-render';
 import { ProtocolChange, type ClientVersion } from '@uojs/protocol';
 import { clientDataDir } from '../config.ts';
 import type { ServerContext } from '../network/connection.ts';
 import { compressedGumpLength, plainGumpLength } from '../network/outgoing/gumps.ts';
 import type { Canvas, CanvasPart } from '../scripting/api.ts';
 import { canvasLayout } from '../scripting/runtime.ts';
-import { clientArtOf } from '../world/client-art.ts';
 import { HttpError, type Read } from './admin-api.ts';
+import { pictureOf } from './pictures-thread.ts';
+import {
+  windowArt,
+  type Laid,
+  type Rect,
+  type Rgb,
+  type WindowArt,
+  type WindowArtAsk,
+} from './window-art.ts';
 
 /**
  * The layout checker, from the server's side: the checks the scripts make of
@@ -28,8 +30,9 @@ import { HttpError, type Read } from './admin-api.ts';
  *   words by number measured, so ones cut off by their box are found; what
  *   the client would refuse or pass over; and pictures it does not have.
  *
- * `checkWindowPreview` is the function (the panel's read and the tests use
- * it); `/api/windows/checks` is the read.
+ * What needs the client's art is window-art.ts. `checkWindowPreview` is the
+ * function with the art at hand (the tests use it); `/api/windows/checks` is
+ * the read, which has that part done on the pictures' own thread.
  */
 
 /** A finding, as the scripts' checker gives it (Finding in checker.ts). */
@@ -59,9 +62,6 @@ interface Drawn {
   /** The library's components it is drawn with, and the parts each drew. */
   components?: readonly { name: string; parts: readonly [number, number] }[];
 }
-
-type Rgb = `#${string}`;
-type Rect = { x: number; y: number; width: number; height: number };
 
 interface CheckOptions {
   sent?: { plain: number; compressed: number };
@@ -106,17 +106,6 @@ export interface WindowCheck {
   warnings: number;
 }
 
-const toRgb = (argb: number): Rgb =>
-  `#${[argb & 255, (argb >>> 8) & 255, (argb >>> 16) & 255].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
-
-/** The colour the client draws a line of words in a hue: its hue numbered one more, the 31st shade (ClassicUO's labels). */
-export function hueColour(hues: Uint16Array | undefined, hue: number): Rgb | undefined {
-  if (!hues) return undefined;
-  const at = (hue & 0xffff) * 32 + 30;
-  if (hue < 0 || at >= hues.length) return undefined;
-  return toRgb(color16To32(hues[at] as number));
-}
-
 /** What a line of words is: what the backdrop leaves out. */
 const isWords = (part: CanvasPart): boolean =>
   'text' in part ||
@@ -144,144 +133,32 @@ function bareOf(part: CanvasPart): CanvasPart | undefined {
   return undefined;
 }
 
-/**
- * The window drawn as the client draws it with its words left out (but the
- * backings words have of their own drawn), page by page: the mean colour
- * under a box.
- */
-function backdropOf(
-  canvas: Canvas,
-  assets: GumpAssets,
-): (at: Rect, page: number) => Rgb | undefined {
-  const bare: Canvas = {
-    ...canvas,
-    parts: canvas.parts.flatMap((part) => {
-      const drawn = bareOf(part);
-      return drawn ? [drawn] : [];
-    }),
-  };
-  const laid = canvasLayout(bare, LARGEST);
-  const layout = laid.layout.toString();
-  const width = Math.max(1, Math.round(canvas.width));
-  const height = Math.max(1, Math.round(canvas.height));
-  const pages = new Map<number, Uint8ClampedArray>();
-  return (at, page) => {
-    let data = pages.get(page);
-    if (!data)
-      pages.set(
-        page,
-        (data = renderGump(layout, laid.layout.lines, assets, {
-          page: Math.max(1, page),
-          width,
-          height,
-          caret: false,
-        }).data),
-      );
-    let [r, g, b, n, all] = [0, 0, 0, 0, 0];
-    for (let y = Math.max(0, at.y); y < Math.min(height, at.y + at.height); y++)
-      for (let x = Math.max(0, at.x); x < Math.min(width, at.x + at.width); x++) {
-        const i = (y * width + x) * 4;
-        all++;
-        const alpha = (data[i + 3] as number) / 255;
-        if (alpha === 0) continue;
-        r += (data[i] as number) * alpha;
-        g += (data[i + 1] as number) * alpha;
-        b += (data[i + 2] as number) * alpha;
-        n += alpha;
-      }
-    // Mostly what is behind the window: the client's world, not the window's.
-    if (all === 0 || n < all / 2) return undefined;
-    return `#${[r, g, b]
-      .map((c) =>
-        Math.round(c / n)
-          .toString(16)
-          .padStart(2, '0'),
-      )
-      .join('')}`;
-  };
-}
+/** A window's layout and words, as the client is sent them. */
+const laidOut = (canvas: Canvas): Laid => {
+  const { layout } = canvasLayout(canvas, LARGEST);
+  return { layout: layout.toString(), lines: layout.lines };
+};
 
-/** The checks only the client's art makes: what the client refuses, pictures it has not, its words cut off. */
-function artFindings(
-  canvas: Canvas,
-  layout: string,
-  lines: readonly string[],
-  assets: GumpAssets,
-): WindowFinding[] {
-  const findings: WindowFinding[] = [];
-  const drawn = renderGump(layout, lines, assets, { caret: false });
-  for (const problem of drawn.problems)
-    findings.push({
-      rule: 'client',
-      severity: 'error',
-      message: `The client would not read it as meant: ${problem}.`,
-      hint: 'Send only the commands and numbers the client reads.',
-    });
-  const missing = new Set<number>();
-  const want = (id: number | undefined, index?: number): void => {
-    if (id === undefined || missing.has(id) || assets.gump(id)) return;
-    missing.add(id);
-    findings.push({
-      rule: 'missing-art',
-      severity: 'warning',
-      message: `The client's files have no picture ${id} (0x${id.toString(16)}): it draws nothing there.`,
-      hint: 'Use a picture the client has (the art browser lists them).',
-      ...(index !== undefined ? { part: index } : {}),
-    });
-  };
-  if (canvas.frame !== 0) for (let i = 0; i < 9; i++) want((canvas.frame ?? 5054) + i);
-  let page = 0;
-  canvas.parts.forEach((part, index) => {
-    if (!('x' in part)) {
-      page = part.page;
-      return;
-    }
-    if ('picture' in part) want(part.picture, index);
-    else if ('tiled' in part) want(part.tiled, index);
-    else if ('panel' in part) for (let i = 0; i < 9; i++) want((part.art ?? 3000) + i, index);
-    else if ('button' in part || 'turn' in part || 'check' in part || 'radio' in part) {
-      const art =
-        part.art ?? ('check' in part ? [210, 211] : 'radio' in part ? [208, 209] : [4005, 4007]);
-      want(art[0], index);
-      want(art[1], index);
-    } else if ('cliloc' in part && !part.scroll) {
-      const words = translate(assets, part.cliloc, part.args ?? '');
-      const across = part.back ? 17 : 0;
-      const down = part.back ? 8 : 0;
-      // The empty lines after the last words (the one a closing </CENTER> ends with) show nothing: cutting them cuts nothing.
-      const lines = measureText(assets, words, {
-        html: true,
-        maxWidth: Math.max(1, part.width - across),
-      }).lines;
-      let count = lines.length;
-      while (count > 0 && (lines[count - 1]?.text.trim() ?? '') === '') count--;
-      if (
-        count * 18 + down > part.height &&
-        count > Math.max(1, Math.floor((part.height - down) / 18))
-      )
-        findings.push({
-          rule: 'cut-off',
-          severity: 'error',
-          message: `The client's words ${part.cliloc} ("${words.replace(/<[^>]*>/g, '').slice(0, 40)}") take ${count} lines in a box ${part.height} tall: the client cuts the rest.`,
-          hint: "Give the box the client's words' lines (`lines: n`), or let it scroll.",
-          part: index,
-          at: { x: part.x, y: part.y, width: part.width, height: part.height },
-          page,
-        });
-    }
-  });
-  return findings;
-}
+/** The window with its words left out (but the backings words have of their own drawn). */
+const bareCanvas = (canvas: Canvas): Canvas => ({
+  ...canvas,
+  parts: canvas.parts.flatMap((part) => {
+    const drawn = bareOf(part);
+    return drawn ? [drawn] : [];
+  }),
+});
 
 /**
- * Checks one preview, in a theme (as the panel draws it), with the client's
- * art if given. Throws where there are no previews, or no such preview.
+ * One preview's check, a step at a time: it yields what it would know of the client's art, is
+ * handed that, and returns what it found. Which colours the scripts' checker wants is known by
+ * running it, so it is run again with them, until it asks for no more; without `art` it yields
+ * nothing.
  */
-export function checkWindowPreview(
+function* checking(
   window: string,
   preview: string,
-  options: { theme?: string; assets?: GumpAssets } = {},
-): WindowCheck {
+  options: { theme?: string; art: boolean },
+): Generator<WindowArtAsk, WindowCheck, WindowArt> {
   const bridge = bridgeOf();
   if (!bridge?.check) throw new Error('no script has made the windows and their checker known');
   const drawn = bridge.render(
@@ -289,19 +166,58 @@ export function checkWindowPreview(
     preview,
     options.theme !== undefined ? { theme: options.theme } : {},
   );
-  const laid = canvasLayout(drawn.canvas, LARGEST);
-  const layout = laid.layout.toString();
+  const laid = laidOut(drawn.canvas);
   const bytes = {
-    plain: plainGumpLength(layout, laid.layout.lines),
-    compressed: compressedGumpLength(layout, laid.layout.lines),
+    plain: plainGumpLength(laid.layout, laid.lines),
+    compressed: compressedGumpLength(laid.layout, laid.lines),
   };
-  const { assets } = options;
-  const hues = assets?.hues();
-  const checked = bridge.check(drawn, {
-    sent: bytes,
-    ...(hues ? { hueRgb: (hue: number) => hueColour(hues, hue) } : {}),
-    ...(assets ? { backdrop: backdropOf(drawn.canvas, assets) } : {}),
-  });
+  // What is known of the art so far, and what was asked for and is not.
+  const hues = new Map<number, Rgb | undefined>();
+  const under = new Map<string, Rgb | undefined>();
+  const wantedHues = new Set<number>();
+  const wantedUnder = new Map<string, { at: Rect; page: number }>();
+  let hasHues = options.art;
+  const hueRgb = (hue: number): Rgb | undefined => {
+    if (!hues.has(hue)) wantedHues.add(hue);
+    return hues.get(hue);
+  };
+  const backdrop = ({ x, y, width, height }: Rect, page: number): Rgb | undefined => {
+    const key = [x, y, width, height, page].join();
+    if (!under.has(key)) wantedUnder.set(key, { at: { x, y, width, height }, page });
+    return under.get(key);
+  };
+  let checked: { findings: WindowFinding[] };
+  let tones: WindowFinding[];
+  let ofArt: WindowFinding[] | undefined;
+  const bare = options.art ? laidOut(bareCanvas(drawn.canvas)) : undefined;
+  for (;;) {
+    checked = bridge.check(drawn, {
+      sent: bytes,
+      ...(hasHues ? { hueRgb } : {}),
+      ...(options.art ? { backdrop } : {}),
+    });
+    tones =
+      hasHues && drawn.theme !== undefined && bridge.checkTheme
+        ? bridge.checkTheme(drawn.theme, { hueRgb })
+        : [];
+    if (!bare || (ofArt && wantedHues.size === 0 && wantedUnder.size === 0)) break;
+    const asked = [...wantedHues];
+    const boxes = [...wantedUnder];
+    wantedHues.clear();
+    wantedUnder.clear();
+    const answer = yield {
+      canvas: drawn.canvas,
+      laid,
+      bare,
+      hues: asked,
+      under: boxes.map(([, box]) => box),
+      findings: ofArt === undefined,
+    };
+    ofArt ??= answer.findings;
+    hasHues = answer.hasHues;
+    asked.forEach((hue, i) => hues.set(hue, answer.hues[i]));
+    boxes.forEach(([key], i) => under.set(key, answer.under[i]));
+  }
   // What is found with the client's art, named by the components that drew its part as the checker's are.
   const drewIt = (part: number): string[] =>
     (drawn.components ?? [])
@@ -314,25 +230,61 @@ export function checkWindowPreview(
       ? { ...found, components: named }
       : found;
   };
-  const findings = [
-    ...checked.findings,
-    ...(assets
-      ? artFindings(drawn.canvas, layout, laid.layout.lines, assets).map(withComponents)
-      : []),
-    ...(hues && drawn.theme !== undefined && bridge.checkTheme
-      ? bridge.checkTheme(drawn.theme, { hueRgb: (hue) => hueColour(hues, hue) })
-      : []),
-  ];
+  const findings = [...checked.findings, ...(ofArt ?? []).map(withComponents), ...tones];
   return {
     window: drawn.window,
     preview: drawn.preview,
     theme: drawn.theme ?? null,
-    withArt: assets !== undefined,
+    withArt: options.art,
     bytes,
     findings,
     errors: findings.filter((f) => f.severity === 'error').length,
     warnings: findings.filter((f) => f.severity === 'warning').length,
   };
+}
+
+const optionsOf = (theme: string | undefined, art: boolean): { theme?: string; art: boolean } => ({
+  ...(theme !== undefined ? { theme } : {}),
+  art,
+});
+
+/**
+ * Checks one preview, in a theme (as the panel draws it), with the client's
+ * art if given. Throws where there are no previews, or no such preview.
+ */
+export function checkWindowPreview(
+  window: string,
+  preview: string,
+  options: { theme?: string; assets?: GumpAssets } = {},
+): WindowCheck {
+  const { assets } = options;
+  const steps = checking(window, preview, optionsOf(options.theme, assets !== undefined));
+  let step = steps.next();
+  while (!step.done) step = steps.next(windowArt(step.value, assets as GumpAssets));
+  return step.value;
+}
+
+/** The same with the art of a client folder, read and drawn on the pictures' own thread. */
+export async function checkWindowPreviewAside(
+  window: string,
+  preview: string,
+  options: { theme?: string; folder?: string } = {},
+): Promise<WindowCheck> {
+  const { folder } = options;
+  const steps = checking(window, preview, optionsOf(options.theme, folder !== undefined));
+  let step = steps.next();
+  while (!step.done) {
+    // Plain data alone can be sent: a script's part may have more to it, which is not drawn.
+    const canvas = JSON.parse(JSON.stringify(step.value.canvas)) as Canvas;
+    const answer = await pictureOf({
+      kind: 'window',
+      folder: folder as string,
+      window: { ...step.value, canvas },
+    });
+    if (!('window' in answer)) throw new Error('the window was not drawn');
+    step = steps.next(answer.window);
+  }
+  return step.value;
 }
 
 /** Every preview of every window checked, in a theme if said. */
@@ -353,15 +305,11 @@ export function buildWindowChecksApi(deps: { ctx: ServerContext }): {
   reads: Record<string, Read>;
 } {
   const { ctx } = deps;
-  const assets = (): GumpAssets | undefined => {
-    const folder = clientDataDir(ctx.config, ctx.world.era).dir;
-    return folder ? clientArtOf(folder) : undefined;
-  };
   const optional = (value: string | null): string | undefined =>
     value === null || value.trim() === '' ? undefined : value;
   return {
     reads: {
-      '/api/windows/checks': (_admin, query) => {
+      '/api/windows/checks': async (_admin, query) => {
         const bridge = bridgeOf();
         if (!bridge?.check)
           throw new HttpError(
@@ -372,16 +320,20 @@ export function buildWindowChecksApi(deps: { ctx: ServerContext }): {
         const theme = optional(query.get('theme'));
         if (theme !== undefined && !catalogue.themes.some((t) => t.name === theme))
           throw new HttpError(400, `There is no theme "${theme}".`);
-        const art = query.get('art') === '0' ? undefined : assets();
+        const folder =
+          query.get('art') === '0'
+            ? undefined
+            : clientDataDir(ctx.config, ctx.world.era).dir || undefined;
         const window = optional(query.get('window'));
         const preview = optional(query.get('preview'));
-        const run = (w: string, p: string): WindowCheck => {
+        const run = async (w: string, p: string): Promise<WindowCheck> => {
           try {
-            return checkWindowPreview(w, p, {
+            return await checkWindowPreviewAside(w, p, {
               ...(theme !== undefined ? { theme } : {}),
-              ...(art ? { assets: art } : {}),
+              ...(folder !== undefined ? { folder } : {}),
             });
           } catch (error) {
+            if (error instanceof HttpError) throw error;
             throw new HttpError(
               422,
               `The preview could not be checked: ${error instanceof Error ? error.message : String(error)}`,
@@ -389,11 +341,15 @@ export function buildWindowChecksApi(deps: { ctx: ServerContext }): {
           }
         };
         if (window === undefined) {
-          const checks = catalogue.windows.flatMap((set) =>
-            set.previews.map((one) => run(set.window, one.name)),
-          );
+          // One at a time, with the game's own work between them.
+          const checks: WindowCheck[] = [];
+          for (const set of catalogue.windows)
+            for (const one of set.previews) {
+              checks.push(await run(set.window, one.name));
+              await new Promise((resolve) => setImmediate(resolve));
+            }
           return {
-            withArt: art !== undefined,
+            withArt: folder !== undefined,
             errors: checks.reduce((sum, c) => sum + c.errors, 0),
             warnings: checks.reduce((sum, c) => sum + c.warnings, 0),
             checks,

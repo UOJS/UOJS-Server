@@ -1131,7 +1131,7 @@ export default system(
       return mine ? undefined : 'The wisp orb will not leave your keeping.';
     });
     forbid('trade', (_by, { thing }) =>
-      orbData(thing) ? 'The wisp orb will not leave your keeping.' : undefined,
+      thing && orbData(thing) ? 'The wisp orb will not leave your keeping.' : undefined,
     );
     // Nor are pets called up in Despise.
     forbid('use', (by, thing) =>

@@ -114,7 +114,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
         'optional: 0 to leave out `spawners`, much the largest part of the answer, for a caller that does not show them',
       spawnersSince:
         'optional: the `spawnersVersion` of the spawners the caller has; `spawners` is left out while they are unchanged since, and sent when any has been placed, changed or taken away (or the server has restarted)',
-      kept: 'optional: 1 when an answer up to five seconds old will do, for a caller that asks over and over (a live map); it is then gathered once in five seconds at most',
+      kept: 'optional: 1 when an answer up to five seconds old will do (its count of the decoration, up to a minute), for a caller that asks over and over (a live map); it is then gathered once in five seconds at most',
     },
   },
   '/api/guilds': {

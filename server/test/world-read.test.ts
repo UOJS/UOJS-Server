@@ -15,7 +15,7 @@ const busy = (ms: number): void => {
   while (performance.now() < until);
 };
 
-async function world() {
+async function world(now?: () => number) {
   const s = scene();
   await s.scripts.load(null);
   const api = buildApi({
@@ -37,11 +37,12 @@ async function world() {
     endSessionsOf: () => undefined,
     shutdown: undefined,
   });
+  if (now) performance.now = now;
   const read = (query: Record<string, string> = {}) =>
     api.reads['/api/world']!('boss' as never, new URLSearchParams(query)) as Promise<
       Record<string, unknown>
     >;
-  return { s, read };
+  return { s, api, read };
 }
 
 describe('the world read', () => {
@@ -111,6 +112,48 @@ describe('the world read', () => {
     assert.equal(asked, 1);
     assert.notEqual(again['spawnersVersion'], first['spawnersVersion']);
     assert.ok((again['spawners'] as { id: number }[]).some((one) => one.id === placed.id));
+  });
+
+  test('the decoration is counted once a minute for a kept answer, anew for any other or once something is done', async () => {
+    const real = performance.now;
+    let at = 1_000_000;
+    try {
+      const { s, api, read } = await world(() => at);
+      let counted = 0;
+      const decoration = {
+        status: () => ({ standing: ++counted }),
+        remove: () => 0,
+      };
+      s.world.services.set('decoration', decoration as never);
+      const standing = async (query: Record<string, string>): Promise<unknown> =>
+        ((await read({ systems: '0', ...query }))['decoration'] as { standing: number }).standing;
+      assert.equal(await standing({ kept: '1' }), 1);
+      // The answer itself is made again after five seconds, and the one with the systems' reports is made apart; the count is not.
+      at += 6_000;
+      assert.equal(await standing({ kept: '1' }), 1);
+      assert.deepEqual((await read({ kept: '1' }))['decoration'], { standing: 1 });
+      // Asked for as it is now, it is counted, and that count is the one kept.
+      assert.equal(await standing({}), 2);
+      at += 6_000;
+      assert.equal(await standing({ kept: '1' }), 2);
+      at += 60_000;
+      assert.equal(await standing({ kept: '1' }), 3);
+      // Two asking at once for all of it share the reports, but not the count.
+      const whole = await Promise.all([read({ kept: '1', map: '0' }), read({ map: '0' })]);
+      assert.deepEqual(
+        whole.map((one) => one['decoration']),
+        [{ standing: 3 }, { standing: 4 }],
+      );
+      // Something done through the panel forgets it.
+      await api.actions['/api/world/decoration']!.run({ remove: true }, 'boss');
+      assert.equal(await standing({ kept: '1' }), 5);
+      // So do the scripts read again: another decoration answers.
+      at += 6_000;
+      s.world.services.set('decoration', { status: () => ({ standing: 100 }) } as never);
+      assert.equal(await standing({ kept: '1' }), 100);
+    } finally {
+      performance.now = real;
+    }
   });
 
   test('the spawners are sent again only once they have changed since the caller had them', async () => {

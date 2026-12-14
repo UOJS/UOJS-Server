@@ -113,6 +113,15 @@ export const TRANSIENT_MOBILE_BASE = 0x20000000;
 const NO_ITEMS: readonly ItemRecord[] = [];
 const sectorKey = (map: number, x: number, y: number): number =>
   sectorKeyOf(map, x >> SECTOR_SHIFT, y >> SECTOR_SHIFT);
+/**
+ * A tile's key, each tile of each map its own: a small whole number (quick to look up) on maps no
+ * more than 8,192 tiles wide and high, as all the client's are. Any other spot's is below nought:
+ * on a larger map of a shard's own, or just off a map's edge, where scripts may look too.
+ */
+const tileKey = (map: number, x: number, y: number): number =>
+  ((x | y) & ~8191) === 0
+    ? (map * 8192 + x) * 8192 + y
+    : -1 - ((map * 0x40000 + x + 0x10000) * 0x40000 + y + 0x10000);
 
 /** What an item knows that changes what its container weighs or counts (see weight.ts). */
 const BURDEN = ['weight', 'items', 'weightReduction'] as const;
@@ -125,6 +134,12 @@ export class ItemIndex {
   private readonly bySerial = new Map<number, ItemRecord>();
   private readonly byParent = new Map<number, Set<ItemRecord>>();
   private readonly bySector = new Map<number, Set<ItemRecord>>();
+  /**
+   * What lies on each tile that has anything on it, in the order it came there: the one thing, as
+   * most tiles have, or a list of them. A list is never changed, only put in the place of another,
+   * so `at` may hand it out and whoever goes through it may move or delete what is on it.
+   */
+  private readonly byTile = new Map<number, ItemRecord | readonly ItemRecord[]>();
   private readonly onCursors = new Set<ItemRecord>();
   nextSerial = ITEM_SERIAL_BASE;
   /** When each item on the ground was put where it lies, by serial. Decay reads this. */
@@ -250,7 +265,10 @@ export class ItemIndex {
       sectorKey(was.map, was.x, was.y) === sectorKey(place.map, place.x, place.y)
     ) {
       // Found where it was found before (a ship's fittings at each step): only when it was put down is new.
+      const moved = was.x !== place.x || was.y !== place.y;
+      if (moved) this.leaveTile(item, was.map, was.x, was.y);
       item.place = place;
+      if (moved) this.joinTile(item, place.map, place.x, place.y);
       this.groundSince.set(item.serial, this.now());
     } else {
       this.index(item, false);
@@ -306,14 +324,29 @@ export class ItemIndex {
 
   /** Items lying on one tile. */
   at(map: number, x: number, y: number): readonly ItemRecord[] {
-    const sector = this.bySector.get(sectorKey(map, x, y));
-    if (!sector) return NO_ITEMS;
-    let found: ItemRecord[] | undefined;
-    for (const item of sector) {
-      const place = item.place;
-      if (place.kind === 'world' && place.x === x && place.y === y) (found ??= []).push(item);
+    const lying = this.byTile.get(tileKey(map, x, y));
+    if (lying === undefined) return NO_ITEMS;
+    return Array.isArray(lying) ? lying : [lying as ItemRecord];
+  }
+
+  private joinTile(item: ItemRecord, map: number, x: number, y: number): void {
+    const key = tileKey(map, x, y);
+    const lying = this.byTile.get(key);
+    if (lying === undefined) this.byTile.set(key, item);
+    else if (Array.isArray(lying)) {
+      if (!lying.includes(item)) this.byTile.set(key, [...lying, item]);
+    } else if (lying !== item) this.byTile.set(key, [lying as ItemRecord, item]);
+  }
+
+  private leaveTile(item: ItemRecord, map: number, x: number, y: number): void {
+    const key = tileKey(map, x, y);
+    const lying = this.byTile.get(key);
+    if (lying === item) this.byTile.delete(key);
+    else if (Array.isArray(lying)) {
+      const left = lying.filter((other) => other !== item);
+      if (left.length === 1) this.byTile.set(key, left[0] as ItemRecord);
+      else if (left.length !== lying.length) this.byTile.set(key, left);
     }
-    return found ?? NO_ITEMS;
   }
 
   /** Sets what an item knows. Use this, not assignment, so the change is saved. */
@@ -481,8 +514,13 @@ export class ItemIndex {
     if (place.kind === 'world') {
       bucket = this.bySector;
       key = sectorKey(place.map, place.x, place.y);
-      if (present) this.groundSince.set(item.serial, this.now());
-      else this.groundSince.delete(item.serial);
+      if (present) {
+        this.groundSince.set(item.serial, this.now());
+        this.joinTile(item, place.map, place.x, place.y);
+      } else {
+        this.groundSince.delete(item.serial);
+        this.leaveTile(item, place.map, place.x, place.y);
+      }
     } else if (place.kind === 'held') {
       if (present) this.onCursors.add(item);
       else this.onCursors.delete(item);

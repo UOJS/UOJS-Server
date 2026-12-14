@@ -88,11 +88,14 @@ const HOURS = 3;
 const BATCH = 200,
   TRIES = 30;
 /**
- * The country is looked over every minute, but what that look makes is made a few at a time,
- * every five seconds: two hundred spots found in one go held the server for a tenth of a second.
+ * What has gone is counted every five seconds, and made again one at a time before the
+ * next count, two hundred a minute at most. A spot anywhere in the country is mostly on a part of the
+ * map not in memory, read from the disk as it is tried: seventeen made in one go held the server
+ * for a whole tick.
  */
 const SPREAD_SECONDS = 5,
-  SPREAD = Math.ceil(BATCH / (60 / SPREAD_SECONDS));
+  SPREAD = Math.ceil(BATCH / (60 / SPREAD_SECONDS)),
+  ONE_SECONDS = 0.2;
 /** Points: in a box, in the owner's own town's box, to the owner. */
 const POINTS = { box: 30, home: 60, owner: 120 } as const;
 /** A merchant's discount by the path of Honesty: none, Seeker, Follower, Knight. */
@@ -202,6 +205,9 @@ export default system(
 
     /** Open country: passable ground that is not water or road, out of towns, dungeons, champions' spawns and houses, and five tiles from any house. */
     function fit(map: number, x: number, y: number): Required<Spot> | undefined {
+      // A town or a dungeon first: that is known without reading the map.
+      const place = engine.placeAt({ map, x, y });
+      if (place && (place.kind === 'town' || place.kind === 'dungeon')) return undefined;
       const ground = engine.groundAt({ map, x, y });
       if (!ground) return undefined;
       const land = engine.landInfo(ground.land);
@@ -210,8 +216,6 @@ export default system(
       const z = engine.standableZ({ map, x, y });
       if (z === undefined) return undefined;
       const spot = { map, x, y, z };
-      const place = engine.placeAt(spot);
-      if (place && (place.kind === 'town' || place.kind === 'dungeon')) return undefined;
       if (use<{ within(spot: Spot): boolean }>('champion-spawns')?.within(spot)) return undefined;
       for (let dx = -5; dx <= 5; dx++)
         for (let dy = -5; dy <= 5; dy++)
@@ -250,21 +254,27 @@ export default system(
       return thing;
     }
 
-    function generate(most = BATCH): number {
-      if (!hs()) return 0;
-      const facets = [FELUCCA, ...(mine.trammel ? [TRAMMEL] : [])].filter(facetOpen);
-      if (facets.length === 0) return 0;
+    /** How many lost items the country is short of. */
+    function missing(): number {
       const standing = serials().filter((serial) => {
         const thing = shard.thing(serial);
         return thing !== undefined && isLost(thing) && lying(thing);
       }).length;
-      const wanted = Math.min(most, Math.max(0, mine.lostItems - standing));
+      return Math.max(0, mine.lostItems - standing);
+    }
+
+    /** Makes one somewhere in the country, if a spot is found for it. */
+    function makeOne(): boolean {
+      const facets = [FELUCCA, ...(mine.trammel ? [TRAMMEL] : [])].filter(facetOpen);
+      if (facets.length === 0) return false;
+      const spot = randomSpot(facets[random(facets.length)]!);
+      return spot !== undefined && spawnAt(spot) !== undefined;
+    }
+
+    function generate(): number {
+      if (!hs()) return 0;
       let made = 0;
-      for (let i = 0; i < wanted; i++) {
-        const map = facets[random(facets.length)]!;
-        const spot = randomSpot(map);
-        if (spot && spawnAt(spot)) made++;
-      }
+      for (let wanted = Math.min(BATCH, missing()); wanted > 0; wanted--) if (makeOne()) made++;
       if (made > 0) shard.emit('generated', { made });
       return made;
     }
@@ -391,8 +401,28 @@ export default system(
     };
     every(60, tend);
     after(1, tend);
+    // Whether the last count's are still being made, and how many of them have been.
+    let making = false,
+      made = 0;
+    /** Makes the next of a count's, the rest after it one at a time, and with the last tells of them all. */
+    function makeNext(owed: number): void {
+      // Asked again at each: staff may have laid some meanwhile, or the setting be another.
+      const short = country() && missing() > 0;
+      making = short && owed > 1;
+      // Before this one is made, so that one that fails does not end the rest.
+      if (making) after(ONE_SECONDS, () => makeNext(owed - 1), { canWait: true });
+      try {
+        if (short && makeOne()) made++;
+      } finally {
+        if (!making && made > 0) {
+          const all = made;
+          made = 0;
+          shard.emit('generated', { made: all });
+        }
+      }
+    }
     every(SPREAD_SECONDS, () => {
-      if (country()) generate(SPREAD);
+      if (!making) makeNext(SPREAD);
     });
 
     function tooltip(thing: Thing): TooltipLine[] {

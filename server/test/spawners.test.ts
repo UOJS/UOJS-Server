@@ -231,6 +231,35 @@ describe('spawners: what they make, and when', () => {
   });
 });
 
+describe('spawners: every one of them looked at now and then', () => {
+  test('a full world is gone round in a minute, a share of it each second, and what went missing unsaid is made again', async () => {
+    const { s, place, out } = await setUp();
+    const one = place({}, { count: 1 });
+    for (let i = 0; i < 600; i++) place({ off: true }, { count: 1 });
+    s.clock.advance(3000);
+    assert.equal(out(one.id).length, 1);
+    // Gone by a way that tells nobody: only the round finds it out.
+    const gone = out(one.id)[0]!;
+    s.world.mobiles.delete(gone);
+    const asked = new Map<number, number>();
+    const get = s.world.spawners.get.bind(s.world.spawners);
+    s.world.spawners.get = (id) => {
+      asked.set(id, (asked.get(id) ?? 0) + 1);
+      return get(id);
+    };
+    let most = 0;
+    for (let tick = 0; tick < (65_000 * 2) / 50; tick++) {
+      const before = [...asked.values()].reduce((sum, times) => sum + times, 0);
+      s.clock.advance(50);
+      most = Math.max(most, [...asked.values()].reduce((sum, times) => sum + times, 0) - before);
+    }
+    assert.equal(asked.size, 601, 'every one of them is looked at');
+    assert.ok(most <= 20, `${most} looked at in one tick`);
+    assert.equal(out(one.id).length, 1);
+    assert.notEqual(out(one.id)[0], gone);
+  });
+});
+
 describe('spawners: kinds said as people say them, and what cannot be made', () => {
   test('a creature kind with spaces in it is the kind keyed without them; one there is none of says it cannot make it', async () => {
     // The Silver Trader, as Vice vs Virtue places him, from High Seas.

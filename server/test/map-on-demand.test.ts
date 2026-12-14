@@ -4,10 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
 import { deflateSync } from 'node:zlib';
-import { TileMatrix, fileBytes, piecedBytes } from '../src/world/tile-matrix.ts';
+import {
+  TileMatrix,
+  fileBytes,
+  heldBytes,
+  piecedBytes,
+  type MapBytes,
+} from '../src/world/tile-matrix.ts';
 import { legacyMulPieces, loadLegacyMulUop, uopHash } from '../src/world/uop.ts';
 
-/** A map of 128 by 128 blocks: 16,384 of them, four times what a map keeps at hand, each with land of its own. */
+/** A map of 128 by 128 blocks: 16,384 of them, twice what a map keeps at hand, each with land of its own. */
 const BLOCKS = 128;
 const SIZE = BLOCKS * 8;
 
@@ -38,10 +44,10 @@ function bigMap(): { land: Buffer; staticIndex: Buffer; statics: Buffer } {
   return { land, staticIndex, statics: Buffer.concat(entries) };
 }
 
-/** The same every run: tiles all over the map, and now and then one 512 tiles from the last, which is kept in the same place. */
+/** The same every run: tiles all over the map, and now and then one 512 tiles from the last, which is kept in the same places. */
 function* tilesToAsk(count: number): Generator<[number, number]> {
   let seed = 12345;
-  const next = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0);
+  const next = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8; // its low bits soon repeat
   let last: [number, number] = [0, 0];
   for (let i = 0; i < count; i++) {
     if (i % 5 === 4) last = [(last[0] + 512) % SIZE, (last[1] + 512) % SIZE];
@@ -84,7 +90,7 @@ function uop(files: { name: string; data: Buffer; packed?: boolean }[]): Buffer 
 }
 
 describe('a map read from its files as it is asked about', () => {
-  test('answers as one held whole does, for tiles all over a map four times what it keeps at hand', async () => {
+  test('answers as one held whole does, for tiles all over a map twice what it keeps at hand', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'uojs-map-'));
     const { land, staticIndex, statics } = bigMap();
     await writeFile(join(dir, 'map0.mul'), land);
@@ -121,6 +127,51 @@ describe('a map read from its files as it is asked about', () => {
     assert.throws(() => {
       for (const [x, y] of tilesToAsk(200)) read.landId(x, y);
     }, /was closed/);
+  });
+
+  test('keeps the blocks of ground far apart that share their places, and puts out the one asked for longest ago', () => {
+    const { land, staticIndex, statics } = bigMap();
+    let reads = 0;
+    let broken = false;
+    const counted = (bytes: Buffer): MapBytes => {
+      const held = heldBytes(bytes);
+      return {
+        length: held.length,
+        source: held.source,
+        copy(into, at, offset, length) {
+          if (broken) throw new Error('the disk is gone');
+          reads++;
+          held.copy(into, at, offset, length);
+        },
+        close: () => undefined,
+      };
+    };
+    const tiles = new TileMatrix(SIZE, counted(land), staticIndex, statics);
+    const held = new TileMatrix(SIZE, land, staticIndex, statics);
+    const ask = (x: number, y: number): void =>
+      assert.equal(tiles.landId(x, y), held.landId(x, y), `at ${x},${y}`);
+    // Blocks 64 columns or 32 rows apart share their places: four of them at a time stay at hand, however often they are asked for in turn.
+    const spots = [0, 1, 2, 3, 4].map((row): [number, number] => [40, row >= 4 ? 512 : row * 256]);
+    spots[4] = [40 + 512, 0];
+    for (let round = 0; round < 50; round++) for (const [x, y] of spots.slice(0, 4)) ask(x, y);
+    assert.equal(reads, 4);
+    // The fifth puts out the first asked for, which by now is the second spot: the first was asked for again.
+    ask(...(spots[0] as [number, number]));
+    ask(...(spots[4] as [number, number]));
+    assert.equal(reads, 5);
+    for (const at of [0, 2, 3, 4]) ask(...(spots[at] as [number, number]));
+    assert.equal(reads, 5);
+    // A read that fails leaves nothing in its place: what was put out for it is read again, and so is what it was for.
+    broken = true;
+    assert.throws(() => ask(...(spots[1] as [number, number])), /disk is gone/);
+    assert.throws(() => ask(...(spots[1] as [number, number])), /disk is gone/);
+    broken = false;
+    for (const [x, y] of spots) ask(x, y);
+    // A stretch of 28 blocks by 128, asked about over and over, is read once.
+    reads = 0;
+    for (let round = 0; round < 3; round++)
+      for (let x = 100 * 8; x < 128 * 8; x += 8) for (let y = 0; y < SIZE; y += 8) ask(x, y);
+    assert.equal(reads, 28 * 128);
   });
 
   test('reads a map that lies in pieces inside a UOP container where it lies, and a packed one whole', async () => {

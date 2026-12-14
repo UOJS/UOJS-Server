@@ -363,7 +363,8 @@ export interface Engine {
   /**
    * Asks the rules a shard's systems have laid down whether something may happen: why not, or nothing if it may.
    * Putting and trading are asked about an offer: the thing, and what it would go into (`put`) or whom it is
-   * offered to (`trade`). Why not is words to `tell` (or to have someone `say`): a rule that answered in
+   * offered to (`trade`; with no thing, whether a trade may be opened with nothing in it yet, as by
+   * `openTrade`). Why not is words to `tell` (or to have someone `say`): a rule that answered in
    * the client's own words by number is handed back as "#" and the number (and after a tab what fills its
    * blanks), which `tell` and `say` show as those words; "#" alone is a refusal without a word.
    */
@@ -376,7 +377,7 @@ export interface Engine {
       | string
       | Spot
       | { thing: Thing; into: Being | Thing }
-      | { thing: Thing; to: Being },
+      | { thing?: Thing | undefined; to: Being },
   ): string | undefined;
   /** A number as the shard's systems would have it: see SystemTools.adjust. `about` is left out only for harm with nobody behind it. */
   adjusted(what: string, by: Being, about: Being | string | undefined, value: number): number;
@@ -3221,8 +3222,12 @@ export interface Rules {
   skill(by: Being, skill: string): Verdict;
   /** Someone would put an item on, or take it in hand. */
   equip(by: Being, thing: Thing): Verdict;
-  /** Someone would offer something to another player in a secure trade. */
-  trade(by: Being, offer: { to: Being; thing: Thing }): Verdict;
+  /**
+   * Someone would offer something to another player in a secure trade, or open
+   * one with nothing in it yet (Time of Legends' "Trade" on another player):
+   * there is no `thing` then, and each is asked about as it is put in.
+   */
+  trade(by: Being, offer: { to: Being; thing?: Thing | undefined }): Verdict;
   /** Someone would put something they hold into a container, onto a pile, or onto a creature or another player (for the ground, see `drop`). A game's piece stays on its board. `joins` is the pile already in the container that it will become part of, when dropped at no place of its own: the thing itself is then gone. */
   put(by: Being, offer: { thing: Thing; into: Being | Thing; joins?: Thing }): Verdict;
   /** A player would see a vendor's wares, or buy from them. The vendor says the rule's words. */

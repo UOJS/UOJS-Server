@@ -41,8 +41,10 @@ import { buildWindowsApi } from './windows-api.ts';
 import { buildTravelMapApi } from './travel-map-api.ts';
 import type { WebhookSender } from '../api/webhooks.ts';
 import { clientDataDir } from '../config.ts';
-import { artSummary, clientArtOf } from '../world/client-art.ts';
-import { translate } from '@uojs/protocol/gump-render';
+import { artSummary } from '../world/client-art.ts';
+import { withClientWords, type ClientWords } from './client-words.ts';
+import { pictureOf } from './pictures-thread.ts';
+import { translate, type GumpAssets } from '@uojs/protocol/gump-render';
 import { windowProblemNow } from '../world/client-folder.ts';
 import { clientMetrics } from '../world/client-metrics.ts';
 import { havenProblem } from '../world/haven.ts';
@@ -93,6 +95,14 @@ import { PackagesError, type SitePackages, type SyncResult } from '../scripting/
  * The HTTP side (sign-in, sessions, origin checks, the audit record) wraps
  * every one of these the same way, in admin-server.ts.
  */
+
+/** Assets with nothing in them: for words alone. */
+const NO_PICTURES: GumpAssets = {
+  gump: () => undefined,
+  item: () => undefined,
+  hues: () => undefined,
+  font: () => undefined,
+};
 
 export class HttpError extends Error {
   readonly status: number;
@@ -925,10 +935,39 @@ export function buildApi(deps: AdminDeps): {
   const worldRead = new Map<string, { at: number; answer: unknown }>();
 
   /**
-   * What /api/world answers for a map without the systems' reports: what the live map and its lists
-   * show, gathered afresh. The reports (`systemReports`) are the costly part, asked for apart.
+   * How much of the world's decoration stands: counted by looking at every piece of it, over half
+   * of what the map part of the answer takes, though it hardly ever changes and is the same for
+   * every map. So it is kept for a minute for a caller that says a kept answer will do, until
+   * anything is done through the panel, the API or the staff tool.
    */
-  const worldNow = (mapId: number, withBoats = false): Record<string, unknown> => {
+  type Decoration = {
+    status?(): { pieces: number; open: number; standing: number; placed: number };
+  };
+  /** With the five seconds an answer it is in may be kept, a minute. */
+  const DECORATION_KEPT_MS = 60_000 - WORLD_READ_KEPT_MS;
+  let decorationCounted: { at: number; by: Decoration; count: unknown } | undefined;
+  const decorationCount = (keptWillDo: boolean): unknown => {
+    const by = world.services.get('decoration') as Decoration | undefined;
+    if (!by) return null;
+    if (
+      !keptWillDo ||
+      decorationCounted?.by !== by ||
+      performance.now() - decorationCounted.at >= DECORATION_KEPT_MS
+    )
+      decorationCounted = { at: performance.now(), by, count: by.status?.() ?? null };
+    return decorationCounted.count;
+  };
+
+  /**
+   * What /api/world answers for a map without the systems' reports: what the live map and its lists
+   * show, gathered afresh (but the decoration's count, where `keptWillDo`). The reports
+   * (`systemReports`) are the costly part, asked for apart.
+   */
+  const worldNow = (
+    mapId: number,
+    keptWillDo: boolean,
+    withBoats = false,
+  ): Record<string, unknown> => {
     // The live map's positions are of one map: Felucca's, unless another is asked for.
     const creatures: number[] = [];
     for (const npc of npcs.npcs) {
@@ -1024,12 +1063,7 @@ export function buildApi(deps: AdminDeps): {
           world.services.get('champion-spawns') as { scrollSkills?(): string[] } | undefined
         )?.scrollSkills?.() ?? null,
       // The world's decoration (ServUO's), in places: how many the content has, how many this world places, and at how many it stands; and how many things stand from it.
-      decoration:
-        (
-          world.services.get('decoration') as
-            | { status?(): { pieces: number; open: number; standing: number; placed: number } }
-            | undefined
-        )?.status?.() ?? null,
+      decoration: decorationCount(keptWillDo),
       // From High Seas on: the pirates' and merchants' ships at sea (each with its captain, crew, bounty and what it is doing), the stretches of sea they sail, the bounties on the board and the bounty hunters' quests (the npc-ships script).
       npcShips:
         (world.services.get('npc-ships') as { status?(): unknown } | undefined)?.status?.() ?? null,
@@ -1115,6 +1149,7 @@ export function buildApi(deps: AdminDeps): {
   const spawnersVersion = (): string => `${startTag}.${world.changes.spawnerEdits}`;
   const forgetWorldRead = (): void => {
     worldRead.clear();
+    decorationCounted = undefined;
     worldReadGeneration++;
   };
 
@@ -2042,7 +2077,7 @@ export function buildApi(deps: AdminDeps): {
       const pack = worn.find((item) => item.place.kind === 'equipped' && item.place.layer === 21);
       // Whose character it is, looked up once: it is asked for more than once below.
       const owner = ownerOf(record.serial);
-      return {
+      const view = {
         serial: record.serial,
         name: record.name,
         account: owner?.username ?? '',
@@ -2464,29 +2499,28 @@ export function buildApi(deps: AdminDeps): {
             | undefined;
           if (!lottery?.messages) return null;
           // The client's words, read only where a message is in them.
-          let art: ReturnType<typeof clientArtOf> | null | undefined;
-          const words = (said: number | string, args?: string): string | null => {
-            if (typeof said === 'string') return said;
-            if (art === undefined) {
-              const folder = clientDataDir(config, world.era).dir;
-              art = folder ? clientArtOf(folder) : null;
-            }
-            return art?.cliloc(said) !== undefined
-              ? translate(art, said, args ?? '').replace(/<[^>]*>/g, '')
-              : null;
-          };
-          return lottery.messages(record.serial).map((one) => ({
-            id: one.id ?? null,
-            title: one.title ?? null,
-            body: one.body,
-            args: one.args?.split('	') ?? [],
-            text: {
-              title: one.title === undefined ? null : words(one.title),
-              body: words(one.body, one.args),
-            },
-            at: new Date(one.at).toISOString(),
-            expires: one.expires === undefined ? null : new Date(one.expires).toISOString(),
-          }));
+          const inWords = (cliloc: ClientWords, said: number | string, args?: string) =>
+            typeof said === 'string'
+              ? said
+              : cliloc(said) === undefined
+                ? null
+                : translate({ ...NO_PICTURES, cliloc }, said, args ?? '').replace(/<[^>]*>/g, '');
+          const messages = lottery.messages(record.serial);
+          if (messages.length === 0) return [];
+          return withClientWords(clientDataDir(config, world.era).dir, (cliloc) =>
+            messages.map((one) => ({
+              id: one.id ?? null,
+              title: one.title ?? null,
+              body: one.body,
+              args: one.args?.split('	') ?? [],
+              text: {
+                title: one.title === undefined ? null : inWords(cliloc, one.title),
+                body: inWords(cliloc, one.body, one.args),
+              },
+              at: new Date(one.at).toISOString(),
+              expires: one.expires === undefined ? null : new Date(one.expires).toISOString(),
+            })),
+          );
         })(),
         // From High Seas on: their Vice vs Virtue standing (the vvv script): whether a member, their silver, the end of their quitting, whether a participant, and their score, kills, deaths, assists, sigils stolen and returned and traps disarmed; null if never in it, or before.
         vvv:
@@ -2828,6 +2862,11 @@ export function buildApi(deps: AdminDeps): {
               : null;
         })(),
       };
+      // Only the client's words are waited for, and only where a message is in them.
+      const { maginciaMessages } = view;
+      return maginciaMessages instanceof Promise
+        ? maginciaMessages.then((messages) => ({ ...view, maginciaMessages: messages }))
+        : view;
     },
 
     // The spawners by a filter, a page at a time, each with what it is doing now.
@@ -3235,7 +3274,8 @@ export function buildApi(deps: AdminDeps): {
       // Each answer is kept whole, its spawners with it; should they have changed since, the kept
       // answer is served with them as they are now, and kept so, the rest as old as it was.
       const key = `${asked}:${systems ? 'all' : 'map'}`;
-      const kept = query.get('kept') === '1' ? worldRead.get(key) : undefined;
+      const keptWillDo = query.get('kept') === '1';
+      const kept = keptWillDo ? worldRead.get(key) : undefined;
       if (kept && performance.now() - kept.at < WORLD_READ_KEPT_MS) {
         const version = spawnersVersion();
         if ((kept.answer as Record<string, unknown>)['spawnersVersion'] !== version)
@@ -3247,12 +3287,14 @@ export function buildApi(deps: AdminDeps): {
         return sent(kept.answer as Record<string, unknown>);
       }
       if (!systems) {
-        const answer = worldNow(asked);
+        const answer = worldNow(asked, keptWillDo);
         worldRead.set(key, { at: performance.now(), answer });
         return sent(answer);
       }
       const generation = worldReadGeneration;
-      const answering = worldAnswering.get(key);
+      // Shared with those asking alike: one that would have it as it is now is not given a kept count.
+      const sharing = `${key}:${keptWillDo ? 'kept' : 'now'}`;
+      const answering = worldAnswering.get(sharing);
       if (answering?.generation === generation)
         return sent((await answering.answer) as Record<string, unknown>);
       const answer = (async () => {
@@ -3269,15 +3311,15 @@ export function buildApi(deps: AdminDeps): {
           reportsGathering = gathering = begun;
         }
         const reports = await gathering.reports;
-        const whole = { ...reports, ...worldNow(asked, true) };
+        const whole = { ...reports, ...worldNow(asked, keptWillDo, true) };
         // Kept from when its reports began to be gathered, so none is served older than said.
         if (generation === worldReadGeneration)
           worldRead.set(key, { at: gathering.began, answer: whole });
         return whole;
       })().finally(() => {
-        if (worldAnswering.get(key)?.answer === answer) worldAnswering.delete(key);
+        if (worldAnswering.get(sharing)?.answer === answer) worldAnswering.delete(sharing);
       });
-      worldAnswering.set(key, { generation, answer });
+      worldAnswering.set(sharing, { generation, answer });
       return sent(await answer);
     },
 
@@ -3385,7 +3427,13 @@ export function buildApi(deps: AdminDeps): {
     '/api/creatures/names': () => ({ names: Object.keys(world.content.creatures).sort() }),
 
     // What the client folder has of the art the panel draws windows with; the art itself is the panel's own (art-requests.ts).
-    '/api/art': () => artSummary(clientDataDir(config, world.era).dir),
+    // Read on the pictures' own thread, which has the folder open: the game does not wait for it.
+    '/api/art': async () => {
+      const { dir } = clientDataDir(config, world.era);
+      if (!dir) return artSummary(null);
+      const answer = await pictureOf({ kind: 'summary', folder: dir });
+      return 'summary' in answer ? answer.summary : artSummary(null);
+    },
 
     '/api/weapons': (_admin, query) => {
       const all = matching(
@@ -9451,7 +9499,9 @@ export function buildApi(deps: AdminDeps): {
           ...action,
           run: (body: Body, admin: string, asked?: Asked) => {
             forgetWorldRead();
-            return action.run(body, admin, asked);
+            const done = action.run(body, admin, asked);
+            // What was read while it was being done is forgotten too: the decoration's count is kept for long.
+            return done instanceof Promise ? done.finally(forgetWorldRead) : done;
           },
         },
       ]),

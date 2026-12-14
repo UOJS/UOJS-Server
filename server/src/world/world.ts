@@ -508,6 +508,11 @@ export class World {
     return terrain;
   }
 
+  /** What movement is checked against on a map, or undefined without the client's files: for work that asks of many tiles at once (pathfinding.ts). One step is `tryStep`. */
+  terrainOf(mapId: number): Terrain | undefined {
+    return this.terrain(this.map(mapId));
+  }
+
   get spawners(): ReadonlyMap<number, SpawnerRecord> {
     return this.spawnerRecords;
   }

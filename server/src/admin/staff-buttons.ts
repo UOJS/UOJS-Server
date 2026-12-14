@@ -1,8 +1,8 @@
 import { clientDataDir } from '../config.ts';
 import type { ServerContext } from '../network/connection.ts';
-import { clientArtOf } from '../world/client-art.ts';
 import type { Mobile, PacketSink } from '../world/mobile.ts';
 import { HttpError, type Read } from './admin-api.ts';
+import { withClientWords } from './client-words.ts';
 
 /**
  * Staff's own command buttons: a staff member's `[` commands run from the
@@ -42,22 +42,18 @@ export interface StaffPrefs {
 
 // ---- what the game tells someone, listened to for a moment ----
 
-type Listener = (line: string) => void;
+type Listener = (packet: Buffer) => void;
 const listening = new WeakMap<
   PacketSink,
   { listeners: Set<Listener>; send: PacketSink['send']; own: boolean }
 >();
 
 /**
- * Listens to the system messages a character's client is sent, as lines of words, until the
+ * Listens to the system messages a character's client is sent, each as its packet, until the
  * returned function is called. The client's own `send` is wrapped while anyone listens and put
  * back as it was after.
  */
-function listen(
-  client: PacketSink,
-  words: (packet: Buffer) => string | undefined,
-  heard: Listener,
-): () => void {
+function listen(client: PacketSink, heard: Listener): () => void {
   let held = listening.get(client);
   if (!held) {
     const own = Object.prototype.hasOwnProperty.call(client, 'send');
@@ -67,8 +63,8 @@ function listen(
     listening.set(client, made);
     (client as { send: PacketSink['send'] }).send = function (packet: Buffer) {
       send.call(this, packet);
-      const line = words(packet);
-      if (line !== undefined) for (const one of made.listeners) one(line);
+      if (messageWords(packet, () => undefined) !== undefined)
+        for (const one of made.listeners) one(packet);
     };
   }
   held.listeners.add(heard);
@@ -142,16 +138,13 @@ export function messageWords(
   return undefined;
 }
 
-/** The client's words by number, where the shard has its client folder; nothing where not. */
-function clilocOf(ctx: ServerContext): (id: number) => string | undefined {
-  return (id) => {
-    try {
-      const folder = clientDataDir(ctx.config, ctx.world.era).dir;
-      return folder ? clientArtOf(folder).cliloc(id) : undefined;
-    } catch {
-      return undefined;
-    }
-  };
+/** The client folder the shard reads, where it has one. */
+function clientFolderOf(ctx: ServerContext): string | null {
+  try {
+    return clientDataDir(ctx.config, ctx.world.era).dir;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -173,18 +166,14 @@ export async function runStaffCommand(
   if (typed.length > 200) throw new HttpError(400, 'A command is at most 200 letters.');
   const command = `[${typed}`;
   const client = mobile.client;
-  const replies: string[] = [];
-  const cliloc = clilocOf(ctx);
+  const replies: Buffer[] = [];
   let last = Date.now();
   const stop = client
-    ? listen(
-        client,
-        (packet) => messageWords(packet, cliloc),
-        (line) => {
-          if (replies.length < MOST_LINES) replies.push(line);
-          last = Date.now();
-        },
-      )
+    ? listen(client, (packet) => {
+        // A copy: the packet is its sender's.
+        if (replies.length < MOST_LINES) replies.push(Buffer.from(packet));
+        last = Date.now();
+      })
     : () => undefined;
   try {
     const ran = ctx.scripts.command(mobile, command);
@@ -192,7 +181,14 @@ export async function runStaffCommand(
     // What a command says straight away is in already; a moment more catches what follows from timers.
     while (Date.now() - began < MOST_MS && Date.now() - last < QUIET_MS)
       await new Promise((resolve) => setTimeout(resolve, 50));
-    return { command, ran, replies };
+    stop();
+    return {
+      command,
+      ran,
+      replies: await withClientWords(clientFolderOf(ctx), (words) =>
+        replies.map((packet) => messageWords(packet, words) ?? ''),
+      ),
+    };
   } finally {
     stop();
   }

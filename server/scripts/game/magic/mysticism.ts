@@ -289,7 +289,7 @@ export default system(
       return ' ';
     };
     forbid('drop', (by, thing) => vanish(by, thing));
-    forbid('trade', (by, { thing }) => vanish(by, thing));
+    forbid('trade', (by, { thing }) => thing && vanish(by, thing));
     forbid('put', (by, { thing, into }) =>
       'graphic' in into && by.pack && into.serial === by.pack.serial
         ? undefined

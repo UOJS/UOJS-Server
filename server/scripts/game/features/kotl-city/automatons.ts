@@ -273,7 +273,7 @@ export default system(
     const isBroken = (thing: Thing): boolean => thing.kind === KIND_OF_HEAD;
     forbid('drop', (_by, thing) => (isBroken(thing) ? 'That item cannot be dropped.' : undefined)); // 1076254
     forbid('trade', (_by, offer) =>
-      isBroken(offer.thing) ? 'That item cannot be traded.' : undefined,
+      offer.thing && isBroken(offer.thing) ? 'That item cannot be traded.' : undefined,
     ); // 1076256
     forbid('put', (by, offer) =>
       isBroken(offer.thing) && 'isPlayer' in offer.into && !offer.into.is(by)

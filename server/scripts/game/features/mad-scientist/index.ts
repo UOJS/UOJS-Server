@@ -470,7 +470,9 @@ const madScientist = system(
     // The mechanism stays with whoever was given it: not put down, not handed over, and into nothing but their own pack.
     const isMechanism = (one: Thing): boolean => one.kind === 'clockwork mechanism';
     forbid('drop', (by, one) => (isMechanism(one) && !by.isStaff ? true : undefined));
-    forbid('trade', (by, { thing: one }) => (isMechanism(one) && !by.isStaff ? true : undefined));
+    forbid('trade', (by, { thing: one }) =>
+      one && isMechanism(one) && !by.isStaff ? true : undefined,
+    );
     forbid('put', (by, { thing: one, into }) => {
       if (!isMechanism(one) || by.isStaff) return undefined;
       if (!('graphic' in into)) return into.is(by) ? undefined : true;

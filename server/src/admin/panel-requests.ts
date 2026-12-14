@@ -1,11 +1,12 @@
-import { gzipSync } from 'node:zlib';
 import { CATALOG } from '../api/catalog.ts';
 import { clientDataDir } from '../config.ts';
 import { ArtRequests } from './art-requests.ts';
 import type { ServerContext } from '../network/connection.ts';
 import { HttpError, type Action, type Body, type Read } from './admin-api.ts';
 import { withoutSecrets, type AuditLog } from './history.ts';
-import { MAP_CHUNK, renderChunk, renderMap } from './map-image.ts';
+import { MAP_CHUNK } from './map-image.ts';
+import type { PictureAsk } from './pictures.ts';
+import { pictureOf } from './pictures-thread.ts';
 import { MAY_ALL, refusal, type May } from './access.ts';
 import { accessOf } from './levels-api.ts';
 import { pickInGame } from './staff-channel.ts';
@@ -152,9 +153,9 @@ export class PanelRequests {
   private readonly actions: Record<string, Action>;
   private readonly audit: AuditLog;
   /** Each map's overview picture, drawn once: the land does not change while the server runs. */
-  private readonly mapImages = new Map<number, Buffer>();
+  private readonly mapImages = new Map<number, Promise<Buffer>>();
   /** Squares of the detailed map already drawn, the most recently asked for last. */
-  private readonly mapChunks = new Map<string, Buffer>();
+  private readonly mapChunks = new Map<string, Promise<Buffer>>();
   /** The client's art, as the panel draws windows with it. */
   private readonly art: ArtRequests;
   /** Wrong passwords given when asked to confirm, by account. */
@@ -249,10 +250,10 @@ export class PanelRequests {
           const notYours = refusal(may, '/api/art', 'read');
           if (notYours?.hidden) throw new HttpError(404, 'There is nothing here.');
           if (notYours) throw new HttpError(403, notYours.message);
-          return this.art.answer(path, query);
+          return await this.art.answer(path, query);
         }
-        if (path === '/api/map') return this.sendMap(query);
-        if (path === '/api/map/detail') return this.sendMapChunk(query);
+        if (path === '/api/map') return await this.sendMap(query);
+        if (path === '/api/map/detail') return await this.sendMapChunk(query);
         if (path === '/api/staff/you')
           return {
             status: 200,
@@ -455,20 +456,37 @@ export class PanelRequests {
     return id;
   }
 
-  private sendMap(query: URLSearchParams): PanelAnswer {
+  /** A picture of a map, drawn on the pictures' own thread and kept in `kept`; one that could not be drawn is not. */
+  private drawn<K>(kept: Map<K, Promise<Buffer>>, key: K, ask: PictureAsk): Promise<Buffer> {
+    const picture = pictureOf(ask).then((made) => {
+      if (!('data' in made)) throw new HttpError(404, 'There is nothing here.');
+      return Buffer.from(made.data.buffer, made.data.byteOffset, made.data.byteLength);
+    });
+    picture.catch(() => {
+      if (kept.get(key) === picture) kept.delete(key);
+    });
+    kept.set(key, picture);
+    return picture;
+  }
+
+  private async sendMap(query: URLSearchParams): Promise<PanelAnswer> {
     const { world } = this.ctx;
     const id = this.mapAsked(query);
     const map = world.map(id);
     if (!map.tiles || !world.radarColors)
       throw new HttpError(404, 'The client data files are not loaded, so there is no map to draw.');
-    let image = this.mapImages.get(id);
-    if (!image) {
-      image = gzipSync(renderMap(map.tiles, world.radarColors, map.width, map.height));
-      this.mapImages.set(id, image);
-    }
+    const image =
+      this.mapImages.get(id) ??
+      this.drawn(this.mapImages, id, {
+        kind: 'map',
+        tiles: map.tiles.sources(),
+        radarColors: world.radarColors,
+        width: map.width,
+        height: map.height,
+      });
     return {
       status: 200,
-      binary: image,
+      binary: await image,
       headers: {
         'Cache-Control': 'private, max-age=3600',
         'Content-Type': 'application/octet-stream',
@@ -478,7 +496,7 @@ export class PanelRequests {
   }
 
   /** One square of the map at a pixel a tile, for the panel's map when it is zoomed in. */
-  private sendMapChunk(query: URLSearchParams): PanelAnswer {
+  private async sendMapChunk(query: URLSearchParams): Promise<PanelAnswer> {
     const { world } = this.ctx;
     const id = this.mapAsked(query);
     const map = world.map(id);
@@ -496,14 +514,22 @@ export class PanelRequests {
     if (!inside) throw new HttpError(400, 'There is no such square of the map.');
     const key = `${id}:${cx},${cy}`;
     let chunk = this.mapChunks.get(key);
-    if (chunk) this.mapChunks.delete(key);
-    else chunk = gzipSync(renderChunk(map.tiles, world.radarColors, cx, cy));
     // Kept while it is being looked at; the squares nobody has asked for longest make room.
-    this.mapChunks.set(key, chunk);
+    if (chunk) {
+      this.mapChunks.delete(key);
+      this.mapChunks.set(key, chunk);
+    } else
+      chunk = this.drawn(this.mapChunks, key, {
+        kind: 'square',
+        tiles: map.tiles.sources(),
+        radarColors: world.radarColors,
+        cx,
+        cy,
+      });
     if (this.mapChunks.size > 128) this.mapChunks.delete(this.mapChunks.keys().next().value ?? key);
     return {
       status: 200,
-      binary: chunk,
+      binary: await chunk,
       headers: {
         'Cache-Control': 'private, max-age=3600',
         'Content-Type': 'application/octet-stream',

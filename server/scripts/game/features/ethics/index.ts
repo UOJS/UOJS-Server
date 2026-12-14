@@ -622,7 +622,7 @@ export default system(
         : 'Only the evil may wear this item.';
     });
     forbid('trade', (by, offer) => {
-      const ethic = imbued(offer.thing);
+      const ethic = offer.thing && imbued(offer.thing);
       if (!ethic || ethicOf(offer.to) === ethic) return undefined;
       return ethic === 'hero'
         ? 'Only heros may receive this item.'

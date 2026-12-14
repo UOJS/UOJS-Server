@@ -9,7 +9,7 @@ import { answerGump, answerPrompt } from '../src/world/interaction.ts';
 import { drop, lift } from '../src/world/inventory.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteStore } from '../src/storage/sqlite-store.ts';
@@ -498,6 +498,45 @@ describe('account gold in a secure trade', () => {
     s.world.trades.offerGold(ann, annBox.serial, 1000, 1);
     assert.deepEqual(trades(s, bob, 3).at(-1), [bobBox.serial, 1000, 1]);
     assert.deepEqual(s.world.trades.goldOffered(bob), { mine: 0, theirs: PLATINUM + 1000 });
+  });
+
+  test('"Trade" on a player opens the window with nothing in it, and no rule on trading goes wrong for want of a thing', async () => {
+    const { s, ann, bob, being } = await traders();
+    assert.deepEqual(s.scripts.errors, []);
+    assert.equal(s.scripts.engine.openTrade(being(ann), being(bob)), true);
+    assert.ok(s.world.trades.tradeOf(ann));
+    assert.deepEqual(s.scripts.errors, []);
+  });
+
+  test('a rule is told there is nothing offered yet, and may still forbid the trade altogether', async () => {
+    const { s, ann, bob, being } = await traders();
+    const folder = await mkdtemp(join(import.meta.dirname, '.trade-rule-'));
+    try {
+      await writeFile(
+        join(folder, 'no-trading.ts'),
+        [
+          "import { system } from '@uojs/server/scripting';",
+          "export default system('no-trading', ({ forbid }) => {",
+          "  forbid('trade', (_by, { to, thing }) =>",
+          '    thing ? undefined : `Nothing is offered to ${to.name}.`,',
+          '  );',
+          '});',
+        ].join('\n'),
+      );
+      await s.scripts.load(folder);
+      assert.deepEqual(s.scripts.errors, []);
+      // Asked beforehand, the rules say what they will say.
+      assert.equal(
+        s.scripts.engine.forbidden('trade', being(ann), { to: being(bob) }),
+        'Nothing is offered to Bob.',
+      );
+      assert.equal(s.scripts.engine.openTrade(being(ann), being(bob)), false);
+      assert.equal(s.world.trades.tradeOf(ann), undefined);
+      assert.ok(s.told(ann).includes('Nothing is offered to Bob.'));
+      assert.deepEqual(s.scripts.errors, []);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 
   test('both tick and the gold moves between the accounts; an offer changed takes the ticks away; one short is not done', async () => {

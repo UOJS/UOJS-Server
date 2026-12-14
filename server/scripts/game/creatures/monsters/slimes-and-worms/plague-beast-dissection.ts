@@ -1084,7 +1084,7 @@ const dissection = system(
         : { quiet: true };
     });
     forbid('drop', (_by, thing) => (thing.kind === INNARD ? { quiet: true } : undefined));
-    forbid('trade', (_by, { thing }) => (thing.kind === INNARD ? { quiet: true } : undefined));
+    forbid('trade', (_by, { thing }) => (thing?.kind === INNARD ? { quiet: true } : undefined));
 
     onHandle((by, thing, how, from) => {
       if (how !== 'lift' || thing.kind !== INNARD || from?.kind !== INNARDS_PACK) return;

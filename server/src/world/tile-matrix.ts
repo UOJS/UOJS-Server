@@ -27,16 +27,32 @@ export interface MapPatchFiles {
  */
 export interface MapBytes {
   readonly length: number;
+  /** Where they are, to be opened again by another thread (`openTiles`). */
+  readonly source: BytesSource;
   /** Copies `length` bytes that start at `offset` into `into`, from `at` on. */
   copy(into: Buffer, at: number, offset: number, length: number): void;
   /** Lets go of the file, if there is one. */
   close(): void;
 }
 
+/** Where a map's bytes are, in a form that can be sent to another thread: in memory, in a file, or in pieces of one. */
+export type BytesSource =
+  { held: Uint8Array } | { path: string; pieces?: readonly { offset: number; length: number }[] };
+
+/** All a map's terrain is read from (`TileMatrix.sources`). */
+export interface MapSources {
+  height: number;
+  land: BytesSource;
+  staticIndex: BytesSource;
+  statics: BytesSource;
+  patch: MapPatchFiles | undefined;
+}
+
 /** Bytes held in memory. */
 export function heldBytes(buffer: Buffer): MapBytes {
   return {
     length: buffer.length,
+    source: { held: buffer },
     copy: (into, at, offset, length) => void buffer.copy(into, at, offset, offset + length),
     close: () => undefined,
   };
@@ -57,6 +73,7 @@ export function fileBytes(path: string): MapBytes {
   const { size } = fstatSync(fd);
   return {
     length: size,
+    source: { path },
     copy(into, at, offset, length) {
       if (fd === undefined) throw new Error(`${path} was closed`);
       readInto(fd, into, at, offset, length);
@@ -103,6 +120,7 @@ export function piecedBytes(
   };
   return {
     length: total,
+    source: { path, pieces },
     copy(into, at, offset, length) {
       if (fd === undefined) throw new Error(`${path} was closed`);
       while (length > 0) {
@@ -131,12 +149,95 @@ const STATIC_ENTRY = 7; // id u16, x u8, y u8, z i8, hue u16
 const NO_STATICS: readonly StaticTile[] = [];
 const NO_BYTES = Buffer.alloc(0);
 /** How many blocks of a map are kept at hand, of each kind: a block asked for again is not read again. */
-const KEPT_BLOCKS = 4096;
+const KEPT_BLOCKS = 8192;
+/** How many of those places a block may be kept in. */
+const WAYS = 4;
 /** More statics in one block than any map has: an index entry that says more is taken for a broken one. */
 const MOST_STATICS_BYTES = 1 << 20;
 
+/** A byte as a signed number: a height. Bytes are read by index here, not by Buffer's own readers, which check every call: these are asked at every step anyone takes. */
+const signed = (byte: number): number => (byte << 24) >> 24;
+
 const asBytes = (from: Buffer | MapBytes): MapBytes =>
   Buffer.isBuffer(from) ? heldBytes(from) : from;
+
+/**
+ * Which blocks of a map are at hand, and at which place. A block may be at any of four places,
+ * told by its column and row; where all four are taken it puts out the one asked for longest ago.
+ * With one place each, two players walking in parts of the map that share their places put each
+ * other's blocks out at every step: played back, 500 players' steps read the files eight times as
+ * often as with these.
+ */
+class KeptBlocks {
+  /** How many places there are, at the most `KEPT_BLOCKS`. */
+  readonly places: number;
+  /** The block at each place: -1 for none. */
+  private readonly block: Int32Array;
+  /** When the block at each place was last asked for, by `clock`. */
+  private readonly asked: Float64Array;
+  private clock = 0;
+  private readonly rowBits: number;
+  private readonly rowMask: number;
+  private readonly columnMask: number;
+  /** The last block asked for, and its place: most often it is asked for again. */
+  private lastBlock = -1;
+  private lastPlace = 0;
+
+  constructor(blocks: number) {
+    // As many places as the map has blocks, up to the most kept. Which four a block has is told half by its row and half
+    // by its column, so that a square of blocks that many in all fits without one putting another out: what stands about
+    // a player, and all a creature walks.
+    let bits = 0;
+    while (WAYS << bits < blocks && WAYS << bits < KEPT_BLOCKS) bits++;
+    this.places = WAYS << bits;
+    this.rowBits = bits >> 1;
+    this.rowMask = (1 << this.rowBits) - 1;
+    this.columnMask = (1 << (bits - this.rowBits)) - 1;
+    this.block = new Int32Array(this.places).fill(-1);
+    this.asked = new Float64Array(this.places);
+  }
+
+  /** The place a block is at, or -1 if it is not at hand. */
+  find(block: number, column: number, row: number): number {
+    if (block === this.lastBlock) return this.lastPlace;
+    const first = this.firstOf(column, row);
+    for (let place = first; place < first + WAYS; place++)
+      if (this.block[place] === block) {
+        this.asked[place] = ++this.clock;
+        this.lastBlock = block;
+        this.lastPlace = place;
+        return place;
+      }
+    return -1;
+  }
+
+  /** Empties a place for a block to be read into; it is not at hand until `keep` says it was read. */
+  makeRoom(column: number, row: number): number {
+    const first = this.firstOf(column, row);
+    let oldest = first;
+    for (let place = first; place < first + WAYS; place++) {
+      if (this.block[place] === -1) {
+        oldest = place;
+        break;
+      }
+      if ((this.asked[place] as number) < (this.asked[oldest] as number)) oldest = place;
+    }
+    if (this.block[oldest] === this.lastBlock) this.lastBlock = -1;
+    this.block[oldest] = -1;
+    return oldest;
+  }
+
+  keep(block: number, place: number): void {
+    this.block[place] = block;
+    this.asked[place] = ++this.clock;
+    this.lastBlock = block;
+    this.lastPlace = place;
+  }
+
+  private firstOf(column: number, row: number): number {
+    return (((column & this.columnMask) << this.rowBits) | (row & this.rowMask)) * WAYS;
+  }
+}
 
 /**
  * Terrain of one map: land tiles from map{n}.mul and static items from
@@ -144,9 +245,9 @@ const asBytes = (from: Buffer | MapBytes): MapBytes =>
  *
  * The files are read a block at a time as tiles are asked about, and the
  * last few thousand blocks asked about are kept: a block is 196 bytes of
- * land, and a few hundred of statics where it has any. Each kind is kept by
- * its block's number in a table of fixed size, so a block may put another
- * out, and is read again if it is asked for again.
+ * land, and a few hundred of statics where it has any. Each kind is kept in a
+ * table of fixed size (`KeptBlocks`), so a block may put another out, and is
+ * read again if it is asked for again.
  *
  * Patch files, where the client folder has them, are laid over it as it is
  * made, as ServUO does: a patched land block is the patch's in place of the
@@ -174,18 +275,13 @@ export class TileMatrix {
   private readonly staticIndex: MapBytes;
   private readonly statics: MapBytes;
 
-  /** The land blocks at hand: which block each place holds (-1: none), and their bytes one after another. */
-  private readonly landKept: Int32Array;
+  /** The land blocks at hand, and their bytes one after another by place. */
+  private readonly landKept: KeptBlocks;
   private landBytes: Buffer | undefined;
-  /** The blocks of statics at hand: which block each place holds, and its statics (empty where it has none). */
-  private readonly staticsKept: Int32Array;
-  private readonly staticsBytes: Buffer[] = [];
+  /** The blocks of statics at hand, and each one's statics by place (empty where it has none). */
+  private readonly staticsKept: KeptBlocks;
+  private readonly staticsBytes: Buffer[];
   private readonly entry = Buffer.alloc(INDEX_ENTRY);
-  /** How many places there are, and how a block's column and row make its place: see `placeOf`. */
-  private readonly places: number;
-  private readonly rowBits: number;
-  private readonly rowMask: number;
-  private readonly columnMask: number;
   private readonly patch: MapPatchFiles | undefined;
 
   constructor(
@@ -203,17 +299,9 @@ export class TileMatrix {
     this.width = Math.floor(this.land.length / BLOCK_SIZE / this.blockHeight) << 3;
     const blocks = (this.width >> 3) * this.blockHeight;
 
-    // As many places as the map has blocks, up to the most kept: a power of two, half its bits from a block's row and
-    // half from its column, so that any square of blocks that many on a side (512 tiles, at the most kept) fits without
-    // one block putting another out: what stands about a player, and all a creature walks.
-    let bits = 0;
-    while (1 << bits < blocks && 1 << bits < KEPT_BLOCKS) bits++;
-    this.places = 1 << bits;
-    this.rowBits = bits >> 1;
-    this.rowMask = (1 << this.rowBits) - 1;
-    this.columnMask = (1 << (bits - this.rowBits)) - 1;
-    this.landKept = new Int32Array(this.places).fill(-1);
-    this.staticsKept = new Int32Array(this.places).fill(-1);
+    this.landKept = new KeptBlocks(blocks);
+    this.staticsKept = new KeptBlocks(blocks);
+    this.staticsBytes = new Array<Buffer>(this.staticsKept.places).fill(NO_BYTES);
     this.patch = patch;
 
     let landCount = 0;
@@ -243,6 +331,19 @@ export class TileMatrix {
     this.patches = { land: landCount, statics: staticCount };
   }
 
+  private from: MapSources | undefined;
+
+  /** What it is read from, for another thread to open for itself: the same object each time, so that it is sent but once. */
+  sources(): MapSources {
+    return (this.from ??= {
+      height: this.height,
+      land: this.land.source,
+      staticIndex: this.staticIndex.source,
+      statics: this.statics.source,
+      patch: this.patch,
+    });
+  }
+
   /** Lets go of the map's files. Nothing may be asked of it after. */
   close(): void {
     this.land.close();
@@ -270,51 +371,48 @@ export class TileMatrix {
     );
   }
 
-  /** The place a block is kept at, by its column and row. */
-  private placeOf(column: number, row: number): number {
-    return ((column & this.columnMask) << this.rowBits) | (row & this.rowMask);
-  }
-
   contains(x: number, y: number): boolean {
     return x >= 0 && y >= 0 && x < this.width && y < this.height;
   }
 
   /** Where a tile's three bytes of land are in `landBytes`, its block read first if it is not at hand. */
   private cell(x: number, y: number): number {
-    const block = (x >> 3) * this.blockHeight + (y >> 3);
-    const place = this.placeOf(x >> 3, y >> 3);
-    const at = place * BLOCK_SIZE;
-    if (this.landKept[place] !== block) {
-      const bytes = (this.landBytes ??= Buffer.alloc(this.places * BLOCK_SIZE));
+    const column = x >> 3;
+    const row = y >> 3;
+    const block = column * this.blockHeight + row;
+    let place = this.landKept.find(block, column, row);
+    if (place < 0) {
+      const bytes = (this.landBytes ??= Buffer.alloc(this.landKept.places * BLOCK_SIZE));
       // No longer what it held, and not yet what it will: a read that fails leaves the place empty.
-      this.landKept[place] = -1;
+      place = this.landKept.makeRoom(column, row);
       const patched = this.patchedLand?.get(block);
       if (patched !== undefined)
-        (this.patchLand as Buffer).copy(bytes, at, patched, patched + BLOCK_SIZE);
-      else this.land.copy(bytes, at, block * BLOCK_SIZE, BLOCK_SIZE);
-      this.landKept[place] = block;
+        (this.patchLand as Buffer).copy(bytes, place * BLOCK_SIZE, patched, patched + BLOCK_SIZE);
+      else this.land.copy(bytes, place * BLOCK_SIZE, block * BLOCK_SIZE, BLOCK_SIZE);
+      this.landKept.keep(block, place);
     }
-    return at + 4 + ((y & 7) * 8 + (x & 7)) * 3;
+    return place * BLOCK_SIZE + 4 + ((y & 7) * 8 + (x & 7)) * 3;
   }
 
   landId(x: number, y: number): number {
     if (!this.contains(x, y)) return 0;
     const at = this.cell(x, y);
-    return (this.landBytes as Buffer).readUInt16LE(at);
+    const bytes = this.landBytes as Buffer;
+    return (bytes[at] as number) | ((bytes[at + 1] as number) << 8);
   }
 
   landZ(x: number, y: number): number {
     if (!this.contains(x, y)) return 0;
     const at = this.cell(x, y);
-    return (this.landBytes as Buffer).readInt8(at + 2);
+    return signed((this.landBytes as Buffer)[at + 2] as number);
   }
 
   /** A block's statics, seven bytes apiece: read if they are not at hand. Empty where it has none. */
   private blockStatics(column: number, row: number): Buffer {
     const block = column * this.blockHeight + row;
-    const place = this.placeOf(column, row);
-    if (this.staticsKept[place] === block) return this.staticsBytes[place] as Buffer;
-    this.staticsKept[place] = -1;
+    const kept = this.staticsKept.find(block, column, row);
+    if (kept >= 0) return this.staticsBytes[kept] as Buffer;
+    const place = this.staticsKept.makeRoom(column, row);
     let found: Buffer = NO_BYTES;
     // A patched block is the patch's alone, even where the patch leaves it empty.
     const patched = this.patchedStatics?.get(block);
@@ -349,7 +447,7 @@ export class TileMatrix {
       }
     }
     this.staticsBytes[place] = found;
-    this.staticsKept[place] = block;
+    this.staticsKept.keep(block, place);
     return found;
   }
 
@@ -390,12 +488,55 @@ export class TileMatrix {
     const cy = y & 7;
     let found: StaticTile[] | undefined;
     for (let at = 0; at + STATIC_ENTRY <= statics.length; at += STATIC_ENTRY) {
-      if (statics.readUInt8(at + 2) !== cx || statics.readUInt8(at + 3) !== cy) continue;
+      if (statics[at + 2] !== cx || statics[at + 3] !== cy) continue;
       (found ??= []).push({
-        id: statics.readUInt16LE(at),
-        z: statics.readInt8(at + 4),
+        id: (statics[at] as number) | ((statics[at + 1] as number) << 8),
+        z: signed(statics[at + 4] as number),
       });
     }
     return found ?? NO_STATICS;
+  }
+}
+
+/** A buffer sent from another thread comes as plain bytes. */
+const asBuffer = (bytes: Uint8Array): Buffer =>
+  Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+/** A map opened again from what another is read from, with files of its own to let go of (`close`). */
+export function openTiles(sources: MapSources): TileMatrix {
+  const opened: MapBytes[] = [];
+  const open = (source: BytesSource): MapBytes => {
+    const bytes =
+      'held' in source
+        ? heldBytes(asBuffer(source.held))
+        : source.pieces
+          ? piecedBytes(source.path, source.pieces)
+          : fileBytes(source.path);
+    opened.push(bytes);
+    return bytes;
+  };
+  const { land, statics } = sources.patch ?? {};
+  try {
+    return new TileMatrix(
+      sources.height,
+      open(sources.land),
+      open(sources.staticIndex),
+      open(sources.statics),
+      sources.patch && {
+        ...(land ? { land: { list: asBuffer(land.list), data: asBuffer(land.data) } } : {}),
+        ...(statics
+          ? {
+              statics: {
+                list: asBuffer(statics.list),
+                index: asBuffer(statics.index),
+                data: asBuffer(statics.data),
+              },
+            }
+          : {}),
+      },
+    );
+  } catch (error) {
+    for (const bytes of opened) bytes.close();
+    throw error;
   }
 }

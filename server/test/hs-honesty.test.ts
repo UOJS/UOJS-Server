@@ -4,7 +4,7 @@ import { creature, type Being, type Thing } from '../src/scripting/index.ts';
 import { drop, lift } from '../src/world/inventory.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { scene, withLuck } from './support/scene.ts';
-import { testTerrain } from './support/terrain.ts';
+import { TEST_MAPS, testTerrain } from './support/terrain.ts';
 
 interface Honesty {
   status(): {
@@ -118,6 +118,55 @@ describe('Honesty (High Seas, Publish 72)', () => {
     assert.equal(honesty!.generate(), 0);
     assert.equal(honesty!.clear(), 12);
     assert.equal(honesty!.status().lying, 0);
+  });
+
+  test('what has gone is made again one at a time, and told of once', async () => {
+    // The country's own size, with the test's ground in its corner.
+    const s = scene(TEST_MAPS.map((map) => ({ ...map, width: 5120, height: 4096 })));
+    const terrain = testTerrain();
+    s.world.tileData = terrain.data;
+    for (const map of [0, 1]) s.world.map(map).tiles = terrain.tiles;
+    s.world.setEra('hs', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const honesty = s.world.services.get('honesty') as unknown as Honesty;
+    s.scripts.setSetting('system:honesty', 'lostItems', 10);
+    const told = (): unknown[] =>
+      s.events.filter((e) => e.type === 'honesty.generated').map((e) => e.data['made']);
+    // A draw this low is a spot in the corner, where there is ground.
+    withLuck(0.006, () => {
+      let lying = 0;
+      for (let tick = 0; tick < 200; tick++) {
+        s.clock.advance(50);
+        const now = honesty.status().lying;
+        assert.ok(now - lying <= 1, `${now - lying} made in one tick`);
+        lying = now;
+      }
+    });
+    assert.equal(honesty.status().lying, 10);
+    assert.deepEqual(told(), [10]);
+    // Three taken away are made again, and no more than that.
+    const lost = [...s.world.items.all()].filter((one) => honesty.isLost(s.scripts.thing(one)));
+    for (const one of lost.slice(0, 3)) s.world.items.delete(one);
+    withLuck(0.006, () => s.clock.advance(10_000));
+    assert.equal(honesty.status().lying, 10);
+    assert.deepEqual(told(), [10, 3]);
+    // More than one count makes are told of count by count, each once.
+    s.scripts.setSetting('system:honesty', 'lostItems', 30);
+    withLuck(0.006, () => s.clock.advance(15_000));
+    assert.equal(honesty.status().lying, 30);
+    assert.deepEqual(told(), [10, 3, 17, 3]);
+    s.scripts.setSetting('system:honesty', 'lostItems', 10);
+    // Staff laying them while some are still to be made does not end in too many.
+    withLuck(0.006, () => {
+      honesty.clear();
+      for (let tick = 0; tick < 200 && honesty.status().lying === 0; tick++) s.clock.advance(50);
+      assert.equal(honesty.status().lying, 1);
+      assert.equal(honesty.generate(), 9);
+      s.clock.advance(10_000);
+    });
+    assert.equal(honesty.status().lying, 10);
+    // Staff's nine, and the one made before them.
+    assert.deepEqual(told().slice(4), [9, 1]);
   });
 
   test('picked up, it has three hours, and is a shopkeeper of its town’s; then finders keepers', async () => {

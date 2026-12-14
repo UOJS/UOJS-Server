@@ -211,9 +211,9 @@ export class HouseSystem {
 
   /** The house whose structure covers a tile, if any. */
   houseAt(map: number, x: number, y: number): HouseRecord | undefined {
-    for (const house of this.bySector.get(
-      (map * 4096 + (x >> SECTOR_SHIFT)) * 4096 + (y >> SECTOR_SHIFT),
-    ) ?? []) {
+    const near = this.bySector.get((map * 4096 + (x >> SECTOR_SHIFT)) * 4096 + (y >> SECTOR_SHIFT));
+    if (!near) return undefined;
+    for (const house of near) {
       const def = this.definition(house);
       if (
         def &&

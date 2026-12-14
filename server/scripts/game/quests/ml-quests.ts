@@ -2027,7 +2027,7 @@ export default system(
       return !into.isContainer && into.container?.serial === pack.serial ? undefined : NOT_HERE;
     });
     forbid('trade', (by, { thing }) =>
-      thing.questItem && !by.isStaff ? NOT_TO_OTHERS : undefined,
+      thing?.questItem && !by.isStaff ? NOT_TO_OTHERS : undefined,
     );
     forbid('use', (by, thing) => (thing.questItem && !by.isStaff ? true : undefined));
     // Put on, it is a quest item no more.

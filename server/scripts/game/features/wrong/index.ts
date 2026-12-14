@@ -355,7 +355,7 @@ export default system(
       typeof thing.data['hotChest'] === 'number' ? homeward(by, thing) : undefined,
     );
     forbid('trade', (by, { thing }) =>
-      typeof thing.data['hotChest'] === 'number' ? homeward(by, thing) : undefined,
+      thing && typeof thing.data['hotChest'] === 'number' ? homeward(by, thing) : undefined,
     );
 
     /** Everything carried, however deep, and what is worn or held: a stolen item burns in the hand as in the pack. */
