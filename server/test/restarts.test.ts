@@ -152,8 +152,13 @@ describe('a restart with warning', () => {
   test('times are said in words', () => {
     assert.equal(timeInWords(1), '1 second');
     assert.equal(timeInWords(45), '45 seconds');
+    assert.equal(timeInWords(59.6), '1 minute');
     assert.equal(timeInWords(60), '1 minute');
+    assert.equal(timeInWords(61), '1 minute 1 second');
+    assert.equal(timeInWords(70), '1 minute 10 seconds');
     assert.equal(timeInWords(420), '7 minutes');
+    assert.equal(timeInWords(599), '9 minutes 59 seconds');
+    assert.equal(timeInWords(630), '11 minutes');
   });
 });
 

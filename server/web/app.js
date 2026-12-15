@@ -1647,6 +1647,12 @@ function reachNotes({ listensOn, sentTo }, names) {
   return notes;
 }
 
+/** Which note, of which address, a line says ("It listens on 127.0.0.1, …"), or null for another. */
+function sameNote(text) {
+  const found = /^(It listens on|After logging in, players are sent to) ([^,\s]+),/.exec(text);
+  return found ? `${found[1]} ${found[2]}` : null;
+}
+
 /** What one check found, with what to do about it. */
 function reachFound(check) {
   const label = check.reachable
@@ -1707,8 +1713,19 @@ function drawReach(node, name, offered, intro, targets) {
           ),
           // What is wrong with how it is set up stays shown after a check that got through: a
           // check from outside can pass while players are still sent to the wrong address.
+          // Each said once: where the check says the same, in its warnings or its steps, its words.
           ...target.notes
-            .filter((text) => !target.last?.warnings.includes(text))
+            .filter((text) => {
+              const last = target.last;
+              if (!last) return true;
+              if (last.warnings.includes(text)) return false;
+              // The same thing of the same address: an address changed since the check is still told.
+              const said = sameNote(text);
+              return (
+                !said ||
+                ![...last.warnings, ...(last.steps ?? [])].some((one) => sameNote(one) === said)
+              );
+            })
             .map((text) => el('p', { class: 'reach-warning' }, text)),
           target.last ? reachFound(target.last) : null,
         ),

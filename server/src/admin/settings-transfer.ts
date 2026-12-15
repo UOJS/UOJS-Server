@@ -11,7 +11,7 @@ import { RUNNING } from '../version.ts';
 import { eraOf, isEraKey } from '../world/eras.ts';
 import { mayUse, MAY_ALL, type May } from './access.ts';
 import { HttpError, type Action, type Body, type Read, type StaffPrincipal } from './admin-api.ts';
-import { SETTINGS, SettingsError, type ConfigStore } from './settings.ts';
+import { SettingsError, type ConfigStore } from './settings.ts';
 
 /**
  * A shard's setup in a file, to set up another shard like it: on a new
@@ -186,10 +186,11 @@ export function buildSettingsTransferApi(deps: {
       commit: RUNNING.commit,
       era: ctx.world.era,
       settings: Object.fromEntries(
-        SETTINGS.filter((spec) => spec.copied === true).map((spec) => [
-          spec.key,
-          values[spec.key] ?? null,
-        ]),
+        // Only those this shard uses: one its host or login service decides is not its to carry.
+        settings
+          .offered()
+          .filter((spec) => spec.copied === true)
+          .map((spec) => [spec.key, values[spec.key] ?? null]),
       ),
       leftOut,
       notCarried: NOT_CARRIED,

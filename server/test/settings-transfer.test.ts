@@ -336,6 +336,28 @@ describe('a shard exported and imported onto a fresh one', () => {
     assert.ok(!target.ctx.roles.level('builder'));
   });
 
+  test("a shard on a login service leaves out of its export what the service's page decides", async () => {
+    const live = target.settings.live as unknown as Record<string, unknown>;
+    const before = live['loginService'];
+    live['loginService'] = { url: 'http://127.0.0.1:1', secret: 'not used here' };
+    try {
+      const exported = await call(target, '/api/settings/export');
+      assert.equal(exported.status, 200);
+      const carried = Object.keys(exported.data['settings'] as object);
+      assert.ok(!carried.includes('lookForUpdates'), 'the service looks for updates');
+      assert.deepEqual(
+        carried,
+        target.settings
+          .offered()
+          .filter((spec) => spec.copied === true)
+          .map((spec) => spec.key),
+      );
+    } finally {
+      if (before === undefined) delete live['loginService'];
+      else live['loginService'] = before;
+    }
+  });
+
   test('only the Owner imports, and only with their password', async () => {
     const helper = await signIn(target, 'helper');
     const refused = await call(target, '/api/settings/import', { file, dryRun: true }, helper);

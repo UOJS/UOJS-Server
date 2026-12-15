@@ -59,12 +59,13 @@ export class CountdownError extends Error {
 
 /** A length of time as players are told it: seconds under a minute, else whole minutes. */
 export function timeInWords(seconds: number): string {
-  if (seconds < 60) {
-    const whole = Math.max(1, Math.round(seconds));
-    return `${whole} ${whole === 1 ? 'second' : 'seconds'}`;
-  }
-  const minutes = Math.round(seconds / 60);
-  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
+  const say = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
+  const whole = Math.max(1, Math.round(seconds));
+  if (whole < 60) return say(whole, 'second');
+  // Under ten minutes the seconds are said too, so a mark is never told as the time before it.
+  if (whole >= 600) return say(Math.round(whole / 60), 'minute');
+  const minutes = say(Math.floor(whole / 60), 'minute');
+  return whole % 60 === 0 ? minutes : `${minutes} ${say(whole % 60, 'second')}`;
 }
 
 /** What players are told with so long left. */
