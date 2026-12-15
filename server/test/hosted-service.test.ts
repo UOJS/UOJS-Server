@@ -389,6 +389,9 @@ describe('a hosted login service', () => {
       scriptsDir: 'elsewhere',
       contentDir: 'elsewhere',
       lookForUpdates: false,
+      allowPanelUpdate: true,
+      backupCopyDir: 'elsewhere',
+      diskSpaceWarnMb: 1,
     };
     assert.deepEqual(Object.keys(tried).sort(), [...HOST_SETTINGS].sort());
     const path = join(shards.root, folderOf('Tokuno'), 'config.json');

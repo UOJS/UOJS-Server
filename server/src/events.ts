@@ -19,7 +19,27 @@ export interface GameEvent {
 export const EVENT_TYPES: Readonly<Record<string, string>> = {
   'server.started': 'The server finished starting and is accepting players.',
   'server.stopping': 'The server is shutting down.',
+  'server.restart-scheduled':
+    'Staff, a key or the daily restart set the server to restart or shut down after a countdown that warns the players in the game (`kind`: restart or shutdown; `inSeconds`; when it ends, `at`; the `reason` or null; `by`; `daily` for the daily restart).',
+  'server.restart-cancelled':
+    'A restart or shutdown counting down was called off, and the players told (`kind`, when it was to be, `at`, its `reason`, who cancelled it, `by`, who began it, `startedBy`, and `daily`).',
+  'server.restart-postponed':
+    'A restart or shutdown was put off as its time came, because the world could not be saved (`problem`): the server stays up, the players are told it is postponed, and the save is tried again each minute (next at `at`) until it works and the server goes down, or the countdown is cancelled (`kind`, `reason`, `by`, `daily`). Said once for each countdown.',
+  'server.update-started':
+    'An update of UOJS from the panel or the API began (`by`, the commit it runs, `from`, and the countdown to the restart asked for, `inSeconds`): it checks, backs up, updates the UOJS folder with Git, installs what the new version needs, and restarts after a countdown that warns the players. On a login service, `service` is true: it updates the folder for every shard.',
+  'server.update-finished':
+    'An update from the panel is over: `ok`, or `cancelled` before any file changed, or neither, with the `problem`; the commits it went `from` and `to`, whether the files `changed`, whether UOJS `restarted` on them, and `by`. A successful one is told once UOJS is up again on the new version. On a login service, `service` is true.',
+  'shard.crashed':
+    'On a login service: a shard it runs stopped without being asked (`shard`, its `folder`, its `exitCode`, or the `signal` that ended it), with how many times it has in five minutes (`crashes`), whether it is being started again (`restarting`, in `inSeconds`) or left stopped, and the last of what it printed (`lines`, 20 at most).',
+  'shard.recovered':
+    'On a login service: a shard that stopped unasked was started again and is accepting players (`shard`, `folder`, and how many times it had stopped in five minutes, `crashes`).',
   'server.backup': 'A backup of the world was written.',
+  'server.backup-copy-failed':
+    'A backup could not be copied to the second folder (Copy backups to): the `file`, the `folder` and the `problem` (neither said on a hosted shard). The backup itself is kept as it was.',
+  'server.disk-low':
+    "The drive the world is on has fallen below the room warned of (`freeMb`, `totalMb`, `limitMb`, and `why`: limit, under the setting, or backups, under three times the newest backup's `backupMb`; the data folder as `path`, but on a hosted shard). Told once, until it is back above. On a login service, the service's own drive says so with `service` true.",
+  'server.save-failed':
+    'Saving the world failed (`message`, and `diskFull` where the disk has no room left). What changed is kept and tried again at every save; told once, until a save works again.',
   'server.unsaved':
     'Something in the world could not be saved for what it is (`what`, `message`), such as a value a script keeps that cannot be written. The rest was saved; it is tried again at every save, and told once.',
   'server.checkpoints':

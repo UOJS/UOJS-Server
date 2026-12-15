@@ -3,6 +3,8 @@ import { isIPv4 } from 'node:net';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { LogLevel } from './log.ts';
+import { dailyTimeProblem } from './admin/restarts.ts';
+import { backupCopyDirProblem } from './storage/backup-copies.ts';
 import { suggestedContentDir } from './world/content.ts';
 import { ERAS, atLeast, isEraKey, type EraKey } from './world/eras.ts';
 import {
@@ -29,6 +31,17 @@ export interface Config {
   backupIntervalMinutes: number;
   /** How many backup copies to keep. */
   backupsToKeep: number;
+  /**
+   * A second folder each backup is copied to, ideally on another drive or a synced folder, in a
+   * folder named for the shard; the same number are kept there (storage/backup-copies.ts). Empty
+   * or null for none. Not inside the data folder.
+   */
+  backupCopyDir: string | null;
+  /**
+   * Warns when the drive the data folder is on has fewer megabytes free than this, or less than
+   * three times the newest backup (storage/disk-space.ts). 0 turns the warning off.
+   */
+  diskSpaceWarnMb: number;
   /**
    * How many hours of changes the journal keeps, so the world can be started from any minute in that
    * time and staff can look back at what a character had. 0 turns the journal off.
@@ -112,8 +125,23 @@ export interface Config {
   loginService: string | null;
   /** Looks on GitHub for newer versions of UOJS, when an admin opens the panel. A shard on a login service leaves it to the service. */
   lookForUpdates: boolean;
+  /**
+   * Lets the shard's Owner update UOJS from the panel (Update now), where it was cloned with Git
+   * and runs on its own. A shard on a login service is updated from the service's page.
+   */
+  allowPanelUpdate: boolean;
   /** The login service's secret, which it lets shards in by. */
   loginServiceSecret: string | null;
+  /**
+   * Restart the shard every day at this time of day, "HH:MM" by the server
+   * machine's own clock, with a countdown that warns the players in the game
+   * (admin/restarts.ts). Empty or null for none.
+   */
+  dailyRestart: string | null;
+  /** How long the daily restart's countdown is, in minutes: players are warned from then. */
+  dailyRestartWarnMinutes: number;
+  /** Leave the daily restart for the next day when players are in the game as its countdown is due. */
+  dailyRestartSkipWithPlayers: boolean;
   /**
    * The shard is one of a login service a host runs for a customer (see "A
    * hosted login service" in https://uojs.dev/docs/running/login-service). Where it listens, the
@@ -144,6 +172,8 @@ export const defaultConfig: Config = {
   saveIntervalMs: 1000,
   backupIntervalMinutes: 60,
   backupsToKeep: 5,
+  backupCopyDir: '',
+  diskSpaceWarnMb: 2048,
   journalHours: 24,
   uoDataDir: null,
   eraDataDirs: null,
@@ -167,8 +197,12 @@ export const defaultConfig: Config = {
   addressLimitExempt: '',
   requireClientEncryption: false,
   lookForUpdates: true,
+  allowPanelUpdate: true,
   loginService: null,
   loginServiceSecret: null,
+  dailyRestart: '',
+  dailyRestartWarnMinutes: 5,
+  dailyRestartSkipWithPlayers: false,
   hosted: false,
   reachFromService: false,
 };
@@ -234,6 +268,20 @@ export function validateConfig(config: Config): Config {
   // Written by hand as "false", it would otherwise count as on.
   if (typeof config.lookForUpdates !== 'boolean')
     throw new Error('lookForUpdates must be true or false');
+  if (typeof config.allowPanelUpdate !== 'boolean')
+    throw new Error('allowPanelUpdate must be true or false');
+  if (config.dailyRestart !== null && typeof config.dailyRestart !== 'string')
+    throw new Error('dailyRestart must be a time of day as "HH:MM", or empty for none');
+  const daily = dailyTimeProblem(config.dailyRestart);
+  if (daily) throw new Error(`dailyRestart: ${daily}`);
+  if (
+    !Number.isInteger(config.dailyRestartWarnMinutes) ||
+    config.dailyRestartWarnMinutes < 1 ||
+    config.dailyRestartWarnMinutes > 30
+  )
+    throw new Error('dailyRestartWarnMinutes must be a whole number from 1 to 30');
+  if (typeof config.dailyRestartSkipWithPlayers !== 'boolean')
+    throw new Error('dailyRestartSkipWithPlayers must be true or false');
   if (!(config.saveIntervalMs >= 100 && config.saveIntervalMs <= Number.MAX_SAFE_INTEGER))
     throw new Error('saveIntervalMs must be between 100 and Number.MAX_SAFE_INTEGER');
   if (
@@ -249,6 +297,14 @@ export function validateConfig(config: Config): Config {
     config.journalHours > 720
   )
     throw new Error('journalHours must be a whole number from 0 to 720');
+  if (
+    !Number.isInteger(config.diskSpaceWarnMb) ||
+    config.diskSpaceWarnMb < 0 ||
+    config.diskSpaceWarnMb > 10_000_000
+  )
+    throw new Error('diskSpaceWarnMb must be a whole number of megabytes, 0 for no warning');
+  const copyProblem = backupCopyDirProblem(config.backupCopyDir, config.dataDir);
+  if (copyProblem) throw new Error(copyProblem);
   if (typeof config.adminSecureCookies !== 'boolean')
     throw new Error('adminSecureCookies must be true or false');
   if (!(config.tickMs >= 10 && config.tickMs <= 1000))

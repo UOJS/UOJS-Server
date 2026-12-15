@@ -37,6 +37,8 @@ function openPanel() {
     localStorage: { getItem: () => null, setItem() {} },
     matchMedia: () => element(),
     clearInterval,
+    // The panel's once-a-second countdown tick: not wanted while the tests run.
+    setInterval: () => 0,
     URLSearchParams,
     setTimeout: () => 0,
     clearTimeout() {},

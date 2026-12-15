@@ -25,7 +25,7 @@ export interface RunningVersion {
 const WHOLE_COMMIT = /^[0-9a-f]{40}$/;
 
 /** The folder UOJS is in: the one that holds `server`. */
-const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 
 /** A file's text, trimmed, or undefined where there is none. */
 function textOf(path: string): string | undefined {

@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } 
 import { basename, dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
-import { copyBackup } from '../storage/backups.ts';
+import { copyBackup, keptName, pruneKept } from '../storage/backups.ts';
 import { securityOf, type AccountRecord, type SharedAccount } from '../accounts/account-store.ts';
 import type { FirewallEntry } from '../accounts/security.ts';
 import type { Logger } from '../log.ts';
@@ -276,6 +276,18 @@ export class LoginDatabase {
       .reverse()
       .slice(keep);
     for (const name of old) rmSync(join(directory, name), { force: true });
+    return target;
+  }
+
+  /**
+   * A backup kept for a reason, which the rotation of accounts-<time>.db never takes: before an
+   * update of UOJS, say. The newest keepLast kept for that reason are kept, older ones taken away.
+   */
+  async backupKept(directory: string, reason: string, keepLast: number): Promise<string> {
+    mkdirSync(directory, { recursive: true });
+    const target = join(directory, keptName(reason));
+    await copyBackup(this.db, target);
+    pruneKept(directory, reason, keepLast);
     return target;
   }
 

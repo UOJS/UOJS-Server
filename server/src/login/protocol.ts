@@ -69,7 +69,8 @@ export const CHECK_PLAYER_ROLE = '@service/check-player-role';
 export interface ShardCall {
   id: number;
   actor: string;
-  key?: { protected: boolean };
+  /** An API key's: whether it has the protected scope, and its scopes, which the shard checks too where an action reaches past its own area. */
+  key?: { protected: boolean; scopes?: string[] };
   serviceAdmin?: boolean;
   /** Asked by the service's host (login-service.ts): only the login service sets it. */
   byHost?: boolean;

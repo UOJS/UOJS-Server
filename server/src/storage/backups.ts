@@ -27,7 +27,7 @@ import {
 } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { DatabaseSync, backup } from 'node:sqlite';
-import { join } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import type { Logger } from '../log.ts';
 import { Journal, baseFor, layOver, openBatchOf } from './journal.ts';
 
@@ -88,6 +88,92 @@ export function keptName(reason: string): string {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-|-$/g, '') || 'kept';
   return `kept-${words}-${new Date().toISOString().replace(/[:.]/g, '-')}.db`;
+}
+
+/** The reason a backup made just before an update of UOJS is kept for (self-update.ts). */
+export const UPDATE_KEPT_REASON = 'before update';
+/** How many backups from before updates are kept: the newest few, so that they never fill the drive. */
+export const UPDATE_KEPT_COUNT = 3;
+
+/**
+ * Takes away the older backups kept for one reason, beyond the newest keep: for those made
+ * often, such as before each update. Ordinary pruning never touches kept backups; this is their
+ * own. holds says a file is still wanted (its copy to a second folder not made yet).
+ */
+export function pruneKept(
+  directory: string,
+  reason: string,
+  keep: number,
+  holds?: (file: string) => boolean,
+): void {
+  if (!existsSync(directory)) return;
+  // The backup staff chose to start from next is never taken before it is used.
+  const pinned = pendingRestore(dirname(directory))?.backup;
+  const prefix = keptName(reason).replace(/\d{4}-\d{2}-\d{2}T[\d-]+Z\.db$/, '');
+  const old = readdirSync(directory)
+    .filter((name) => name.startsWith(prefix) && name.endsWith('.db'))
+    .sort()
+    .reverse()
+    .slice(keep);
+  for (const name of old) {
+    const file = join(directory, name);
+    if (name !== pinned && !holds?.(file)) rmSync(file, { force: true });
+  }
+}
+
+/** The list of backups still to be copied to a second folder, in a data folder (backup-copies.ts). */
+export const COPIES_WAITING_FILE = 'backup-copies-waiting.json';
+/** A backup kept from before an update of UOJS, by its name. */
+const BEFORE_UPDATE_FILE = /^kept-before-update-[A-Za-z0-9-]+\.db$/;
+
+/**
+ * A stopped shard's world kept from before an update of UOJS, read from its file: a consistent
+ * copy even should something have it open. The newest few are kept, as for one running, but
+ * never one still to be copied to a second folder. Where the shard has such a folder (`copies`),
+ * the new one is listed to be copied too, which the shard does when it starts; only the newest
+ * few from before updates wait so, as for one running (MOST_WAITING in backup-copies.ts).
+ */
+export async function backupWorldFile(
+  dataDir: string,
+  { copies }: { copies: boolean },
+): Promise<string> {
+  const directory = backupsDir(dataDir);
+  mkdirSync(directory, { recursive: true });
+  const target = join(directory, keptName(UPDATE_KEPT_REASON));
+  const db = new DatabaseSync(join(dataDir, 'world.db'), { readOnly: true });
+  try {
+    await copyBackup(db, target);
+  } finally {
+    db.close();
+  }
+  const listFile = join(dataDir, COPIES_WAITING_FILE);
+  let waiting: string[] = [];
+  if (existsSync(listFile))
+    try {
+      const listed: unknown = JSON.parse(readFileSync(listFile, 'utf8'));
+      if (!Array.isArray(listed)) throw new Error('not a list');
+      waiting = listed.filter((one) => typeof one === 'string');
+    } catch {
+      // Unreadable: left as it is, so the shard holds every backup as it starts, to be safe; none
+      // is pruned here either, as any might still wait for its copy. The shard mends the list as
+      // it starts, and the next update prunes as usual.
+      return target;
+    }
+  // With no second folder now, the new one is not listed, so the list never grows; those listed
+  // stay held, should the folder be set again before the shard starts.
+  if (copies) {
+    waiting.push(target);
+    const before = waiting.filter((one) => BEFORE_UPDATE_FILE.test(basename(one)));
+    const over = new Set(before.slice(0, Math.max(0, before.length - UPDATE_KEPT_COUNT)));
+    waiting = waiting.filter((one) => !over.has(one));
+    const next = `${listFile}.next`;
+    writeFileSync(next, `${JSON.stringify(waiting, null, 2)}\n`);
+    renameSync(next, listFile);
+  }
+  // The one just made is never taken, whatever the clock says of its name.
+  const held = new Set([...waiting, target].map((one) => resolve(one)));
+  pruneKept(directory, UPDATE_KEPT_REASON, UPDATE_KEPT_COUNT, (file) => held.has(resolve(file)));
+  return target;
 }
 
 export interface RestoreRequest {

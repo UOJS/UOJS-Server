@@ -1,7 +1,7 @@
-import { HttpError, type Action, type Body, type Read } from '../admin/admin-api.ts';
+import { HttpError, type Action, type Asked, type Body, type Read } from '../admin/admin-api.ts';
 import { addressOnly } from '../admin/history.ts';
 import { EVENT_TYPES } from '../events.ts';
-import { AREAS, AccessError, PROTECTED, type ApiAccess } from './access.ts';
+import { AREAS, AccessError, PROTECTED, UPDATE_SCOPE, type ApiAccess } from './access.ts';
 import type { WebhookSender } from './webhooks.ts';
 
 /**
@@ -17,6 +17,11 @@ export function buildAccessApi(deps: {
   api: () => { enabled: boolean; host: string; port: number | null };
   /** Events of the scripts' own, beside the server's (a system's `api`). */
   eventTypes?: () => Record<string, string>;
+  /**
+   * Whether the one making a key may give it the "update" scope: the shard's Owner, or the login
+   * service's admins. A key may pass on only what it has itself. Not said: no one may.
+   */
+  mayGiveUpdate?: (admin: string, asked?: Asked) => boolean;
 }): { reads: Record<string, Read>; actions: Record<string, Action> } {
   const text = (body: Body, key: string): string =>
     typeof body[key] === 'string' ? (body[key] as string).trim() : '';
@@ -45,6 +50,7 @@ export function buildAccessApi(deps: {
       ...deps.api(),
       areas: AREAS,
       protectedScope: PROTECTED,
+      updateScope: UPDATE_SCOPE,
       keys: deps.access.keys.map(({ hash: _hash, ...shown }) => shown),
     }),
 
@@ -61,9 +67,20 @@ export function buildAccessApi(deps: {
   const actions: Record<string, Action> = {
     '/api/keys/create': {
       sensitive: true,
-      run: (body, admin) => {
+      run: (body, admin, asked) => {
+        const scopes = strings(body, 'scopes');
+        if (scopes.includes(UPDATE_SCOPE)) {
+          const may = asked?.keyScopes
+            ? asked.keyScopes.includes(UPDATE_SCOPE)
+            : (deps.mayGiveUpdate?.(admin, asked) ?? false);
+          if (!may)
+            throw new HttpError(
+              403,
+              `Only the shard's Owner may give a key the "${UPDATE_SCOPE}" scope, which lets it update UOJS.`,
+            );
+        }
         const { key, secret } = access(() =>
-          deps.access.createKey(text(body, 'name'), strings(body, 'scopes'), admin),
+          deps.access.createKey(text(body, 'name'), scopes, admin),
         );
         return {
           message: `API key "${key.name}" was created with: ${key.scopes.join(', ')}.`,

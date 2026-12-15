@@ -23,7 +23,8 @@ import type { ConfigStore } from './settings.ts';
  * and safety. Each page is done with the panel's own actions (settings, the
  * era, the world's spawns and decoration, roles); what is here is what they
  * do not say: what there is to choose from, a client folder looked at before
- * the shard is restarted with it, how far the setup has come, and a restart.
+ * the shard is restarted with it, and how far the setup has come (the restart
+ * it may end with is admin-api.ts's, /api/server/restart).
  * It can be opened again from Settings at any time.
  *
  * A shard a host runs for a customer (`hosted` in its config) has no page for
@@ -639,20 +640,6 @@ export function buildOnboardingApi(deps: {
         return now.done
           ? 'The setup is done. It can be opened again from Settings.'
           : 'Saved how far the setup has come.';
-      },
-    },
-
-    '/api/server/restart': {
-      sensitive: true,
-      run: () => {
-        if (!deps.restart)
-          throw new HttpError(
-            501,
-            'This server was not started in a way that lets the panel restart it.',
-          );
-        // After the reply has gone out.
-        setTimeout(deps.restart, 300);
-        return 'The server is saving and restarting. The panel will ask you to sign in again in a moment.';
       },
     },
   };

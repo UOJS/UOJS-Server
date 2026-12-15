@@ -67,6 +67,8 @@ const CONFIRMED_MINUTES = 15;
 const WRONG_CONFIRMATIONS = 10;
 const SESSION_COOKIE = 'uojs_admin';
 const MAX_BODY_BYTES = 16 * 1024;
+/** What may be sent at once where more is wanted: another shard's settings file. */
+const LARGER_BODIES: Readonly<Record<string, number>> = { '/api/settings/import': 1024 * 1024 };
 const LOGIN_ATTEMPTS_PER_MINUTE = 5;
 
 const WEB_DIR = fileURLToPath(new URL('../../web/', import.meta.url));
@@ -323,7 +325,7 @@ export class AdminServer {
   }
 
   /** A request that changes something must come from the panel itself: same origin, and JSON. */
-  private async readBody(req: IncomingMessage): Promise<Body> {
+  private async readBody(req: IncomingMessage, most = MAX_BODY_BYTES): Promise<Body> {
     const origin = req.headers.origin;
     // An origin that is no address at all ("null", from a sandboxed page or a file) is not the panel's either.
     const from = origin && URL.canParse(origin) ? new URL(origin) : undefined;
@@ -342,7 +344,7 @@ export class AdminServer {
     let size = 0;
     for await (const chunk of req as AsyncIterable<Buffer>) {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) throw new HttpError(413, 'That request is too large.');
+      if (size > most) throw new HttpError(413, 'That request is too large.');
       chunks.push(chunk);
     }
     try {
@@ -391,7 +393,7 @@ export class AdminServer {
       return this.json(res, 200, { ok: true });
     }
 
-    const body = req.method === 'POST' ? await this.readBody(req) : undefined;
+    const body = req.method === 'POST' ? await this.readBody(req, LARGER_BODIES[path]) : undefined;
     if (body && !(await this.noteConfirmation(current, body)))
       throw new HttpError(401, 'Too many wrong passwords: sign in again.');
     const answer = await this.side.run(

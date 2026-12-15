@@ -50,7 +50,7 @@ export const POWERS: readonly { key: string; label: string; help: string }[] = [
   {
     key: 'power:server.restart',
     label: 'Restart or shut down the shard',
-    help: 'Restart the shard, or shut it down.',
+    help: 'Restart the shard, or shut it down, now or after a countdown; and cancel a countdown.',
   },
   {
     key: 'power:era.change',
@@ -107,6 +107,7 @@ export const POWER_OF_PATH: Readonly<Record<string, string>> = {
   '/api/levels/order': 'power:levels.edit',
   '/api/server/restart': 'power:server.restart',
   '/api/server/shutdown': 'power:server.restart',
+  '/api/server/restart/cancel': 'power:server.restart',
   '/api/era/change': 'power:era.change',
   '/api/backups/restore': 'power:backups.restore',
   '/api/scripts/reload': 'power:scripts.manage',

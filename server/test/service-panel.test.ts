@@ -327,6 +327,42 @@ describe("the login service's panel and API cover every shard", () => {
     );
   });
 
+  test("the service's drive: its room, what its data folder holds, and a warning below the limit", async () => {
+    const storage = await json(await call('/api/service/storage'));
+    const disk = storage['disk'] as {
+      freeMb: number;
+      low: boolean;
+      path: string;
+      parts: { name: string }[];
+    };
+    assert.ok(disk.freeMb >= 0);
+    assert.ok(disk.parts.some((part) => part.name === 'accounts.db'));
+    const after = service.directory.events.lastId;
+    // A limit no drive is under: the warning is given at once, and told once on the events.
+    const changed = await call('/api/service/settings', {
+      body: { changes: { diskSpaceWarnMb: 10_000_000 }, confirmPassword: 'a good password' },
+    });
+    assert.equal(changed.status, 200, await changed.clone().text());
+    const low = (await json(await call('/api/service/storage')))['disk'] as {
+      low: boolean;
+      why: string;
+    };
+    assert.deepEqual([low.low, low.why], [true, 'limit']);
+    const told = service.directory.events
+      .since(after)
+      .filter((event) => event.type === 'server.disk-low');
+    assert.equal(told.length, 1);
+    assert.equal(told[0]?.data['service'], true);
+    assert.equal(
+      ((await json(await call('/api/service')))['disk'] as { low: boolean; path: unknown }).low,
+      true,
+    );
+    const back = await call('/api/service/settings', {
+      body: { changes: { diskSpaceWarnMb: 2048 }, confirmPassword: 'a good password' },
+    });
+    assert.equal(back.status, 200);
+  });
+
   test("the service's ports and addresses are set on its page, and a shard's own panel's are not offered", async () => {
     const change = (changes: Record<string, unknown>) =>
       call('/api/service/settings', { body: { changes, confirmPassword: 'a good password' } });

@@ -184,6 +184,23 @@ describe('api', () => {
       200,
     );
 
+    // Sending every backup to another folder is as good as making backups: it needs that scope too.
+    const settler = key('settler', 'settings:write', 'protected');
+    const copyTo = { changes: { backupCopyDir: join(dataDir, '..', 'api-test-copies') } };
+    const short = await call('/v1/settings/update', settler, copyTo);
+    assert.deepEqual(
+      [short.status, (await json(short))['error']],
+      [403, 'This key lacks the scope "backups:write".'],
+    );
+    const backer = key('backer', 'settings:write', 'backups:write');
+    assert.equal((await call('/v1/settings/update', backer, copyTo)).status, 403);
+    const both = key('both', 'settings:write', 'backups:write', 'protected');
+    assert.equal((await call('/v1/settings/update', both, copyTo)).status, 200);
+    assert.equal(
+      (await call('/v1/settings/update', both, { changes: { backupCopyDir: '' } })).status,
+      200,
+    );
+
     assert.throws(() => server.access.createKey('bad', ['everything'], 'test'), /is not a scope/);
     assert.throws(() => server.access.createKey('read-only', ['*:read'], 'test'), /already a key/);
     assert.throws(() => server.access.createKey('none', [], 'test'), /at least one scope/);

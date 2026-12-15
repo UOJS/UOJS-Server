@@ -1,6 +1,16 @@
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { askRestore, backupsDir, listBackups, pendingRestore } from '../storage/backups.ts';
+import {
+  UPDATE_KEPT_COUNT,
+  UPDATE_KEPT_REASON,
+  askRestore,
+  backupsDir,
+  listBackups,
+  pendingRestore,
+  pruneKept,
+} from '../storage/backups.ts';
+import { MOST_WAITING, type BackupCopies } from '../storage/backup-copies.ts';
+import { diskView, isDiskFull, type DiskWatch, type SaveTrouble } from '../storage/disk-space.ts';
 import {
   ERAS,
   EraChangeError,
@@ -33,6 +43,7 @@ import { commandsRead } from './staff-buttons.ts';
 import { buildSupportApi } from './support-api.ts';
 import { buildPagesApi } from './pages-api.ts';
 import { buildLevelsApi } from './levels-api.ts';
+import { buildSettingsTransferApi } from './settings-transfer.ts';
 import { banView, buildModerationApi, CHARACTER_HISTORY, historyView } from './moderation-api.ts';
 import { cleanReason } from '../accounts/moderation.ts';
 import { buildCurrenciesApi } from './currencies-api.ts';
@@ -65,7 +76,19 @@ import {
   type UpdateChecker,
   type Updates,
 } from '../updates.ts';
-import { RUNNING } from '../version.ts';
+import { ReachChecker, reachCheck, reachWords } from '../reach.ts';
+import { ROOT, RUNNING } from '../version.ts';
+import { SelfUpdate } from '../self-update.ts';
+import { buildUpdateApi } from './update-api.ts';
+import {
+  CountdownError,
+  RestartCountdown,
+  countdownReason,
+  secondsAsked,
+  timeInWords,
+  type CountdownKind,
+  type DailyRestart,
+} from './restarts.ts';
 import { EVENT_TYPES, matchesType } from '../events.ts';
 import type { ServerContext } from '../network/connection.ts';
 import { teleport } from '../network/handlers/movement.ts';
@@ -123,7 +146,13 @@ export class HttpError extends Error {
 }
 
 export type Body = Record<string, unknown>;
-export type Read = (admin: string, query: URLSearchParams, staff?: StaffPrincipal) => unknown;
+export type Read = (
+  admin: string,
+  query: URLSearchParams,
+  staff?: StaffPrincipal,
+  /** Asked with an API key: its scopes, for a read that answers by them (what the key may do). */
+  asked?: Pick<Asked, 'keyScopes'>,
+) => unknown;
 
 /** Authorization supplied by the authenticated request, independently of its audit label. */
 export interface StaffPrincipal {
@@ -140,6 +169,8 @@ export type ActionResult = string | { message: string; data: Record<string, unkn
 export interface Action {
   /** Asks for the admin's password again. A function decides from what was asked. */
   sensitive?: boolean | ((body: Body) => boolean);
+  /** Other actions this one is as good as, from what was asked: their permissions are needed too. */
+  alsoNeeds?: (body: Body) => string[];
   /**
    * What changes the rules of the game for everyone, though it asks for no password: it needs a
    * power of its own besides its area (POWER_OF_PATH in accounts/access-levels.ts; a test checks
@@ -161,6 +192,8 @@ export interface Asked {
   /** The panel session it was asked from, where it was: what ends an account's sessions may spare this one. */
   session?: string;
   staff?: StaffPrincipal;
+  /** Asked with an API key: its scopes (api/access.ts). */
+  keyScopes?: string[];
 }
 
 /** The world database's checkpoints as the Performance page and the API show them; null for a store that keeps none. */
@@ -217,12 +250,28 @@ export interface AdminDeps {
   endSessionsOf(account: string, except?: string): void;
   /** Stops the server process, when the server was started in a way that allows it. */
   shutdown: (() => void) | undefined;
-  /** Restarts the server in its process, when it was started in a way that allows it. */
+  /** Restarts the server: in its process, or as a new one where a login service runs it (main.ts). */
   restart?: (() => void) | undefined;
   /** Run by a login service, which starts it again from its own panel's Login service page. */
   runByService?: boolean;
   /** Looks for newer versions of UOJS, for a shard with no login service to do it. */
   updates?: UpdateChecker | undefined;
+  /** Asks uojs.dev whether players can reach this shard's port, when an admin asks. Made here where none is given. */
+  reach?: ReachChecker | undefined;
+  /** The server's countdown to a restart or shutdown: made here from `restart` and `shutdown` where none is given. */
+  countdown?: RestartCountdown;
+  /** The server's daily restart, where it has one to show. */
+  daily?: DailyRestart;
+  /** Updates UOJS from the panel (Update now): kept by the process across restarts within it. Made here where none is given. */
+  selfUpdate?: SelfUpdate;
+  /** Saves and stops the server, and ends its process to be started again on the new files after an update. */
+  exitForUpdate?: (() => void) | undefined;
+  /** The room on the world's drive, saves that fail, and backups' copies in a second folder; absent in tests that do not need them. */
+  storage?: {
+    disk: DiskWatch;
+    saveTrouble: SaveTrouble;
+    copies: BackupCopies;
+  };
 }
 
 const MAX_CREATURES_ON_MAP = 3000;
@@ -360,6 +409,80 @@ export function buildApi(deps: AdminDeps): {
           : 'the login service could not be asked',
       );
     }
+  };
+
+  // Whether players can reach this shard's port from outside: uojs.dev is asked only when an admin asks.
+  const reachChecker = deps.reach ?? new ReachChecker();
+  const reachSetup = () => ({
+    // A shard the login service runs listens and sends players where the service's settings say.
+    of: deps.runByService ? ('service-shard' as const) : ('shard' as const),
+    port: ctx.listenPort,
+    listensOn: config.host,
+    sentTo: config.publicAddress,
+  });
+
+  /** Whether whoever asks is at the top of the shard: its Owner, a login service's admin, a key. */
+  const atTop = (admin: string, staff?: StaffPrincipal): boolean =>
+    (staff?.level ?? ctx.roles.levelOf(admin)) >= ctx.roles.topRank;
+
+  // A restart or shutdown with warning to the players: the server's own, or one made here for a panel without a server.
+  const countdown =
+    deps.countdown ??
+    new RestartCountdown({
+      restart: deps.restart,
+      shutdown: deps.shutdown,
+      tell: (words) => {
+        for (const conn of ctx.sessions.values())
+          if (conn.mobile) conn.send(systemMessage(words, 0x22));
+      },
+      emit: (type, data) => world.events.emit(type, data),
+      log: ctx.log,
+    });
+  /** Restarts or shuts the server down, now or after a countdown, as an action asks. */
+  const countDown = (kind: CountdownKind, body: Body, actor: string): ActionResult => {
+    try {
+      const inSeconds = secondsAsked(body['inSeconds']);
+      const reason = countdownReason(body['reason']);
+      const begun = countdown.start(kind, { inSeconds, reason, by: actor });
+      if (!begun)
+        return kind === 'restart'
+          ? deps.runByService
+            ? 'The shard is saving and restarting: its login service starts it again on the files as they are now. The panel comes back in a moment.'
+            : 'The server is saving and restarting. The panel will ask you to sign in again in a moment.'
+          : 'The server is saving and shutting down. Something outside it has to start it again.';
+      return {
+        message: `The server ${kind === 'restart' ? 'restarts' : 'shuts down'} in ${timeInWords(inSeconds)}. Players in the game are warned as it comes; it can be cancelled until then.`,
+        data: { countdown: begun },
+      };
+    } catch (error) {
+      if (error instanceof CountdownError) throw new HttpError(error.status, error.message);
+      throw error;
+    }
+  };
+
+  /**
+   * Each backup's copy in a second folder (Copy backups to): whether one is set, where, how the last
+   * copy went, and the copies there. A hosted shard's folder is its host's, on the host's machine:
+   * only whether copies are made, and how the last went, are said.
+   */
+  const copiesView = async () => {
+    const copies = deps.storage?.copies;
+    const folder = copies?.folder() ?? null;
+    const last = copies?.last ?? null;
+    const hosted = config.hosted;
+    return {
+      on: folder !== null,
+      folder: hosted ? null : folder,
+      settable: !hosted,
+      // Why one failed names the host's folders: the host has it in the shard's log.
+      last: last && (hosted ? { file: last.file, at: last.at, ok: last.ok } : last),
+      files: folder && copies && !hosted ? await copies.list() : [],
+      // Backups whose copy failed, held in the backups folder and tried again at the next backup.
+      waiting: folder && copies ? copies.waiting() : [],
+      // Of those, the older ones let go uncopied while the folder kept failing.
+      letGo: folder && copies ? copies.letGo : 0,
+      mostWaiting: MOST_WAITING,
+    };
   };
 
   // ---- finding things ---------------------------------------------------
@@ -1828,7 +1951,41 @@ export function buildApi(deps: AdminDeps): {
 
     '/api/login-service': () => loginService(),
 
-    '/api/version': async () => versionView(await updates(false)),
+    // With how updating from the panel stands, for the card to show each step as it goes.
+    '/api/version': async (admin, _query, staff, asked) => ({
+      ...versionView(await updates(false)),
+      update: updateApi.view(admin, staff, asked),
+    }),
+
+    // Where players reach the shard, and the last check of it from outside; a hosted shard's network is its host's.
+    '/api/server/reach': () => ({
+      port: ctx.listenPort,
+      listensOn: config.host,
+      sentTo: config.publicAddress,
+      offered: !config.hosted,
+      last: config.hosted ? null : reachChecker.last(ctx.listenPort),
+    }),
+
+    // The world's drive, and what in the data folder takes the most of it: read when asked, kept a minute.
+    '/api/storage': async () => {
+      const storage = deps.storage;
+      const disk = storage
+        ? diskView(await storage.disk.check(), await storage.disk.parts(), {
+            path: !config.hosted,
+          })
+        : null;
+      return {
+        disk,
+        saving: storage?.saveTrouble.failing ?? null,
+        backups: {
+          count: listBackups(config.dataDir).length,
+          keep: config.backupsToKeep,
+          copies: await copiesView(),
+        },
+        // A hosted shard's disk is its host's: the warning's limit is theirs to set.
+        hosted: config.hosted,
+      };
+    },
 
     '/api/status': () => {
       const map = world.map(0);
@@ -1867,7 +2024,11 @@ export function buildApi(deps: AdminDeps): {
             message,
             since,
           })),
+          // Saves failing (a full disk among the reasons): the panel warns of it on every page.
+          failing: deps.storage?.saveTrouble.failing ?? null,
         },
+        // The room on the world's drive, as last read (a minute at most): where it is, and what takes it, are /api/storage's.
+        disk: diskView(deps.storage?.disk.last ?? null, null, { path: false }),
         memoryMb: Math.round(process.memoryUsage().rss / 2 ** 20),
         map: {
           name: map.name,
@@ -1905,7 +2066,11 @@ export function buildApi(deps: AdminDeps): {
           };
         })(),
         canShutDown: deps.shutdown !== undefined,
+        canRestart: deps.restart !== undefined,
         runByService: deps.runByService === true,
+        // A restart or shutdown counting down, and the daily restart: the panel shows them on every page.
+        countdown: countdown.view,
+        dailyRestart: deps.daily?.view ?? null,
       };
     },
 
@@ -3591,7 +3756,7 @@ export function buildApi(deps: AdminDeps): {
       ),
     }),
 
-    '/api/backups': () => ({
+    '/api/backups': async () => ({
       folder: backupsDir(config.dataDir),
       everyMinutes: config.backupIntervalMinutes,
       keep: config.backupsToKeep,
@@ -3599,6 +3764,8 @@ export function buildApi(deps: AdminDeps): {
       backups: listBackups(config.dataDir),
       restoreAtStart: pendingRestore(config.dataDir) ?? null,
       restoredFrom: ctx.restoredFrom ?? null,
+      // Each backup's copy in a second folder (Copy backups to, in Settings): where, and how the last went.
+      copies: await copiesView(),
       // Where the restart that a restore waits for is done: from this panel, the login service's page, or outside.
       restartFrom: deps.restart ? 'panel' : deps.runByService ? 'service' : 'outside',
       // The change journal: how far back the world can be started from any minute.
@@ -3833,11 +4000,22 @@ export function buildApi(deps: AdminDeps): {
     },
 
     '/api/save': {
-      run: async () => (
-        world.creatureKeeper?.settle(),
-        await ctx.save(),
-        `Saved. The game was held for ${ctx.saveStats.lastMs.toFixed(1)} ms.`
-      ),
+      run: async () => {
+        world.creatureKeeper?.settle();
+        try {
+          await ctx.save();
+        } catch (error) {
+          deps.storage?.saveTrouble.failed(error);
+          if (isDiskFull(error))
+            throw new HttpError(
+              507,
+              'The disk is full: the world was not saved. What changed is kept and saved as soon as there is room: free some space on the drive (old backups and logs in the data folder).',
+            );
+          throw error;
+        }
+        deps.storage?.saveTrouble.saved();
+        return `Saved. The game was held for ${ctx.saveStats.lastMs.toFixed(1)} ms.`;
+      },
     },
 
     '/api/version/check': {
@@ -3847,16 +4025,46 @@ export function buildApi(deps: AdminDeps): {
       },
     },
 
-    '/api/backup': {
+    '/api/server/reach-check': {
       run: async () => {
+        if (config.hosted)
+          throw new HttpError(
+            400,
+            'Your host runs the network for this shard: players reach it at the address and port your host gives.',
+          );
+        const check = await reachCheck(reachChecker, reachSetup());
+        return { message: reachWords(check), data: { ...check } };
+      },
+    },
+
+    '/api/backup': {
+      // With `forUpdate`, one kept from before an update of UOJS: ordinary pruning never takes it,
+      // whatever Backups to keep says, and the newest few of them are kept.
+      run: async (body) => {
         world.creatureKeeper?.settle();
-        await ctx.save();
-        const file = await store.backup(
-          join(config.dataDir, 'backups'),
-          config.backupsToKeep,
-          config.journalHours * 3_600_000,
-        );
-        return `Backup written to ${file}.`;
+        let file: string;
+        try {
+          await ctx.save();
+          const folder = join(config.dataDir, 'backups');
+          if (body['forUpdate'] === true) {
+            file = await store.keep(folder, UPDATE_KEPT_REASON);
+            pruneKept(folder, UPDATE_KEPT_REASON, UPDATE_KEPT_COUNT, store.holds);
+          } else
+            file = await store.backup(
+              folder,
+              config.backupsToKeep,
+              config.journalHours * 3_600_000,
+            );
+        } catch (error) {
+          if (isDiskFull(error))
+            throw new HttpError(
+              507,
+              'The disk is full: no backup was made. Free some space on the drive (old backups and logs in the data folder), then try again.',
+            );
+          throw error;
+        }
+        world.events.emit('server.backup', { file });
+        return `Backup written to ${file}.${deps.storage?.copies.folder() ? ' A copy of it is being made in the second folder.' : ''}`;
       },
     },
 
@@ -3947,10 +4155,21 @@ export function buildApi(deps: AdminDeps): {
 
     '/api/settings/update': {
       sensitive: (body) => settings.touchesSensitive((body['changes'] ?? {}) as Body),
-      run: (body) => {
+      // The daily restart is a restart set ahead: it needs the power to restart.
+      alsoNeeds: (body) => {
+        const changes = body['changes'];
+        return typeof changes === 'object' && changes !== null && !Array.isArray(changes)
+          ? settings.actionsOf(changes as Body)
+          : [];
+      },
+      run: (body, admin, asked) => {
         const changes = body['changes'];
         if (typeof changes !== 'object' || changes === null || Array.isArray(changes))
           throw new HttpError(400, 'Nothing to change.');
+        // Some are for the top of the shard alone: who may update UOJS from the panel.
+        const ownersOnly = settings.ownerOnlyIn(changes as Body);
+        if (ownersOnly.length > 0 && !atTop(admin, asked?.staff))
+          throw new HttpError(403, `Only the shard's Owner may change ${ownersOnly.join(', ')}.`);
         try {
           const result = settings.update(changes as Body);
           if (result.now.length + result.afterRestart.length === 0)
@@ -4142,17 +4361,25 @@ export function buildApi(deps: AdminDeps): {
       },
     },
 
+    // Now, or after a countdown (`inSeconds`) that warns the players in the game, with an optional `reason`.
     '/api/server/shutdown': {
       sensitive: true,
-      run: () => {
-        if (!deps.shutdown)
-          throw new HttpError(
-            501,
-            'This server was not started in a way that lets the panel stop it.',
-          );
-        // After the reply has gone out.
-        setTimeout(deps.shutdown, 300);
-        return 'The server is saving and shutting down. Something outside it has to start it again.';
+      run: (body, actor) => countDown('shutdown', body, actor),
+    },
+
+    '/api/server/restart': {
+      sensitive: true,
+      run: (body, actor) => countDown('restart', body, actor),
+    },
+
+    '/api/server/restart/cancel': {
+      run: (_body, actor) => {
+        const cancelled = countdown.cancel(actor);
+        if (!cancelled) throw new HttpError(409, 'No restart or shutdown is counting down.');
+        return {
+          message: `The ${cancelled.kind === 'restart' ? 'restart' : 'shutdown'} is cancelled. Players in the game were told.`,
+          data: { cancelled },
+        };
       },
     },
 
@@ -9472,6 +9699,7 @@ export function buildApi(deps: AdminDeps): {
     privateAddresses: () => !config.hosted,
     api: () => ({ enabled: config.apiPort !== null, host: config.apiHost, port: config.apiPort }),
     eventTypes: () => ctx.scripts.apiEvents(),
+    mayGiveUpdate: (admin, asked) => atTop(admin, asked?.staff),
   });
   // The first setup, which the panel walks a new shard's admin through.
   const onboarding = buildOnboardingApi({ ctx, settings, restart: deps.restart });
@@ -9498,6 +9726,22 @@ export function buildApi(deps: AdminDeps): {
   const travelMap = buildTravelMapApi({ ctx });
   // Access levels: made, changed, ordered and deleted on the panel, with what each may do.
   const levels = buildLevelsApi({ ctx });
+  // A shard's setup in a file, and another's taken in: settings, access levels, scripts' setup, webhooks.
+  const transfer = buildSettingsTransferApi({ ctx, settings, access: deps.access });
+  // Update now: on a shard of its own, its Owner's.
+  const updateApi = buildUpdateApi({
+    ctx,
+    // Made here only where the server did not give one: tests' shards, and an api built without a world's settings.
+    selfUpdate:
+      deps.selfUpdate ??
+      new SelfUpdate({ root: ROOT, dataDir: config?.dataDir ?? join(ROOT, 'server', 'data') }),
+    countdown,
+    backup: async () => {
+      const done = await actions['/api/backup']!.run({ forUpdate: true }, 'the update');
+      return typeof done === 'string' ? done : done.message;
+    },
+    exitForUpdate: deps.exitForUpdate,
+  });
   return {
     reads: {
       ...reads,
@@ -9515,6 +9759,8 @@ export function buildApi(deps: AdminDeps): {
       ...moderation.reads,
       ...helpPages.reads,
       ...levels.reads,
+      ...transfer.reads,
+      ...updateApi.reads,
     },
     // Whatever is done may change what /api/world shows: its kept answers are forgotten first.
     actions: Object.fromEntries(
@@ -9531,6 +9777,8 @@ export function buildApi(deps: AdminDeps): {
         ...moderation.actions,
         ...helpPages.actions,
         ...levels.actions,
+        ...transfer.actions,
+        ...updateApi.actions,
       }).map(([path, action]) => [
         path,
         {

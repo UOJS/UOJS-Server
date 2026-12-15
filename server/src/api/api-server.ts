@@ -5,8 +5,16 @@ import type { PanelAnswer, PanelRequest } from '../admin/panel-requests.ts';
 import { EVENT_TYPES, matchesType, type EventBus, type GameEvent } from '../events.ts';
 import { clientAddress } from '../admin/client-address.ts';
 import type { Logger } from '../log.ts';
-import { AREAS, PROTECTED, scopeAllows, type ApiAccess, type ApiKey } from './access.ts';
+import {
+  AREAS,
+  PROTECTED,
+  UPDATE_SCOPE,
+  scopeAllows,
+  type ApiAccess,
+  type ApiKey,
+} from './access.ts';
 import { CATALOG } from './catalog.ts';
+import { SETTINGS } from '../admin/settings.ts';
 
 /**
  * The API for applications outside the server: a web site showing who is
@@ -30,6 +38,8 @@ import { CATALOG } from './catalog.ts';
  */
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** What may be sent at once where more is wanted: another shard's settings file. */
+const LARGER_BODIES: Readonly<Record<string, number>> = { '/api/settings/import': 1024 * 1024 };
 const REQUESTS_PER_MINUTE = 600;
 const WRONG_KEYS_PER_MINUTE = 20;
 const STREAMS_PER_KEY = 10;
@@ -178,14 +188,14 @@ export class ApiServer {
     );
   }
 
-  private async readBody(req: IncomingMessage): Promise<Body> {
+  private async readBody(req: IncomingMessage, most = MAX_BODY_BYTES): Promise<Body> {
     if (!(req.headers['content-type'] ?? '').startsWith('application/json'))
       throw new HttpError(415, 'Send JSON, with Content-Type: application/json.');
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of req as AsyncIterable<Buffer>) {
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) throw new HttpError(413, 'That request is too large.');
+      if (size > most) throw new HttpError(413, 'That request is too large.');
       chunks.push(chunk);
     }
     try {
@@ -238,16 +248,26 @@ export class ApiServer {
     if (!entry || entry.panelOnly)
       throw new HttpError(404, 'There is nothing at that address. GET /v1 lists what there is.');
     needs(entry.area, kind);
+    const body = kind === 'write' ? await this.readBody(req, LARGER_BODIES[name]) : undefined;
+    // A setting that is as good as an action (sending every backup elsewhere, say) needs that
+    // action's scope too.
+    const changes = name === '/api/settings/update' ? body?.['changes'] : undefined;
+    if (typeof changes === 'object' && changes !== null && !Array.isArray(changes))
+      for (const key of Object.keys(changes)) {
+        const action = SETTINGS.find((spec) => spec.key === key)?.asAction;
+        const area = action ? CATALOG[action]?.area : undefined;
+        if (area) needs(area, 'write');
+      }
     // Who asks, and with what: the side runs it, says whether it is there, and records it.
     const answer = await this.side.run(
       {
         actor: `key:${key.name}`,
-        key: { protected: key.scopes.includes(PROTECTED) },
+        key: { protected: key.scopes.includes(PROTECTED), scopes: [...key.scopes] },
         address: clientAddress(req, this.side.webProxies?.() ?? []),
         method: req.method,
         path: name,
         query: url.searchParams,
-        ...(kind === 'write' ? { body: await this.readBody(req) } : {}),
+        ...(body ? { body } : {}),
       },
       url,
     );
@@ -270,7 +290,11 @@ export class ApiServer {
           protected: kind === 'read' ? false : (actions[name] ?? false),
           summary: entry.summary,
           params: entry.params ?? {},
-          allowed: scopeAllows(key.scopes, entry.area, kind),
+          // Scopes given by name besides its area's, such as "update": the key needs each of them.
+          needs: [...(entry.needs ?? [])],
+          allowed:
+            scopeAllows(key.scopes, entry.area, kind) &&
+            (entry.needs ?? []).every((scope) => key.scopes.includes(scope)),
         };
       });
     endpoints.push({
@@ -284,6 +308,7 @@ export class ApiServer {
         types: 'optional: comma-separated types, such as player.*,mobile.death',
         after: 'optional: replay kept events after this id first',
       },
+      needs: [],
       allowed: scopeAllows(key.scopes, 'events', 'read'),
     });
     return {
@@ -292,7 +317,12 @@ export class ApiServer {
       version: 1,
       key: { name: key.name, scopes: key.scopes },
       limits: { requestsPerMinute: REQUESTS_PER_MINUTE, eventStreamsPerKey: STREAMS_PER_KEY },
-      scopes: { areas: AREAS, kinds: ['read', 'write'], protected: PROTECTED },
+      scopes: {
+        areas: AREAS,
+        kinds: ['read', 'write'],
+        protected: PROTECTED,
+        update: UPDATE_SCOPE,
+      },
       endpoints,
       events: { ...EVENT_TYPES, ...this.side.eventTypes?.() },
     };

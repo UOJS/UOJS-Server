@@ -5,6 +5,7 @@
 // 2. Installs what UOJS needs (`npm ci`) the first time, and again after an update changed it.
 // 3. The first time, writes server/login.config.json with the admin panel on port 2594.
 // 4. Starts the login service, which runs the shards, and opens the admin panel in the browser.
+// 5. Starts it again when it ends after an update from the admin panel, installing first if due.
 //
 // Ctrl+C stops it as `npm run login` does: every shard saves first. Anything else on the command
 // line goes to the login service (--config, --restore), less this file's own --no-browser and
@@ -19,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 const SERVER = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(SERVER, '..');
 const PANEL_PORT = 2594;
+/** The exit code the login service ends with to be started again, after an update from the panel. */
+const UPDATED = 75;
 
 function fail(message) {
   console.error(`\n${message}\n`);
@@ -191,6 +194,16 @@ async function openWhenUp(url, child) {
   }
 }
 
+/** The command line less --restore and its file ("--restore <file>" or "--restore=<file>"). */
+function withoutRestore(args) {
+  const kept = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--restore') i++;
+    else if (!args[i].startsWith('--restore=')) kept.push(args[i]);
+  }
+  return kept;
+}
+
 async function main() {
   checkNode();
   checkTypeScript();
@@ -211,12 +224,33 @@ async function main() {
     );
   }
 
-  const child = spawn(process.execPath, ['src/login/main.ts', ...args], {
-    cwd: SERVER,
-    stdio: 'inherit',
-  });
-  child.on('error', (error) => fail(`The login service could not start: ${error.message}`));
-  child.on('exit', (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
+  // The login service, started again each time it ends for an update from the admin panel.
+  let child;
+  let again = false;
+  const startService = () => {
+    // Started again after an update, a restore asked for on the command line is not made twice.
+    const given = again ? withoutRestore(args) : args;
+    child = spawn(process.execPath, ['src/login/main.ts', ...given], {
+      cwd: SERVER,
+      stdio: 'inherit',
+      // The service knows it is started again after an update, and says so on the panel.
+      env: { ...process.env, UOJS_LAUNCHER: '1' },
+    });
+    child.on('error', (error) => fail(`The login service could not start: ${error.message}`));
+    child.on('exit', (code, signal) => {
+      // Updated from the admin panel: the packages the new version needs, if any, then the service
+      // again on the new files. (UPDATED is RESTART_EXIT_CODE in server/src/admin/restarts.ts.)
+      if (code === UPDATED) {
+        console.log('\nUOJS was updated: starting it again...\n');
+        if (!argv.includes('--no-install') && installDue()) install();
+        again = true;
+        startService();
+        return;
+      }
+      process.exit(code ?? (signal ? 1 : 0));
+    });
+  };
+  startService();
 
   // Ctrl+C reaches the login service from the terminal itself, and it saves every shard before it
   // stops: this file only waits for it. A stop signal sent to this file alone is passed on, except

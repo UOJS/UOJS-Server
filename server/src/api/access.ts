@@ -39,9 +39,15 @@ export type Area = (typeof AREAS)[number];
  * read and write, but never "protected".
  */
 export const PROTECTED = 'protected';
+/**
+ * The one word "update": lets a key update UOJS itself (Update now, /update/start), besides
+ * server:write and protected. Only the shard's Owner gives it; "*" never includes it, so no key
+ * made before it can.
+ */
+export const UPDATE_SCOPE = 'update';
 
 export function validScope(scope: string): boolean {
-  if (scope === PROTECTED || scope === '*') return true;
+  if (scope === PROTECTED || scope === UPDATE_SCOPE || scope === '*') return true;
   const [area, kind, extra] = scope.split(':');
   return (
     extra === undefined &&
@@ -138,9 +144,38 @@ export function privateHost(host: string): boolean {
   return name === 'localhost' || name.endsWith('.localhost') || privateAddress(name);
 }
 
+/**
+ * A webhook's address and event types checked, as making one checks them: what is wrong, in a
+ * sentence, or the address read and the types each once. `privateAddresses` as for createWebhook.
+ */
+export function checkWebhook(
+  url: string,
+  types: readonly string[],
+  privateAddresses = true,
+): string | { parsed: URL; wanted: string[] } {
+  let parsed: URL;
+  try {
+    parsed = new URL(url.trim());
+  } catch {
+    return 'That is not a web address.';
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
+    return 'A webhook address starts with http:// or https://.';
+  if (parsed.username || parsed.password)
+    return 'Do not put a user name or password in the address; deliveries are signed instead.';
+  if (!privateAddresses && privateHost(parsed.hostname))
+    return "A webhook cannot be sent to the server's own machine or its private network.";
+  const wanted = [...new Set(types.map((t) => t.trim()).filter(Boolean))];
+  if (wanted.length === 0) return 'Say which events to send, or "*" for all of them.';
+  if (wanted.some((t) => !/^(\*|[a-z]+(?:-[a-z]+)*(?:\.[a-z]+(?:-[a-z]+)*)*(?:\.\*)?)$/.test(t)))
+    return 'Event types look like "player.enter", "player.*" or "*".';
+  return { parsed, wanted };
+}
+
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 const MAX_KEYS = 100;
-const MAX_WEBHOOKS = 50;
+/** How many webhooks a server keeps at most. */
+export const MAX_WEBHOOKS = 50;
 
 export class ApiAccess {
   private keyList: ApiKey[] = [];
@@ -241,27 +276,9 @@ export class ApiAccess {
     createdBy: string,
     privateAddresses = true,
   ): Webhook {
-    let parsed: URL;
-    try {
-      parsed = new URL(url.trim());
-    } catch {
-      throw new AccessError('That is not a web address.');
-    }
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')
-      throw new AccessError('A webhook address starts with http:// or https://.');
-    if (parsed.username || parsed.password)
-      throw new AccessError(
-        'Do not put a user name or password in the address; deliveries are signed instead.',
-      );
-    if (!privateAddresses && privateHost(parsed.hostname))
-      throw new AccessError(
-        "A webhook cannot be sent to the server's own machine or its private network.",
-      );
-    const wanted = [...new Set(types.map((t) => t.trim()).filter(Boolean))];
-    if (wanted.length === 0)
-      throw new AccessError('Say which events to send, or "*" for all of them.');
-    if (wanted.some((t) => !/^(\*|[a-z]+(?:-[a-z]+)*(?:\.[a-z]+(?:-[a-z]+)*)*(?:\.\*)?)$/.test(t)))
-      throw new AccessError('Event types look like "player.enter", "player.*" or "*".');
+    const checked = checkWebhook(url, types, privateAddresses);
+    if (typeof checked === 'string') throw new AccessError(checked);
+    const { parsed, wanted } = checked;
     if (this.hookList.length >= MAX_WEBHOOKS)
       throw new AccessError(`There are already ${MAX_WEBHOOKS} webhooks.`);
 

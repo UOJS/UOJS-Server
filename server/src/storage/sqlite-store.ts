@@ -1231,7 +1231,8 @@ export class SqliteStore {
     const buckets = new Set<number>();
     const now = Date.now();
     for (const name of old) {
-      if (name === pinned) continue;
+      // A backup still waiting for its copy in the second folder goes at a later backup.
+      if (name === pinned || this.holds?.(join(directory, name))) continue;
       const age = now - statSync(join(directory, name)).mtimeMs;
       // Newest first, so the first of each six hours seen is the one kept.
       if (age < reachMs) {
@@ -1243,8 +1244,14 @@ export class SqliteStore {
       }
       rmSync(join(directory, name), { force: true });
     }
+    this.afterBackup?.(target);
     return target;
   }
+
+  /** Told of each backup once it is made, scheduled or kept: the server copies it to a second folder. */
+  afterBackup: ((file: string) => void) | undefined;
+  /** Whether a backup is still wanted, its copy not made yet: pruning leaves it till then. */
+  holds: ((file: string) => boolean) | undefined;
 
   /**
    * A backup kept for a reason, which pruning never removes: the world as it
@@ -1254,6 +1261,7 @@ export class SqliteStore {
     mkdirSync(directory, { recursive: true });
     const target = join(directory, keptName(reason));
     await this.copy(target);
+    this.afterBackup?.(target);
     return target;
   }
 

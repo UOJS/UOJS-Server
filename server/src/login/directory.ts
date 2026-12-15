@@ -53,6 +53,8 @@ const LONG_ACTIONS = new Set([
   '/api/scripts/packages/sync',
   '/api/scripts/packages/update',
   '/api/scripts/packages/adopt',
+  // Another shard's settings, which may switch scripts and so read them all again.
+  '/api/settings/import',
 ]);
 
 /** Reads that ask uojs.dev, which may be slow to answer. */
@@ -253,6 +255,14 @@ export class LoginDirectory {
   /** Whether a shard of this name is connected. */
   isConnected(name: string): boolean {
     return this.shards.has(name.toLowerCase());
+  }
+
+  /**
+   * The connection a shard of this name has now, or undefined: another each time it connects, so
+   * what was learnt over one can be told from what is to be asked again.
+   */
+  connectionOf(name: string): object | undefined {
+    return this.shards.get(name.toLowerCase());
   }
 
   /**

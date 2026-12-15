@@ -1,12 +1,13 @@
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { addressList } from './admin/client-address.ts';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { AccountStore, type ModerationEntry } from './accounts/account-store.ts';
 import { Moderation } from './accounts/moderation.ts';
 import { systemMessage } from './network/outgoing/world.ts';
 import { AccountSecurity, plainAddress, worldFirewall } from './accounts/security.ts';
 import { AccountClashError, LoginServiceClient } from './accounts/login-service-client.ts';
 import { buildApi } from './admin/admin-api.ts';
+import { DailyRestart, RestartCountdown } from './admin/restarts.ts';
 import { PanelRequests } from './admin/panel-requests.ts';
 import { settleOnboarding } from './admin/onboarding.ts';
 import { StaffChannel } from './admin/staff-channel.ts';
@@ -18,6 +19,9 @@ import { ApiAccess } from './api/access.ts';
 import { ApiServer } from './api/api-server.ts';
 import { WebhookSender } from './api/webhooks.ts';
 import type { UpdateChecker } from './updates.ts';
+import type { ReachChecker } from './reach.ts';
+import { SelfUpdate } from './self-update.ts';
+import { ROOT } from './version.ts';
 import { ConfigStore } from './admin/settings.ts';
 import { clientDataDir, validateConfig, type Config } from './config.ts';
 import { StaffRoles, worldRoles } from './accounts/staff-roles.ts';
@@ -28,7 +32,9 @@ import { Connection, type ServerContext } from './network/connection.ts';
 import { buildHandlers } from './network/handlers/index.ts';
 import { importJsonSave } from './storage/json-import.ts';
 import { CHECKPOINT_EVERY_MS, SCHEMA_VERSION, SqliteStore } from './storage/sqlite-store.ts';
-import { backupsDir, restoreIfAsked } from './storage/backups.ts';
+import { COPIES_WAITING_FILE, backupsDir, listBackups, restoreIfAsked } from './storage/backups.ts';
+import { BackupCopies, backupCopyId } from './storage/backup-copies.ts';
+import { DiskWatch, SaveTrouble, isDiskFull } from './storage/disk-space.ts';
 import { BATCH_MS, Journal } from './storage/journal.ts';
 import { reportStorageError, scheduleMaintenance } from './storage/maintenance.ts';
 import { EraChangeError, eraChangeProblem, eraOf, type EraKey } from './world/eras.ts';
@@ -62,11 +68,22 @@ function forgetStaffInFile(path: string): void {
   writeSettingsFile(path, saved);
 }
 
+/** The colour a restart's warnings are told in: red, to be seen among the rest. */
+const COUNTDOWN_HUE = 0x22;
+
+/** Says something to every player in the game, as a restart's countdown warns them. */
+function tellPlayers(ctx: Pick<ServerContext, 'sessions'>, text: string): void {
+  for (const conn of ctx.sessions.values())
+    if (conn.mobile) conn.send(systemMessage(text, COUNTDOWN_HUE));
+}
+
 /** Where the world keeps which login service the shard last joined. */
 const LOGIN_SERVICE_STORE = '~login-service';
 
 /** A flush slower than this is worth knowing about: it is a pause every player feels. */
 const SLOW_FLUSH_MS = 50;
+/** How long the last save before stopping waits to try again where it failed. */
+const LAST_SAVE_RETRY_MS = 60_000;
 /** How often a character in the world is written for its time played alone. */
 const PLAYED_WRITE_MS = 60_000;
 /** How long a player banned while in the game has to read why, before they are put out of it; and the colour it is told in. */
@@ -80,10 +97,24 @@ export interface ServerOptions {
   onShutdown?: () => void;
   /** Lets the admin panel restart the server, as after a setting that is read when it starts. */
   onRestart?: () => void;
+  /**
+   * Its last save before stopping failed, and is tried again in `retryMs`: told each time, so a
+   * login service stopping it waits rather than ends it (main.ts tells it over the channel).
+   */
+  onLastSaveFailed?: (reason: string, retryMs: number) => void;
   /** Run by a login service (login/shard-manager.ts), which starts it again from its own panel. */
   runByService?: boolean;
   /** Looks for newer versions of UOJS. Without one, none are looked for. */
   updates?: UpdateChecker;
+  /** Asks uojs.dev whether players can reach the shard's port. Made for the server where none is given. */
+  reach?: ReachChecker;
+  /** Updates UOJS from the panel, kept across a restart in the process (main.ts). Made for the server where none is given. */
+  selfUpdate?: SelfUpdate;
+  /**
+   * Saves and stops the server, and ends the process to be started again on the files as an update
+   * left them. Without it, an update from the panel is left for a start by hand.
+   */
+  onExitForUpdate?: () => void;
 }
 
 export class UoServer {
@@ -99,6 +130,8 @@ export class UoServer {
   /** API keys and webhooks. */
   readonly access: ApiAccess;
   readonly webhooks: WebhookSender;
+  /** Update now: how the last went, and the run under way. */
+  private readonly selfUpdate: SelfUpdate;
   private readonly audit: AuditLog;
   private readonly metrics: Metrics;
   /** What the panel and the API can show and do. */
@@ -109,6 +142,15 @@ export class UoServer {
 
   /** The settings as the admin panel edits them. */
   readonly settings: ConfigStore;
+  /** A restart or shutdown counting down, with players warned as it comes. */
+  readonly countdown: RestartCountdown;
+  readonly daily: DailyRestart;
+  /** The room left on the drive the world is on. */
+  readonly disk: DiskWatch;
+  /** Saves that fail, said in words. */
+  readonly saveTrouble: SaveTrouble;
+  /** Each backup's copy in a second folder. */
+  readonly backupCopies: BackupCopies;
 
   readonly ctx: ServerContext;
   readonly store: SqliteStore;
@@ -129,6 +171,56 @@ export class UoServer {
       world.events.emit('admin.action', { ...entry }),
     );
     this.metrics = new Metrics(ctx);
+    // The room left on the world's drive, warned of before it runs out.
+    this.disk = new DiskWatch({
+      dir: config.dataDir,
+      limitMb: () => config.diskSpaceWarnMb,
+      newestBackupBytes: () => listBackups(config.dataDir)[0]?.bytes ?? null,
+      // A hosted shard's drive is its host's: where it is, is not said.
+      low: (state) =>
+        world.events.emit('server.disk-low', {
+          freeMb: state.freeMb,
+          totalMb: state.totalMb,
+          limitMb: state.limitMb,
+          why: state.why,
+          backupMb: state.backupMb,
+          ...(config.hosted ? {} : { path: state.path }),
+        }),
+      log,
+    });
+    this.saveTrouble = new SaveTrouble(log, (data) =>
+      world.events.emit('server.save-failed', data),
+    );
+    // Each backup copied to a second folder, where one is set.
+    const copyId = backupCopyId(config.dataDir);
+    this.backupCopies = new BackupCopies({
+      dir: () => config.backupCopyDir,
+      name: () => config.serverName,
+      id: () => copyId,
+      keep: () => config.backupsToKeep,
+      log,
+      // A hosted shard's folders are its host's: only which backup is said.
+      failed: (outcome) =>
+        world.events.emit('server.backup-copy-failed', {
+          file: outcome.file,
+          ...(config.hosted ? {} : { folder: outcome.to ?? null, problem: outcome.problem ?? '' }),
+        }),
+      // Copies that failed or were cut short by a stop, tried again from here.
+      pendingFile: join(config.dataDir, COPIES_WAITING_FILE),
+      backupsDir: backupsDir(config.dataDir),
+    });
+    store.afterBackup = (file) => {
+      void this.backupCopies.copy(file);
+      // A backup takes room: the drive is read again.
+      void this.disk.check(true);
+    };
+    // Kept by the backups folder till its copy is made.
+    store.holds = (file) => this.backupCopies.holds(file);
+    // The world as it was before a restore, kept before there was anyone to copy it: copied now.
+    // Copies still waiting from before the server last stopped are tried again with it.
+    if (ctx.restoredFrom?.kept)
+      void this.backupCopies.copy(join(backupsDir(config.dataDir), ctx.restoredFrom.kept));
+    else if (this.backupCopies.waiting().length > 0) void this.backupCopies.resume();
     // Slow work is said in the log and announced, for the panel, the API and webhooks.
     if (ctx.profiler)
       ctx.profiler.onSlow = (entry) => {
@@ -137,6 +229,33 @@ export class UoServer {
           ...entry,
         });
       };
+    // A restart or shutdown with warning, and the daily restart, which counts down the same way.
+    this.countdown = new RestartCountdown({
+      restart: options.onRestart,
+      shutdown: options.onShutdown,
+      tell: (text) => tellPlayers(ctx, text),
+      emit: (type, data) => world.events.emit(type, data),
+      log,
+      // Never down with a world that cannot be saved: saved first, and put off while that fails.
+      saveFirst: () =>
+        ctx.save().then(
+          () => {
+            this.saveTrouble.saved();
+            return null;
+          },
+          (error: unknown) => {
+            this.saveTrouble.failed(error);
+            return this.saveTrouble.failing?.message ?? String(error);
+          },
+        ),
+      saveFailing: () => this.saveTrouble.failing?.message ?? null,
+    });
+    this.daily = new DailyRestart({
+      countdown: this.countdown,
+      settings: () => config,
+      players: () => [...ctx.sessions.values()].filter((conn) => conn.mobile).length,
+      log,
+    });
     this.access = new ApiAccess(join(config.dataDir, 'api.json'));
     // On a shard a host runs for a customer the machine is the host's: nothing is sent to it or its network.
     this.webhooks = new WebhookSender(this.access, world.events, log, () => !config.hosted);
@@ -150,6 +269,8 @@ export class UoServer {
       emit: (type, data) => world.events.emit(type, data),
       warn: (message) => log.warn(message),
     });
+    this.selfUpdate =
+      options.selfUpdate ?? new SelfUpdate({ root: ROOT, dataDir: resolve(config.dataDir) });
     this.actions = buildApi({
       ctx,
       store,
@@ -166,6 +287,12 @@ export class UoServer {
       restart: options.onRestart,
       runByService: options.runByService === true,
       updates: options.updates,
+      reach: options.reach,
+      selfUpdate: this.selfUpdate,
+      exitForUpdate: options.onExitForUpdate,
+      countdown: this.countdown,
+      daily: this.daily,
+      storage: { disk: this.disk, saveTrouble: this.saveTrouble, copies: this.backupCopies },
     });
     this.requests = new PanelRequests(ctx, this.actions, this.audit, (account) =>
       this.admin?.endSessionsOf(account),
@@ -198,6 +325,12 @@ export class UoServer {
     }
     if ((key === 'saveIntervalMs' || key === 'backupIntervalMinutes') && this.timers.length > 0)
       this.armTimers();
+    // Warned against the new limit at once.
+    if (key === 'diskSpaceWarnMb' && this.timers.length > 0) void this.disk.check(true);
+    // Waited for from now as it is set, once the server is listening; a daily countdown under way
+    // for the old time is called off.
+    if ((key === 'dailyRestart' || key === 'dailyRestartWarnMinutes') && this.timers.length > 0)
+      this.daily.changed();
   }
 
   static async create(config: Config, options: ServerOptions = {}): Promise<UoServer> {
@@ -811,7 +944,20 @@ export class UoServer {
     const every = (ms: number, task: () => unknown, what: string): void => {
       this.timers.push(scheduleMaintenance(ms, task, what, log));
     };
-    every(config.saveIntervalMs, () => this.ctx.save(), 'saving');
+    // A save that fails is said in words (a full disk plainly), once and then at most once a minute;
+    // what it did not write is kept for the next.
+    every(
+      config.saveIntervalMs,
+      () =>
+        this.ctx.save().then(
+          () => this.saveTrouble.saved(),
+          (error: unknown) => {
+            this.saveTrouble.failed(error);
+            if (isDiskFull(error)) void this.disk.check(true);
+          },
+        ),
+      'saving',
+    );
     every(60_000, () => this.access.flush(), 'saving api keys');
     const journal = this.ctx.journal;
     if (journal)
@@ -825,9 +971,17 @@ export class UoServer {
       every(
         config.backupIntervalMinutes * 60_000,
         () =>
-          this.store
-            .backup(backups, config.backupsToKeep, config.journalHours * 3_600_000)
-            .then((file) => this.ctx.world.events.emit('server.backup', { file })),
+          this.store.backup(backups, config.backupsToKeep, config.journalHours * 3_600_000).then(
+            (file) => this.ctx.world.events.emit('server.backup', { file }),
+            (error: unknown) => {
+              if (!isDiskFull(error)) throw error;
+              reportStorageError(
+                log,
+                'The disk is full: no backup was made. The backups there are kept as they were: free some space on the drive (old backups and logs in the data folder).',
+              );
+              void this.disk.check(true);
+            },
+          ),
         'backup',
       );
     }
@@ -837,6 +991,8 @@ export class UoServer {
   listen(): Promise<number> {
     const { config, log } = this.ctx;
     this.armTimers();
+    this.daily.arm();
+    this.disk.start();
     // What the scripts left for when all of them were loaded (an older world's spawners brought over, say): done before anyone can connect.
     this.ctx.loop.runWaiting();
     this.ctx.loop.start();
@@ -844,6 +1000,8 @@ export class UoServer {
     void this.ctx.cpu?.load().catch(() => undefined);
     this.metrics.start();
     this.webhooks.start();
+    // The end of an update, found as this process started again, told now that webhooks hear it.
+    this.selfUpdate.publish();
 
     // A shard on a login service has no panel or API of its own: the service's cover every shard.
     const onService = this.ctx.loginService !== undefined;
@@ -937,10 +1095,50 @@ export class UoServer {
       );
   }
 
+  /** How long the last save before stopping waits to try again where it failed. */
+  lastSaveRetryMs = LAST_SAVE_RETRY_MS;
+
+  /**
+   * The last save before the server goes down, which everything after it (a restart, the
+   * process ending) rests on: where it fails, such as on a full disk, the server stays as it is,
+   * closed to players but with its world in memory, and tries again until it works, rather than
+   * end with what changed lost. Said in the log each time, and on the events the first.
+   */
+  private async lastSave(): Promise<void> {
+    for (let tries = 1; ; tries++) {
+      try {
+        await this.ctx.save();
+        if (tries > 1)
+          this.ctx.log.info(`the last save before stopping worked at try ${tries}: stopping`);
+        this.saveTrouble.saved();
+        return;
+      } catch (error) {
+        this.saveTrouble.failed(error);
+        reportStorageError(
+          this.ctx.log,
+          `the last save before stopping failed (try ${tries}): the server does not stop with what changed unsaved. It stays down to players and tries again in ${Math.round(this.lastSaveRetryMs / 1000)} seconds; free some space on the drive if it is full. ${error instanceof Error ? error.message : String(error)}`,
+        );
+        try {
+          this.options.onLastSaveFailed?.(
+            this.saveTrouble.failing?.message ??
+              (error instanceof Error ? error.message : String(error)),
+            this.lastSaveRetryMs,
+          );
+        } catch {
+          // Telling it is not the save's trouble.
+        }
+        await new Promise((resolve) => setTimeout(resolve, this.lastSaveRetryMs));
+      }
+    }
+  }
+
   /** Disconnects everyone, stops listening, writes what is left and closes the database. */
   async stop(): Promise<void> {
     for (const cancel of this.timers) cancel();
     this.timers = [];
+    this.daily.stop();
+    this.countdown.stop();
+    this.disk.stop();
     this.ctx.world.events.emit('server.stopping');
     await this.ctx.loginService?.stop();
     this.ctx.loop.stop();
@@ -965,7 +1163,7 @@ export class UoServer {
     this.ctx.world.creatureKeeper?.check(true);
     // The store's thread ends what it is doing and lets go of the database; the last of it is written here, before the world is unlocked for another server.
     await this.store.stopWriting();
-    await this.ctx.save();
+    await this.lastSave();
     try {
       this.store.closeBatch();
     } catch (error) {
@@ -974,7 +1172,23 @@ export class UoServer {
     }
     this.ctx.journal?.close();
     this.store.close();
+    // The world is saved first; a backup's copy under way then has a little while to finish, well
+    // within the time a login service gives a shard to stop. One not done by then is ended, its
+    // partial file taken away, before the world is let go: a server started again in this process
+    // carries on with it, and is never copying beside this one.
+    const finished = await this.backupCopies.settled(COPY_STOP_WAIT_MS);
+    await Promise.race([
+      this.backupCopies.stop(),
+      new Promise((done) => setTimeout(done, COPY_STOP_WAIT_MS / 5).unref()),
+    ]);
+    if (!finished)
+      this.ctx.log.warn(
+        `a backup's copy to ${this.backupCopies.folder() ?? 'the second folder'} was not done as the server stopped; the backup itself is kept, and its copy is made when the server starts again`,
+      );
     this.unlockWorld();
     this.ctx.world.closeMaps();
   }
 }
+
+/** How long a stopping server waits for a backup's copy under way, after the world is saved. */
+const COPY_STOP_WAIT_MS = 10_000;

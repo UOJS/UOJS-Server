@@ -79,6 +79,7 @@ describe('what could not be saved', () => {
         addEventListener() {},
         focus() {},
         getContext() {},
+        classList: { toggle() {}, add() {}, remove() {} },
         value: '',
         hidden: true,
         textContent: '',
@@ -101,6 +102,8 @@ describe('what could not be saved', () => {
       localStorage: { getItem: () => null, setItem() {} },
       matchMedia: () => element(),
       clearInterval,
+      // The panel's once-a-second countdown tick: not wanted while the tests run.
+      setInterval: () => 0,
       location: { hash: '', pathname: '/', search: '' },
     });
     const run = (code: string) => runInContext(code, context);

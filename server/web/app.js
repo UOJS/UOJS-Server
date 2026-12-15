@@ -952,8 +952,12 @@ async function act(path, body, confirm) {
       if (session !== worldSession()) return false;
       notice(result.message ?? 'Done.');
       // The settings form is drawn afresh only when settings were what changed: anything else done from that page (saving the world,
-      // a backup) leaves what has been typed into it alone.
-      await refresh(state.section !== 'settings' || path === '/api/settings/update');
+      // a backup) leaves what has been typed into it alone. An import changes settings too.
+      await refresh(
+        state.section !== 'settings' ||
+          path === '/api/settings/update' ||
+          (path === '/api/settings/import' && body?.dryRun !== true),
+      );
       // The answer itself, for the few actions that hand something back.
       return session === worldSession() && result;
     } catch (problem) {
@@ -1071,28 +1075,153 @@ const NEWER_SHOWN = 5;
 
 const outLink = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
 
+/** Whether an update from the panel is under way, as the version read says. */
+const updating = (version) =>
+  version?.update?.run?.state === 'running' || version?.update?.run?.state === 'restarting';
+
 /** For the line under a page's title, where the card may be far below: that there is an update, or nothing. */
 const updateNote = (version) =>
-  version?.downloaded
-    ? ' Its files have changed since it started: see UOJS version below.'
-    : version?.updates.state === 'behind'
-      ? ' A newer UOJS is out: see UOJS version below.'
-      : '';
+  updating(version)
+    ? ' UOJS is being updated: see UOJS version below.'
+    : version?.downloaded
+      ? ' Its files have changed since it started: see UOJS version below.'
+      : version?.updates.state === 'behind'
+        ? ' A newer UOJS is out: see UOJS version below.'
+        : '';
+
+/** How each step of an update shows: done, under way, failed, waiting or skipped. */
+const UPDATE_MARKS = { waiting: '○', running: '…', done: '✓', failed: '✗', skipped: '–' };
+/** A finished update stays on the card this long. */
+const UPDATE_SHOWN_MS = 24 * 3600_000;
+
+/** What an update from the panel is doing, or did, in a few words. */
+function updateHeading(run) {
+  switch (run.state) {
+    case 'running':
+      return 'Updating UOJS…';
+    case 'restarting':
+      return `Updated to ${run.to.slice(0, 7)}: restarting`;
+    case 'done':
+      return run.to && run.to !== run.from
+        ? `Updated to ${run.to.slice(0, 7)} on ${when(run.finishedAt)}`
+        : `Looked for an update on ${when(run.finishedAt)}: there was none to make`;
+    case 'cancelled':
+      return `The update was cancelled on ${when(run.finishedAt)}: nothing was changed`;
+    default:
+      return `The update failed on ${when(run.finishedAt)}`;
+  }
+}
+
+/**
+ * Asks when to restart after updating, then begins Update now (`path`). `what` is what runs it
+ * ("This shard", "The login service"): where it comes back by itself, or must be started again.
+ */
+async function askUpdate(path, version, what) {
+  const offer = version.update;
+  const service = what === 'The login service';
+  const newest = version.updates.newest;
+  const after = offer.comesBack
+    ? 'UOJS then starts again by itself, on the new version.'
+    : service
+      ? 'The login service then stops: start UOJS again (Start UOJS, or npm run login) to run the new version.'
+      : 'The shard then stops: start it again to run the new version.';
+  const answer = await ask({
+    title: 'Update UOJS now?',
+    text: `It checks that it can, backs up ${service ? 'every shard and the accounts' : 'the world'}, updates the UOJS folder${newest ? ` to ${newest.short}` : ''} and installs what the new version needs. Then ${service ? 'every shard restarts' : 'the shard restarts'} after the countdown, warning the players in the game: ${plural(offer.players, 'player is', 'players are')} online now. ${after} Files of UOJS changed on this machine stop it, and are never thrown away.`,
+    fields: [
+      {
+        name: 'when',
+        label: 'Restart',
+        options: COUNTDOWN_CHOICES.map(([value, label]) => ({ value, label })),
+        value: '300',
+      },
+    ],
+    ok: 'Update now',
+    danger: true,
+  });
+  if (!answer) return false;
+  return act(path, { inSeconds: Number(answer.when) });
+}
+
+/**
+ * The card's part for Update now (`paths`: its start and cancel actions, or null where the reader
+ * may not): each step of the update under way or the last one, or the button where a newer UOJS is out.
+ */
+function updatePart(version, what, paths) {
+  const offer = version.update;
+  if (!offer) return [];
+  const { run } = offer;
+  const lines = [];
+  const live = updating(version);
+  const recent = run && !live && Date.now() - Date.parse(run.finishedAt ?? 0) < UPDATE_SHOWN_MS;
+  if (run && (live || recent)) {
+    lines.push(
+      el('p', null, el('strong', null, updateHeading(run))),
+      el(
+        'ol',
+        { class: 'update-steps' },
+        ...run.steps.map((step) =>
+          el(
+            'li',
+            { class: `update-step ${step.state}` },
+            el('span', { class: 'update-mark', 'aria-hidden': 'true' }, UPDATE_MARKS[step.state]),
+            el('span', null, step.label, step.state === 'skipped' ? ' (skipped)' : ''),
+            step.detail && el('span', { class: 'update-detail' }, step.detail),
+          ),
+        ),
+      ),
+    );
+    if (run.problem) lines.push(el('p', { class: 'notice warn' }, run.problem));
+    if (run.changedFiles.length > 0)
+      lines.push(
+        el('ul', null, ...run.changedFiles.map((file) => el('li', { class: 'mono' }, file))),
+      );
+    lines.push(
+      el(
+        'p',
+        { class: 'muted' },
+        `Each step is written to ${run.logFile}, in the logs folder of the ${what === 'The login service' ? 'login service’s' : 'shard’s'} data folder.`,
+        offer.cancellable && paths
+          ? [' ', button('Cancel the update', () => act(paths.cancel, {}), 'link')]
+          : '',
+      ),
+    );
+  }
+  // The folder moved on without a restart (an install that failed, a git pull): Update now takes it from there.
+  if (!live && (version.updates.state === 'behind' || version.downloaded)) {
+    if (offer.offered && offer.mayStart && paths)
+      lines.push(
+        el(
+          'div',
+          { class: 'row' },
+          button('Update now', () => askUpdate(paths.start, version, what), 'primary'),
+          outLink(UPDATE_GUIDE[version.source] ?? UPDATE_GUIDE.git, 'How to update by hand'),
+        ),
+      );
+    else if (offer.why) lines.push(el('p', { class: 'muted' }, offer.why));
+    else if (!offer.mayStart)
+      lines.push(el('p', { class: 'muted' }, 'Only the shard’s Owner may update UOJS from here.'));
+  }
+  return lines;
+}
 
 /**
  * Fills a card with the version one process runs and whether there is a newer one. `what` runs it
- * ("This shard"), and `check` is the action that looks again, or null where the reader may not.
+ * ("This shard"), and `check` is the action that looks again, or null where the reader may not;
+ * `updatePaths` are Update now's start and cancel, or null.
  */
-function drawVersion(node, name, version, what, check) {
+function drawVersion(node, name, version, what, check, updatePaths = null) {
   node.hidden = !version;
   if (!version) return;
   const { updates } = version;
-  if (!changed(name, [version, check]) && node.firstChild) return;
-  const label = version.downloaded
-    ? tag('Start again to use it', 'warn')
-    : { current: tag('Up to date', 'good'), behind: tag('Update available', 'warn') }[
-        updates.state
-      ];
+  if (!changed(name, [version, check, updatePaths]) && node.firstChild) return;
+  const label = updating(version)
+    ? tag('Updating', 'info')
+    : version.downloaded
+      ? tag('Start again to use it', 'warn')
+      : { current: tag('Up to date', 'good'), behind: tag('Update available', 'warn') }[
+          updates.state
+        ];
   // A shard the service runs is started anew, on the new files; anything else restarts as it was read.
   const restart =
     node === parts.version || !state.status?.runByService
@@ -1115,7 +1244,8 @@ function drawVersion(node, name, version, what, check) {
           'Which version this is cannot be told: this copy has no git folder, and was not downloaded as a zip from GitHub.',
         ),
   ];
-  if (version.downloaded)
+  // An update from the panel moves the folder on itself, and restarts on it: its steps say so.
+  if (version.downloaded && !updating(version))
     lines.push(
       el(
         'p',
@@ -1136,7 +1266,9 @@ function drawVersion(node, name, version, what, check) {
         more > 0 && el('li', null, outLink(`${UOJS_REPO}/commits/main`, `and ${more} more`)),
       ),
     );
-    if (!version.downloaded)
+    // Where Update now is offered, the way by hand goes beside its button.
+    const offersUpdate = version.update?.offered && version.update.mayStart && updatePaths;
+    if (!version.downloaded && !offersUpdate)
       lines.push(
         el('p', null, outLink(UPDATE_GUIDE[version.source] ?? UPDATE_GUIDE.git, 'How to update')),
       );
@@ -1171,6 +1303,7 @@ function drawVersion(node, name, version, what, check) {
     lines.push(
       el('p', { class: 'muted' }, `The newest versions could not be read: ${updates.problem}.`),
     );
+  lines.push(...updatePart(version, what, updatePaths));
   const looks = updates.state !== 'off' && updates.state !== 'hosted';
   node.replaceChildren(
     el('div', { class: 'card-head' }, el('h2', null, 'UOJS version'), label),
@@ -1189,6 +1322,398 @@ function drawVersion(node, name, version, what, check) {
           ),
         ]
       : []),
+  );
+}
+
+// ---- room on the disk ---------------------------------------------------------------
+
+/** Megabytes as they read: GB from a thousand or so up. */
+const mbWords = (mb) =>
+  mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : mb < 1 ? 'under 1 MB' : `${Math.round(mb)} MB`;
+
+/** What each thing in a data folder is, in words; others go by their own names. */
+const DISK_PARTS = {
+  backups: 'Backups',
+  logs: 'Logs',
+  'world.db': 'The world database',
+  'world.db-wal': 'The world database’s write-ahead log',
+  'world.db-shm': 'The world database’s shared memory',
+  'journal.db': 'The change journal',
+  'journal.db-wal': 'The change journal’s write-ahead log',
+  'journal.db-shm': 'The change journal’s shared memory',
+  'accounts.db': 'The accounts',
+  'accounts.db-wal': 'The accounts’ write-ahead log',
+};
+/** The things in the data folder named on the card; the rest are added up. */
+const DISK_PARTS_SHOWN = 6;
+
+/** Why the drive is low, in words. */
+const diskLowWords = (disk) =>
+  disk.why === 'backups'
+    ? `${mbWords(disk.freeMb)} free, less than three backups need (the newest is ${mbWords(disk.backupMb)})`
+    : `${mbWords(disk.freeMb)} free, under the ${mbWords(disk.limitMb)} warned of`;
+
+/**
+ * For the line under a page's title: saves failing, or the drive low on room; or nothing. `where`
+ * says where the card is ("see Disk space on the Overview").
+ */
+function diskNote(disk, failing, where) {
+  if (failing)
+    return failing.diskFull
+      ? `The disk is full: the world has not been saved since ${when(failing.since)}. What changed is kept and saved as soon as there is room: free some space on the drive, ${where}.`
+      : `Saving has failed since ${when(failing.since)}: ${failing.message}`;
+  if (disk?.low)
+    return `Low on disk space: ${diskLowWords(disk)}. A full disk makes saves and backups fail: free some space, or keep fewer backups (${where}).`;
+  return '';
+}
+
+/**
+ * Fills a card with the room on the drive a data folder is on, and what in the folder takes the
+ * most of it. `storage` is /api/storage's (or the service's /api/service/storage), `what` is what
+ * is saved there ("The world"), and `saving` the saves failing, or null.
+ */
+function drawDisk(node, name, storage, what, saving = null) {
+  const disk = storage?.disk ?? null;
+  node.hidden = !disk;
+  if (!disk) return;
+  if (!changed(name, [storage, saving]) && node.firstChild) return;
+  const label =
+    saving?.diskFull || disk.freeMb === 0
+      ? tag('Full', 'bad')
+      : disk.low
+        ? tag('Low', 'warn')
+        : disk.limitMb > 0
+          ? tag('Room enough', 'good')
+          : null;
+  const used =
+    disk.totalMb > 0 ? Math.round(((disk.totalMb - disk.freeMb) / disk.totalMb) * 100) : 0;
+  const lines = [
+    el(
+      'p',
+      null,
+      el('strong', null, mbWords(disk.freeMb)),
+      ` free of ${mbWords(disk.totalMb)} (${used}% used)`,
+      disk.path ? ` on the drive of ` : ' on its drive.',
+      disk.path ? el('span', { class: 'mono' }, disk.path) : '',
+      disk.path ? '.' : '',
+    ),
+  ];
+  if (saving)
+    lines.push(
+      el(
+        'p',
+        { class: 'notice failed', role: 'alert' },
+        saving.diskFull
+          ? `The disk is full: ${what.toLowerCase()} has not been saved since ${when(saving.since)}. What changed is kept and saved as soon as there is room.`
+          : `Saving has failed since ${when(saving.since)}: ${saving.message}`,
+      ),
+    );
+  if (disk.low)
+    lines.push(
+      el(
+        'p',
+        { class: 'notice warn' },
+        `${diskLowWords(disk)}. A full disk makes saves and backups fail: free some space on the drive, or keep fewer backups.`,
+      ),
+    );
+  const pieces = disk.parts ?? [];
+  if (pieces.length > 0) {
+    const shown = pieces.slice(0, DISK_PARTS_SHOWN);
+    const rest = pieces.slice(DISK_PARTS_SHOWN).reduce((sum, one) => sum + one.mb, 0);
+    const all = pieces.reduce((sum, one) => sum + one.mb, 0);
+    lines.push(
+      el('p', null, `The data folder takes ${mbWords(all)}, most of it:`),
+      el(
+        'ul',
+        null,
+        ...shown.map((one) =>
+          el(
+            'li',
+            null,
+            DISK_PARTS[one.name] ?? el('span', { class: 'mono' }, one.name),
+            ` ${mbWords(one.mb)}`,
+          ),
+        ),
+        rest > 0 && el('li', { class: 'muted' }, `The rest ${mbWords(rest)}`),
+      ),
+    );
+  }
+  const backups = storage.backups ?? null;
+  if (backups)
+    lines.push(
+      el(
+        'p',
+        { class: 'muted' },
+        `${plural(backups.count, 'backup', 'backups')} on disk; the newest ${backups.keep} are kept by turns. `,
+        offered('backups') && button('Backups', () => go('backups'), 'link'),
+        offered('backups') && offered('settings') && ' · ',
+        offered('settings') && button('How many to keep', () => go('settings'), 'link'),
+      ),
+    );
+  lines.push(
+    el(
+      'p',
+      { class: 'muted' },
+      storage.hosted
+        ? 'Your host looks after this disk.'
+        : disk.limitMb > 0
+          ? `Warned below ${mbWords(disk.limitMb)} free, or three backups’ room: Warn when free space is under, in Settings.`
+          : 'The warning is off: Warn when free space is under, in Settings.',
+    ),
+  );
+  node.replaceChildren(
+    el('div', { class: 'card-head' }, el('h2', null, 'Disk space'), label),
+    el('div', { class: 'version-body' }, ...lines),
+    el('div', { class: 'card-foot' }, el('span', null, `Read ${when(disk.checkedAt)}`)),
+  );
+}
+
+/**
+ * The backups still waiting for their copy, held here till it is made, and those let go uncopied
+ * while the second folder kept failing: a sentence to add to the failed copy's notice.
+ */
+function copyWaitingWords(copies) {
+  const waiting = copies.waiting?.length ?? 0;
+  const letGo = copies.letGo ?? 0;
+  return [
+    waiting > 1 ? ` ${waiting} backups wait for their copy and are kept here till it is made.` : '',
+    letGo > 0
+      ? ` Only the newest ${copies.mostWaiting} wait: ${letGo === 1 ? 'an older backup was' : `${letGo} older backups were`} let go uncopied, and ${letGo === 1 ? 'is' : 'are'} removed here as usual.`
+      : '',
+  ].join('');
+}
+
+// ---- restarts with warning --------------------------------------------------------
+
+/** When a restart or shutdown may be set for: the seconds sent, and how the choice reads. */
+const COUNTDOWN_CHOICES = [
+  ['0', 'Now'],
+  ['60', 'In 1 minute'],
+  ['300', 'In 5 minutes'],
+  ['600', 'In 10 minutes'],
+  ['900', 'In 15 minutes'],
+  ['1800', 'In 30 minutes'],
+];
+
+/** Time left as a countdown reads: 4:05 under an hour, else hours and minutes. */
+function countdownLeft(seconds) {
+  const left = Math.max(0, Math.round(seconds));
+  if (left >= 3600) return duration(left);
+  return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Asks when to restart or shut down, and why, then asks the server (`path`, with `extra` sent
+ * too). `who` is what is restarted ("the server", or a shard's name). Resolves with the answer,
+ * or false when it was not done. `now` is run instead for Now, where there is a better way.
+ */
+async function askCountdown(kind, path, { who = 'the server', extra = {}, now } = {}) {
+  const restart = kind === 'restart';
+  const answer = await ask({
+    title: restart ? `Restart ${who}?` : `Shut ${who} down?`,
+    text: restart
+      ? 'It saves, and restarts. Players in the game are warned as the time comes (at 30, 15, 10, 5, 2 and 1 minutes, then 30 and 10 seconds), and are put out of the game for a moment when it restarts. A countdown can be cancelled until then.'
+      : 'It saves, and stops. Players in the game are warned as the time comes, and are put out of the game when it stops. A countdown can be cancelled until then.',
+    fields: [
+      {
+        name: 'when',
+        label: restart ? 'Restart' : 'Shut down',
+        options: COUNTDOWN_CHOICES.map(([value, label]) => ({ value, label })),
+        value: '300',
+      },
+      {
+        name: 'reason',
+        label: 'Reason, told to the players (optional)',
+        optional: true,
+        maxlength: 100,
+      },
+    ],
+    ok: restart ? 'Restart' : 'Shut down',
+    danger: true,
+  });
+  if (!answer) return false;
+  const inSeconds = Number(answer.when);
+  const reason = answer.reason.trim();
+  if (inSeconds === 0 && now) return now(reason);
+  return act(path, { ...extra, inSeconds, ...(reason ? { reason } : {}) });
+}
+
+/** Words for a countdown under way, with the time left by this computer's clock. */
+function countdownWords(countdown, endsAt) {
+  const left = (endsAt - Date.now()) / 1000;
+  const verb = countdown.kind === 'restart' ? 'restarts' : 'shuts down';
+  // Put off while the world cannot be saved: never down with what would be lost.
+  if (countdown.postponed)
+    return `The server ${countdown.kind === 'restart' ? 'restart' : 'shutdown'} is postponed: the world could not be saved. ${countdown.postponed} It is tried again ${left > 0 ? `in ${countdownLeft(left)}` : 'now'}, and goes ahead once the save works.`;
+  if (left <= 0)
+    return `The server ${countdown.kind === 'restart' ? 'is restarting' : 'is shutting down'} now.`;
+  return `The server ${verb} in ${countdownLeft(left)}${countdown.daily ? ', its daily restart' : countdown.reason ? ` (${countdown.reason})` : ''}. Players in the game are warned as it comes.`;
+}
+
+/** When a countdown ends by this computer's clock, from the seconds the server said were left. */
+let countdownEnds = 0;
+
+/** The line under every page's title while the shard counts down to a restart or shutdown. */
+function drawCountdown(countdown) {
+  const note = $('countdown-note');
+  state.countdown = countdown ?? null;
+  note.hidden = !countdown;
+  if (!countdown) return;
+  const ends = Date.now() + countdown.secondsLeft * 1000;
+  // Read again every few seconds: kept where it was unless it moved, so it does not jump about.
+  if (Math.abs(ends - countdownEnds) > 2000) countdownEnds = ends;
+  $('countdown-text').textContent = countdownWords(countdown, countdownEnds);
+  $('countdown-cancel').hidden = !can('power:server.restart');
+}
+
+/** Words for a shard's countdown in its row on the Login service page. */
+function countdownTagWords(kind, at) {
+  const left = (at - Date.now()) / 1000;
+  if (left <= 0) return kind === 'restart' ? 'restarting' : 'shutting down';
+  return `${kind === 'restart' ? 'restarts' : 'shuts down'} in ${countdownLeft(left)}`;
+}
+
+/** A shard's countdown in its row, kept counting by the clock below between refreshes. */
+function countdownTag(countdown) {
+  if (countdown.postponed) {
+    const put = tag(`${countdown.kind === 'restart' ? 'restart' : 'shutdown'} postponed`, 'bad');
+    put.title = `The world could not be saved: ${countdown.postponed}`;
+    return put;
+  }
+  const at = Date.parse(countdown.at);
+  const shown = tag(countdownTagWords(countdown.kind, at), 'warn');
+  shown.dataset.countdownAt = String(at);
+  shown.dataset.countdownKind = countdown.kind;
+  return shown;
+}
+
+// Every second, by the time each ends, however quiet the shard: the line under the title and
+// each shard's row.
+setInterval(() => {
+  if (state.countdown && !$('countdown-note').hidden)
+    $('countdown-text').textContent = countdownWords(state.countdown, countdownEnds);
+  for (const shown of document.querySelectorAll('[data-countdown-at]'))
+    shown.textContent = countdownTagWords(
+      shown.dataset.countdownKind,
+      Number(shown.dataset.countdownAt),
+    );
+}, 1000);
+
+$('countdown-cancel').addEventListener(
+  'click',
+  () => void whileBusy($('countdown-cancel'), () => act('/api/server/restart/cancel', {})),
+);
+
+/** The daily restart, for the Overview's line: when, and how long until the next. */
+function dailyWords(daily) {
+  if (!daily) return '';
+  const left = Math.max(0, (Date.parse(daily.next) - Date.now()) / 1000);
+  const next =
+    left >= 5400 ? `${Math.round(left / 3600)} h` : `${Math.max(1, Math.round(left / 60))} min`;
+  return ` Restarts daily at ${daily.time}, next in ${next}.`;
+}
+
+// ---- can players reach it? -----------------------------------------------------------
+
+/** Who can reach an IPv4 address: 'this computer', 'your network', or null for anyone. */
+function reachedBy(address) {
+  const [a, b] = String(address).split('.').map(Number);
+  if (a === 127) return 'this computer';
+  const isPrivate =
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127);
+  return isPrivate ? 'your network' : null;
+}
+
+/**
+ * What the settings alone say of who can play, before any check: it listens on this computer
+ * only, or sends players to an address only this computer or network reaches. `names` are the
+ * settings to change, and where.
+ */
+function reachNotes({ listensOn, sentTo }, names) {
+  const notes = [];
+  if (listensOn?.startsWith('127.'))
+    notes.push(
+      `It listens on ${listensOn}, so only this computer can connect: set ${names.listen} to 0.0.0.0 for players outside.`,
+    );
+  const by = sentTo && reachedBy(sentTo);
+  if (by)
+    notes.push(
+      `After logging in, players are sent to ${sentTo}, so only players on ${by} can play. For players outside, set ${names.sentTo} to the address the internet sees this machine at, which Check tells you.`,
+    );
+  return notes;
+}
+
+/** What one check found, with what to do about it. */
+function reachFound(check) {
+  const label = check.reachable
+    ? tag('Reachable', 'good')
+    : check.result
+      ? tag('Not reachable', 'bad')
+      : tag('Not tested', 'warn');
+  return el(
+    'div',
+    { class: 'reach-found' },
+    el('p', null, label, ' ', check.found),
+    ...check.warnings.map((text) => el('p', { class: 'reach-warning' }, text)),
+    check.steps.length > 0 && el('ol', null, ...check.steps.map((text) => el('li', null, text))),
+    check.firewallRule &&
+      el(
+        'div',
+        { class: 'reach-rule' },
+        el('pre', { class: 'snippet' }, check.firewallRule),
+        button('Copy', () => copyText(check.firewallRule), 'link'),
+      ),
+    el(
+      'p',
+      { class: 'muted' },
+      `Checked ${when(check.checkedAt)}${check.reachable && check.ms != null ? `, connected in ${check.ms} ms` : ''}.`,
+    ),
+  );
+}
+
+/**
+ * Fills the "Can players reach this?" card: a Check for each port players connect to. Each of
+ * `targets` is { label, path, body, last, notes }: the action that checks it, its last check or
+ * null, and what its settings say before a check. Hidden where it is not offered (a hosted shard
+ * or service, whose network is its host's) or not known (an older server).
+ */
+function drawReach(node, name, offered, intro, targets) {
+  node.hidden = !offered;
+  if (!offered) return;
+  if (!changed(name, [intro, targets]) && node.firstChild) return;
+  node.replaceChildren(
+    el('div', { class: 'card-head' }, el('h2', null, 'Can players reach this?')),
+    el(
+      'div',
+      { class: 'reach-body' },
+      el(
+        'p',
+        { class: 'muted' },
+        `${intro} Check asks uojs.dev to connect to this machine's public address on the port, as a player outside would. Only the port number is sent, and only when you press Check.`,
+      ),
+      ...targets.map((target) =>
+        el(
+          'div',
+          { class: 'reach-target' },
+          el(
+            'div',
+            { class: 'reach-head' },
+            el('strong', null, target.label),
+            button('Check', () => act(target.path, target.body)),
+          ),
+          // What is wrong with how it is set up stays shown after a check that got through: a
+          // check from outside can pass while players are still sent to the wrong address.
+          ...target.notes
+            .filter((text) => !target.last?.warnings.includes(text))
+            .map((text) => el('p', { class: 'reach-warning' }, text)),
+          target.last ? reachFound(target.last) : null,
+        ),
+      ),
+    ),
   );
 }
 
@@ -8539,17 +9064,21 @@ async function onboardingSave(changes, current) {
 }
 
 /** Restarts the server from the panel, and comes back when it has. */
-async function onboardingRestart(saying = 'Restarting… the panel comes back when the server has.') {
-  if ((await act('/api/server/restart', {})) === false) return;
+async function onboardingRestart(
+  saying = 'Restarting… the panel comes back when the server has.',
+  body = {},
+) {
+  const askedAt = Date.now();
+  if ((await act('/api/server/restart', body)) === false) return;
   state.restarting = true;
   notice(saying, false, true);
   for (let tries = 0; tries < 90; tries++) {
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    // A shard of a login service: the service's panel stays up, so the shard is back once it answers again
-    // with nothing left waiting for a restart. A shard of its own: its sign-in page answering says it is up.
+    // A shard of a login service: the service's panel stays up, so the shard is back once it answers again,
+    // started since it was asked. A shard of its own: its sign-in page answering says it is up.
     const back = state.service
-      ? await api('/api/onboarding').then(
-          (answer) => answer.pendingRestart.length === 0,
+      ? await api('/api/status').then(
+          (answer) => answer.uptimeSeconds * 1000 < Date.now() - askedAt,
           () => false,
         )
       : await fetch('/api/setup').then(
@@ -9721,13 +10250,279 @@ function shardMaker(managed) {
   );
 }
 
+// ---- a shard's settings as a file, and another's taken in --------------------------
+
+/** Whether the one signed in is at the top of the shard: its Owner, or one of the login service's admins. */
+const atTopOfShard = () => state.level?.key === 'owner' || state.service?.admin === true;
+
+/**
+ * Downloads a shard's settings as a file: `shard`, by name, for a row of the login service's
+ * shards; else the shard whose pages these are.
+ */
+async function exportSettings(shard) {
+  const headers = shard ? { 'X-Shard': encodeURIComponent(shard) } : shardHeaders();
+  const file = await api('/api/settings/export', undefined, { headers }).catch((problem) => {
+    notice(problem.message, true);
+    return null;
+  });
+  if (!file) return;
+  const named =
+    String(file.shard ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'shard';
+  const name = `uojs-settings-${named}-${String(file.made).slice(0, 10)}.json`;
+  const link = el('a', {
+    href: URL.createObjectURL(
+      new Blob([JSON.stringify(file, null, 2)], { type: 'application/json' }),
+    ),
+    download: name,
+  });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  notice(
+    `Saved ${name}.${file.leftOut.length ? ` Left out of it: ${file.leftOut.join(' ')}` : ''}`,
+  );
+}
+
+/** A value as the import's preview shows it. */
+const settingShown = (value) =>
+  value === null || value === undefined || value === ''
+    ? 'none'
+    : typeof value === 'boolean'
+      ? value
+        ? 'on'
+        : 'off'
+      : String(value);
+
+/** A script as the preview names it: "system:pets" as "pets (system)"; a switch's by the end of its name. */
+const scriptShown = (script) => {
+  const named = script.slice(script.indexOf('#') + 1);
+  const at = named.indexOf(':');
+  return at < 0 ? named : `${named.slice(at + 1)} (${named.slice(0, at)})`;
+};
+
+/** What an import would change, and what it would not with why, for the dialog that asks first. */
+function importPreview(plan) {
+  const part = (title, items, kind = '') =>
+    items.length > 0 && [
+      el('h3', null, title),
+      el(
+        'ul',
+        { class: `import-list ${kind}`.trim() },
+        ...items.map((item) => el('li', null, item)),
+      ),
+    ];
+  const same = [
+    plan.same.settings && plural(plan.same.settings, 'setting', 'settings'),
+    plan.same.levels && plural(plan.same.levels, 'access level', 'access levels'),
+    plan.same.scriptSettings &&
+      plural(plan.same.scriptSettings, "script's setting", "scripts' settings"),
+    plan.same.webhooks && plural(plan.same.webhooks, 'webhook', 'webhooks'),
+  ].filter(Boolean);
+  return el(
+    'div',
+    { class: 'ask-more import-preview' },
+    plan.era && el('p', { class: 'callout warn' }, plan.era.note),
+    part(
+      'Settings',
+      plan.settings.map((one) => [
+        `${one.label}: ${settingShown(one.from)} to ${settingShown(one.to)} `,
+        one.applies === 'restart' && tag('after restart'),
+      ]),
+    ),
+    part(
+      'Access levels',
+      plan.levels.map((one) => [
+        el('strong', null, one.name),
+        ` ${one.change === 'added' ? 'is added' : 'is changed'}, ${one.details.join('; ')}.`,
+      ]),
+    ),
+    part('Scripts', [
+      ...plan.switches.map((one) =>
+        one.mixed
+          ? `${scriptShown(one.ref)} is ${one.on ? 'mixed in from another era' : 'taken out, being of another era'}.`
+          : `${scriptShown(one.ref)} is switched ${one.on ? 'on' : 'off'}.`,
+      ),
+      ...plan.scriptSettings.map((one) =>
+        one.keptAside
+          ? one.reset
+            ? `${scriptShown(one.script)}, ${one.setting}: ${settingShown(one.from)} is forgotten, and the script has its own when it is switched on.`
+            : `${scriptShown(one.script)}, ${one.setting}: ${settingShown(one.to)}, kept for when the script is switched on.`
+          : one.reset && one.afterReading
+            ? `${scriptShown(one.script)}, ${one.setting}: ${settingShown(one.from)} is put back as the script has it, once the script is switched on.`
+            : one.reset
+              ? `${scriptShown(one.script)}, ${one.label}: back as the script has it, ${settingShown(one.to)}.`
+              : one.afterReading
+                ? `${scriptShown(one.script)}, ${one.setting}: ${settingShown(one.to)}, once the script is switched on.`
+                : `${scriptShown(one.script)}, ${one.label}: ${settingShown(one.from)} to ${settingShown(one.to)}.`,
+      ),
+    ]),
+    plan.switches.length > 0 &&
+      el(
+        'p',
+        { class: 'muted' },
+        'Switching scripts reads them all again, as Reload scripts does: games under way are stopped.',
+      ),
+    part(
+      'Webhooks',
+      plan.webhooks.map(
+        (one) =>
+          `To ${one.host} (${one.types.join(', ')}), with a secret of its own: give it to the receiver if it checks deliveries.`,
+      ),
+    ),
+    plan.restartFor.length > 0 &&
+      el(
+        'p',
+        { class: 'muted' },
+        `Taken now and saved, but used only after a restart: ${plan.restartFor.join(', ')}.`,
+      ),
+    same.length > 0 && el('p', { class: 'muted' }, `The same here already: ${same.join(', ')}.`),
+    part(
+      'Not taken',
+      plan.refused.map((one) => one.reason),
+      'warn',
+    ),
+    el(
+      'details',
+      null,
+      el('summary', null, 'Never in a settings file'),
+      el('ul', { class: 'import-list' }, ...plan.notCarried.map((one) => el('li', null, one))),
+    ),
+  );
+}
+
+/** Takes in another shard's settings file: what it would change is shown first, and nothing changes unless confirmed. */
+function importSettings() {
+  // The shard and the session it is asked from: what is previewed is applied there, or not at all.
+  const shard = state.shard;
+  const session = worldSession();
+  const stillHere = () => state.shard === shard && worldSession() === session;
+  const moved = () =>
+    notice(
+      'Another shard was chosen, or you signed in again, while the file was being looked at: nothing was imported. Choose the file again.',
+      true,
+    );
+  const chooser = el('input', { type: 'file', accept: '.json,application/json' });
+  chooser.addEventListener('change', async () => {
+    const chosen = chooser.files?.[0];
+    if (!chosen) return;
+    if (!stillHere()) return moved();
+    let file;
+    try {
+      file = JSON.parse(await chosen.text());
+    } catch {
+      return notice(`${chosen.name} is not a settings file: it is not JSON.`, true);
+    }
+    if (file?.kind !== 'uojs-shard-settings')
+      return notice(
+        `${chosen.name} is not a settings file: export one from a shard's Settings page.`,
+        true,
+      );
+    const answer = await api(
+      '/api/settings/import',
+      { file, dryRun: true },
+      { headers: shard ? { 'X-Shard': encodeURIComponent(shard) } : {} },
+    ).catch((problem) => {
+      notice(problem.message, true);
+      return null;
+    });
+    if (!answer) return;
+    if (!stillHere()) return moved();
+    const { plan } = answer;
+    const made = plan.from.made ? `, made ${when(plan.from.made)}` : '';
+    const from = `${plan.from.shard || 'another shard'}${made}`;
+    if (plan.changes === 0) {
+      await ask({
+        title: 'Nothing to import',
+        text: `Nothing in the settings of ${from} is different here.`,
+        content: plan.refused.length > 0 || plan.era ? importPreview(plan) : null,
+        ok: 'Close',
+      });
+      return;
+    }
+    const confirmed = await ask({
+      title: `Import the settings of ${plan.from.shard || 'another shard'}?`,
+      text: `From ${chosen.name} (${from}): ${plural(plan.changes, 'change', 'changes')} here. What is not taken is listed with why.`,
+      content: importPreview(plan),
+      ok: 'Import',
+      danger: true,
+    });
+    if (!confirmed) return;
+    if (!stillHere()) return moved();
+    const done = await act('/api/settings/import', { file });
+    // Each webhook taken in has a secret of its own: shown this once, as making one shows it.
+    if (done && done.webhookSecrets?.length > 0)
+      await ask({
+        title: 'The signing secrets of the webhooks taken in',
+        text: 'Copy them now: they are not shown again. Give each to its receiver, if it checks that deliveries come from this shard.',
+        content: el(
+          'div',
+          { class: 'ask-more stack tight' },
+          ...done.webhookSecrets.map((one) =>
+            el(
+              'div',
+              null,
+              el('strong', null, one.host),
+              el('code', { class: 'secret', tabindex: 0 }, one.secret),
+            ),
+          ),
+        ),
+        ok: 'I have copied them',
+      });
+  });
+  chooser.click();
+}
+
 const SHARD_STATES = {
   running: ['running', 'good'],
   starting: ['starting', 'info'],
   stopping: ['stopping', 'info'],
   stopped: ['stopped', ''],
-  crashed: ['stopped by a fault', 'bad'],
+  crashed: ['crashed', 'bad'],
 };
+
+/** A shard that stopped unasked in the last hour: when, how often, whether it is running again, and what it said last. */
+function crashNote(shard) {
+  const { crash } = shard;
+  const how =
+    crash.exitCode !== null
+      ? `with exit code ${crash.exitCode}`
+      : `ended by ${crash.signal ?? 'a signal'}`;
+  const times = crash.crashes > 1 ? ` It has stopped ${crash.crashes} times in five minutes.` : '';
+  const after = crash.restarting
+    ? shard.state === 'running'
+      ? ' It was started again, and is running.'
+      : ' It is being started again.'
+    : shard.state === 'running' || shard.state === 'starting'
+      ? ' It was left stopped, and has been started again since.'
+      : ' It is left stopped: look at what it said last, then start it again.';
+  return el(
+    'div',
+    { class: 'notice warn crash-note', role: 'alert' },
+    el(
+      'p',
+      null,
+      `${shard.name} stopped without being asked at ${when(crash.at)}, ${how}.${times}${after}`,
+    ),
+    crash.lines.length > 0 &&
+      el(
+        'details',
+        null,
+        el('summary', null, 'What it said last'),
+        el('pre', { class: 'snippet' }, crash.lines.join('\n')),
+      ),
+    el(
+      'div',
+      { class: 'row' },
+      button(
+        'Dismiss',
+        () => act('/api/service/shards/dismiss-crash', { folder: shard.folder }),
+        'small',
+      ),
+    ),
+  );
+}
 
 /** The shards the service runs: how each stands, and what can be done with it. */
 function managedShards(managed) {
@@ -9736,6 +10531,7 @@ function managedShards(managed) {
   return el(
     'div',
     { class: 'stack tight' },
+    ...managed.shards.filter((shard) => shard.crash).map(crashNote),
     table(
       ['Shard', 'Port', 'State', ''],
       managed.shards.map((shard) => {
@@ -9771,7 +10567,16 @@ function managedShards(managed) {
             tag(said, kind),
             ' ',
             shard.connected && tag('joined', 'good'),
+            shard.countdown && [' ', countdownTag(shard.countdown)],
+            // Stopping, but its last save fails: it stays up and tries again, and is waited for.
+            shard.saving &&
+              el(
+                'p',
+                { class: 'notice failed', role: 'alert' },
+                `Waiting for ${shard.name} to save: ${shard.saving} It stays up and tries again each minute rather than lose what changed, and is waited for up to 15 minutes.`,
+              ),
             shard.state === 'crashed' &&
+              !shard.crash &&
               shard.output.length > 0 &&
               el(
                 'details',
@@ -9787,17 +10592,27 @@ function managedShards(managed) {
               'div',
               { class: 'row' },
               up
-                ? button('Restart', () =>
-                    act(
-                      '/api/service/shards/restart',
-                      { folder: shard.folder },
-                      {
-                        title: `Restart ${shard.name}?`,
-                        text: 'It saves and stops, and starts again: its players are put out of the game for a moment.',
-                        ok: 'Restart',
-                      },
-                    ),
-                  )
+                ? shard.countdown
+                  ? button('Cancel the countdown', () =>
+                      act('/api/service/shards/cancel-restart', { folder: shard.folder }),
+                    )
+                  : button('Restart', () =>
+                      // A shard joined to the service counts down, warning its players; one that is not restarts now.
+                      shard.connected
+                        ? askCountdown('restart', '/api/service/shards/restart', {
+                            who: shard.name,
+                            extra: { folder: shard.folder },
+                          })
+                        : act(
+                            '/api/service/shards/restart',
+                            { folder: shard.folder },
+                            {
+                              title: `Restart ${shard.name}?`,
+                              text: 'It saves and stops, and starts again: its players are put out of the game for a moment.',
+                              ok: 'Restart',
+                            },
+                          ),
+                    )
                 : button('Start', () => act('/api/service/shards/start', { folder: shard.folder })),
               up &&
                 button('Stop', () =>
@@ -9812,6 +10627,8 @@ function managedShards(managed) {
                   ),
                 ),
               el('label', { class: 'inline' }, on, ' Starts with the service'),
+              // Its settings as a file, to set up another like it: asked of the shard, so only while it is joined.
+              shard.connected && button('Export settings', () => exportSettings(shard.name)),
               // Last, and drawn as the danger it is: not one more button among Start, Restart and Stop.
               button(
                 'Take away',
@@ -15207,12 +16024,40 @@ const sections = {
       events: await api(state.service ? '/api/service/events' : '/api/events/recent'),
       // Not known to a shard started on an older UOJS than this panel's: the card is left out.
       version: can('read:server') ? await api('/api/version').catch(versionMissing) : null,
+      // The room on the world's drive, and what takes it: left out likewise.
+      storage: can('read:server') ? await api('/api/storage').catch(versionMissing) : null,
+      // A shard on a login service is checked from the Login service page, beside the login port.
+      reach:
+        can('change:server') && !state.status?.loginService
+          ? await api('/api/server/reach').catch(versionMissing)
+          : null,
     }),
-    draw({ players, world, metrics, events, version }) {
+    draw({ players, world, metrics, events, version, storage, reach }) {
       Object.assign(state, { players, world });
       const s = state.status;
+      drawReach(
+        $('ov-reach'),
+        'ovReach',
+        Boolean(reach?.offered && !s.loginService),
+        'Players connect to this shard on its port.',
+        reach
+          ? [
+              {
+                label: `Port ${reach.port}`,
+                path: '/api/server/reach-check',
+                body: {},
+                last: reach.last,
+                notes: reachNotes(reach, {
+                  listen: 'Game address to listen on in Settings',
+                  sentTo: 'Address given to clients in Settings',
+                }),
+              },
+            ]
+          : [],
+      );
       $('lede').textContent =
-        `${plural(s.players, 'player', 'players')} online, up ${duration(s.uptimeSeconds)}.${updateNote(version)}`;
+        `${plural(s.players, 'player', 'players')} online, up ${duration(s.uptimeSeconds)}.${dailyWords(s.dailyRestart)}${updateNote(version)}`;
+      drawDisk($('ov-disk'), 'ovDisk', storage, 'The world', storage?.saving ?? null);
       $('vitals').replaceChildren(
         ...stats([
           ['Players online', s.players],
@@ -15236,6 +16081,7 @@ const sections = {
         version,
         'This shard',
         can('change:server') ? '/api/version/check' : null,
+        can('change:server') ? { start: '/api/update/start', cancel: '/api/update/cancel' } : null,
       );
       drawMap();
       for (const trend of TRENDS) {
@@ -26350,6 +27196,8 @@ const sections = {
             'div',
             { class: 'stack grow2' },
             (parts.version = card({ 'aria-label': 'UOJS version' })),
+            (parts.reach = card({ 'aria-label': 'Can players reach this?', hidden: true })),
+            (parts.disk = card({ 'aria-label': 'Disk space', hidden: true })),
             card(
               null,
               head('Settings'),
@@ -26385,15 +27233,53 @@ const sections = {
       log: await api('/api/service/log'),
       managed: await api('/api/service/shards'),
       version: await api('/api/service/version').catch(versionMissing),
+      storage: await api('/api/service/storage').catch(versionMissing),
+      reach: await api('/api/service/reach').catch(versionMissing),
     }),
-    draw({ overview, log, managed, version }) {
+    draw({ overview, log, managed, version, storage, reach }) {
+      drawReach(
+        parts.reach,
+        'serviceReach',
+        Boolean(reach?.offered),
+        'Players log in on the login port, then are sent to their shard on its own port: each must be reachable.',
+        reach
+          ? [
+              {
+                label: `Login port ${reach.login.port}`,
+                path: '/api/service/reach-check',
+                body: {},
+                last: reach.login.last,
+                notes: reachNotes(reach.login, {
+                  listen: 'Where players log in below',
+                  sentTo: 'Address players are sent to below',
+                }),
+              },
+              ...reach.shards.map((shard) => ({
+                label: `${shard.name}, port ${shard.port}`,
+                path: '/api/service/reach-check',
+                body: { shard: shard.name },
+                last: shard.last,
+                // The login port's notes say it where the service's settings send players; a shard started by hand has its own.
+                notes:
+                  shard.sentTo === reach.login.sentTo
+                    ? []
+                    : reachNotes(
+                        { sentTo: shard.sentTo },
+                        { sentTo: `Address given to clients in ${shard.name}'s Settings` },
+                      ),
+              })),
+            ]
+          : [],
+      );
       drawVersion(
         parts.version,
         'serviceVersion',
         version,
         'The login service',
         '/api/service/version/check',
+        { start: '/api/service/update/start', cancel: '/api/service/update/cancel' },
       );
+      drawDisk(parts.disk, 'serviceDisk', storage, 'The accounts');
       // The shards the service runs, and the form for a new one: drawn once, so what is typed into it stays.
       parts.managed.replaceChildren(managedShards(managed));
       if (!parts.maker.firstChild || state.shardMakerStale) {
@@ -26401,7 +27287,7 @@ const sections = {
         parts.maker.replaceChildren(shardMaker(managed));
       }
       $('lede').textContent =
-        `${plural(overview.accounts, 'account', 'accounts')} shared by ${plural(overview.shards.length, 'shard', 'shards')} running, and ${plural(overview.firewall, 'firewall entry', 'firewall entries')}.${updateNote(version)}`;
+        `${plural(overview.accounts, 'account', 'accounts')} shared by ${plural(overview.shards.length, 'shard', 'shards')} running, and ${plural(overview.firewall, 'firewall entry', 'firewall entries')}.${updateNote(version)}${overview.disk?.low ? ` Low on disk space: ${diskLowWords(overview.disk)}; see Disk space below.` : ''}`;
       parts.shards.replaceChildren(
         table(
           ['Shard', 'Era', 'Players', 'Players reach it at'],
@@ -26696,7 +27582,9 @@ const sections = {
         button(label, () =>
           document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
         );
-      const canStop = state.status.canShutDown;
+      const canStop = state.status.canShutDown && can('power:server.restart');
+      const canRestart = state.status.canRestart && can('power:server.restart');
+      const ofService = hosted || state.status.runByService;
       parts.form.replaceChildren(
         el(
           'nav',
@@ -26708,6 +27596,7 @@ const sections = {
           }),
           jump('Era', 'group-era'),
           ...groups.map((group) => jump(group, anchor(group))),
+          jump('Another shard like this', 'group-transfer'),
           jump(hosted ? 'Not changed here' : 'Config file only', 'group-config'),
           jump('The server process', 'group-process'),
         ),
@@ -26718,8 +27607,14 @@ const sections = {
             onsubmit: (event) => {
               event.preventDefault();
               const changes = {};
-              for (const spec of settings)
-                if (read(spec) !== values[spec.key]) changes[spec.key] = read(spec);
+              // Blank and none are the same: an empty field left alone is no change, so it asks
+              // for no right the setting needs.
+              const blank = (value) => value === '' || value == null;
+              for (const spec of settings) {
+                const now = read(spec);
+                const was = values[spec.key];
+                if (now !== was && !(blank(now) && blank(was))) changes[spec.key] = now;
+              }
               if (Object.keys(changes).length === 0) return notice('Nothing was changed.');
               // Busy while it saves: Enter pressed twice saves once.
               void whileBusy(event.currentTarget.querySelector('[type="submit"]'), () =>
@@ -26737,6 +27632,23 @@ const sections = {
             ),
           ),
           el('p', { class: 'settings-save' }, el('button', { type: 'submit' }, 'Save settings')),
+          card(
+            { id: 'group-transfer', class: 'pad' },
+            el('h2', null, 'Set up another shard like this one'),
+            el(
+              'p',
+              { class: 'muted' },
+              "Export settings downloads this shard's settings, access levels, what is set up of the scripts and its webhooks as a file. Import settings takes such a file from another shard, and shows what it would change before anything does. Where it listens, its ports, addresses, folders, name and every secret are never in the file, nor the accounts or the world.",
+            ),
+            el(
+              'div',
+              { class: 'row' },
+              button('Export settings', () => exportSettings()),
+              atTopOfShard()
+                ? button('Import settings…', () => importSettings())
+                : el('span', { class: 'muted' }, "Only the shard's Owner can import settings."),
+            ),
+          ),
           card(
             { id: 'group-config' },
             el(
@@ -26756,7 +27668,7 @@ const sections = {
             ),
           ),
           card(
-            { id: 'group-process', class: canStop ? 'danger-card' : 'pad' },
+            { id: 'group-process', class: canStop || canRestart ? 'danger-card' : 'pad' },
             el(
               'div',
               null,
@@ -26764,30 +27676,41 @@ const sections = {
               el(
                 'p',
                 { class: 'muted' },
-                canStop
-                  ? hosted || state.status.runByService
-                    ? 'Shutting down disconnects everyone, saves the world and stops the shard. It is started again from the Login service page.'
-                    : 'Shutting down disconnects everyone, saves the world and stops the server. Starting it again happens outside this panel.'
-                  : 'This server was started in a way that does not let the panel stop it.',
+                [
+                  canRestart &&
+                    (ofService
+                      ? 'Restarting saves the world and starts the shard again, on the files as they are now.'
+                      : 'Restarting saves the world and starts the server again in its process.'),
+                  canStop &&
+                    (ofService
+                      ? 'Shutting down saves the world and stops the shard. It is started again from the Login service page.'
+                      : 'Shutting down saves the world and stops the server. Starting it again happens outside this panel.'),
+                  (canStop || canRestart) &&
+                    'Either can be now, or after a countdown that warns the players in the game.',
+                  !state.status.canShutDown &&
+                    !state.status.canRestart &&
+                    'This server was started in a way that does not let the panel stop it.',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
               ),
             ),
-            canStop &&
-              button(
-                'Shut down the server',
-                () =>
-                  act(
-                    '/api/server/shutdown',
-                    {},
-                    {
-                      title: 'Shut down the server?',
-                      text:
-                        hosted || state.status.runByService
-                          ? 'Everyone is disconnected, and the shard stays stopped until it is started again from the Login service page.'
-                          : 'Everyone is disconnected and the panel stops answering until the server is started again.',
-                      ok: 'Shut down',
-                    },
+            (canStop || canRestart) &&
+              el(
+                'div',
+                { class: 'row' },
+                canRestart &&
+                  button('Restart', () =>
+                    askCountdown('restart', '/api/server/restart', {
+                      now: (reason) => onboardingRestart(undefined, reason ? { reason } : {}),
+                    }),
                   ),
-                'destroy',
+                canStop &&
+                  button(
+                    'Shut down',
+                    () => askCountdown('shutdown', '/api/server/shutdown'),
+                    'destroy',
+                  ),
               ),
           ),
         ),
@@ -27481,7 +28404,7 @@ const sections = {
     }),
     draw({ keys, hooks, events }) {
       parts.about.textContent = keys.enabled
-        ? `Outside applications reach the server at ${hostedService() ? 'the address your host gives for its API, ending /v1' : `http://${keys.host}:${keys.port}/v1`}, sending a key as "Authorization: Bearer <key>". GET /v1 describes everything a key can do. Scopes name an area (${keys.areas.join(', ')}) and read or write; "${keys.protectedScope}" allows what this panel asks a password for.${state.service ? " This is the login service's API, for every shard: a request names its shard with ?shard=, and its events and webhooks carry every shard's, each with its shard." : ''}`
+        ? `Outside applications reach the server at ${hostedService() ? 'the address your host gives for its API, ending /v1' : `http://${keys.host}:${keys.port}/v1`}, sending a key as "Authorization: Bearer <key>". GET /v1 describes everything a key can do. Scopes name an area (${keys.areas.join(', ')}) and read or write; "${keys.protectedScope}" allows what this panel asks a password for${keys.updateScope ? `, and "${keys.updateScope}" updating UOJS, which only the Owner may give` : ''}.${state.service ? " This is the login service's API, for every shard: a request names its shard with ?shard=, and its events and webhooks carry every shard's, each with its shard." : ''}`
         : hostedService()
           ? 'The API is off: your host decides whether this service has one. Keys and webhooks can be prepared here meanwhile. Webhooks work without the API.'
           : state.service
@@ -28022,6 +28945,8 @@ const sections = {
               { class: 'muted' },
               'The world as it is when the server stops is kept as a backup of its own first, so going back can be undone too. Nothing is changed while the server runs.',
             ),
+            el('h2', null, 'Going back to a copy'),
+            (parts.copyNote = el('p', { class: 'muted' })),
             el('h2', null, 'Going back to a minute'),
             (parts.minuteNote = el('p', { class: 'muted' })),
             // Made once: the page is redrawn as the journal grows, and a minute being chosen must stay chosen.
@@ -28072,9 +28997,18 @@ const sections = {
       restoredFrom,
       journal,
       restartFrom,
+      copies,
     }) {
       $('lede').textContent =
-        `Copies of the world, kept in ${folder}. The schedule and how many are kept are set under Saving in Settings.`;
+        `Copies of the world, kept in ${folder}. The schedule, how many are kept and a second folder to copy them to are set under Saving in Settings.`;
+      // Restoring from the second folder: copied back here first, then started from as any other.
+      parts.copyNote.textContent = copies?.on
+        ? copies.folder
+          ? `Each backup is copied to ${copies.folder} as it is made. If this folder is lost, copy one from there back into ${folder}: it is then listed here, to start from as any other.`
+          : 'Each backup is copied to a second folder your host keeps: ask your host for one, if these are lost.'
+        : copies?.settable
+          ? 'Backups can be copied to a second folder as they are made, best on another drive or a synced folder: set Copy backups to, under Saving in Settings. A dead disk then does not take the backups with the world.'
+          : 'Your host decides where backups are copied.';
       // Where the restart a restore waits for is done.
       parts.restartStep.textContent =
         restartFrom === 'panel'
@@ -28105,6 +29039,27 @@ const sections = {
             'Changes kept',
             journal ? `${journal.hours} h` : 'Off',
             journal ? `${bytes(journal.bytes)} of changes` : 'set under Saving in Settings',
+          ],
+          [
+            'Copies',
+            !copies?.on
+              ? 'Off'
+              : !copies.last
+                ? 'None yet'
+                : copies.last.ok
+                  ? ago(copies.last.at)
+                  : 'Failed',
+            !copies?.on
+              ? copies?.settable
+                ? 'Copy backups to, in Settings'
+                : 'your host decides'
+              : copies.folder
+                ? plural(
+                    copies.files.length,
+                    'copy in the second folder',
+                    'copies in the second folder',
+                  )
+                : 'in a folder your host keeps',
           ],
         ]),
       );
@@ -28149,6 +29104,27 @@ const sections = {
         );
       const scheduled = turns.size;
       parts.list.replaceChildren(
+        // The last copy to the second folder, where it failed: the backup itself stands.
+        ...(copies?.last && !copies.last.ok
+          ? [
+              el(
+                'div',
+                { class: 'notice warn backup-note', role: 'status' },
+                (copies.folder
+                  ? `The copy of ${copies.last.file} to ${copies.folder} failed ${ago(copies.last.at)}: ${copies.last.problem}. The backup itself is kept here, and its copy is tried again at the next backup: check the folder is there and has room.`
+                  : `The copy of ${copies.last.file} to your host's second folder failed ${ago(copies.last.at)}. The backup itself is kept here, and its copy is tried again at the next backup.`) +
+                  copyWaitingWords(copies),
+              ),
+            ]
+          : copies?.last?.ok
+            ? [
+                el(
+                  'p',
+                  { class: 'muted backup-note' },
+                  `${copies.last.file} was copied ${copies.folder ? `to ${copies.folder} ` : ''}${ago(copies.last.at)}.`,
+                ),
+              ]
+            : []),
         ...(restoreAtStart
           ? [
               el(
@@ -32416,6 +33392,8 @@ function drawChrome() {
   ].filter(Boolean);
   $('restart-note').hidden = waiting.length === 0;
   $('restart-note').textContent = waiting.join(' ');
+  // A restart or shutdown counting down: on every page of the shard, with the time left.
+  drawCountdown(ofService || s.noShard ? null : s.countdown);
   // What could not be saved: the rest of the world was, and it is tried again at every save.
   const unsaved = ofService || s.noShard ? [] : (s.save?.unsaved ?? []);
   $('unsaved-note').hidden = unsaved.length === 0;
@@ -32428,6 +33406,18 @@ function drawChrome() {
       `Everything else is saved, and ${unsaved.length === 1 ? 'it is' : 'they are'} tried again at every save; ` +
       `if the shard stops first, ${unsaved.length === 1 ? 'it comes back' : 'they come back'} as last saved. The Logs page says why.`;
   }
+  // Saves failing, or the world's drive low on room: on every page of the shard.
+  const disk =
+    ofService || s.noShard
+      ? ''
+      : diskNote(
+          s.disk,
+          s.save?.failing ?? null,
+          can('read:server') ? 'see Disk space on the Overview' : 'ask an admin',
+        );
+  $('disk-note').hidden = !disk;
+  $('disk-note').textContent = disk;
+  $('disk-note').classList.toggle('failed', Boolean(s.save?.failing) && !ofService && !s.noShard);
 }
 
 let activeRefresh;
@@ -32587,7 +33577,9 @@ async function start() {
   $('map-card').hidden = true;
   $('shard-line').textContent = '';
   $('restart-note').hidden = true;
+  drawCountdown(null);
   $('unsaved-note').hidden = true;
+  $('disk-note').hidden = true;
   if ($('ask').open) $('ask').close('cancel');
   state.lastData = null;
   state.status = null;

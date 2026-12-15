@@ -847,6 +847,35 @@ input.search {
   display: none;
 }
 
+/* A restart or shutdown counting down: the time left, and Cancel at the right. */
+.countdown-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.countdown-note[hidden] {
+  display: none;
+}
+
+.countdown-note > p {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A shard's warning on the Login service page: what it said last, folded away. */
+.crash-note pre {
+  max-height: 16rem;
+  margin: 0.5rem 0 0;
+  overflow: auto;
+}
+
+.crash-note .row {
+  margin-top: 0.5rem;
+}
+
 /* The sign-in over the page when a session ends: the other account's way out on the left. */
 .again .ask-actions {
   justify-content: space-between;
@@ -2074,6 +2103,105 @@ input.port {
   margin-top: 0.25rem;
 }
 
+/* Update now: each step of an update, as it goes. */
+.version-body .update-steps {
+  list-style: none;
+  padding-left: 0;
+}
+
+.update-step {
+  display: grid;
+  grid-template-columns: 1.25rem 1fr;
+  column-gap: 0.25rem;
+}
+
+.update-mark {
+  font-weight: 600;
+  text-align: center;
+}
+
+.update-step.waiting,
+.update-step.skipped {
+  color: var(--muted);
+}
+
+.update-step.running .update-mark {
+  color: var(--accent);
+}
+
+.update-step.done .update-mark {
+  color: var(--good);
+}
+
+.update-step.failed .update-mark {
+  color: var(--bad);
+}
+
+.update-detail {
+  grid-column: 2;
+  color: var(--muted);
+}
+
+/* ---- can players reach it? ---- */
+
+.reach-body {
+  padding: 0 1rem 0.75rem;
+}
+
+.reach-target {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.reach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.reach-target > * + *,
+.reach-found > * + * {
+  margin-top: 0.5rem;
+}
+
+.reach-found p,
+.reach-found li {
+  overflow-wrap: anywhere;
+}
+
+.reach-found ol {
+  margin-bottom: 0;
+  padding-left: 1.25rem;
+}
+
+.reach-found li + li {
+  margin-top: 0.25rem;
+}
+
+.reach-warning {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid var(--warn);
+  border-radius: 4px;
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+}
+
+.reach-rule {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.reach-rule .snippet {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ---- the last hour ---- */
 
 .trend-row {
@@ -2733,6 +2861,43 @@ tr.muted-row td {
 .ask .ask-more h3 {
   margin: 0.5rem 0 0.25rem;
   font-size: 0.9375rem;
+}
+
+/* What importing another shard's settings would change: wider, since each line says a value before and after. */
+.ask:has(.import-preview) {
+  width: min(40rem, calc(100vw - 2rem));
+}
+
+.ask .import-preview {
+  max-height: min(28rem, 60vh);
+}
+
+.import-list {
+  margin: 0 0 0.5rem;
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.import-list li + li {
+  margin-top: 0.25rem;
+}
+
+.import-list.warn li {
+  color: var(--warn-ink);
+}
+
+.import-preview p {
+  margin: 0.5rem 0;
+}
+
+.ask .ask-more .secret {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.import-preview details {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
 }
 
 /* The steps of an account's history: on the account's notes and a character's page. */

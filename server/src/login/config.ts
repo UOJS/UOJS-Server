@@ -43,6 +43,8 @@ export interface LoginConfig {
   backupIntervalMinutes: number;
   /** How many backup copies to keep. */
   backupsToKeep: number;
+  /** Warns when the drive its data folder is on has fewer megabytes free than this, or less than three backups need. 0 for no warning. */
+  diskSpaceWarnMb: number;
   /** Port of the admin panel that covers every shard, or null to leave it off. */
   panelPort: number | null;
   /** Interface the panel listens on. Keep 127.0.0.1 unless it sits behind something that adds TLS. */
@@ -57,6 +59,8 @@ export interface LoginConfig {
   shardsDir: string;
   /** Looks on GitHub for newer versions of UOJS, when an admin opens the panel. */
   lookForUpdates: boolean;
+  /** Lets the service's admins update UOJS from its panel (Update now), where it was cloned with Git. */
+  allowPanelUpdate: boolean;
   logLevel: LogLevel;
 }
 
@@ -190,9 +194,22 @@ export const LOGIN_SETTINGS: readonly {
     min: 1,
   },
   {
+    key: 'diskSpaceWarnMb',
+    label: 'Warn when free space is under (MB)',
+    help: 'This page warns when the drive the accounts are on has less room than this, or less than three backups need. Each shard warns of its own drive on its own pages. 0 turns the warning off.',
+    type: 'number',
+    max: 10_000_000,
+  },
+  {
     key: 'lookForUpdates',
     label: 'Look for updates',
     help: 'Says on the Login service page and each shard’s Overview when there is a newer UOJS. The list of versions is read from GitHub when an admin opens one of them, about every six hours. Nothing about this server is sent, and nothing is installed.',
+    type: 'boolean',
+  },
+  {
+    key: 'allowPanelUpdate',
+    label: 'Allow updates from the panel',
+    help: 'Offers Update now on this page when there is a newer UOJS, for a copy got with Git: it backs up every shard, updates the UOJS folder, installs what the new version needs and starts everything again after a countdown that warns the players. Turn it off to update only by hand.',
     type: 'boolean',
   },
 ];
@@ -214,6 +231,7 @@ export const defaultLoginConfig: LoginConfig = {
   requireClientEncryption: false,
   backupIntervalMinutes: 60,
   backupsToKeep: 5,
+  diskSpaceWarnMb: 2048,
   panelPort: null,
   panelHost: '127.0.0.1',
   panelSecureCookies: false,
@@ -221,6 +239,7 @@ export const defaultLoginConfig: LoginConfig = {
   apiHost: '127.0.0.1',
   shardsDir: 'shards',
   lookForUpdates: true,
+  allowPanelUpdate: true,
   logLevel: 'info',
 };
 
@@ -248,6 +267,8 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
   // Written by hand as "false", it would otherwise count as on.
   if (typeof config.lookForUpdates !== 'boolean')
     throw new Error('lookForUpdates must be true or false');
+  if (typeof config.allowPanelUpdate !== 'boolean')
+    throw new Error('allowPanelUpdate must be true or false');
   if (config.secret.length < SHORTEST_SECRET)
     throw new Error(`secret must be at least ${SHORTEST_SECRET} characters`);
   for (const key of [
@@ -255,6 +276,7 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
     'connectionsPerAddress',
     'backupIntervalMinutes',
     'backupsToKeep',
+    'diskSpaceWarnMb',
   ] as const) {
     if (!Number.isInteger(config[key]) || config[key] < 0)
       throw new Error(`${key} must be a whole number, 0 or more`);

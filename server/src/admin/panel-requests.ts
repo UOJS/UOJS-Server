@@ -7,7 +7,8 @@ import { withoutSecrets, type AuditLog } from './history.ts';
 import { MAP_CHUNK } from './map-image.ts';
 import type { PictureAsk } from './pictures.ts';
 import { pictureOf } from './pictures-thread.ts';
-import { MAY_ALL, refusal, type May } from './access.ts';
+import { MAY_ALL, permissionsFor, refusal, type May } from './access.ts';
+import { AREAS, scopeAllows, type Area } from '../api/access.ts';
 import { accessOf } from './levels-api.ts';
 import { pickInGame } from './staff-channel.ts';
 import { prefsOf, runStaffCommand, savePrefs } from './staff-buttons.ts';
@@ -121,11 +122,34 @@ export const SHARED_ACTIONS: ReadonlySet<string> = new Set([
   '/api/firewall/remove',
 ]);
 
+/** An import of another shard's settings, as the record of what was done keeps it: not the whole file. */
+/** A key passed on by a login service too old to pass on its scopes as well. */
+const unscopedKey = (request: Pick<PanelRequest, 'key'>): boolean =>
+  request.key !== undefined && request.key.scopes === undefined;
+
+const UPDATE_LOGIN_SERVICE =
+  "This reaches past its own area, and the login service did not pass on the key's scopes to check that against. Update the login service first.";
+
+function importRecord(body: Body): Body {
+  const file = body['file'];
+  const of = (key: string): unknown =>
+    file && typeof file === 'object' && !Array.isArray(file) ? (file as Body)[key] : undefined;
+  return {
+    dryRun: body['dryRun'] === true,
+    ...(typeof of('shard') === 'string' ? { from: of('shard') } : {}),
+    ...(typeof of('made') === 'string' ? { made: of('made') } : {}),
+  };
+}
+
 export interface PanelRequest {
   /** An account signed in to a panel, or an API key as "key:<name>". */
   actor: string;
-  /** For an API key, whether it has the protected scope. Its other scopes are checked by whoever passes it on. */
-  key?: { protected: boolean };
+  /**
+   * For an API key, whether it has the protected scope, and its scopes. Whoever passes it on checks
+   * the scope of the area asked for; the scopes here decide what an action reaches past it (another
+   * action it is as good as, a part of a settings file).
+   */
+  key?: { protected: boolean; scopes?: string[] };
   /** A panel signed in at the login service, by one of its admins: an admin on every shard. */
   serviceAdmin?: boolean;
   /** Asked by the host that runs the service, on its own key: set only by the login service itself. */
@@ -201,6 +225,18 @@ export class PanelRequests {
 
   /** What a panel's account may do here: everything for a key or the login service's admins, else as their level says. */
   mayOf(request: Pick<PanelRequest, 'actor' | 'serviceAdmin' | 'key'>): May {
+    // A key may what its scopes say of each area, and every power; one passed on without them, everything.
+    const scopes = request.key?.scopes;
+    if (scopes)
+      return (permission) => {
+        const [kind, area] = permission.split(':');
+        if (
+          (kind !== 'read' && kind !== 'change') ||
+          !(AREAS as readonly string[]).includes(area ?? '')
+        )
+          return true;
+        return scopeAllows(scopes, area as Area, kind === 'read' ? 'read' : 'write');
+      };
     if (request.key || request.serviceAdmin) return MAY_ALL;
     const { roles } = this.ctx;
     return (permission) => roles.may(request.actor, permission);
@@ -280,6 +316,9 @@ export class PanelRequests {
           notYours.hidden ? 404 : 403,
           notYours.hidden ? 'There is nothing here.' : notYours.message,
         );
+      // An export holds parts of other areas, each for a key whose scopes reach it.
+      if (path === '/api/settings/export' && unscopedKey(request))
+        throw new HttpError(403, UPDATE_LOGIN_SERVICE);
       if (path === '/api/session') {
         // Who is signed in, their level, and what it may do, so the pages show only what will answer.
         return {
@@ -287,7 +326,15 @@ export class PanelRequests {
           json: { ...((await read(actor, query)) as object), ...accessOf(this.ctx, actor, top) },
         };
       }
-      return { status: 200, json: await read(actor, query, staff) };
+      return {
+        status: 200,
+        json: await read(
+          actor,
+          query,
+          staff,
+          request.key ? { keyScopes: request.key.scopes ?? [] } : undefined,
+        ),
+      };
     }
     if (request.method !== 'POST') throw new HttpError(405, 'That method is not supported.');
     const body = request.body ?? {};
@@ -336,7 +383,12 @@ export class PanelRequests {
     const name = path.slice('/api/'.length);
     // the key a host hands over is never recorded, whatever was sent as it
     const recorded = withoutSecrets(
-      path === '/api/scripts/packages/adopt' && 'key' in body ? { ...body, key: '(hidden)' } : body,
+      path === '/api/scripts/packages/adopt' && 'key' in body
+        ? { ...body, key: '(hidden)' }
+        : // A settings file is long: which shard's it is, and when it was made, say which it was.
+          path === '/api/settings/import'
+          ? importRecord(body)
+          : body,
     );
     const record = (outcome: string, ok: boolean): void => {
       this.audit.record({
@@ -354,6 +406,24 @@ export class PanelRequests {
 
     try {
       if (notYours) throw new HttpError(403, notYours.message);
+      // What reaches past its own area is checked against the key's scopes, which an older login
+      // service does not pass on: without them, refused rather than let through. An import, preview
+      // and all, reads and changes parts of other areas whatever it brings.
+      const alsoNeeded = action.alsoNeeds?.(body) ?? [];
+      if (unscopedKey(request) && (alsoNeeded.length > 0 || path === '/api/settings/import'))
+        throw new HttpError(403, UPDATE_LOGIN_SERVICE);
+      for (const other of alsoNeeded) {
+        const short = refusal(may, other, 'action');
+        if (short)
+          throw new HttpError(
+            403,
+            short.hidden
+              ? request.key
+                ? `This key lacks the scope "${permissionsFor(other, 'action')[0]?.replace(/^change:(.*)$/, '$1:write')}" that this needs too.`
+                : 'Your access level may not do that.'
+              : short.message,
+          );
+      }
       const sensitive =
         request.sensitiveAccount ||
         (typeof action.sensitive === 'function'
@@ -432,6 +502,7 @@ export class PanelRequests {
         session: request.session,
         staff,
         ...(request.byHost ? { byHost: true } : {}),
+        ...(request.key ? { keyScopes: request.key.scopes ?? [] } : {}),
       });
       const message = typeof result === 'string' ? result : result.message;
       record(message, true);

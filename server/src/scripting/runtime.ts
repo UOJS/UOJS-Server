@@ -1006,8 +1006,15 @@ export class ScriptSystem {
   /** What each saved creature still waiting for its kind wore and carried, by its serial: out of the world, kept in the save. */
   private readonly setAside = new Map<number, ItemRecord[]>();
   /** Scripts that were found and left out because they are switched off. */
-  private switchedOff: { ref: string; made: string; key: string; file: string; game: boolean }[] =
-    [];
+  private switchedOff: {
+    ref: string;
+    made: string;
+    key: string;
+    file: string;
+    game: boolean;
+    /** Whether it is of the world's era: switched on again, it is in use, or is to be mixed in. */
+    ofEra: boolean;
+  }[] = [];
   /** Scripts written for other eras than the world's, and not mixed in: read, but put to no use. */
   private outOfEra: {
     ref: string;
@@ -3135,7 +3142,14 @@ export class ScriptSystem {
           const ref = refOf(name, kind);
           const span = spanOf(kind);
           if (kind.made !== 'kernel' && off.has(ref))
-            this.switchedOff.push({ ref, made: kind.made, key: kind.key, file: name, game });
+            this.switchedOff.push({
+              ref,
+              made: kind.made,
+              key: kind.key,
+              file: name,
+              game,
+              ofEra: inEra(span, era),
+            });
           else if (inEra(span, era)) {
             found.push({ kind, file: name, ...(game ? { game } : {}) });
             this.eraFacts.set(ref, { ...span, mixed: false });
@@ -3732,7 +3746,8 @@ export class ScriptSystem {
         about: this.systemKinds.find(({ kind }) => kind.key === running.key)?.kind.about ?? null,
         ...this.managed('system', running.key, running.file),
       })),
-      off: this.switchedOff,
+      // Whether each is of the era is the runtime's own, for an import: not shown.
+      off: this.switchedOff.map(({ ofEra: _ofEra, ...shown }) => shown),
       outOfEra: this.outOfEra,
       spells: [...this.spells.values()]
         .sort((x, y) => x.id - y.id)
@@ -4144,6 +4159,121 @@ export class ScriptSystem {
     );
     this.deps.world.events.emit('scripts.switched', { ref, on });
     return this.load();
+  }
+
+  /**
+   * What staff have set up of the scripts, as an export of a shard's settings carries it
+   * (admin/settings-transfer.ts): each script's settings changed from what it has, by script, and
+   * the scripts switched off and those mixed in from another era, by how the list names them.
+   */
+  setup(): { settings: Record<string, Record<string, unknown>>; off: string[]; mixed: string[] } {
+    const settings: Record<string, Record<string, unknown>> = {};
+    for (const [script, kept] of this.deps.world.scriptData.get(SETTINGS_STORE) ?? []) {
+      if (!script.includes(':') || !kept || typeof kept !== 'object' || Array.isArray(kept))
+        continue;
+      if (Object.keys(kept).length > 0) settings[script] = { ...(kept as object) };
+    }
+    return { settings, off: this.offRefs(), mixed: this.mixedRefs() };
+  }
+
+  /**
+   * Where a script named as the list names it stands here: in use (`on`), mixed in from another
+   * era (`mixed`), switched off (`off`), of another era and not mixed in (`outOfEra`); undefined
+   * for none of this shard's scripts.
+   */
+  scriptState(ref: string): 'on' | 'mixed' | 'off' | 'outOfEra' | undefined {
+    if (this.switchedOff.some((script) => script.ref === ref)) return 'off';
+    if (this.outOfEra.some((script) => script.ref === ref)) return 'outOfEra';
+    const used = this.loaded.some(
+      ({ kind, file }) => kind.made !== 'kernel' && refOf(file, kind) === ref,
+    );
+    if (!used) return undefined;
+    return this.eraFacts.get(ref)?.mixed ? 'mixed' : 'on';
+  }
+
+  /** Whether a script switched off is of another era than the world's: switched on, it is mixed in. */
+  offOfAnotherEra(ref: string): boolean {
+    return this.switchedOff.some((script) => script.ref === ref && !script.ofEra);
+  }
+
+  /**
+   * Which scripts are switched off and which are mixed in from another era, both at once, then
+   * read again once: what an import of another shard's settings sets. Each script switched is
+   * told as switching it one at a time would.
+   */
+  async setSwitches(off: readonly string[], mixed: readonly string[]): Promise<ScriptCounts> {
+    const before = { off: new Set(this.offRefs()), mixed: new Set(this.mixedRefs()) };
+    const after = { off: new Set(off), mixed: new Set(mixed) };
+    this.deps.world.setScriptData(
+      SETTINGS_STORE,
+      'off',
+      after.off.size > 0 ? [...after.off].sort() : undefined,
+    );
+    this.deps.world.setScriptData(
+      SETTINGS_STORE,
+      'mixed',
+      after.mixed.size > 0 ? [...after.mixed].sort() : undefined,
+    );
+    for (const ref of new Set([...before.off, ...after.off]))
+      if (before.off.has(ref) !== after.off.has(ref))
+        this.deps.world.events.emit('scripts.switched', { ref, on: !after.off.has(ref) });
+    for (const ref of new Set([...before.mixed, ...after.mixed]))
+      if (before.mixed.has(ref) !== after.mixed.has(ref))
+        this.deps.world.events.emit('scripts.switched', {
+          ref,
+          on: after.mixed.has(ref),
+          mixed: true,
+        });
+    return this.load();
+  }
+
+  /**
+   * One of a script's settings as an import would change it: its label, what it is now and what
+   * it is when nobody has changed it, and why a value will not do for it, if it will not; where no
+   * script here offers it, `unknown` true.
+   */
+  settingCheck(
+    script: string,
+    name: string,
+    value: unknown,
+  ): { label: string; problem?: string; now: unknown; default: unknown } | { unknown: true } {
+    const spec = this.offered.get(script)?.[name];
+    if (!spec) return { unknown: true };
+    const now = this.settingValues(script)[name];
+    const problem = settingProblem(spec, value);
+    return {
+      label: spec.label,
+      now,
+      default: this.defaultOf(spec),
+      ...(problem ? { problem } : {}),
+    };
+  }
+
+  /**
+   * Whether a script, named as its settings are kept (`made:key`), is one of this shard's that is
+   * switched off or of another era, so that nothing offers its settings now.
+   */
+  keptAside(script: string): boolean {
+    if (this.offered.has(script)) return false;
+    return [...this.switchedOff, ...this.outOfEra].some(
+      (one) => one.made !== 'kernel' && `${one.made}:${one.key.toLowerCase()}` === script,
+    );
+  }
+
+  /**
+   * Keeps a setting of a script that is switched off or of another era, or with nothing to keep
+   * forgets it: the script takes it once it is in use again, checking it then against what it
+   * offers, as it does every setting it is given.
+   */
+  keepSetting(script: string, name: string, value: number | boolean | string | undefined): void {
+    const kept = { ...this.keptSettings(script) };
+    if (value === undefined) delete kept[name];
+    else kept[name] = value;
+    this.deps.world.setScriptData(
+      SETTINGS_STORE,
+      script,
+      Object.keys(kept).length > 0 ? kept : undefined,
+    );
   }
 
   private enginesIn(dir: string | null, prefix: string): [string, string][] {

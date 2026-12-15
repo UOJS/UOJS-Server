@@ -161,7 +161,12 @@
         </header>
 
         <p id="restart-note" class="notice warn" hidden></p>
+        <div id="countdown-note" class="notice warn countdown-note" hidden>
+          <p id="countdown-text"></p>
+          <button id="countdown-cancel" type="button" class="small">Cancel</button>
+        </div>
         <p id="unsaved-note" class="notice warn" role="alert" hidden></p>
+        <p id="disk-note" class="notice warn" role="alert" hidden></p>
         <p id="refresh-note" class="notice warn" role="status" hidden></p>
         <p id="signout-error" class="notice warn" role="alert" hidden>
           Sign-out could not be confirmed. Your session may still be active. Try signing out again.
@@ -222,6 +227,13 @@
                 </div>
               </form>
               <section id="ov-version" class="card" aria-label="UOJS version" hidden></section>
+              <section
+                id="ov-reach"
+                class="card"
+                aria-label="Can players reach this?"
+                hidden
+              ></section>
+              <section id="ov-disk" class="card" aria-label="Disk space" hidden></section>
               <section id="ov-shards" class="card" aria-label="Shards" hidden>
                 <div class="card-head"><h2>Shards on the login service</h2></div>
                 <div id="ov-shards-list"></div>

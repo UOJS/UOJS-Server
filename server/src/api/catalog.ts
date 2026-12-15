@@ -19,6 +19,8 @@ export interface Endpoint {
   params?: Readonly<Record<string, string>>;
   /** Only the signed-in admin panel may use it, never a key. */
   panelOnly?: true;
+  /** Scopes it needs besides its area's, given by name ("update"). */
+  needs?: readonly string[];
 }
 
 /** The map a spot or a read is of. */
@@ -33,7 +35,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/status': {
     area: 'server',
     summary:
-      "Counts (`ships` apart from `houses`), tick and save timings, memory, the map (Felucca's) and loaded content; every map the world has open (`maps`: `id`, `name`, `width`, `height`, and whether it can be drawn, `drawable`); the world's era; the backup to be restored at the next start, if one is asked for; the login service, as /login-service has it; how many changed settings wait for a restart (`pendingRestart`); how many help pages are in the queue (`pagesWaiting`) and the newest one's number (`pagesNewest`), both null where no script offers the help menu; whether the shard may be shut down from the panel and the API (`canShutDown`); and whether a login service runs it (`runByService`), when it is started again from that service's Login service page.",
+      "Counts (`ships` apart from `houses`), tick and save timings, memory, the map (Felucca's) and loaded content; every map the world has open (`maps`: `id`, `name`, `width`, `height`, and whether it can be drawn, `drawable`); the world's era; the backup to be restored at the next start, if one is asked for; the login service, as /login-service has it; how many changed settings wait for a restart (`pendingRestart`); how many help pages are in the queue (`pagesWaiting`) and the newest one's number (`pagesNewest`), both null where no script offers the help menu; whether the shard may be shut down from the panel and the API (`canShutDown`) and restarted (`canRestart`); whether a login service runs it (`runByService`), when it is started again from that service's Login service page; the restart or shutdown counting down (`countdown`: its `kind`, restart or shutdown, when it ends, `at`, the `secondsLeft`, the `reason`, who began it, `by`, and whether the daily restart did, `daily`; `postponed`, why it was put off where the world could not be saved as its time came, tried again each minute, else null), or null; and the daily restart (`dailyRestart`: its `time`, \"HH:MM\" by the server machine's clock, when the `next` one is, `warnMinutes` and `skipWithPlayers`), or null where there is none; `save.failing`, saves failing since (`message`, `diskFull`, `since`, how many `times`), or null; and `disk`, the room on the world's drive as last read (`freeMb`, `totalMb`, `low`, `why`: limit or backups, `limitMb`, the newest backup's `backupMb`, `checkedAt`; `path` and `parts` are /storage's), or null where it cannot be read.",
   },
   '/api/login-service': {
     area: 'server',
@@ -43,7 +45,22 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/version': {
     area: 'server',
     summary:
-      'The version of UOJS this shard runs (`commit`, `short`, and `source`: git, image or archive, null where it cannot be told), a commit `downloaded` since it started, or null, and `updates`: its `state` (current, behind, unlisted, unknown, waiting, failed, off or hosted), how many versions `behind` it is, the version `running`, the `newest`, the `newer` ones (20 at most; each with `commit`, `short`, `date` and `subject`), when they were last read (`checkedAt`) and the `problem` if they could not be. Asking has the newest versions read from GitHub when they were last read over six hours ago.',
+      'The version of UOJS this shard runs (`commit`, `short`, and `source`: git, image or archive, null where it cannot be told), a commit `downloaded` since it started, or null, and `updates`: its `state` (current, behind, unlisted, unknown, waiting, failed, off or hosted), how many versions `behind` it is, the version `running`, the `newest`, the `newer` ones (20 at most; each with `commit`, `short`, `date` and `subject`), when they were last read (`checkedAt`) and the `problem` if they could not be. Asking has the newest versions read from GitHub when they were last read over six hours ago. With `update`, how updating from the panel stands, as /update gives it.',
+  },
+  '/api/server/reach': {
+    area: 'server',
+    summary:
+      'Where players reach this shard: its `port`, the address it listens on (`listensOn`), the address players are sent to after logging in (`sentTo`), whether the check from outside is `offered` (not on a hosted shard), and the `last` check, as /server/reach-check gives it, or null.',
+  },
+  '/api/storage': {
+    area: 'server',
+    summary:
+      "The room on the drive the world is on, and what in the data folder takes it: `disk` (`freeMb`, `totalMb`, the data folder as `path`, null on a hosted shard, whether it is `low` and `why`: limit, under the Warn when free space is under setting's `limitMb`, or backups, under three times the newest backup's `backupMb`; `checkedAt`; and `parts`, each thing in the data folder with its `name` and `mb`, the largest first), or null where the drive cannot be read; `saving`, saves failing since (as /status's `save.failing`), or null; and `backups`: how many there are (`count`), how many are kept (`keep`) and their `copies` in a second folder, as /backups has them. Read when asked, and kept a minute.",
+  },
+  '/api/update': {
+    area: 'server',
+    summary:
+      "How updating UOJS from the panel stands on this shard (/version has it too, as `update`): whether Update now is `offered` (and `why` not: a host's shard, one on a login service, a Docker or zip copy, or the setting allowPanelUpdate off), whether the one asking `mayStart` it (the shard's Owner, or a key), whether the shard `comesBack` by itself after its restart, the `players` in the game, whether the run under way is `cancellable`, and the `run` under way or the last: its `state` (running, restarting, done, failed or cancelled), `by`, `startedAt`, `finishedAt`, the commits `from` and `to`, how many versions `newer`, its `steps` (check, backup, files, install and restart, each with its `label`, `state`: waiting, running, done, failed or skipped, and `detail`), the `problem`, the `changedFiles` that kept it from updating, `inSeconds`, `restartAt` and its `logFile` in the data folder's logs.",
   },
   '/api/onboarding': {
     area: 'settings',
@@ -513,10 +530,15 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     summary:
       "Every setting, its value and whether a change applies now or after a restart. On a shard a host runs for a customer (`hosted` true) the settings its host decides are not among them: where it listens and its ports, the address players are sent to, its login service and that service's secret, and its folders.",
   },
+  '/api/settings/export': {
+    area: 'settings',
+    summary:
+      'This shard\'s setup as a file, to set up another shard like it (`kind` "uojs-shard-settings", `format` 1): when it was `made`, from which `shard`, the UOJS `commit` it runs and its `era`; its `settings` (those that make one shard like another: never where it listens, its ports, addresses, folders, login service, name or any secret); its access `levels` between Player and Owner with what each follows and sets, not who holds them; `scripts`, what staff have set up of them (their changed `settings` by script, and the scripts switched `off` and `mixed` in from another era); and `webhooks` (`url`, `types`), without their secrets, which a key is never given (it exports from the panel). A part the key may not read is left out: levels need accounts:read, scripts content:read. `leftOut` says what this export left out and why; `notCarried` what no export carries.',
+  },
   '/api/backups': {
     area: 'backups',
     summary:
-      'The backups on disk, newest first, and their schedule. A backup kept for a reason (before a move to another era, before a restore) says why under `kept` and is never pruned. `restoreAtStart` is the restore asked for (with its `moment`, for a minute of the change journal), and `restoredFrom` the backup this run started from. `restartFrom` says where the restart that a restore waits for is done: `panel` (this server can restart itself, `POST /api/server/restart`), `service` (the Login service page restarts it) or `outside` (wherever it was started). `journal` is the change journal, or null where it is off: the `hours` it keeps, its size on disk in `bytes`, and its `reach`, the first and last minutes the world can be started from (`from`, `to`, how many `moments`), or null with no backup to carry forward.',
+      "The backups on disk, newest first, and their schedule. A backup kept for a reason (before a move to another era, before a restore) says why under `kept` and is never pruned. `restoreAtStart` is the restore asked for (with its `moment`, for a minute of the change journal), and `restoredFrom` the backup this run started from. `restartFrom` says where the restart that a restore waits for is done: `panel` (this server can restart itself, `POST /api/server/restart`), `service` (the Login service page restarts it) or `outside` (wherever it was started). `journal` is the change journal, or null where it is off: the `hours` it keeps, its size on disk in `bytes`, and its `reach`, the first and last minutes the world can be started from (`from`, `to`, how many `moments`), or null with no backup to carry forward. `copies` is the copy of each backup in a second folder (Copy backups to): whether one is set (`on`), the `folder` (the shard's own, named for it), whether it may be set here (`settable`: not on a hosted shard, whose host decides it, and is not told the folder), the `last` copy (`file`, `at`, `ok`, and why not, `problem`) or null, and the copies there (`files`, newest first).",
   },
   '/api/log': { area: 'logs', summary: 'The most recent entries of the server log.' },
   '/api/audit': {
@@ -581,6 +603,23 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     summary:
       'Reads the newest versions of UOJS now, unless they were asked for within the last minute, and says how this shard stands (`updates`, as /version gives it).',
   },
+  '/api/server/reach-check': {
+    area: 'server',
+    summary:
+      "Has uojs.dev connect back to this machine's public address on the shard's port, as a player outside would. Only the port is sent. Says `result` (open, refused, timeout or unreachable; null where uojs.dev did not try), `reachable`, the `address` and `family` it tried, `ms`, and where it did not try, `error` (private_address, too_many, busy, unavailable, ...), `problem` and `retryAfter` in seconds; with `found`, what was found in words, `sentTo`, `localAddresses`, the `firewallRule` to run, the `steps` to take and any `warnings`. Not on a hosted shard.",
+  },
+  '/api/update/start': {
+    area: 'server',
+    needs: ['update'],
+    summary:
+      'Update now, on a shard of its own cloned with Git: checks it can (Git, a clone following UOJS-Server on GitHub, no file of UOJS changed by hand, which are listed in `changedFiles` and never thrown away, 500 MB free), fetches what is new, backs up the world, moves the files on with a fast-forward only, runs npm ci where package-lock.json changed, then restarts after a countdown of `inSeconds` (0 to 1800, 5 minutes if not given) that warns the players; the shard then stops, to be started again on the new version. Gives back the `run` begun; it goes on in the background (/update shows each step). The shard\'s Owner only; 409 where it is not offered or one is under way; events server.update-started and server.update-finished. A key needs the "protected" scope and the "update" scope, which only the shard\'s Owner gives and "*" never includes.',
+  },
+  '/api/update/cancel': {
+    area: 'server',
+    needs: ['update'],
+    summary:
+      "Calls the update under way off, while no file has changed yet (during its check and backup). The shard's Owner only, or a key with the `update` scope; 409 where there is none, or it is past that.",
+  },
   '/api/props/set': {
     area: 'world',
     summary:
@@ -629,7 +668,12 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
       "Records the server's own CPU profile for some seconds (every function the process runs, measured or not), saved in the logs folder as a .cpuprofile and summed up in /performance; the server.profile event says when it is done. One at a time.",
     params: { seconds: '5 to 120' },
   },
-  '/api/backup': { area: 'backups', summary: 'Make a backup now.' },
+  '/api/backup': {
+    area: 'backups',
+    summary:
+      'Make a backup now. With orUpdate true, one kept from before an update of UOJS (kept-before-update-<time>.db): Backups to keep never prunes it, and the newest three such are kept.',
+    params: { forUpdate: 'optional: true for a backup kept from before an update of UOJS' },
+  },
   '/api/broadcast': {
     area: 'players',
     summary: 'Send a system message to everyone online.',
@@ -638,8 +682,17 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/settings/update': {
     area: 'settings',
     summary:
-      'Change settings. Network settings (where the server listens, the address given to clients, the login service) and the folders scripts are read from need the "protected" scope. On a shard a host runs for a customer, a change to a setting its host decides is refused (400).',
+      'Change settings. Network settings (where the server listens, the address given to clients, the login service) and the folders scripts are read from need the "protected" scope; the folder backups are copied to (backupCopyDir) needs "protected" and "backups:write" too. On a shard a host runs for a customer, a change to a setting its host decides is refused (400).',
     params: { changes: 'object of setting key to new value' },
+  },
+  '/api/settings/import': {
+    area: 'settings',
+    summary:
+      "Take in another shard's settings file, as /settings/export makes it. With `dryRun` true nothing changes: `plan` says what would, each part checked on its own: the `settings` that would change (`key`, `label`, `from`, `to`, `applies` now or restart), the access `levels` added or changed (`change`, `details`), the `scriptSettings` and script `switches`, the `webhooks` added; how many of each are the `same` already; `refused`, each thing not taken with `part`, `what` and `reason` (no such setting in this UOJS, a value not valid here, one the host decides on a hosted shard, a level whose name another has); `era`, where the file's is not this shard's (an import never moves the world); `restartFor`, the settings that wait for a restart. Without it the plan is applied: the levels kept here and their order stay, scripts switched are read again once, and each webhook taken in gets a secret of its own, given back once in `webhookSecrets` (`id`, `url`, `host`, `secret`). A part the key may not read (levels: accounts:read; scripts: content:read; webhooks: events:read) is left out of the plan and refused; applying a change to a part needs that part's scope too (accounts:write, content:write, events:write; and for a setting as good as an action, that action's), else 403. Only the shard's Owner may import in the panel; applying needs the \"protected\" scope, as it changes who can control the shard. 400 for a file that is not a settings file.",
+    params: {
+      file: 'the settings file, as /settings/export gives it',
+      dryRun: 'optional: true to see what would change, and change nothing',
+    },
   },
   '/api/scripts/act': {
     area: 'content',
@@ -747,7 +800,17 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/server/shutdown': {
     area: 'server',
-    summary: 'Save and stop the server. Needs the "protected" scope.',
+    summary:
+      'Save and stop the server: now, or after a countdown of `inSeconds` (up to a day) that tells the players in the game as it comes (at 30, 15, 10, 5, 2 and 1 minutes, then 30 and 10 seconds), with an optional `reason` (100 characters) in the first warning; event server.restart-scheduled. Gives back the `countdown` begun, as /status has it. 409 while another is counting down. Needs the "protected" scope.',
+    params: {
+      inSeconds: 'optional: seconds until it stops, 0 (now, the default) to 86400',
+      reason: 'optional: a few words for the players, such as "Moving to a new machine"',
+    },
+  },
+  '/api/server/restart/cancel': {
+    area: 'server',
+    summary:
+      'Cancel the restart or shutdown counting down; the players in the game are told it is called off (event server.restart-cancelled). Gives back the one `cancelled`. 409 when none is.',
   },
   '/api/accounts/create': {
     area: 'accounts',
@@ -2529,7 +2592,12 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   },
   '/api/server/restart': {
     area: 'server',
-    summary: 'Save and restart the server in its process. Needs the "protected" scope.',
+    summary:
+      'Save and restart the server: now, or after a countdown of `inSeconds` that warns the players in the game, as /server/shutdown does (a `reason` too; event server.restart-scheduled). A shard of its own restarts in its process; one a login service runs is started again by the service as a new process, on the files as they are now. 409 while another is counting down. Needs the "protected" scope.',
+    params: {
+      inSeconds: 'optional: seconds until it restarts, 0 (now, the default) to 86400',
+      reason: 'optional: a few words for the players, such as "Daily restart"',
+    },
   },
   '/api/effects/play': {
     area: 'world',

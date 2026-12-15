@@ -7,6 +7,9 @@ import { loadHosted } from './hosted.ts';
 import { createLogger } from '../log.ts';
 import { PanelMemory } from '../admin/admin-server.ts';
 import { UpdateChecker } from '../updates.ts';
+import { SelfUpdate } from '../self-update.ts';
+import { ROOT } from '../version.ts';
+import { RESTART_EXIT_CODE } from '../admin/restarts.ts';
 
 /** Starts the login service, from `login.config.json` or the file given by `--config`. */
 const at = process.argv.indexOf('--config');
@@ -77,8 +80,40 @@ const restart = (): void => {
     );
 };
 
+/** Started by the launcher, which starts the service again when it ends for an update. */
+const LAUNCHED = process.env['UOJS_LAUNCHER'] === '1';
+
+/**
+ * After an update from the panel: every shard is saved and stopped, then the service, and the
+ * process ends with the code the launcher (server/launch.mjs) starts it again for, as a new
+ * process on the new files. Started some other way, it stops, to be started again by whoever runs it.
+ */
+const exitForUpdate = (): void => {
+  if (stopping) return;
+  stopping = true;
+  service.log.info(
+    LAUNCHED
+      ? 'stopping to run the updated UOJS: the launcher starts it again'
+      : 'stopping to run the updated UOJS: start it again (Start UOJS, or npm run login) to run it',
+  );
+  (shards?.stopAll() ?? Promise.resolve())
+    .then(() => forwarder?.closeAll())
+    .then(() => service.stop())
+    .then(
+      () => process.exit(RESTART_EXIT_CODE),
+      (err: unknown) => {
+        service.log.error(`stopping for the update failed: ${String(err)}`);
+        process.exit(1);
+      },
+    );
+};
+
+/** Updates UOJS from the panel: kept across a restart of the service, as an update may be under way. */
+let selfUpdate: SelfUpdate | undefined;
+
 async function start(): Promise<LoginService> {
   const { config, madeSecret } = loadLoginConfig(file);
+  selfUpdate ??= new SelfUpdate({ root: ROOT, dataDir: resolve(config.dataDir) });
   // Read again at each restart: that is how a host changes what it allows without putting players out.
   const hosted = hostedFile ? loadHosted(hostedFile) : null;
   // The shards it runs are kept across a restart of the service: they run on meanwhile.
@@ -99,6 +134,9 @@ async function start(): Promise<LoginService> {
     panelMemory,
     hosted,
     updates,
+    selfUpdate,
+    exitForUpdate,
+    comesBack: LAUNCHED,
     ...(restoreFrom ? { restore: restoreFrom } : {}),
   });
   restoreFrom = undefined;

@@ -34,6 +34,8 @@ function openPanel() {
     },
     matchMedia: () => element('media'),
     clearInterval,
+    // The panel's once-a-second countdown tick: not wanted while the tests run.
+    setInterval: () => 0,
     location: { hash: '', pathname: '/', search: '' },
   });
   const run = (source: string) => runInContext(source, context);
