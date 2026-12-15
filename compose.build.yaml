@@ -10,4 +10,6 @@ services:
       dockerfile: Dockerfile
       args:
         NODE_VERSION: ${UOJS_NODE_VERSION:-26}
+        # Shown in the admin panel as the version: UOJS_COMMIT=$(git rev-parse HEAD) before the command.
+        UOJS_COMMIT: ${UOJS_COMMIT:-}
     image: uojs:local

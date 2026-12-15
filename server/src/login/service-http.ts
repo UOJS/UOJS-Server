@@ -9,6 +9,7 @@ import type { Logger } from '../log.ts';
 import type { LoginDirectory } from './directory.ts';
 import type { HostedClientCheck } from './client-check.ts';
 import type { HostedStatus } from './hosted.ts';
+import type { Updates } from '../updates.ts';
 import {
   LoginServiceError,
   type CallAnswer,
@@ -53,6 +54,9 @@ export interface HostSide {
   ): Promise<{ status: number; json: unknown }>;
 }
 
+/** How a shard's version of UOJS stands among the newest; with `check`, after asking for them anew. */
+export type UpdatesFor = (commit: string | null, check: boolean) => Promise<Updates>;
+
 const HOST_SHARD_ACTIONS: Readonly<Record<string, 'start' | 'stop' | 'restart'>> = {
   '/host/shards/start': 'start',
   '/host/shards/stop': 'stop',
@@ -70,10 +74,18 @@ export class ServiceHttp {
   private readonly log: Logger;
   private readonly streams = new Set<ServerResponse>();
   private readonly host: HostSide | undefined;
+  private readonly updates: UpdatesFor;
   private readonly hostKey: Buffer | undefined;
 
-  constructor(directory: LoginDirectory, secret: string, log: Logger, host?: HostSide) {
+  constructor(
+    directory: LoginDirectory,
+    secret: string,
+    log: Logger,
+    updates: UpdatesFor,
+    host?: HostSide,
+  ) {
     this.directory = directory;
+    this.updates = updates;
     this.secret = Buffer.from(`Bearer ${secret}`);
     this.log = log;
     this.host = host;
@@ -269,6 +281,14 @@ export class ServiceHttp {
         return this.reply(res, d.security.throttled());
       case '/security/forgive':
         return this.reply(res, { forgiven: d.security.forgive(text(body, 'address')) });
+      case '/updates':
+        return this.reply(
+          res,
+          await this.updates(
+            typeof body['commit'] === 'string' ? body['commit'] : null,
+            body['check'] === true,
+          ),
+        );
       default:
         throw new LoginServiceError(404, 'There is nothing there.');
     }

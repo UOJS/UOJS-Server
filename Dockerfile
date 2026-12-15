@@ -14,7 +14,7 @@
 #     under jemalloc, at the same speed.
 #
 # Build from the repository root:
-#   docker build -t uojs:local .
+#   docker build --build-arg UOJS_COMMIT=$(git rev-parse HEAD) -t uojs:local .
 #   docker build --build-arg NODE_VERSION=26.15.0 -t uojs:26.15.0 .
 
 ARG NODE_VERSION=26
@@ -108,6 +108,11 @@ ENV NODE_ENV=production \
     UV_THREADPOOL_SIZE=4 \
     NODE_OPTIONS="--max-old-space-size=1536" \
     TZ=UTC
+
+# The commit the image is built from, which the admin panel shows as its version. Given last, so a
+# new commit leaves the layers above as they are.
+ARG UOJS_COMMIT=""
+ENV UOJS_COMMIT=${UOJS_COMMIT}
 
 STOPSIGNAL SIGTERM
 

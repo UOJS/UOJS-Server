@@ -23,6 +23,9 @@ import { portFree, type ShardManager } from './shard-manager.ts';
 import { createServer, isIPv4 } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import type { LoginDirectory } from './directory.ts';
+import type { UpdatesFor } from './service-http.ts';
+import { updateWords, versionView } from '../updates.ts';
+import { RUNNING } from '../version.ts';
 
 export const SERVICE_SETUP_STEPS = ['connect', 'shards', 'admins'] as const;
 type ServiceSetupStep = (typeof SERVICE_SETUP_STEPS)[number];
@@ -71,6 +74,7 @@ export class ServicePanel {
     serviceUrl: () => string;
     /** The ports the service has bound, by listener: those its config gives as 0 are picked when it starts. */
     boundPorts: () => BoundPorts;
+    updates: UpdatesFor;
   }) {
     this.directory = deps.directory;
     this.config = deps.config;
@@ -83,9 +87,11 @@ export class ServicePanel {
     this.shards = deps.shards;
     this.serviceUrl = deps.serviceUrl;
     this.bound = deps.boundPorts;
+    this.updates = deps.updates;
   }
 
   private readonly bound: () => BoundPorts;
+  private readonly updates: UpdatesFor;
 
   /** The ports the service has bound. */
   private boundPorts(): number[] {
@@ -397,6 +403,9 @@ export class ServicePanel {
       const read = this.keys.reads[path];
       if (read) return { status: 200, json: await read(actor, request.query) };
       if (path === '/api/service') return { status: 200, json: this.overview() };
+      // The version the service runs: a shard's own is at /api/version, as it may have been started on another.
+      if (path === '/api/service/version')
+        return { status: 200, json: versionView(await this.updates(RUNNING.commit, false)) };
       if (path === '/api/service/onboarding') return { status: 200, json: await this.setup() };
       if (path === '/api/service/shards') return { status: 200, json: await this.managed() };
       // Every shard's events, as the service's API streams them and its webhooks carry them.
@@ -487,7 +496,9 @@ export class ServicePanel {
                   ? this.showSecret()
                   : path === '/api/service/restart'
                     ? this.restartNow()
-                    : undefined;
+                    : path === '/api/service/version/check'
+                      ? updateWords(await this.updates(RUNNING.commit, true))
+                      : undefined;
       if (result === undefined) throw new HttpError(404, 'There is nothing here.');
       const message = typeof result === 'string' ? result : result.message;
       record(message, true);
@@ -874,6 +885,8 @@ const HOST_DECIDES: ReadonlySet<keyof LoginConfig> = new Set<keyof LoginConfig>(
   'port',
   'panelPort',
   'apiPort',
+  // A host chooses the version its services run, and shows it on its own site.
+  'lookForUpdates',
 ]);
 
 /**

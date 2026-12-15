@@ -40,6 +40,11 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
     summary:
       'The login service this shard shares its accounts and firewall with, or null for a shard that keeps its own: its address for shards, whether it is connected (and `problem`, why not), and the shards on it, each with its address, port, era (`era` its key, `eraName`), and players, `here` for this one.',
   },
+  '/api/version': {
+    area: 'server',
+    summary:
+      'The version of UOJS this shard runs (`commit`, `short`, and `source`: git, image or archive, null where it cannot be told), a commit `downloaded` since it started, or null, and `updates`: its `state` (current, behind, unlisted, unknown, waiting, failed, off or hosted), how many versions `behind` it is, the version `running`, the `newest`, the `newer` ones (20 at most; each with `commit`, `short`, `date` and `subject`), when they were last read (`checkedAt`) and the `problem` if they could not be. Asking has the newest versions read from GitHub when they were last read over six hours ago.',
+  },
   '/api/onboarding': {
     area: 'settings',
     summary:
@@ -571,6 +576,11 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
 
   // ---- actions (POST) ----
   '/api/save': { area: 'server', summary: 'Write changes to the world database now.' },
+  '/api/version/check': {
+    area: 'server',
+    summary:
+      'Reads the newest versions of UOJS now, unless they were asked for within the last minute, and says how this shard stands (`updates`, as /version gives it).',
+  },
   '/api/props/set': {
     area: 'world',
     summary:

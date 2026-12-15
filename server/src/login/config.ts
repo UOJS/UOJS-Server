@@ -55,6 +55,8 @@ export interface LoginConfig {
   apiHost: string;
   /** Where the shards the service makes and runs are kept, a folder each, from the server folder. */
   shardsDir: string;
+  /** Looks on GitHub for newer versions of UOJS, when an admin opens the panel. */
+  lookForUpdates: boolean;
   logLevel: LogLevel;
 }
 
@@ -187,6 +189,12 @@ export const LOGIN_SETTINGS: readonly {
     type: 'number',
     min: 1,
   },
+  {
+    key: 'lookForUpdates',
+    label: 'Look for updates',
+    help: 'Says on the Login service page and each shard’s Overview when there is a newer UOJS. The list of versions is read from GitHub when an admin opens one of them, about every six hours. Nothing about this server is sent, and nothing is installed.',
+    type: 'boolean',
+  },
 ];
 
 export const defaultLoginConfig: LoginConfig = {
@@ -212,6 +220,7 @@ export const defaultLoginConfig: LoginConfig = {
   apiPort: null,
   apiHost: '127.0.0.1',
   shardsDir: 'shards',
+  lookForUpdates: true,
   logLevel: 'info',
 };
 
@@ -236,6 +245,9 @@ export function validateLoginConfig(config: LoginConfig): LoginConfig {
   if (typeof config.webProxy !== 'string') throw new Error('webProxy must be text');
   if (typeof config.panelSecureCookies !== 'boolean')
     throw new Error('panelSecureCookies must be true or false');
+  // Written by hand as "false", it would otherwise count as on.
+  if (typeof config.lookForUpdates !== 'boolean')
+    throw new Error('lookForUpdates must be true or false');
   if (config.secret.length < SHORTEST_SECRET)
     throw new Error(`secret must be at least ${SHORTEST_SECRET} characters`);
   for (const key of [

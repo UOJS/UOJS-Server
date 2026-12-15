@@ -6,6 +6,7 @@ import { Forwarder } from './forwarding.ts';
 import { loadHosted } from './hosted.ts';
 import { createLogger } from '../log.ts';
 import { PanelMemory } from '../admin/admin-server.ts';
+import { UpdateChecker } from '../updates.ts';
 
 /** Starts the login service, from `login.config.json` or the file given by `--config`. */
 const at = process.argv.indexOf('--config');
@@ -31,6 +32,8 @@ if (restoreAt >= 0 && !restoreFrom) {
 }
 
 let stopping = false;
+/** Kept across a restart of the service: what it read of the newest versions still holds. */
+const updates = new UpdateChecker();
 const shutdown = (): void => {
   if (stopping) return;
   stopping = true;
@@ -95,6 +98,7 @@ async function start(): Promise<LoginService> {
     // Staff stay signed in to the panel across the restart.
     panelMemory,
     hosted,
+    updates,
     ...(restoreFrom ? { restore: restoreFrom } : {}),
   });
   restoreFrom = undefined;

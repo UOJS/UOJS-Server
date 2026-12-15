@@ -13,6 +13,7 @@ import type {
   SlowedAddress,
 } from './security.ts';
 import type { Logger } from '../log.ts';
+import type { Updates } from '../updates.ts';
 import type { ClientVersion } from '@uojs/protocol';
 import {
   LoginServiceError,
@@ -297,6 +298,11 @@ export class LoginServiceClient implements AccountUpstream, FirewallUpstream {
       address,
     }).catch(olderService);
     return answer.forgiven;
+  }
+
+  /** How this shard's version stands among the newest, which the service looks up for every shard. */
+  updates(commit: string | null, check: boolean): Promise<Updates> {
+    return this.request<Updates>('/updates', { commit, check });
   }
 
   /** A player's account login, at this shard's port: checked by the service, which says which shards there are. */

@@ -66,6 +66,14 @@ export const SETTINGS: readonly SettingSpec[] = [
     applies: 'now',
   },
   {
+    key: 'lookForUpdates',
+    label: 'Look for updates',
+    help: 'Says on the Overview when there is a newer UOJS. The list of versions is read from GitHub when an admin opens it, about every six hours. Nothing about this server is sent, and nothing is installed.',
+    section: 'General',
+    type: 'boolean',
+    applies: 'now',
+  },
+  {
     key: 'logLevel',
     label: 'Log detail',
     help: 'Which messages are printed and written to the log files.',
@@ -357,6 +365,7 @@ export const HOST_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Config>([
   'gameScriptsDir',
   'scriptsDir',
   'contentDir',
+  'lookForUpdates',
 ]);
 
 /** What the login service that runs a shard says of it, where it is reached from the service's own choice (`reachFromService`). */
@@ -376,6 +385,7 @@ export const OWN_PANEL_SETTINGS: ReadonlySet<keyof Config> = new Set<keyof Confi
   'webProxy',
   'apiHost',
   'apiPort',
+  'lookForUpdates',
 ]);
 
 export class SettingsError extends Error {}

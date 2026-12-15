@@ -110,6 +110,8 @@ export interface Config {
    * that keeps its own. See https://uojs.dev/docs/running/login-service.
    */
   loginService: string | null;
+  /** Looks on GitHub for newer versions of UOJS, when an admin opens the panel. A shard on a login service leaves it to the service. */
+  lookForUpdates: boolean;
   /** The login service's secret, which it lets shards in by. */
   loginServiceSecret: string | null;
   /**
@@ -164,6 +166,7 @@ export const defaultConfig: Config = {
   throttleFailedLogins: true,
   addressLimitExempt: '',
   requireClientEncryption: false,
+  lookForUpdates: true,
   loginService: null,
   loginServiceSecret: null,
   hosted: false,
@@ -228,6 +231,9 @@ export function validateConfig(config: Config): Config {
   if (config.serverName.length === 0 || config.serverName.length > 31) {
     throw new Error('serverName must be 1-31 characters');
   }
+  // Written by hand as "false", it would otherwise count as on.
+  if (typeof config.lookForUpdates !== 'boolean')
+    throw new Error('lookForUpdates must be true or false');
   if (!(config.saveIntervalMs >= 100 && config.saveIntervalMs <= Number.MAX_SAFE_INTEGER))
     throw new Error('saveIntervalMs must be between 100 and Number.MAX_SAFE_INTEGER');
   if (

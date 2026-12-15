@@ -3,6 +3,10 @@
 # Batch files keep Windows line endings, which cmd.exe reads most safely.
 *.cmd text eol=crlf
 
+# Git writes the commit into this file in a zip or tar of the repository, so that a copy without git knows
+# which version it is (server/src/version.ts).
+server/src/commit.txt export-subst
+
 *.png binary
 *.mul binary
 *.uop binary

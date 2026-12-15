@@ -17,6 +17,7 @@ import { AuditLog, Metrics } from './admin/history.ts';
 import { ApiAccess } from './api/access.ts';
 import { ApiServer } from './api/api-server.ts';
 import { WebhookSender } from './api/webhooks.ts';
+import type { UpdateChecker } from './updates.ts';
 import { ConfigStore } from './admin/settings.ts';
 import { clientDataDir, validateConfig, type Config } from './config.ts';
 import { StaffRoles, worldRoles } from './accounts/staff-roles.ts';
@@ -81,6 +82,8 @@ export interface ServerOptions {
   onRestart?: () => void;
   /** Run by a login service (login/shard-manager.ts), which starts it again from its own panel. */
   runByService?: boolean;
+  /** Looks for newer versions of UOJS. Without one, none are looked for. */
+  updates?: UpdateChecker;
 }
 
 export class UoServer {
@@ -162,6 +165,7 @@ export class UoServer {
       shutdown: options.onShutdown,
       restart: options.onRestart,
       runByService: options.runByService === true,
+      updates: options.updates,
     });
     this.requests = new PanelRequests(ctx, this.actions, this.audit, (account) =>
       this.admin?.endSessionsOf(account),

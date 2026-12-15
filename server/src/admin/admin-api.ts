@@ -57,6 +57,15 @@ import {
 } from '../accounts/account-store.ts';
 import { addressMatches, validPattern } from '../accounts/security.ts';
 import { LoginServiceError } from '../login/protocol.ts';
+import {
+  noUpdates,
+  updateWords,
+  updatesFor,
+  versionView,
+  type UpdateChecker,
+  type Updates,
+} from '../updates.ts';
+import { RUNNING } from '../version.ts';
 import { EVENT_TYPES, matchesType } from '../events.ts';
 import type { ServerContext } from '../network/connection.ts';
 import { teleport } from '../network/handlers/movement.ts';
@@ -212,6 +221,8 @@ export interface AdminDeps {
   restart?: (() => void) | undefined;
   /** Run by a login service, which starts it again from its own panel's Login service page. */
   runByService?: boolean;
+  /** Looks for newer versions of UOJS, for a shard with no login service to do it. */
+  updates?: UpdateChecker | undefined;
 }
 
 const MAX_CREATURES_ON_MAP = 3000;
@@ -331,6 +342,24 @@ export function buildApi(deps: AdminDeps): {
         here: shard.name.toLowerCase() === config.serverName.toLowerCase(),
       })),
     };
+  };
+
+  // How the version this shard runs stands among the newest: its login service looks, for every shard on it.
+  const updates = async (check: boolean): Promise<Updates> => {
+    const client = ctx.loginService;
+    if (!client)
+      return updatesFor(deps.updates, RUNNING.commit, { on: config.lookForUpdates, check });
+    try {
+      return await client.updates(RUNNING.commit, check);
+    } catch (error) {
+      if (!(error instanceof LoginServiceError)) throw error;
+      return noUpdates(
+        'failed',
+        error.status === 404
+          ? 'the login service runs an older UOJS that does not look for them: stop UOJS and start it again'
+          : 'the login service could not be asked',
+      );
+    }
   };
 
   // ---- finding things ---------------------------------------------------
@@ -1798,6 +1827,8 @@ export function buildApi(deps: AdminDeps): {
     '/api/session': (admin) => ({ account: admin, serverName: config.serverName }),
 
     '/api/login-service': () => loginService(),
+
+    '/api/version': async () => versionView(await updates(false)),
 
     '/api/status': () => {
       const map = world.map(0);
@@ -3807,6 +3838,13 @@ export function buildApi(deps: AdminDeps): {
         await ctx.save(),
         `Saved. The game was held for ${ctx.saveStats.lastMs.toFixed(1)} ms.`
       ),
+    },
+
+    '/api/version/check': {
+      run: async () => {
+        const found = await updates(true);
+        return { message: updateWords(found), data: { updates: found } };
+      },
     },
 
     '/api/backup': {

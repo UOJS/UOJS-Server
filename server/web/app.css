@@ -2051,6 +2051,29 @@ input.port {
   font-size: 0.875rem;
 }
 
+/* ---- the version of UOJS, and newer ones ---- */
+
+.version-body {
+  padding: 0 1rem 0.75rem;
+}
+
+.version-body > * + * {
+  margin-top: 0.5rem;
+}
+
+.version-body ul {
+  margin-bottom: 0;
+  padding-left: 1.125rem;
+}
+
+.version-body li {
+  overflow-wrap: anywhere;
+}
+
+.version-body li + li {
+  margin-top: 0.25rem;
+}
+
 /* ---- the last hour ---- */
 
 .trend-row {

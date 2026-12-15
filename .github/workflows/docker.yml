@@ -6,8 +6,6 @@ on:
       - main
     tags:
       - 'v*'
-    paths-ignore:
-      - 'README.md'
   pull_request:
     branches:
       - main
@@ -178,6 +176,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             NODE_VERSION=${{ steps.meta_env.outputs.version }}
+            UOJS_COMMIT=${{ github.sha }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

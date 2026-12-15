@@ -1057,6 +1057,141 @@ function drawShards(service) {
   );
 }
 
+// ---- the version of UOJS ------------------------------------------------------------
+
+const UOJS_REPO = 'https://github.com/UOJS/UOJS-Server';
+/** Where each way of getting UOJS is updated. */
+const UPDATE_GUIDE = {
+  git: 'https://uojs.dev/docs/running/updating#updating',
+  image: 'https://uojs.dev/docs/guide/run-in-docker#updating',
+  archive: 'https://uojs.dev/docs/running/updating#a-copy-without-git',
+};
+/** The newer versions named on the card; the rest are counted. */
+const NEWER_SHOWN = 5;
+
+const outLink = (href, text) => el('a', { href, target: '_blank', rel: 'noopener' }, text);
+
+/** For the line under a page's title, where the card may be far below: that there is an update, or nothing. */
+const updateNote = (version) =>
+  version?.downloaded
+    ? ' Its files have changed since it started: see UOJS version below.'
+    : version?.updates.state === 'behind'
+      ? ' A newer UOJS is out: see UOJS version below.'
+      : '';
+
+/**
+ * Fills a card with the version one process runs and whether there is a newer one. `what` runs it
+ * ("This shard"), and `check` is the action that looks again, or null where the reader may not.
+ */
+function drawVersion(node, name, version, what, check) {
+  node.hidden = !version;
+  if (!version) return;
+  const { updates } = version;
+  if (!changed(name, [version, check]) && node.firstChild) return;
+  const label = version.downloaded
+    ? tag('Start again to use it', 'warn')
+    : { current: tag('Up to date', 'good'), behind: tag('Update available', 'warn') }[
+        updates.state
+      ];
+  // A shard the service runs is started anew, on the new files; anything else restarts as it was read.
+  const restart =
+    node === parts.version || !state.status?.runByService
+      ? ' Restart in the panel is not enough.'
+      : ' Where the update changes none of the packages UOJS uses, Restart on the Login service page does it for this shard alone.';
+  const commit = (one) => outLink(`${UOJS_REPO}/commit/${one.commit}`, one.short);
+  const lines = [
+    version.commit
+      ? el(
+          'p',
+          null,
+          `${what} runs `,
+          updates.running ? commit(updates.running) : el('strong', null, version.short),
+          updates.running ? `, from ${when(updates.running.date)}` : '',
+          '.',
+        )
+      : el(
+          'p',
+          null,
+          'Which version this is cannot be told: this copy has no git folder, and was not downloaded as a zip from GitHub.',
+        ),
+  ];
+  if (version.downloaded)
+    lines.push(
+      el(
+        'p',
+        null,
+        `The UOJS folder now holds ${version.downloaded.slice(0, 7)}. Stop UOJS and start it again to run it.${restart}`,
+      ),
+    );
+  if (updates.state === 'behind') {
+    const more = updates.behind - Math.min(updates.newer.length, NEWER_SHOWN);
+    lines.push(
+      el('p', null, `${plural(updates.behind, 'newer version is', 'newer versions are')} out:`),
+      el(
+        'ul',
+        null,
+        ...updates.newer
+          .slice(0, NEWER_SHOWN)
+          .map((one) => el('li', null, commit(one), ` ${one.subject}`)),
+        more > 0 && el('li', null, outLink(`${UOJS_REPO}/commits/main`, `and ${more} more`)),
+      ),
+    );
+    if (!version.downloaded)
+      lines.push(
+        el('p', null, outLink(UPDATE_GUIDE[version.source] ?? UPDATE_GUIDE.git, 'How to update')),
+      );
+  } else if ((updates.state === 'unlisted' || updates.state === 'unknown') && updates.newest)
+    lines.push(
+      el(
+        'p',
+        { class: 'muted' },
+        updates.state === 'unlisted'
+          ? 'It is not among the newest versions on GitHub: it has changes of its own, or is very old. '
+          : '',
+        'The newest is ',
+        commit(updates.newest),
+        `, from ${when(updates.newest.date)}: ${updates.newest.subject}`,
+      ),
+    );
+  else if (updates.state === 'waiting')
+    lines.push(el('p', { class: 'muted' }, 'Looking for newer versions…'));
+  else if (updates.state === 'off')
+    lines.push(
+      el('p', { class: 'muted' }, 'Look for updates is off, so newer versions are not looked for.'),
+    );
+  else if (updates.state === 'hosted')
+    lines.push(
+      el(
+        'p',
+        { class: 'muted' },
+        'Your host updates it: see Version on your service’s page there.',
+      ),
+    );
+  if (updates.problem)
+    lines.push(
+      el('p', { class: 'muted' }, `The newest versions could not be read: ${updates.problem}.`),
+    );
+  const looks = updates.state !== 'off' && updates.state !== 'hosted';
+  node.replaceChildren(
+    el('div', { class: 'card-head' }, el('h2', null, 'UOJS version'), label),
+    el('div', { class: 'version-body' }, ...lines),
+    ...(looks
+      ? [
+          el(
+            'div',
+            { class: 'card-foot' },
+            el(
+              'span',
+              null,
+              updates.checkedAt ? `Looked ${when(updates.checkedAt)}` : 'Not looked yet',
+            ),
+            check && button('Look now', () => act(check, {}), 'link'),
+          ),
+        ]
+      : []),
+  );
+}
+
 // ---- small builders ---------------------------------------------------------------
 
 function table(headings, rows, emptyText) {
@@ -1164,6 +1299,11 @@ function numbersFit(...inputs) {
 const tag = (text, kind = '') =>
   el('span', { class: `tag ${kind === true ? 'bad' : kind || ''}`.trim() }, text);
 const when = (iso) => new Date(iso).toLocaleString();
+/** The version card is not worth a page: one an older server does not have, or that fails, is left out. */
+const versionMissing = (error) => {
+  if (error instanceof SignedOut) throw error;
+  return null;
+};
 /** A date that ends a sentence: its full stop, unless the date as written already ends in one ("p.m."). */
 const whenEnds = (iso) => (when(iso).endsWith('.') ? when(iso) : `${when(iso)}.`);
 
@@ -15065,12 +15205,14 @@ const sections = {
       metrics: await api('/api/metrics'),
       // On the login service, the API covers every shard: its events are every shard's.
       events: await api(state.service ? '/api/service/events' : '/api/events/recent'),
+      // Not known to a shard started on an older UOJS than this panel's: the card is left out.
+      version: can('read:server') ? await api('/api/version').catch(versionMissing) : null,
     }),
-    draw({ players, world, metrics, events }) {
+    draw({ players, world, metrics, events, version }) {
       Object.assign(state, { players, world });
       const s = state.status;
       $('lede').textContent =
-        `${plural(s.players, 'player', 'players')} online, up ${duration(s.uptimeSeconds)}.`;
+        `${plural(s.players, 'player', 'players')} online, up ${duration(s.uptimeSeconds)}.${updateNote(version)}`;
       $('vitals').replaceChildren(
         ...stats([
           ['Players online', s.players],
@@ -15088,6 +15230,13 @@ const sections = {
         ]),
       );
       drawShards(s.loginService);
+      drawVersion(
+        $('ov-version'),
+        'ovVersion',
+        version,
+        'This shard',
+        can('change:server') ? '/api/version/check' : null,
+      );
       drawMap();
       for (const trend of TRENDS) {
         trend.samples = metrics.samples;
@@ -26200,6 +26349,7 @@ const sections = {
           el(
             'div',
             { class: 'stack grow2' },
+            (parts.version = card({ 'aria-label': 'UOJS version' })),
             card(
               null,
               head('Settings'),
@@ -26234,8 +26384,16 @@ const sections = {
       overview: await api('/api/service'),
       log: await api('/api/service/log'),
       managed: await api('/api/service/shards'),
+      version: await api('/api/service/version').catch(versionMissing),
     }),
-    draw({ overview, log, managed }) {
+    draw({ overview, log, managed, version }) {
+      drawVersion(
+        parts.version,
+        'serviceVersion',
+        version,
+        'The login service',
+        '/api/service/version/check',
+      );
       // The shards the service runs, and the form for a new one: drawn once, so what is typed into it stays.
       parts.managed.replaceChildren(managedShards(managed));
       if (!parts.maker.firstChild || state.shardMakerStale) {
@@ -26243,7 +26401,7 @@ const sections = {
         parts.maker.replaceChildren(shardMaker(managed));
       }
       $('lede').textContent =
-        `${plural(overview.accounts, 'account', 'accounts')} shared by ${plural(overview.shards.length, 'shard', 'shards')} running, and ${plural(overview.firewall, 'firewall entry', 'firewall entries')}.`;
+        `${plural(overview.accounts, 'account', 'accounts')} shared by ${plural(overview.shards.length, 'shard', 'shards')} running, and ${plural(overview.firewall, 'firewall entry', 'firewall entries')}.${updateNote(version)}`;
       parts.shards.replaceChildren(
         table(
           ['Shard', 'Era', 'Players', 'Players reach it at'],

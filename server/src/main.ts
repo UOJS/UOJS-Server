@@ -4,12 +4,15 @@ import { resolve } from 'node:path';
 import { AccountClashError } from './accounts/login-service-client.ts';
 import { loadConfig } from './config.ts';
 import { UoServer } from './server.ts';
+import { UpdateChecker } from './updates.ts';
 
 // A shard's config is uojs.config.json, or the file given by --config: a second shard run from this folder has its own.
 const at = process.argv.indexOf('--config');
 const CONFIG_FILE = at >= 0 ? (process.argv[at + 1] ?? 'uojs.config.json') : 'uojs.config.json';
 
 let stopping = false;
+/** Kept across a restart in this process: what it read of the newest versions still holds. */
+const updates = new UpdateChecker();
 const shutdown = (): void => {
   if (stopping) return;
   stopping = true;
@@ -57,6 +60,7 @@ async function start(): Promise<UoServer> {
     onRestart: restart,
     // A shard the login service runs has a channel to it, and is started again from its panel.
     runByService: process.send !== undefined,
+    updates,
   }).catch((error: unknown) => {
     // Account names that clash with the login service's are in the log already, with what to do about them.
     if (error instanceof AccountClashError) process.exit(1);

@@ -18,6 +18,7 @@ import { ServiceHttp } from './service-http.ts';
 import type { ShardManager } from './shard-manager.ts';
 import type { PanelRequest } from '../admin/panel-requests.ts';
 import { SitePackages, packageSite } from '../scripting/site-packages.ts';
+import { updatesFor, type UpdateChecker, type Updates } from '../updates.ts';
 
 /** The package actions a host may ask of one of its shards, and the shard's own action for each. */
 const HOST_PACKAGE_ACTIONS: Readonly<Record<string, string>> = {
@@ -100,6 +101,7 @@ export class LoginService {
   private readonly panelMemory: PanelMemory;
   /** What a host allows the service, or null for one that is its owner's. */
   readonly hosted: Hosted | null;
+  private readonly updates: UpdateChecker | undefined;
 
   constructor(
     config: LoginConfig,
@@ -112,6 +114,8 @@ export class LoginService {
       panelMemory?: PanelMemory;
       /** What a host allows the service, where one runs it for a customer. */
       hosted?: Hosted | null;
+      /** Looks for newer versions of UOJS, for the service and its shards. Without one, none are looked for. */
+      updates?: UpdateChecker;
       /**
        * A backup in the data folder's backups to start from (login-db.ts LoginDatabase.restore):
        * the database as it is is kept first, and what it has that is newer stays.
@@ -140,10 +144,12 @@ export class LoginService {
     this.directory.revokeSessions = (name) => this.admin?.endSessionsOf(name);
     const hosted = options.hosted ?? null;
     this.hosted = hosted;
+    this.updates = options.updates;
     this.http = new ServiceHttp(
       this.directory,
       config.secret,
       this.log,
+      (commit, check) => this.updatesFor(commit, check),
       hosted
         ? {
             key: hosted.hostKey,
@@ -208,6 +214,7 @@ export class LoginService {
       ...(options.shards ? { shards: options.shards } : {}),
       // Where a shard it makes is to reach it: this machine, when the service listens on every interface.
       boundPorts: () => this.ports,
+      updates: (commit, check) => this.updatesFor(commit, check),
       serviceUrl: () =>
         `http://${this.config.serviceHost === '0.0.0.0' ? '127.0.0.1' : this.config.serviceHost}:${this.ports.service}`,
       keys: buildAccessApi({
@@ -220,6 +227,15 @@ export class LoginService {
           port: this.config.apiPort,
         }),
       }),
+    });
+  }
+
+  /** How a copy of UOJS at a commit stands among the newest: the service's own, or a shard's. */
+  private updatesFor(commit: string | null, check: boolean): Promise<Updates> {
+    return updatesFor(this.updates, commit, {
+      on: this.config.lookForUpdates,
+      hosted: this.hosted !== null,
+      check,
     });
   }
 
