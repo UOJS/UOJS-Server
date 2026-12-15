@@ -35,6 +35,14 @@ const SERVER_DIR = fileURLToPath(new URL('../../', import.meta.url));
 const MAIN = join(SERVER_DIR, 'src', 'main.ts');
 /** Lines of a shard's output kept for the panel, the newest last. */
 const LINES_KEPT = 200;
+/**
+ * An exit code as the process gave it: Windows reports a negative one, such as -1 for a process
+ * ended from outside, as a large positive number (4294967295).
+ */
+export function signedExitCode(code: number | null): number | null {
+  return code !== null && code > 0x7fffffff && code <= 0xffffffff ? code - 0x1_0000_0000 : code;
+}
+
 /** Stops in a row without being asked within this long: past them, it is left stopped as crashed. */
 const CRASH_WINDOW_MS = 5 * 60_000;
 const CRASHES_KEPT = 5;
@@ -558,7 +566,7 @@ export class ShardManager {
     };
     child.stdout?.on('data', keep);
     child.stderr?.on('data', keep);
-    child.on('exit', (code, signal) => this.exited(folder, entry, code, signal));
+    child.on('exit', (code, signal) => this.exited(folder, entry, signedExitCode(code), signal));
     this.log.info(`shard ${shard.name} started (process ${child.pid ?? '?'})`);
     return shard;
   }

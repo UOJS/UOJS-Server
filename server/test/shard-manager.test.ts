@@ -9,7 +9,7 @@ import { after, before, describe, test } from 'node:test';
 import { createLogger } from '../src/log.ts';
 import { defaultLoginConfig } from '../src/login/config.ts';
 import { LoginService } from '../src/login/login-service.ts';
-import { ShardManager, folderOf } from '../src/login/shard-manager.ts';
+import { ShardManager, folderOf, signedExitCode } from '../src/login/shard-manager.ts';
 import { lapseConfirmation } from './support/panel-session.ts';
 
 /** The server folder, which a shard's folders are given from. */
@@ -25,6 +25,14 @@ async function until(what: string, test: () => boolean, ms = 60_000): Promise<vo
   }
   assert.fail(`timed out waiting: ${what}`);
 }
+
+test('an exit code is told as the process gave it, not as Windows reports a negative one', () => {
+  assert.equal(signedExitCode(4294967295), -1);
+  assert.equal(signedExitCode(3221225786), -1073741510);
+  assert.equal(signedExitCode(75), 75);
+  assert.equal(signedExitCode(0), 0);
+  assert.equal(signedExitCode(null), null);
+});
 
 test('a shard folder put back, or taken away, by hand is found without a restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'uojs-managed-scan-'));
