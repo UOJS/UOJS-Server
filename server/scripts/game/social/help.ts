@@ -1448,23 +1448,32 @@ export default system(
     /** An answer: shown now, or kept for when they come back. */
     function deliver(sender: number, from: string, text: string): void {
       const who = shard.being(sender);
-      if (who?.connected) return messageSent(who, from, text);
-      store.set('waiting', [
-        ...waiting(),
-        { sender, from, text, expires: Date.now() + ANSWER_WAITS_MS },
-      ]);
+      const expires = Date.now() + ANSWER_WAITS_MS;
+      if (who?.connected) return messageSent(who, from, text, expires);
+      keepAnswer(sender, from, text, expires);
     }
 
-    function messageSent(who: Being, from: string, text: string): void {
-      messageSheet().showThen(who, () => response(who, from, text));
+    /** Kept for its sender, until the time it was given at first runs out: a logout does not give it more. */
+    function keepAnswer(sender: number, from: string, text: string, expires: number): void {
+      store.set('waiting', [...waiting(), { sender, from, text, expires }]);
+    }
+
+    /** The Message window; one who leaves the game with it unread finds it again when they come back. */
+    function messageSent(who: Being, from: string, text: string, expires: number): void {
+      messageSheet().showThen(who, () =>
+        who.connected
+          ? response(who, from, text, expires)
+          : keepAnswer(who.serial, from, text, expires),
+      );
     }
 
     /** An answer's window: OKAY puts the answer away, anything else keeps it waiting under its button. */
-    function response(who: Being, from: string, text: string): void {
-      responseSheet({ from, to: who.name, text }).showThen(
-        who,
-        (answer) => answer?.pressed !== 'okay' && messageSent(who, from, text),
-      );
+    function response(who: Being, from: string, text: string, expires: number): void {
+      responseSheet({ from, to: who.name, text }).showThen(who, (answer) => {
+        if (answer?.pressed === 'okay') return;
+        if (who.connected) messageSent(who, from, text, expires);
+        else keepAnswer(who.serial, from, text, expires);
+      });
     }
 
     onLogin((player) => {
@@ -1482,7 +1491,7 @@ export default system(
         waiting().filter((w) => w.sender !== player.serial),
       );
       after(2, () => {
-        for (const w of theirs) messageSent(player, w.from, w.text);
+        for (const w of theirs) messageSent(player, w.from, w.text, w.expires);
       });
     });
 

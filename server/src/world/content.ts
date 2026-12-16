@@ -132,6 +132,10 @@ export interface SpawnPoint {
   until?: EraKey;
   /** Which Haven or Magincia it is of, where it is of one alone: left out of a world whose map has the other. */
   place?: Haven | Magincia;
+  /** Where it places (XmlSpawner's X, Y, Width and Height), where that is not the square of its range: a shopkeeper's is the point's own tile. */
+  area?: { x1: number; y1: number; x2: number; y2: number };
+  /** Its creatures keep to where each appeared (XmlSpawner's IsHomeRangeRelative), not to the point. */
+  homeRelative?: boolean;
   /** Spawns all at once, and again only when all are gone. */
   group?: boolean;
   /** Spawns only when a player comes within so many steps. */

@@ -118,6 +118,8 @@ const POINT_SYSTEMS = [
 const REVISE_SYSTEMS = ['void-pool', 'town-cryer'];
 /** How the world's spawns are kept: 2, each point one spawner with all it says. A world of 1 (no mark) is brought over as the server starts. */
 const KEPT_AS = 2;
+/** How the world's spawners place: 1, within their points' areas and keeping to their points. */
+const PLACED_AS = 1;
 /** A creature kind as the server keys it: "Energy Vortex" is "energyvortex". */
 const keyOf = (kind: string): string => kind.toLowerCase().replaceAll(' ', '');
 /** A point's spawner's own name for files, from the point's id: the same on every shard. */
@@ -330,6 +332,7 @@ export default system(
             }
           : {}),
         ...(z !== undefined ? { zMin: z, zMax: z } : {}),
+        ...placing(point),
       };
       const checked = checkSpawnerSpec(spec, (kind, item) => !item && known.has(kind));
       if ('problem' in checked) return { problem: checked.problem };
@@ -341,6 +344,77 @@ export default system(
         respawnSeconds,
         spec: checked.spec,
       };
+    }
+
+    /**
+     * Where a point's creatures appear and what they keep to, as its spawn file says: within its
+     * area where that is not the square of its range (a shopkeeper's is the point's own tile,
+     * inside the shop), and within its range of the point itself, unless the point says each keeps
+     * to where it appeared.
+     */
+    function placing(point: Point): Pick<SpawnerSpec, 'rects' | 'wander'> {
+      // Content extracted before the points' areas were kept says none: raised as before, for placeAsPoints to give them later.
+      if (!placingKnown()) return {};
+      return {
+        // An area over a map's edge (a few points' are) is kept to the tiles a spawner may name.
+        ...(point.area
+          ? {
+              rects: [
+                {
+                  x1: within(point.area.x1, 0, 10_000),
+                  y1: within(point.area.y1, 0, 10_000),
+                  x2: within(point.area.x2, 0, 10_000),
+                  y2: within(point.area.y2, 0, 10_000),
+                },
+              ],
+            }
+          : {}),
+        ...(point.homeRelative ? {} : { wander: within(point.range, 0, SPAWNER_LIMITS.range) }),
+      };
+    }
+
+    /** Whether the content's points say their areas and homes (content extracted before they were kept says none). */
+    const placingKnown = (): boolean =>
+      engine.spawnPoints().some((point) => point.area !== undefined || point.homeRelative === true);
+
+    /**
+     * A world raised before the points' areas were kept: each point's spawner is given where its
+     * creatures appear and what they keep to, once, and its creatures are made again there. One
+     * staff have moved, or given an area or a wander of their own, is left as it is.
+     */
+    function placeAsPoints(): void {
+      if (store.get<number>('placedAs') === PLACED_AS) return;
+      // Content extracted before the points' areas were kept says none: wait for content that does.
+      if (!placingKnown()) return;
+      const byId = new Map(allPoints().map((point) => [point.id, point]));
+      let changed = 0;
+      for (const [id, ids] of Object.entries(raised())) {
+        const point = byId.get(id);
+        const spawner = ids[0] === undefined ? undefined : engine.spawner(ids[0]);
+        if (!point || !spawner || spawner.spec?.source !== 'world') continue;
+        if (spawner.spec.rects !== undefined || spawner.spec.wander !== undefined) continue;
+        if (
+          spawner.x !== point.x ||
+          spawner.y !== point.y ||
+          spawner.z !== point.z ||
+          spawner.map !== point.map
+        )
+          continue;
+        const more = placing(point);
+        if (Object.keys(more).length === 0) continue;
+        try {
+          if (engine.changeSpawner(spawner.id, { spec: { ...spawner.spec, ...more } })) changed++;
+        } catch (error) {
+          shard.warn(
+            `The world's spawn point ${id} keeps its spawner as it was: ${(error as Error).message}`,
+          );
+        }
+      }
+      store.set('placedAs', PLACED_AS);
+      if (changed > 0)
+        shard.log(
+          `The world's spawns given their points' areas and homes: ${changed} spawners, their creatures made again.`,
+        );
     }
 
     // ---- bringing over a world raised before ------------------------------------------------
@@ -535,7 +609,10 @@ export default system(
     });
 
     // Brought over as the server starts, once every system is running (some offer points of their own).
-    after(0, bringOver);
+    after(0, () => {
+      bringOver();
+      placeAsPoints();
+    });
 
     command('worldspawns', {
       access: 'gm',

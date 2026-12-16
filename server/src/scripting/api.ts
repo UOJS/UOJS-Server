@@ -795,6 +795,10 @@ export interface Engine {
     since?: EraKey;
     /** The expansion that took it away, where one did (the Haven of before's, until Mondain's Legacy). */
     until?: EraKey;
+    /** Where it places, where that is not the square of its range: a shopkeeper's is the point's own tile. */
+    area?: { x1: number; y1: number; x2: number; y2: number };
+    /** Its creatures keep to where each appeared, not to the point. */
+    homeRelative?: boolean;
     group?: boolean;
     proximity?: number;
     sequential?: number;

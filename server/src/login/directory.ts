@@ -642,7 +642,10 @@ export class LoginDirectory {
     const key = shard.toLowerCase();
     const target = this.shards.get(key);
     if (!target)
-      return Promise.resolve({ status: 503, json: { error: `${shard} is not running.` } });
+      return Promise.resolve({
+        status: 503,
+        json: { error: `No shard named ${shard} is running.` },
+      });
     const id = this.nextCall++;
     return new Promise((resolve) => {
       const timer = setTimeout(() => {

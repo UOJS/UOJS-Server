@@ -555,6 +555,51 @@ describe('pages and logging out', () => {
     assert.ok(open(pat, 0x9806) !== undefined, 'the answer is waiting for them');
   });
 
+  test('an answer still unread as its sender leaves the game waits for them, and is not shown to no one', async () => {
+    const { s, help, page, open, press } = await setUp();
+    const pat = s.person(1, 'Pat', 1000, 1000);
+    const { id } = page(pat, BUTTON.question, 'How do I mine?');
+    assert.equal(help().answer(id, 'tess', 'Use a pickaxe.'), undefined);
+    const errors = (): number => s.scripts.errors.length;
+    const before = errors();
+
+    // Gone with the Message window unread.
+    assert.ok(open(pat, 0x9806) !== undefined, 'the Message window is on their screen');
+    const client = pat.client;
+    pat.client = undefined;
+    pat.gumps.clear();
+    s.world.events.emit('player.disconnect', { serial: pat.serial, name: pat.name });
+    assert.equal(errors(), before, 'no window goes round for one who cannot see it');
+    const expiry = (): number | undefined =>
+      (s.world.scriptData.get('help')?.get('waiting') as { expires: number }[] | undefined)?.[0]
+        ?.expires;
+    const firstExpiry = expiry();
+    assert.ok(firstExpiry !== undefined, 'kept for them');
+    // Time passes, so an answer kept afresh would be given a later end.
+    for (const until = Date.now() + 5; Date.now() < until;);
+    pat.client = client;
+    s.world.events.emit('player.enter', { serial: pat.serial, name: pat.name });
+    s.clock.advance(2100);
+    assert.ok(open(pat, 0x9806) !== undefined, 'the answer is waiting for them');
+
+    // Gone with the answer itself open, its OKAY not pressed.
+    press(pat, 0x9806, 1);
+    assert.ok(open(pat, 0x9807) !== undefined, 'the answer is open');
+    pat.client = undefined;
+    pat.gumps.clear();
+    s.world.events.emit('player.disconnect', { serial: pat.serial, name: pat.name });
+    assert.equal(errors(), before);
+    assert.equal(
+      expiry(),
+      firstExpiry,
+      'its seven days run from when it was answered, not from each logout',
+    );
+    pat.client = client;
+    s.world.events.emit('player.enter', { serial: pat.serial, name: pat.name });
+    s.clock.advance(2100);
+    assert.ok(open(pat, 0x9806) !== undefined, 'waiting again');
+  });
+
   test('across a restart, as the setting says', async () => {
     // Kept: after the restart the page is there, away until its sender comes back.
     {

@@ -344,6 +344,17 @@ export function spawning(tools: SpawningTools) {
       return near;
     }
     const rects = spec.rects;
+    // An area of the spawner's own tile alone (a shopkeeper's, inside the shop): there, at the spawner's own height,
+    // where it keeps to the heights it says; otherwise as any area.
+    if (
+      rects?.length === 1 &&
+      !water &&
+      [rects[0]!.x1, rects[0]!.x2].every((x) => x === spawner.x) &&
+      [rects[0]!.y1, rects[0]!.y2].every((y) => y === spawner.y) &&
+      fits(spawner.z) &&
+      engine.canFit({ map: spawner.map, x: spawner.x, y: spawner.y, z: spawner.z })
+    )
+      return { map: spawner.map, x: spawner.x, y: spawner.y, z: spawner.z };
     if (rects && rects.length > 0) {
       const sizes = rects.map((r) => (r.x2 - r.x1 + 1) * (r.y2 - r.y1 + 1));
       const total = sizes.reduce((a, b) => a + b, 0);
@@ -354,12 +365,24 @@ export function spawning(tools: SpawningTools) {
         const r = rects[i]!;
         const x = r.x1 + rand(r.x2 - r.x1 + 1);
         const y = r.y1 + rand(r.y2 - r.y1 + 1);
-        const z = engine.standableZ({ map: spawner.map, x, y });
+        const found = engine.standableZ({ map: spawner.map, x, y });
+        // The lowest floor, or else the height it keeps to where there is room there (an upper floor).
+        const z =
+          found !== undefined &&
+          !fits(found) &&
+          spec.zMin !== undefined &&
+          engine.canFit({ map: spawner.map, x, y, z: spec.zMin })
+            ? spec.zMin
+            : found;
         if (z !== undefined && !water && fits(z)) return { map: spawner.map, x, y, z };
         if ((water || both) && z === undefined && wet(x, y))
           return { map: spawner.map, x, y, z: spawner.z };
       }
-      return undefined;
+      // Where none is found so (a dungeon's passage, a room), and the spawner stands within its areas: a few steps out
+      // from it, kept within them, as for a spawner without areas.
+      const inAreas = (x: number, y: number): boolean =>
+        rects.some((r) => x >= r.x1 && x <= r.x2 && y >= r.y1 && y <= r.y2);
+      return !water && inAreas(spawner.x, spawner.y) ? stepOut(inAreas) : undefined;
     }
     if (water) {
       // At sea: the water's own height, on water anywhere in the square of its range; never ashore.
@@ -384,20 +407,21 @@ export function spawning(tools: SpawningTools) {
       if (z !== undefined && atHeight(z) && !engine.houseAt({ map: spawner.map, x, y, z }))
         return { map: spawner.map, x, y, z };
     }
-    // Where none is found so (a cave, a building): a few random steps out from the spawner, always somewhere a
-    // creature could really have got to, at the right height, and never inside a wall.
-    let at: Spot = { map: spawner.map, x: spawner.x, y: spawner.y, z: spawner.z };
-    for (let steps = rand(spawner.range + 1); steps > 0; steps--) {
-      const next = engine.stepFrom(at, rand(8));
-      if (
-        next &&
-        Math.abs(next.x - spawner.x) <= spawner.range &&
-        Math.abs(next.y - spawner.y) <= spawner.range &&
-        fits(next.z ?? 0)
-      )
-        at = next;
+    // Where none is found so (a cave, a building): a few random steps out from the spawner, within its range.
+    return stepOut(
+      (x, y) =>
+        Math.abs(x - spawner.x) <= spawner.range && Math.abs(y - spawner.y) <= spawner.range,
+    );
+
+    /** A few random steps out from the spawner, always somewhere a creature could really have got to, at the right height, never inside a wall, and only where it may place. */
+    function stepOut(may: (x: number, y: number) => boolean): Spot | undefined {
+      let at: Spot = { map: spawner.map, x: spawner.x, y: spawner.y, z: spawner.z };
+      for (let steps = rand(spawner.range + 1); steps > 0; steps--) {
+        const next = engine.stepFrom(at, rand(8));
+        if (next && may(next.x, next.y) && fits(next.z ?? 0)) at = next;
+      }
+      return fits(at.z ?? 0) ? at : undefined;
     }
-    return fits(at.z ?? 0) ? at : undefined;
   }
 
   // ---- making --------------------------------------------------------------------------------

@@ -2660,7 +2660,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/schedule/run': {
     area: 'world',
     summary:
-      'Does a job now, as /schedule lists it by name (its own time is not changed), or says an announcement now. Event schedule.ran (with `byStaff`). 404 for no such job.',
+      'Does a job now, as /schedule lists it by name (its own time is not changed), or says an announcement now. Event schedule.ran (with `byStaff`) for a job, schedule.announced for an announcement. 404 for no such job.',
     params: { name: 'the job, or "announcement <id>"' },
   },
   '/api/schedule/announce': {

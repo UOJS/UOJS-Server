@@ -132,6 +132,20 @@ test('the login service allows script reloads to answer past the normal request 
   assert.equal((await unanswered).status, 504);
 });
 
+test('a call to a shard that is not connected says no shard of that name is running', async (t) => {
+  const db = LoginDatabase.open(':memory:');
+  t.after(() => db.close());
+  const directory = new LoginDirectory(db, defaultLoginConfig, createLogger('silent'));
+  const answer = await directory.call('EJ', {
+    actor: 'boss',
+    address: '127.0.0.1',
+    method: 'GET',
+    path: '/api/status',
+    query: new URLSearchParams(),
+  });
+  assert.deepEqual(answer, { status: 503, json: { error: 'No shard named EJ is running.' } });
+});
+
 test("the login service's list of shards follows a shard's change of era", () => {
   const db = LoginDatabase.open(':memory:');
   const directory = new LoginDirectory(db, defaultLoginConfig, createLogger('silent'));

@@ -29,6 +29,8 @@ type Point = {
     subgroup?: number;
     args?: string[];
   }[];
+  area?: { x1: number; y1: number; x2: number; y2: number };
+  homeRelative?: boolean;
   group?: boolean;
   proximity?: number;
   sequential?: number;
@@ -175,6 +177,94 @@ describe("the world's spawns as spawners", () => {
     assert.deepEqual(spawns().status(), { points: 5, open: 3, raised: 3 });
     assert.equal(spawns().remove(), 3);
     assert.equal(ours().length, 0);
+  });
+
+  test("a shopkeeper appears on its point's own tile and keeps to the point, as the spawn files say; one that keeps to where it appeared does", async () => {
+    const { s, spawns, ours, alive } = await world([
+      // A shop's: an area of the point's tile alone, its range how far it may go from there.
+      point('shop', {
+        range: 25,
+        max: 1,
+        entries: [{ kind: 'horse', max: 1 }],
+        area: { x1: 50, y1: 50, x2: 50, y2: 50 },
+      }),
+      // A field's, wider than its range, its creatures each keeping to where they appeared.
+      point('field', {
+        x: 200,
+        range: 4,
+        max: 1,
+        entries: [{ kind: 'cow', max: 1 }],
+        area: { x1: 190, y1: 40, x2: 210, y2: 60 },
+        homeRelative: true,
+      }),
+    ]);
+    spawns().generate();
+    const [shop, field] = ours();
+    assert.deepEqual(
+      [shop!.spec?.rects, shop!.spec?.wander],
+      [[{ x1: 50, y1: 50, x2: 50, y2: 50 }], 25],
+    );
+    assert.deepEqual(
+      [field!.spec?.rects, field!.spec?.wander],
+      [[{ x1: 190, y1: 40, x2: 210, y2: 60 }], undefined],
+    );
+    s.clock.advance(1_000);
+    const [keeper] = alive('horse');
+    assert.deepEqual([keeper?.x, keeper?.y], [50, 50], 'on the shop tile, not anywhere within 25');
+    assert.deepEqual([keeper!.npc!.home, keeper!.npc!.range], [{ x: 50, y: 50 }, 25]);
+    const [cow] = alive('cow');
+    assert.ok(cow && cow.x >= 190 && cow.x <= 210 && cow.y >= 40 && cow.y <= 60);
+    assert.deepEqual(cow!.npc!.home, { x: cow!.x, y: cow!.y }, 'its home where it appeared');
+  });
+
+  test("an area over the map's edge is kept to the tiles a spawner may name, the point raised all the same", async () => {
+    const { spawns, ours } = await world([
+      point('edge', { x: 5, y: 2, area: { x1: -5, y1: -8, x2: 15, y2: 12 } }),
+    ]);
+    assert.equal(spawns().generate().spawners, 1);
+    assert.deepEqual(ours()[0]!.spec?.rects, [{ x1: 0, y1: 0, x2: 15, y2: 12 }]);
+  });
+
+  test("a world raised before the points' areas were kept has its spawners given them once, but not one staff moved or gave a wander", async () => {
+    const shop = {
+      range: 25,
+      max: 1,
+      entries: [{ kind: 'horse', max: 1 }],
+      area: { x1: 50, y1: 50, x2: 50, y2: 50 },
+    };
+    const { s, spawns, store, ours, restart } = await world([
+      point('shop', shop),
+      point('moved', { ...shop, x: 70, area: { x1: 70, y1: 50, x2: 70, y2: 50 } }),
+      point('own', { ...shop, x: 90, area: { x1: 90, y1: 50, x2: 90, y2: 50 } }),
+    ]);
+    spawns().generate();
+    // As raised before: no area nor wander kept.
+    for (const one of ours()) {
+      const { rects, wander, ...rest } = one.spec!;
+      void [rects, wander];
+      s.world.changeSpawner(one.id, { spec: rest });
+    }
+    const byUid = (uid: string) => ours().find((one) => one.spec?.uid === `world:${uid}`)!;
+    s.world.changeSpawner(byUid('moved').id, { x: 75 });
+    s.world.changeSpawner(byUid('own').id, { spec: { ...byUid('own').spec!, wander: 2 } });
+    store().delete('placedAs');
+    await restart();
+    assert.equal(store().get('placedAs'), 1);
+    assert.deepEqual(
+      [byUid('shop').spec?.rects, byUid('shop').spec?.wander],
+      [[{ x1: 50, y1: 50, x2: 50, y2: 50 }], 25],
+    );
+    assert.deepEqual(
+      [byUid('moved').spec?.rects, byUid('moved').spec?.wander],
+      [undefined, undefined],
+    );
+    assert.deepEqual([byUid('own').spec?.rects, byUid('own').spec?.wander], [undefined, 2]);
+    // Once: what staff change afterwards stays.
+    s.world.changeSpawner(byUid('shop').id, {
+      spec: { ...byUid('shop').spec!, rects: undefined, wander: undefined },
+    });
+    await restart();
+    assert.equal(byUid('shop').spec?.wander, undefined);
   });
 
   test("a point's spawner already standing (brought in from a file) is its own, and one staff changed is not put back", async () => {
