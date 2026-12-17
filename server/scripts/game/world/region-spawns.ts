@@ -58,7 +58,7 @@ const FIELDS: readonly Field[] = [
   ['A Cotton Field in Skara Brae', 816, 2344, 16, 24, 'farmablecotton', 6],
 ];
 
-/** A region's spawn as a spawn point: about the middle of its rectangle, reaching to its edges, with the rectangle itself for what is planted. */
+/** A region's spawn as a spawn point: about the middle of its rectangle, reaching to its edges, with the rectangle itself (its corners, as every spawn point's area) for what is planted. */
 export const REGION_POINTS = [0, 1].flatMap((map) =>
   FIELDS.map(([name, x, y, w, h, kind, amount], i) => ({
     id: `region-${map === 0 ? 'felucca' : 'trammel'}-${i + 1}`,
@@ -72,7 +72,7 @@ export const REGION_POINTS = [0, 1].flatMap((map) =>
     minDelay: 10,
     maxDelay: 30,
     entries: [{ kind, max: amount }],
-    area: { x, y, width: w, height: h },
+    area: { x1: x, y1: y, x2: x + w - 1, y2: y + h - 1 },
     // Trammel is of the Second Age's split.
     ...(map === 1 ? { since: 'uor' as const } : {}),
   })),

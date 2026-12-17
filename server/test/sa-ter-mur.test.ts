@@ -238,6 +238,24 @@ describe("the Gargoyle Queen's loyalty", () => {
     assert.equal(loyalty.points(being(away)), 0);
   });
 
+  test('one who kills with a single blow, never having harmed it before, did the harm that blow took', async () => {
+    const { s, person, being, service, make, mobileOf } = await world();
+    const killer = person(1, at(900, 3100));
+    const other = person(2, at(901, 3100));
+    const ant = make('fireant', at(902, 3100));
+    const handle = being(mobileOf(ant));
+    handle.setHitsMax(100);
+    handle.setHits(100);
+    handle.damage(40, being(other));
+    // The rest, sixty, in one blow: the most harm of the two.
+    handle.damage(1_000_000, being(killer));
+    assert.equal(handle.dead, true);
+    s.clock.advance(100);
+    const loyalty = service<QueensLoyalty>('queens-loyalty');
+    assert.equal(loyalty.points(being(killer)), 2);
+    assert.equal(loyalty.points(being(other)), 0.2);
+  });
+
   test("a quest of Ter Mur's gives its points as its rewards are given", async () => {
     const { person, being, service } = await world();
     const who = person(1, at(800, 3400));

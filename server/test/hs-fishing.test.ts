@@ -464,6 +464,25 @@ describe('the sea bosses', () => {
     assert.ok(s.events.some((e) => e.type === 'sea-bosses.slain' && e.data['boss'] === 'osiredon'));
   });
 
+  test('one who kills Osiredon with a single blow, never having harmed him before, may be given his artifact', async () => {
+    const { s, being, service } = await world();
+    const fighter = s.person(1, 'Fighter', 30, 30, { [skill('Fishing')]: 100 });
+    const bosses = service<{
+      raiseOsiredon(at: { map: number; x: number; y: number; z: number }, by: Being): boolean;
+      died(boss: Being, corpse: Thing | undefined): void;
+    }>('sea-bosses');
+    assert.equal(bosses.raiseOsiredon({ map: 0, x: 33, y: 30, z: -5 }, being(fighter)), true);
+    const boss = s.world.mobilesInRange(0, 33, 30, 1).find((m) => m.npc)!;
+    s.scripts.being(boss).damage(1_000_000, being(fighter));
+    assert.equal(boss.dead, true);
+    // His own script, not loaded here, would say so as he dies.
+    withLuck(0.01, () => bosses.died(s.scripts.being(boss), undefined));
+    assert.ok(
+      s.events.some((e) => e.type === 'sea-bosses.artifact' && e.data['serial'] === fighter.serial),
+      'an artifact to the one who killed him',
+    );
+  });
+
   test("Corgul's altar takes a treasure map, then a map of the world and blood: Corgul rises and the island is marked", async () => {
     const { s, being, service, kindIn } = await world();
     // The whole of Felucca's size, without terrain: Coventus.

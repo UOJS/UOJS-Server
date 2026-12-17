@@ -250,6 +250,27 @@ export function randomImages(count: number): number[] {
   return chosen;
 }
 
+/**
+ * Elwood before Mondain's Legacy, in Haven as it was, by its lake: the spawn files give only his
+ * place in New Haven. A point of the world's spawns (game/creatures/world-spawns.ts).
+ */
+const OLD_HAVEN_ELWOOD = {
+  id: 'collector:elwood old haven',
+  name: 'Elwood McCarrin, Haven',
+  map: 1,
+  x: 3666,
+  y: 2652,
+  z: 0,
+  range: 0,
+  max: 1,
+  minDelay: 300,
+  maxDelay: 600,
+  entries: [{ kind: 'elwoodmccarrin', max: 1 }],
+  area: { x1: 3666, y1: 2652, x2: 3666, y2: 2652 },
+  since: 'aos',
+  until: 'ml',
+} as const;
+
 export default system(
   'quest-collector',
   ({ engine, provide, use, after, onLogout }) => {
@@ -728,7 +749,13 @@ export default system(
       ];
     }
 
-    provide('quest-collector', { usePaints, viewImage, useObsidian, thingMenu });
+    provide('quest-collector', {
+      usePaints,
+      viewImage,
+      useObsidian,
+      thingMenu,
+      spawnPoints: () => [OLD_HAVEN_ELWOOD],
+    });
   },
   {
     about:

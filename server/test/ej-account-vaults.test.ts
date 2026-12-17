@@ -256,8 +256,8 @@ describe("Endless Journey's account vaults", () => {
     const stack = commons.filter((one) => one.place.kind === 'world' && one.place.x === 1450);
     assert.deepEqual(
       stack.map((one) => (one.place.kind === 'world' ? one.place.z : -1)).sort((a, b) => a - b),
-      [0, 4, 8, 12],
-      'four high from the floor (a map of no tiles: 0), each four above the last',
+      [5, 9, 13, 17],
+      'four high from the floor the layout says (5: on a map of no tiles, its height), each four above the last',
     );
     const delucia = vaults.filter((one) => one.data?.props?.['location'] === 'delucia');
     assert.ok(
@@ -332,6 +332,56 @@ describe("Endless Journey's account vaults", () => {
     assert.equal(t.vaults().vaultsOf('sam').length, 0);
   });
 
+  test('a stack laid on a floor misread (under the floor) is put right: the free ones taken away, a rented one moved into the stack with what is in it', async () => {
+    const t = await bank();
+    t.s.clock.advance(2000);
+    const [x, y, z] = COMMONS.vaults![0]!;
+    const column = (): ItemRecord[] =>
+      t.s.world.items.at(1, x, y).filter((item) => item.data?.kind === 'account vault');
+    const height = (item: ItemRecord): number =>
+      item.place.kind === 'world' && 'z' in item.place ? item.place.z : NaN;
+    assert.deepEqual(
+      column()
+        .map(height)
+        .sort((a, b) => a - b),
+      [z, z + 4, z + 8, z + 12],
+    );
+    // A second stack under the floor, as a laying at start-up once made before the map was read.
+    const pat = await t.person(1, 'Pat', 'pat', 1452, 1706);
+    const strays = [0, 4, 8, 12].map((sz) => {
+      const record = t.s.world.items.create(0x4142, { kind: 'world', map: 1, x, y, z: sz });
+      t.s.world.items.setData(record, { ...record.data, kind: 'account vault' });
+      const made = t.thing(record);
+      made.set('location', 'britain-commons');
+      made.set('floor', 0);
+      return made;
+    });
+    strays[0]!.set('account', 'pat');
+    const dagger = t.being(pat).give(0x0f52, 1)!;
+    assert.ok(dagger.putIn(strays[0]!));
+    // One of the stack, at its right height, with the misread floor saved on it.
+    const kept = t.thing(column().find((item) => height(item) === z + 4)!);
+    kept.set('floor', 0);
+    t.vaults().place();
+    assert.equal(kept.data['floor'], z, 'its floor put right where it stands');
+    const left = column();
+    assert.equal(left.length, 4, 'one stack again');
+    assert.deepEqual(
+      left.map(height).sort((a, b) => a - b),
+      [z, z + 4, z + 8, z + 12],
+    );
+    const moved = t.s.world.items.get(strays[0]!.serial)!;
+    assert.ok([z, z + 4, z + 8, z + 12].includes(height(moved)), 'the rented one in the stack');
+    assert.equal(t.thing(moved).data['floor'], z);
+    assert.equal(t.thing(dagger.serial).container?.serial, moved.serial, 'with the dagger in it');
+    for (const stray of strays.slice(1))
+      assert.equal(t.s.world.items.get(stray.serial), undefined, 'the free strays gone');
+    // And it opens from its manager, its renter brought before it.
+    assert.equal(
+      t.vaults().open(t.being(pat), t.thing(moved), t.being(t.managerOf(COMMONS))),
+      undefined,
+    );
+  });
   test('a criminal may not rent nor open', async () => {
     const t = await bank();
     t.s.clock.advance(2000);

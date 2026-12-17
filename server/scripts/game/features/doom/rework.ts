@@ -213,7 +213,9 @@ export default system(
     /** How busy each was with a Dark Father: harm done him and taken from him and healing of his foes, by his serial, then by theirs. */
     const busy = new Map<number, Map<number, number>>();
     const owner = (who: Being | undefined): Being | undefined => who?.master ?? who;
-    onHurt((who, by, amount) => {
+    /** Each Dark Father's hit points when last hurt: what the blow that kills him takes. */
+    const lastHits = new Map<number, number>();
+    function harmedOne(who: Being, by: Being | undefined, amount: number): void {
       if (!active() || amount <= 0) return;
       const dark =
         bare(who.kind) === 'demonknight' ? who : bare(by?.kind) === 'demonknight' ? by : undefined;
@@ -223,6 +225,10 @@ export default system(
       const tally = busy.get(dark.serial) ?? new Map<number, number>();
       busy.set(dark.serial, tally);
       tally.set(other.serial, (tally.get(other.serial) ?? 0) + amount);
+    }
+    onHurt((who, by, amount) => {
+      harmedOne(who, by, amount);
+      if (!who.isPlayer && bare(who.kind) === 'demonknight') lastHits.set(who.serial, who.hits);
     });
     // And healing: what a player mends of one in a Dark Father's fight (on his list) counts as theirs.
     onHeal((who, by, amount) => {
@@ -236,9 +242,18 @@ export default system(
 
     onDeath((victim, killer) => {
       if (bare(victim.kind) !== 'demonknight' || victim.isPlayer) return;
+      // The killing blow is not told as harm: it is harm done all the same, what he had left when last hurt.
+      harmedOne(
+        victim,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(victim) ??
+          lastHits.get(victim.serial) ??
+          victim.hitsMax,
+      );
+      lastHits.delete(victim.serial);
       const tally = busy.get(victim.serial) ?? new Map<number, number>();
       busy.delete(victim.serial);
-      // The killing blow is not told as harm: its striker is on the list all the same.
+      // Its striker is on the list, though the blow took nothing (or the fight is not on).
       const last = owner(killer);
       if (last?.isPlayer && !tally.has(last.serial)) tally.set(last.serial, 0);
       if (!active() || tally.size === 0) return;

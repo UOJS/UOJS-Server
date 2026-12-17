@@ -153,6 +153,52 @@ describe('items and speech', () => {
     assert.equal((await erik.openContainer(pack)).filter((i) => i.itemId === GOLD).length, 1);
   });
 
+  test('who puts something down hears it: on the ground, on a pile, in a container, and coins clink', async () => {
+    const sol = await join_('sol');
+    const tia = await join_('tia');
+    const { items } = ts.server.ctx.world;
+    const dagger = await packItem(sol, DAGGER);
+    const gold = await packItem(sol, GOLD);
+    const pack = sol.backpack?.serial ?? 0;
+    const { x, y } = sol.position;
+    const heard = async (what: string, sound: number) => {
+      await sol.until(() => sol.sounds.at(-1) === sound, what);
+      sol.sounds.length = 0;
+    };
+    await tia.until(() => tia.equipment(serialOf(sol)).length > 0, 'Sol to be seen');
+    tia.sounds.length = 0;
+    sol.sounds.length = 0;
+
+    assert.equal(await sol.lift(dagger), true);
+    await heard('a thing picked up', 0x57);
+    assert.equal(await sol.dropOnGround(x + 1, y, 0), true);
+    await heard('a thing put on the ground', 0x42);
+    // One coin, then three more onto it: four clink as a few do.
+    assert.equal(await sol.lift(gold, 1), true);
+    assert.equal(await sol.dropOnGround(x, y + 1, 0), true);
+    await heard('a coin put down', 0x2e4);
+    const rest = sol.contentsOf(pack).find((i) => i.itemId === GOLD);
+    assert.equal(await sol.lift(rest?.serial ?? 0, 3), true);
+    assert.equal(await sol.dropOnto(gold), true);
+    await heard('coins put on coins', 0x2e5);
+    // On oneself, into the pack: a bag's sound.
+    assert.equal(await sol.lift(dagger), true);
+    assert.equal(await sol.dropOnto(serialOf(sol)), true);
+    await heard('a thing put in the pack', 0x48);
+    // In a gift box, whose sound is of wood; a pile of coins in it clinks instead.
+    const box = items.create(0x232a, { kind: 'container', parent: pack, x: 1, y: 1 });
+    assert.equal(await sol.lift(dagger), true);
+    assert.equal(await sol.dropOnto(box.serial), true);
+    await heard('a thing put in a box', 0x42);
+    const coins = items.childrenOf(pack).find((i) => i.itemId === GOLD);
+    assert.equal(await sol.lift(coins?.serial ?? 0, 10), true);
+    assert.equal(await sol.dropOnto(box.serial), true);
+    await heard('coins put in a box', 0x2e6);
+    // Nobody else hears any of it.
+    await new Promise((done) => setTimeout(done, 100));
+    assert.deepEqual(tia.sounds, []);
+  });
+
   test('a pile dropped on a closed bag or on oneself joins the same inside; put at a place in it, it stays its own', async () => {
     const pia = await join_('pia');
     const { items } = ts.server.ctx.world;

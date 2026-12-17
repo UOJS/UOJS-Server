@@ -236,19 +236,37 @@ export default system(
       kept[player] = (kept[player] ?? 0) + amount;
       boss.data[key] = kept;
     }
-    onHurt((who, by, amount) => {
-      if (who.isPlayer || amount <= 0) return;
-      const boss = BOSSES.has(who.kind);
-      if (!boss && !HELPER_KINDS.has(who.kind)) return;
+    /** A boss's or a helper's hit points when last hurt: what the blow that kills it takes. */
+    const LAST_HITS = 'hits when last hurt';
+    const fought = (who: Being): boolean =>
+      !who.isPlayer && (BOSSES.has(who.kind) || HELPER_KINDS.has(who.kind));
+    function harmedOne(who: Being, by: Being | undefined, amount: number): void {
+      if (!fought(who) || amount <= 0) return;
       const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
       if (!player) return;
-      if (boss) return addHarm(who, HARM, player.serial, amount);
+      if (BOSSES.has(who.kind)) return addHarm(who, HARM, player.serial, amount);
       // One of the soulbound an altar raised: what it took counts for the boss it was raised with.
       const altar = [FELUCCA, TRAMMEL]
         .map(altarOf)
         .find((one) => one?.boss !== undefined && one.helpers?.includes(who.serial));
       const raisedWith = altar?.boss !== undefined ? shard.being(altar.boss) : undefined;
       if (raisedWith) addHarm(raisedWith, HELPER_HARM, player.serial, amount);
+    }
+    onHurt((who, by, amount) => {
+      harmedOne(who, by, amount);
+      if (fought(who)) who.data[LAST_HITS] = who.hits;
+    });
+    // The blow that kills is harm done too: what it had left when last hurt. Told of the death
+    // before a boss's own script deals out what it leaves (died).
+    onDeath((victim, killer) => {
+      if (!fought(victim)) return;
+      const left = victim.data[LAST_HITS];
+      harmedOne(
+        victim,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(victim) ??
+          (typeof left === 'number' ? left : victim.hitsMax),
+      );
     });
     /** Who harmed a boss and how much, by serial: its own, and with its helpers' where they count for it. */
     function counted(boss: Being, withHelpers = false): Map<number, number> {

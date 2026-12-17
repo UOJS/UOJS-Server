@@ -737,6 +737,41 @@ describe('gathering', () => {
     assert.equal(count(miner, ORE), 2);
   });
 
+  test("a stroke is had with no cursor where a system aims the tool (harvestAt), with the cursor's checks", () => {
+    const { s, count } = setup();
+    const miner = s.person(1, 'Dig', 39, 30, { [MINING]: 100 });
+    const pick = s.scripts.thing(s.give(miner, PICKAXE));
+    const being = s.scripts.being(miner);
+    const gathering = s.world.services.get('gathering') as unknown as {
+      harvestAt(by: unknown, tool: unknown, picked: { spot?: { x: number; y: number } }): boolean;
+    };
+    // Too far: refused as the cursor refuses it, and nothing begun.
+    assert.equal(gathering.harvestAt(being, pick, { spot: { x: 45, y: 30 } }), false);
+    assert.equal(s.told(miner).at(-1), 'That is too far away.');
+    assert.equal(s.world.items.get(pick.serial) !== undefined, true);
+    // Within reach: begun at once, with no cursor, and dug as a pick would.
+    const begun = withLuck(0.99, () => {
+      const ok = gathering.harvestAt(being, pick, { spot: { x: 40, y: 30 } });
+      s.clock.advance(3300);
+      return ok;
+    });
+    assert.equal(begun, true);
+    assert.equal(miner.targetRequest, undefined);
+    assert.equal(count(miner, ORE), 2);
+    // Mounted: refused even though aimed already, as the cursor's own checks are kept.
+    const mounts = s.world.services.get('mounts') as unknown as {
+      isMounted(who: unknown): boolean;
+    };
+    const real = mounts.isMounted;
+    mounts.isMounted = () => true;
+    try {
+      assert.equal(gathering.harvestAt(being, pick, { spot: { x: 40, y: 30 } }), false);
+      assert.equal(s.clilocs(miner).at(-1), 501864);
+    } finally {
+      mounts.isMounted = real;
+    }
+  });
+
   test('ore is dug from a mountainside, a bank at a time, and smelted at a forge', () => {
     const { s, count, find, work: anyWork } = setup();
     // With the dice held high every bank is iron.

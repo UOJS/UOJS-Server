@@ -1,4 +1,4 @@
-import { system, type Being, type Thing } from '@uojs/server/scripting';
+import { system, type Being, type Picked, type Spot, type Thing } from '@uojs/server/scripting';
 import { FORGES } from './crafting.ts';
 import { carveBody } from '../items/blade.ts';
 import {
@@ -256,6 +256,14 @@ export interface Gathering {
   yieldOf(tool: Thing): string | undefined;
   /** Asks someone where to dig or chop with a tool, and has them do it. */
   begin(by: Being, tool: Thing): void;
+  /** Does with a tool what its cursor does, aimed where said: true if a plain dig or chop was begun (a shard's assist repeats a stroke so). */
+  harvestAt(by: Being, tool: Thing, picked: Picked): boolean;
+  /** The stroke someone last began by answering their own cursor (not one a system aimed), taken so that it is told once: the tool, the spot, where they stood, and when. Nothing if none since. */
+  takeCursorStroke(
+    by: Being,
+  ): { tool: number; spot: Spot; stood: Spot & { map: number }; at: number } | undefined;
+  /** Carves a body as a blade or an axe used on it does: what its creature yields, left in it, once; too far off or nothing to carve, it says so. */
+  carve(by: Being, body: Thing): void;
   /** Asks someone where to prospect with a prospector's tool, and betters the vein there. */
   prospect(by: Being, tool: Thing): void;
   /** Whether a thing is a prospector's tool, by its kind or by its name. */
@@ -264,6 +272,10 @@ export interface Gathering {
   smelt(by: Being, ore: Thing): void;
   /** How much is left in the bank a spot lies in, of something ("ore", "wood", "sand"); nothing for one not yet touched. */
   left(what: string, at: { map: number; x: number; y: number }): number | undefined;
+  /** Whether a spot is ground or a tree that yields what is asked (`ore`, `wood`...), and its bank is not worked out: where a dig or a chop would find something. */
+  holds(what: string, at: { map: number; x: number; y: number }): boolean;
+  /** Whether a spot is ground or a tree of the sort that yields what is asked, worked out or not. */
+  groundYields(what: string, at: { map: number; x: number; y: number }): boolean;
   /** Whether someone digs stone as well as ore: set to, and able to (the book read, a grandmaster by base skill). */
   minesStone(by: Being): boolean;
   /** Sets someone's mining tools to ore alone, or to ore and stone, as a tool's menu does: false, and they are told why, if it cannot be or already is. */
@@ -411,101 +423,142 @@ export default system(
         ? voidPool()?.harvestMapFor(by, what, at, kind.bank, spend)
         : undefined;
 
-    function begin(by: Being, tool: Thing): void {
-      const what = yieldOf(tool);
-      const kind = what === undefined ? undefined : YIELDS[what];
-      if (!what || !kind) return;
-      if (by.dead) return by.tell('You cannot do that while dead.');
-      if (!tool.holder?.is(by)) return by.tell('The tool must be on your person to use.');
-      if (spent(tool)) return by.tellCliloc(1072306); // You must wait a moment for it to recharge.
+    /** Whether someone may dig or chop with a tool now: false, and they are told why, if not. */
+    function ready(by: Being, tool: Thing, what: string): boolean {
+      if (by.dead) return (by.tell('You cannot do that while dead.'), false);
+      if (!tool.holder?.is(by)) return (by.tell('The tool must be on your person to use.'), false);
+      if (spent(tool)) return (by.tellCliloc(1072306), false); // You must wait a moment for it to recharge.
       // Nobody digs from the saddle, nor a gargoyle from the air (Stygian Abyss); wood is cut from either.
       if (
         what !== 'wood' &&
         (by.flying || use<{ isMounted(who: Being): boolean }>('mounts')?.isMounted(by) === true)
       )
-        return by.tellCliloc(501864); // You can't dig while riding or flying.
+        return (by.tellCliloc(501864), false); // You can't dig while riding or flying.
+      return true;
+    }
+
+    /** The stroke each last began from their own cursor, until taken (takeCursorStroke). */
+    const cursorStrokes = new Map<
+      number,
+      { tool: number; spot: Spot; stood: Spot & { map: number }; at: number }
+    >();
+
+    function begin(by: Being, tool: Thing): void {
+      const what = yieldOf(tool);
+      if (!what || !YIELDS[what] || !ready(by, tool, what)) return;
       by.pickThen(
         (picked) => {
-          const spot = picked?.spot;
-          if (!spot) return;
-          // An axe carves a body as a blade does (game/items/blade.ts), at a blade's reach.
-          if (what === 'wood' && picked?.thing?.graphic === CORPSE)
-            return carveBody(by, picked.thing);
-          // An axe taken to a house's add-on takes it apart for its deed (game/housing/addons.ts).
-          if (
-            what === 'wood' &&
-            picked?.thing &&
-            by.distanceTo(spot) <= RANGE &&
-            use<{ chop(by: Being, piece: Thing): boolean }>('addons')?.chop(by, picked.thing)
-          )
-            return;
-          // From Time of Legends an axe takes up a piece of Shadowguard's canal (game/features/shadowguard/index.ts).
-          if (
-            what === 'wood' &&
-            picked?.thing &&
-            by.distanceTo(spot) <= RANGE &&
-            use<{ chop(by: Being, thing: Thing): boolean }>('shadowguard')?.chop(by, picked.thing)
-          )
-            return;
-          // From High Seas an owner's axe destroys their temporary forge (game/features/void-pool/index.ts).
-          if (
-            what === 'wood' &&
-            picked?.thing &&
-            by.distanceTo(spot) <= RANGE &&
-            use<{ chop(by: Being, thing: Thing): boolean }>('void-pool')?.chop(by, picked.thing)
-          )
-            return;
-          // A shovel or pickaxe used on a treasure map digs for its treasure: the way in where there are no
-          // context menus, before Publish 14, and beside the map's Dig for Treasure after (HarvestTarget).
-          if (what === 'ore' && picked?.thing?.kind === 'treasure map')
-            return use<{ beginDig(map: Thing, by: Being): void }>('treasure-maps')?.beginDig(
-              picked.thing,
-              by,
-            );
-          const at = { map: by.map, x: spot.x, y: spot.y };
-          if (by.distanceTo(at) > RANGE) return by.tell('That is too far away.');
-          // From High Seas an axe splits a cracked lava rock that lava fishing brought up (game/skills/sea-fishing.ts).
-          if (
-            what === 'wood' &&
-            picked?.thing &&
-            use<{ crack(by: Being, rock: Thing): boolean }>('sea-fishing')?.crack(by, picked.thing)
-          )
-            return;
-          // From High Seas a niter deposit is mined for saltpeter (game/world/cannons.ts).
-          if (what === 'ore' && picked?.thing?.kind === 'niter deposit')
-            return niter()?.mineNiter(by, picked.thing, () => wearTool(by, tool));
-          // A grave dug for a quest: the Witch's Apprentice's bones (HarvestTarget, before any mining).
-          if (what === 'ore' && use<Quests>('quests')?.gather(by, { what: 'dig', at, tool }))
-            return;
-          // From Time of Legends, stone dug from the Great Volcano's caldera is the Jukari's lava rocks (features/valley-of-one/index.ts).
-          if (
-            what === 'ore' &&
-            use<{ dig(by: Being, tool: Thing, wear: () => void): boolean }>('valley-of-one')?.dig(
-              by,
-              tool,
-              () => wearTool(by, tool),
-            )
-          )
-            return;
-          if (by.data['gathering']) return by.tell('You are already doing that.');
-          // Where there is no ore a pick or a shovel finds sand, for one who has learnt how.
-          const sand = YIELDS['sand'];
-          if (
-            what === 'ore' &&
-            sand &&
-            engine.era.atLeast('lbr') &&
-            !yields(kind, at) &&
-            yields(sand, at)
-          ) {
-            if (!specializations()?.canUse(by, 'sandMining')) return by.tellCliloc(501862); // You can't mine there.
-            if (endless(by)) return by.tellCliloc(1158189); // Endless Journey accounts cannot use this feature.
-            return dig(by, tool, 'sand', sand, at);
+          if (picked && harvestAt(by, tool, picked) && picked.spot) {
+            const stroke = {
+              tool: tool.serial,
+              spot: picked.spot,
+              stood: { map: by.map, x: by.x, y: by.y },
+              at: engine.now(),
+            };
+            cursorStrokes.set(by.serial, stroke);
+            // Kept only for the moment it is asked after, so none pile up.
+            engine.later(1, () => {
+              if (cursorStrokes.get(by.serial) === stroke) cursorStrokes.delete(by.serial);
+            });
           }
-          if (!yields(kind, at)) return by.tell(kind.words.none);
-          dig(by, tool, what, kind, at);
         },
         what === 'ore' ? 'Where do you wish to dig?' : 'What do you want to use this item on?',
       );
+    }
+
+    /**
+     * What a tool does where it is aimed, as its cursor has it: digs or chops there, or does what
+     * it does to what was aimed at (carves a body, takes up an add-on, digs for a treasure map).
+     * True if a plain dig or chop was begun: not for what else it was taken to (a niter deposit, the
+     * caldera's lava rocks, a body), which goes its own way.
+     */
+    function harvestAt(by: Being, tool: Thing, picked: Picked): boolean {
+      const what = yieldOf(tool);
+      const kind = what === undefined ? undefined : YIELDS[what];
+      if (!what || !kind) return false;
+      if (!ready(by, tool, what)) return false;
+      const spot = picked.spot;
+      if (!spot) return false;
+      // An axe carves a body as a blade does (game/items/blade.ts), at a blade's reach.
+      if (what === 'wood' && picked?.thing?.graphic === CORPSE)
+        return (carveBody(by, picked.thing), false);
+      // An axe taken to a house's add-on takes it apart for its deed (game/housing/addons.ts).
+      if (
+        what === 'wood' &&
+        picked?.thing &&
+        by.distanceTo(spot) <= RANGE &&
+        use<{ chop(by: Being, piece: Thing): boolean }>('addons')?.chop(by, picked.thing)
+      )
+        return false;
+      // From Time of Legends an axe takes up a piece of Shadowguard's canal (game/features/shadowguard/index.ts).
+      if (
+        what === 'wood' &&
+        picked?.thing &&
+        by.distanceTo(spot) <= RANGE &&
+        use<{ chop(by: Being, thing: Thing): boolean }>('shadowguard')?.chop(by, picked.thing)
+      )
+        return false;
+      // From High Seas an owner's axe destroys their temporary forge (game/features/void-pool/index.ts).
+      if (
+        what === 'wood' &&
+        picked?.thing &&
+        by.distanceTo(spot) <= RANGE &&
+        use<{ chop(by: Being, thing: Thing): boolean }>('void-pool')?.chop(by, picked.thing)
+      )
+        return false;
+      // A shovel or pickaxe used on a treasure map digs for its treasure: the way in where there are no
+      // context menus, before Publish 14, and beside the map's Dig for Treasure after (HarvestTarget).
+      if (what === 'ore' && picked?.thing?.kind === 'treasure map')
+        return (
+          use<{ beginDig(map: Thing, by: Being): void }>('treasure-maps')?.beginDig(
+            picked.thing,
+            by,
+          ),
+          false
+        );
+      const at = { map: by.map, x: spot.x, y: spot.y };
+      if (by.distanceTo(at) > RANGE) return (by.tell('That is too far away.'), false);
+      // From High Seas an axe splits a cracked lava rock that lava fishing brought up (game/skills/sea-fishing.ts).
+      if (
+        what === 'wood' &&
+        picked?.thing &&
+        use<{ crack(by: Being, rock: Thing): boolean }>('sea-fishing')?.crack(by, picked.thing)
+      )
+        return false;
+      // From High Seas a niter deposit is mined for saltpeter (game/world/cannons.ts).
+      if (what === 'ore' && picked?.thing?.kind === 'niter deposit')
+        return (niter()?.mineNiter(by, picked.thing, () => wearTool(by, tool)), false);
+      // A grave dug for a quest: the Witch's Apprentice's bones (HarvestTarget, before any mining).
+      if (what === 'ore' && use<Quests>('quests')?.gather(by, { what: 'dig', at, tool }))
+        return false;
+      // From Time of Legends, stone dug from the Great Volcano's caldera is the Jukari's lava rocks (features/valley-of-one/index.ts).
+      if (
+        what === 'ore' &&
+        use<{ dig(by: Being, tool: Thing, wear: () => void): boolean }>('valley-of-one')?.dig(
+          by,
+          tool,
+          () => wearTool(by, tool),
+        )
+      )
+        return false;
+      if (by.data['gathering']) return (by.tell('You are already doing that.'), false);
+      // Where there is no ore a pick or a shovel finds sand, for one who has learnt how.
+      const sand = YIELDS['sand'];
+      if (
+        what === 'ore' &&
+        sand &&
+        engine.era.atLeast('lbr') &&
+        !yields(kind, at) &&
+        yields(sand, at)
+      ) {
+        if (!specializations()?.canUse(by, 'sandMining')) return (by.tellCliloc(501862), false); // You can't mine there.
+        if (endless(by)) return (by.tellCliloc(1158189), false); // Endless Journey accounts cannot use this feature.
+        dig(by, tool, 'sand', sand, at);
+        return by.data['gathering'] === true;
+      }
+      if (!yields(kind, at)) return (by.tell(kind.words.none), false);
+      dig(by, tool, what, kind, at);
+      return by.data['gathering'] === true;
     }
 
     /** Digs or chops at a spot, stroke by stroke, and gathers what comes of it. */
@@ -962,6 +1015,24 @@ export default system(
     provide('gathering', {
       yieldOf,
       begin,
+      harvestAt,
+      takeCursorStroke(by) {
+        const stroke = cursorStrokes.get(by.serial);
+        cursorStrokes.delete(by.serial);
+        return stroke;
+      },
+      carve: carveBody,
+      holds: (what: string, at: { map: number; x: number; y: number }): boolean => {
+        const kind = YIELDS[what];
+        if (kind === undefined || !yields(kind, at)) return false;
+        // A bank not dug yet, or refilled since, is full.
+        const bank = banks.get(keyOf(what, kind.bank, at));
+        return !bank || engine.now() >= bank.refillAt || bank.left > 0;
+      },
+      groundYields: (what: string, at: { map: number; x: number; y: number }): boolean => {
+        const kind = YIELDS[what];
+        return kind !== undefined && yields(kind, at);
+      },
       prospect,
       prospects,
       smelt,

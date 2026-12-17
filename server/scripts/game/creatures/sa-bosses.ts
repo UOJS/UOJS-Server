@@ -41,20 +41,37 @@ export interface SaBosses {
 
 export default system(
   'sa-bosses',
-  ({ engine, shard, provide, onHurt }) => {
+  ({ engine, shard, provide, use, onHurt, onDeath }) => {
     /** The harm each player has done a boss, by the player's serial: kept with the boss, so that a restart forgets none of it. */
     const HARM = 'harm by players';
+    /** A boss's hit points when last hurt: what the blow that kills it takes. */
+    const LAST_HITS = 'hits when last hurt';
     const harmOf = (boss: Being): Record<string, number> =>
       (boss.data[HARM] as Record<string, number> | undefined) ?? {};
     const given = new Map<string, number>();
 
-    onHurt((who, by, amount) => {
+    function noteHarm(who: Being, by: Being | undefined, amount: number): void {
       if (who.isPlayer || !SA_BOSS_ARTIFACTS[bare(who.kind)] || amount <= 0) return;
       const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
       if (!player) return;
       const kept = { ...harmOf(who) };
       kept[player.serial] = (kept[player.serial] ?? 0) + amount;
       who.data[HARM] = kept;
+    }
+    onHurt((who, by, amount) => {
+      noteHarm(who, by, amount);
+      if (!who.isPlayer && SA_BOSS_ARTIFACTS[bare(who.kind)]) who.data[LAST_HITS] = who.hits;
+    });
+    // The blow that kills a boss is harm done too: what it had left when last hurt. Told of the
+    // death before the boss's own script deals its artifacts (died).
+    onDeath((victim, killer) => {
+      const left = victim.data[LAST_HITS];
+      noteHarm(
+        victim,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(victim) ??
+          (typeof left === 'number' ? left : victim.hitsMax),
+      );
     });
 
     function eligible(boss: Being, kind: string): { who: Being; harm: number }[] {
@@ -105,6 +122,7 @@ export default system(
         scroll?.set('value', SCROLL_POINTS);
       }
       delete boss.data[HARM];
+      delete boss.data[LAST_HITS];
     }
 
     provide('sa-bosses', {

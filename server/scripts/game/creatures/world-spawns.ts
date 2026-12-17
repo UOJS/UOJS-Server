@@ -107,6 +107,8 @@ const POINT_SYSTEMS = [
   'town-cryer',
   // The regions' own spawns: the crops of the farmers' fields and the sheep of Yew's (game/world/region-spawns.ts).
   'region-spawns',
+  // Elwood McCarrin in Haven as it was, before Mondain's Legacy (game/features/collector/index.ts).
+  'quest-collector',
 ];
 /**
  * The systems asked what becomes of a content point in the world's era
@@ -612,7 +614,25 @@ export default system(
     after(0, () => {
       bringOver();
       placeAsPoints();
+      raiseNew();
     });
+
+    /**
+     * In a world whose spawns were raised, the points it has not yet (one an update brought, as
+     * Elwood's in Haven as it was; or what a later era opened) are raised as it starts: staff need not
+     * raise them again. What staff took away stays away (its point is kept, with no spawner).
+     */
+    function raiseNew(): void {
+      const done = raised();
+      if (Object.keys(done).length === 0) return;
+      const fresh = openPoints().filter((point) => done[point.id] === undefined);
+      if (fresh.length === 0) return;
+      const made = generate();
+      if (made.spawners > 0)
+        shard.log(
+          `Raised ${made.spawners} spawners at ${made.points} spawn points new to this world.`,
+        );
+    }
 
     command('worldspawns', {
       access: 'gm',

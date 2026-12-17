@@ -271,6 +271,20 @@ describe("Despise's revamp", () => {
     assert.ok(growth.power <= 15);
   });
 
+  test('a possessed creature that kills with a single blow, never having harmed its victim before, is credited the kill', async () => {
+    const w = await world();
+    const m = w.person(1, EVIL, -500);
+    const orb = ankhOrb(w, m, 'evil');
+    const pet = withLuck(0, () => w.make('phantom', EVIL));
+    w.despise().bind(orb, pet);
+    const victim = withLuck(0, () => w.make('silenii', { x: EVIL.x + 1, y: EVIL.y }));
+    withLuck(0.5, () => victim.damage(1_000_000, pet));
+    assert.equal(victim.dead, true);
+    const growth = w.despise().growthOf(pet)!;
+    assert.equal(growth.power, 2, 'grown by the kill');
+    assert.equal(growth.karma, -550);
+  });
+
   test('a possessed creature follows its anchor, and defends its master', async () => {
     const w = await world();
     const m = w.person(1, EVIL, -500);

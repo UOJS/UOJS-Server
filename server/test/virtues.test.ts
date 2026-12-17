@@ -4,6 +4,7 @@ import { PacketReader, PacketWriter } from '@uojs/protocol';
 import { buildHandlers } from '../src/network/handlers/index.ts';
 import type { Being } from '../src/scripting/index.ts';
 import { scene } from './support/scene.ts';
+import { testTerrain } from './support/terrain.ts';
 
 const handlers = buildHandlers();
 
@@ -119,4 +120,24 @@ describe('virtues', () => {
     assert.equal(fame.fameOf(being), 0, 'fame given up');
     assert.equal(being.saved['resurrections'], 1, 'a path earned: one resurrection');
   });
+});
+
+test("a thing on the ground is seen from the eyes to its middle (a champion's idol for Valor): not through a wall", async () => {
+  const s = scene();
+  const terrain = testTerrain();
+  s.world.tileData = terrain.data;
+  s.world.map(0).tiles = terrain.tiles;
+  await s.scripts.load(null);
+  const hero = s.scripts.being(s.person(1, 'Hero', 24, 34));
+  // An idol on flat grass, on the far side of the wall at x 20 from (15, 34).
+  const idol = s.scripts.thing(
+    s.world.items.create(0x1f18, { kind: 'world', map: 0, x: 27, y: 34, z: 0 }),
+  );
+  assert.equal(
+    hero.canSee(idol),
+    true,
+    'across open ground, its height the ground beneath their feet',
+  );
+  s.world.relocate(s.world.mobiles.get(hero.serial)!, { map: 0, x: 15, y: 34, z: 0 });
+  assert.equal(hero.canSee(idol), false, 'not through the wall');
 });

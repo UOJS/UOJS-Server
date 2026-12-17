@@ -48,7 +48,7 @@ import {
 import { bondedStatus, mapCommand, mapDetails } from '../network/outgoing/items.ts';
 import { containerContents, containerOpen, wornItem } from '../network/outgoing/items.ts';
 import { buyList, contextMenu, endTrade, sellList, shopOpen } from '../network/outgoing/trade.ts';
-import { burdenOf, holdProblem, unitWeight } from '../world/weight.ts';
+import { burdenOf, growthOf, holdProblem, unitWeight } from '../world/weight.ts';
 import { systemMessage } from '../network/outgoing/world.ts';
 import type { AfflictionSystem } from '../../scripts/game/engines/afflictions.ts';
 import type { CombatSystem } from '../../scripts/game/engines/combat.ts';
@@ -169,8 +169,15 @@ import {
   clilocAffix,
 } from '../network/outgoing/text.ts';
 import { carriedGold, goldIn, sendStatus } from '../world/status.ts';
-import { announceItem, canReach, removeItem, takeOff } from '../world/inventory.ts';
-import { graphicNamed, nameOfGraphic } from '../world/item-names.ts';
+import {
+  announceItem,
+  canReach,
+  joinPileIn,
+  pileFor,
+  removeItem,
+  takeOff,
+} from '../world/inventory.ts';
+import { clientLabel, graphicNamed, nameOfGraphic } from '../world/item-names.ts';
 import {
   ITEM_SERIAL_BASE,
   Layer,
@@ -1065,6 +1072,7 @@ export class ScriptSystem {
     // The world asks here what an item is in a fight, since a kind may say otherwise than its graphic does.
     world.kindWeapon = (item) => this.weaponOf(item);
     world.kindArmour = (item) => this.itemKind(item)?.script.armour;
+    world.kindResists = (item) => this.itemKind(item)?.script.resists;
     // What one thing of a graphic weighs: the "item-weights" system's to say (game/items/item-weights.ts), else tiledata's.
     world.graphicWeight = (graphic) =>
       (
@@ -1370,7 +1378,7 @@ export class ScriptSystem {
       get namesVersion() {
         return engineOf.version;
       },
-      clientNameOf: (graphic) => String((graphic < 0x4000 ? 1020000 : 1078872) + graphic),
+      clientNameOf: (graphic) => String(clientLabel(graphic)),
       layShelves: (vendor, lines) => {
         const keeper = this.mobileOf(vendor);
         if (!keeper) throw new Error('there is no such shopkeeper');
@@ -4879,7 +4887,8 @@ export class ScriptSystem {
               worn.place.layer === Layer.bank
             )
               continue;
-            add(world.content.resists.get(worn.itemId));
+            // Its own kind's, where a script says them (a Virtue Shield's), as its armour is; else its graphic's.
+            add(world.kindResists?.(worn) ?? world.content.resists.get(worn.itemId));
             const own = worn.data?.props?.['resists'];
             if (own && typeof own === 'object')
               add(own as Partial<Record<keyof typeof total, number>>);
@@ -6600,6 +6609,11 @@ export class ScriptSystem {
       },
       canSee(other) {
         const mobile = mobileBehind(this);
+        // A thing: a clear line from their eyes to its middle (or to who carries it).
+        if (!('isPlayer' in other)) {
+          const item = world.items.get(other.serial);
+          return item !== undefined && world.sees(mobile, item);
+        }
         const them = system.mobileOf(other);
         return (
           them !== undefined &&
@@ -7139,7 +7153,7 @@ export class ScriptSystem {
       },
       get clientName() {
         const item = itemBehind(this);
-        return item.data?.name ?? String((item.itemId < 0x4000 ? 1020000 : 1078872) + item.itemId);
+        return item.data?.name ?? String(clientLabel(item.itemId));
       },
       isWithin(container) {
         const item = itemBehind(this);
@@ -7199,11 +7213,17 @@ export class ScriptSystem {
           ) === undefined
         );
       },
-      canHold(other) {
+      canHold(other, by) {
         const item = itemBehind(this);
         const thing = world.items.get(other.serial);
         if (!exists(item) || !thing || thing === item || world.items.isWithin(item, thing))
           return false;
+        // Stowed for someone, onto a pile it joins: only what the pile grows by, and no more things.
+        const pile =
+          by && world.trades.boxAround(item) === undefined
+            ? pileFor(world, mobileBehind(by), item, thing)
+            : undefined;
+        if (pile) return holdProblem(world, item, growthOf(world, pile, thing), true) === undefined;
         return holdProblem(world, item, burdenOf(world, thing)) === undefined;
       },
       add(what, amount = 1, options) {
@@ -7334,11 +7354,7 @@ export class ScriptSystem {
       get label() {
         const item = itemBehind(this);
         const own = item.data?.props?.['cliloc'];
-        return typeof own === 'number'
-          ? own
-          : item.itemId < 0x4000
-            ? 1020000 + item.itemId
-            : 1078872 + item.itemId;
+        return typeof own === 'number' ? own : clientLabel(item.itemId);
       },
       get wornOn() {
         const item = itemBehind(this);
@@ -7396,7 +7412,7 @@ export class ScriptSystem {
         const armour = world.armourOf(item);
         if (armour === undefined) return undefined;
         const resists = { physical: 0, fire: 0, cold: 0, poison: 0, energy: 0 };
-        const given = world.content.resists.get(item.itemId);
+        const given = world.kindResists?.(item) ?? world.content.resists.get(item.itemId);
         const own = item.data?.props?.['resists'] as
           Partial<Record<keyof typeof resists, number>> | undefined;
         for (const kind of RESIST_KINDS) resists[kind] = (given?.[kind] ?? 0) + (own?.[kind] ?? 0);
@@ -7596,6 +7612,19 @@ export class ScriptSystem {
         announceItem(world, item);
         if (wearer) world.itemUnequipped?.(wearer, item);
         return true;
+      },
+      stow(container, by) {
+        const item = itemBehind(this);
+        const into = world.items.get(container.serial);
+        if (!exists(item) || !into || into === item || world.items.isWithin(into, item))
+          return false;
+        const wearer =
+          item.place.kind === 'equipped' ? world.mobiles.get(item.place.parent) : undefined;
+        if (joinPileIn(world, mobileBehind(by), into, item)) {
+          if (wearer) world.itemUnequipped?.(wearer, item);
+          return true;
+        }
+        return this.putIn(container);
       },
       putIn(container, at) {
         const item = itemBehind(this);

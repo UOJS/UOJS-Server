@@ -88,8 +88,8 @@ const voidCreature = (kind: string): CreatureScript => {
       // Grown to its level once whoever made it has said what that is.
       self.after(0.5, () => pool(self)?.grow(self));
     },
-    onDeath(self, _killer, corpse) {
-      pool(self)?.died(self, corpse);
+    onDeath(self, killer, corpse) {
+      pool(self)?.died(self, corpse, killer);
     },
   };
 };
@@ -138,8 +138,8 @@ export default [
     onThink(self) {
       pool(self)?.coraThinks(self);
     },
-    onDeath(self, _killer, corpse) {
-      pool(self)?.died(self, corpse);
+    onDeath(self, killer, corpse) {
+      pool(self)?.died(self, corpse, killer);
     },
   }),
   creature('vela the sorceress', {

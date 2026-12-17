@@ -1,3 +1,4 @@
+import { deedable } from '../scripts/game/economy/commodity-deed.ts';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -270,6 +271,35 @@ describe('the blood of the Dark Father', () => {
       assert.equal(w.s.events.filter((one) => one.type === 'doom.blood').length, 3);
     }
   });
+
+  test('one who kills him with a single blow, never having harmed him before, did the harm that blow took', async () => {
+    const w = await world('tol');
+    const combat = w.service<{ damage(target: Being, amount: number, from?: Being): void }>(
+      'combat',
+    );
+    const dark = w.spawn('demon knight', 400, 150);
+    const body = w.s.world.mobiles.get(dark.serial)!;
+    body.hitsMax = 30000;
+    body.hits = 30000;
+    const [early, killer] = [1, 2].map((n) => {
+      const m = w.s.person(n, `P${n}`, 30, 30);
+      w.at(m, 401, 150 + n);
+      return m;
+    });
+    combat.damage(dark, 300, w.being(early!));
+    // The rest in one blow: far the most harm.
+    combat.damage(dark, 1_000_000, w.being(killer!));
+    assert.equal(body.dead, true);
+    const blood = (m: Mobile): number =>
+      w
+        .pack(m)
+        .filter((one) => one.graphic === 0x9d7f)
+        .reduce((sum, one) => sum + one.amount, 0);
+    assert.deepEqual(
+      [killer, early].map((m) => blood(m!)),
+      [5, 3],
+    );
+  });
 });
 
 describe("the Gauntlet's bosses from Time of Legends", () => {
@@ -312,7 +342,19 @@ describe("Doom's rework's recipes", () => {
     // Unlearnt, it is not made.
     const tools = w.s.scripts.thing(w.s.give(tinker, TINKER_TOOLS));
     w.being(tinker).give('ring of the elements', 1);
-    w.being(tinker).give('blood of the dark father', 5);
+    const blood = w.being(tinker).give('blood of the dark father', 5)!;
+    // Named by the game's words for it: the client has none for its graphic (a stack: "5 Blood of the Dark Father").
+    const [line] = (
+      w.s.world.services.get('tooltips') as unknown as {
+        item(thing: unknown): { cliloc: number; args?: string }[];
+      }
+    ).item(blood);
+    // A commodity, as the blood players already hold (saved by graphic and hue) is.
+    assert.equal(deedable(blood), true, 'deedable');
+    assert.ok(
+      line?.cliloc === 1157343 || line?.args?.endsWith('#1157343') === true,
+      JSON.stringify(line),
+    );
     w.s.give(tinker, 0x3196, 4); // white pearls
     w.s.give(tinker, 0x1bf2, 3); // iron ingots
     withLuck(0, () => crafting.make(w.being(tinker), tools, 'Tinkering', recipe));

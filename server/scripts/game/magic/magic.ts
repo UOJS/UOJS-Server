@@ -19,7 +19,7 @@ import { dice, type MagicRules } from './_magic-rules.ts';
 import { sparedByArea } from './_indirect.ts';
 import { reflectsBack, spellHarmShare } from './_spell-wards.ts';
 import { propertyOf } from '../items/_properties.ts';
-import { spendArcaneCharges } from '../items/arcane.ts';
+import { arcaneCharges, spendArcaneCharges } from '../items/arcane.ts';
 import type { Moves } from '../combat/_moves.ts';
 import type { BuffIcons, BuffKind } from '../combat/_buff-icons.ts';
 import type { Specials } from '../combat/_specials.ts';
@@ -355,6 +355,20 @@ interface Mysticism {
 /** The skill a mystic's spells are raised by, besides Mysticism: the better of Imbuing and Focus (Imbuing, if they are equal). */
 export const mysticBoost = (who: Being): 'Imbuing' | 'Focus' =>
   who.skill('Imbuing') >= who.skill('Focus') ? 'Imbuing' : 'Focus';
+
+/**
+ * What a shard's own system offers as "spell-aim" to aim spells in place of the cursor (the
+ * assist shard's, which aims at the caster's foe): asked once a spell is cast and wants a
+ * target, with its key, its name and what it is aimed at. What it gives is checked as a pick
+ * would be; nothing gives the cursor; null lets the spell go, nothing spent, as a cursor
+ * cancelled would (a spell the system began itself, whose foe will no longer do).
+ */
+export interface SpellAim {
+  aimFor(
+    caster: Being,
+    spell: { key: string; name: string; target: NonNullable<SpellInfo['script']['target']> },
+  ): Picked | null | undefined;
+}
 
 /** One casting: who, what, and the scroll it is read from if it is. */
 interface Cast {
@@ -944,6 +958,12 @@ export default system(
       if (target === 'self') return loose(casting, {});
       // Aimed already: by a creature, which has no cursor to be handed, or by whatever cast it for them.
       if (casting.at) return release(casting, casting.at);
+      // A shard's own system may aim it in place of the cursor (`spell-aim`): where none does, or it has nothing to give, the cursor comes as ever.
+      const aimed = engine.attempt(`spell ${spell.key}, spell-aim`, () =>
+        use<SpellAim>('spell-aim')?.aimFor(caster, { key: spell.key, name: spell.name, target }),
+      );
+      if (aimed === null) return;
+      if (aimed) return release(casting, aimed);
       if (spell.script.prompt) caster.tell(spell.script.prompt);
       caster.setAiming(true);
       const mood = target === 'harmful' ? 'harmful' : target === 'helpful' ? 'helpful' : undefined;
@@ -961,6 +981,53 @@ export default system(
      * The moment a spell is committed: reagents are used, the roll against
      * skill is made, and the mana is spent. Returns false if it comes to nothing.
      */
+    /** From `skill`: nothing below `from`, sure at `to`, and the share between. */
+    const band = (skill: number, from: number, to: number): number =>
+      skill >= to ? 1 : skill < from ? 0 : (skill - from) / Math.max(1, to - from);
+
+    /**
+     * The share of casts of a spell a caster gets off for their skill, as each school's roll has it:
+     * Magery and Mysticism across a forty-point band centred on the circle (a scroll or a charge
+     * reads two circles lower); Necromancy from what the spell takes to forty above (from a scroll,
+     * at it; Vampiric Embrace from eighty to a hundred and twenty for one with the ninety-nine);
+     * Chivalry from what it takes to fifty above; Bushido, Ninjitsu and Spellweaving from twelve and a
+     * half below what it takes to thirty-seven and a half above. 1 for any spell with no such roll.
+     * Magery's and Mysticism's are as the roll takes them, below 0 or above 1 where the skill is
+     * far off: the service's `chance` holds them to 0 to 1.
+     */
+    function chanceOf(caster: Being, spell: SpellInfo, lower = false): number {
+      const least = spell.script.skill ?? 0;
+      switch (schoolOf(spell)) {
+        case 'magery':
+        case 'mysticism': {
+          if (spell.script.circle === undefined) return 1;
+          const centre = (100 / 7) * (spell.script.circle - 1 - (lower ? 2 : 0));
+          const skill = schoolOf(spell) === 'magery' ? magery(caster) : caster.skill('Mysticism');
+          // As the roll takes it, below 0 and above 1 too: odds below 0 train nothing (checkSkill).
+          return (skill - (centre - 20)) / 40;
+        }
+        case 'necromancy': {
+          const skill = caster.skill('Necromancy');
+          if (spell.id === 113 && skill >= 99 && !lower) return band(skill, 80, 120);
+          return band(skill, least, lower ? least : least + 40);
+        }
+        case 'chivalry':
+          return band(caster.skill('Chivalry'), least, least + 50);
+        case 'bushido':
+        case 'ninjitsu':
+          if (spell.id === ANIMAL_FORM) return 1;
+          return band(
+            caster.skill(EASTERN_SKILL[schoolOf(spell) as 'bushido' | 'ninjitsu']),
+            least - 12.5,
+            least + 37.5,
+          );
+        case 'spellweaving':
+          return band(caster.skill('Spellweaving'), least - 12.5, least + 37.5);
+        default:
+          return 1;
+      }
+    }
+
     function commit(casting: Cast): boolean {
       const { caster, spell, scroll } = casting;
       if (caster.dead) return false;
@@ -1022,15 +1089,11 @@ export default system(
       if (school === 'necromancy') {
         // Spirit Speak is trained by every attempt; then Necromancy, certain forty points above what the spell takes (from a scroll, at it).
         caster.checkSkill('Spirit Speak', caster.skill('Spirit Speak') / 120);
-        let least = spell.script.skill ?? 0;
-        let most = scroll ? least : least + 40;
-        // Vampiric Embrace comes off from eighty to a hundred and twenty, for one with the ninety-nine it takes.
-        if (spell.id === 113 && caster.skill('Necromancy') >= 99 && !scroll)
-          [least, most] = [80, 120];
-        const skill = caster.skill('Necromancy');
-        const chance =
-          skill >= most ? 1 : skill < least ? 0 : (skill - least) / Math.max(1, most - least);
-        if (caster.isPlayer && !caster.checkSkill('Necromancy', chance)) {
+        // Vampiric Embrace comes off from eighty to a hundred and twenty, for one with the ninety-nine it takes (chanceOf).
+        if (
+          caster.isPlayer &&
+          !caster.checkSkill('Necromancy', chanceOf(caster, spell, !!scroll))
+        ) {
           fizzle(caster);
           return false;
         }
@@ -1048,8 +1111,7 @@ export default system(
         }
         return true;
       }
-      // Success runs from 0 to 100% across a 40-point band of skill centred on the circle; a scroll reads as two circles lower.
-      const centre = (100 / 7) * (spell.script.circle - 1 - (scroll || casting.charged ? 2 : 0));
+      // Success runs from 0 to 100% across a 40-point band of skill centred on the circle; a scroll reads as two circles lower (chanceOf).
       caster.checkSkill('Evaluating Intelligence', caster.skill('Evaluating Intelligence') / 120);
       // A wraith recalls without fail, whatever its Magery; and from Samurai Empire on so does
       // anyone from a runebook's charges.
@@ -1060,7 +1122,10 @@ export default system(
       // A creature's spell never fails for want of skill.
       if (
         !sure &&
-        !caster.checkSkill('Magery', (magery(caster) - (centre - 20)) / 40) &&
+        !caster.checkSkill(
+          'Magery',
+          chanceOf(caster, spell, scroll !== undefined || casting.charged !== undefined),
+        ) &&
         caster.isPlayer
       ) {
         fizzle(caster);
@@ -1099,10 +1164,7 @@ export default system(
         return false;
       }
       if (tithing > 0) chivalry?.spendTithing(caster, tithing);
-      const least = spell.script.skill ?? 0;
-      const skill = caster.skill('Chivalry');
-      const chance = skill >= least + 50 ? 1 : skill < least ? 0 : (skill - least) / 50;
-      if (caster.isPlayer && !caster.checkSkill('Chivalry', chance)) {
+      if (caster.isPlayer && !caster.checkSkill('Chivalry', chanceOf(caster, spell))) {
         caster.sound(CHIVALRY_FIZZLE);
         // A failed prayer costs no wait.
         caster.setSpellReadyAt(engine.now());
@@ -1136,10 +1198,7 @@ export default system(
         caster.tellCliloc(1060174, undefined, { args: String(mana) }); // You must have at least ~1_MANA_REQUIREMENT~ Mana to use this ability.
         return false;
       }
-      const [from, to] = [least - 12.5, least + 37.5];
-      const skill = caster.skill(named);
-      const chance = skill >= to ? 1 : skill < from ? 0 : (skill - from) / (to - from);
-      if (!caster.checkSkill(named, chance) && caster.isPlayer) {
+      if (!caster.checkSkill(named, chanceOf(caster, spell)) && caster.isPlayer) {
         fizzle(caster);
         return false;
       }
@@ -1167,11 +1226,7 @@ export default system(
         caster.tell('Insufficient mana for this spell.');
         return false;
       }
-      const least = spell.script.skill ?? 0;
-      const [from, to] = [least - 12.5, least + 37.5];
-      const skill = caster.skill('Spellweaving');
-      const chance = skill >= to ? 1 : skill < from ? 0 : (skill - from) / (to - from);
-      if (!caster.checkSkill('Spellweaving', chance) && caster.isPlayer) {
+      if (!caster.checkSkill('Spellweaving', chanceOf(caster, spell)) && caster.isPlayer) {
         caster.sound(ARCANIST_FIZZLE);
         caster.setSpellReadyAt(engine.now());
         return false;
@@ -1206,9 +1261,8 @@ export default system(
       // Focus is trained by every attempt, where it is the better of the two; Imbuing, a craft, is not learnt by casting.
       const boost = mysticBoost(caster);
       if (boost === 'Focus') caster.checkSkill(boost, caster.skill(boost) / 120);
-      const centre = (100 / 7) * (spell.script.circle - 1 - (scroll ? 2 : 0));
       if (
-        !caster.checkSkill('Mysticism', (caster.skill('Mysticism') - (centre - 20)) / 40) &&
+        !caster.checkSkill('Mysticism', chanceOf(caster, spell, scroll !== undefined)) &&
         caster.isPlayer
       ) {
         fizzle(caster);
@@ -1249,6 +1303,41 @@ export default system(
      * where they are wanting, arcane clothing's charges may pay. False, with
      * the words for it, if they cannot be had.
      */
+    /** The stacks a spell's reagents would come from, wherever in the pack they are kept (a pouch of reagents within it serves as well): none where one is wanting. */
+    function reagentStacks(caster: Being, spell: SpellInfo): (Thing | undefined)[] {
+      const carried: Thing[] = [];
+      const gather = (container: Thing): void => {
+        for (const thing of container.contents()) {
+          carried.push(thing);
+          if (thing.isContainer) gather(thing);
+        }
+      };
+      if (caster.pack) gather(caster.pack);
+      return spell.reagents.map((reagent) =>
+        carried.find((thing) => thing.graphic === reagent && thing.amount >= 1),
+      );
+    }
+
+    /**
+     * Whether a caster could pay a spell's reagents now, using none: they carry them, worn arcane
+     * clothing holds charges enough, or they are spared for certain (staff, a creature, Lower
+     * Reagent Cost of a hundred). For what begins a spell on someone's behalf (a shard's own
+     * system), so that it does not begin one that will want for them.
+     */
+    const hasReagents = (caster: Being, id: number): boolean => {
+      const spell = engine.spell(id);
+      if (!spell) return false;
+      if (caster.staffRank > 0 || !caster.isPlayer) return true;
+      if (engine.era.atLeast('aos') && propertyOf(caster, 'lowerReagentCost') >= 100) return true;
+      if (reagentStacks(caster, spell).every((stack) => stack !== undefined)) return true;
+      const school = schoolOf(spell);
+      const owed = school === 'magery' && !engine.era.atLeast('se') ? spell.script.circle : 1;
+      const charges = caster
+        .worn()
+        .reduce((sum, { thing }) => sum + arcaneCharges(thing).charges, 0);
+      return charges >= owed;
+    };
+
     function payReagents(casting: Cast, school: School): boolean {
       const { caster, spell } = casting;
       if (
@@ -1258,18 +1347,7 @@ export default system(
         rules().reagentsSpared(caster)
       )
         return true;
-      // Wherever in the pack they are kept: a pouch of reagents within it serves as well.
-      const carried: Thing[] = [];
-      const gather = (container: Thing): void => {
-        for (const thing of container.contents()) {
-          carried.push(thing);
-          if (thing.isContainer) gather(thing);
-        }
-      };
-      if (caster.pack) gather(caster.pack);
-      const stacks = spell.reagents.map((reagent) =>
-        carried.find((thing) => thing.graphic === reagent && thing.amount >= 1),
-      );
+      const stacks = reagentStacks(caster, spell);
       if (stacks.every((stack): stack is Thing => stack !== undefined)) {
         for (const stack of stacks) stack.consume(1);
         return true;
@@ -2525,6 +2603,17 @@ export default system(
       enterGate,
       readScroll,
       manaCost,
+      hasReagents,
+      // How far a spell, by its number, reaches for this caster (its own reach, or the shard's).
+      reach: (caster: Being, id: number): number => {
+        const spell = engine.spell(id);
+        return spell ? reachOf({ caster, spell } as Cast) : mine.range;
+      },
+      // The share of casts of a spell, by its number, this caster gets off from a book (0 to 1), as the school's roll has it.
+      chance: (caster: Being, id: number): number => {
+        const spell = engine.spell(id);
+        return spell ? Math.min(1, Math.max(0, chanceOf(caster, spell))) : 1;
+      },
       // Magic Reflection's later form, cast or purged (spells/magery/circle-5/magic-reflection-aos.ts, mysticism.ts).
       poolReflection,
       endPool: (who: Being) => void (pooled(who) && endPool(who)),

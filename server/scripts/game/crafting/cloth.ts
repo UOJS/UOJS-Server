@@ -163,8 +163,8 @@ export interface Crops {
     minDelay: number;
     maxDelay: number;
     entries: readonly { kind: string; max: number }[];
-    /** A region's field: its rectangle, which its crops are planted within, in place of the range. */
-    area?: { x: number; y: number; width: number; height: number };
+    /** Where its crops are planted, in place of the square of its range: its corners, each tile of it included (any spawn point's `area`). */
+    area?: Rect;
   }): boolean;
   /** Takes every field away, plants and all. How many fields there were. */
   clear(): number;
@@ -186,6 +186,31 @@ export interface Crops {
   pick(by: Being, plant: Thing): void;
 }
 
+/** A rectangle by its corners, each tile of it included, in either order. */
+interface Rect {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+}
+
+/** A field's area as corners west-north and east-south, whichever shape it was kept in; undefined for one that says no tile. */
+function rectOf(
+  area: Field['area'],
+): { x: number; y: number; width: number; height: number } | undefined {
+  if (!area) return undefined;
+  const [x1, y1, x2, y2] =
+    'width' in area
+      ? [area.x, area.y, area.x + area.width - 1, area.y + area.height - 1]
+      : [area.x1, area.y1, area.x2, area.y2];
+  if (![x1, y1, x2, y2].every(Number.isFinite)) return undefined;
+  const x = Math.min(x1, x2);
+  const y = Math.min(y1, y2);
+  const width = Math.max(x1, x2) - x + 1;
+  const height = Math.max(y1, y2) - y + 1;
+  return width > 0 && height > 0 ? { x, y, width, height } : undefined;
+}
+
 interface Field {
   map: number;
   x: number;
@@ -194,8 +219,11 @@ interface Field {
   range: number;
   minDelay: number;
   maxDelay: number;
-  /** A region's field: its rectangle, which its crops are planted within. */
-  area?: { x: number; y: number; width: number; height: number };
+  /**
+   * Where its crops are planted: its corners. A field sown before 2026-12-15 may
+   * keep its region's west and north edges, width and height instead (`rectOf`).
+   */
+  area?: Rect | { x: number; y: number; width: number; height: number };
   /** Each crop it grows, by its spawn-file name: how many at most, the plants standing, and when the next may be planted (seconds since 1970, which hold over a restart). */
   crops: Record<string, { max: number; plants: number[]; next: number }>;
 }
@@ -652,14 +680,20 @@ export default system(
     function plant(field: Field, name: string): number | undefined {
       const crop = CROPS[name];
       if (!crop) return undefined;
+      // Its area, or the square of its range, kept to the map: a few points' areas reach over its edge.
+      const area = rectOf(field.area);
+      const size = engine.mapSize(field.map);
+      const west = Math.max(0, area ? area.x : field.x - field.range);
+      const north = Math.max(0, area ? area.y : field.y - field.range);
+      const east = Math.min(size.width - 1, area ? area.x + area.width - 1 : field.x + field.range);
+      const south = Math.min(
+        size.height - 1,
+        area ? area.y + area.height - 1 : field.y + field.range,
+      );
+      if (east < west || south < north) return undefined;
       for (let tries = 0; tries < 10; tries++) {
-        const area = field.area;
-        const x = area
-          ? area.x + Math.floor(Math.random() * area.width)
-          : field.x + Math.floor(Math.random() * (field.range * 2 + 1)) - field.range;
-        const y = area
-          ? area.y + Math.floor(Math.random() * area.height)
-          : field.y + Math.floor(Math.random() * (field.range * 2 + 1)) - field.range;
+        const x = west + Math.floor(Math.random() * (east - west + 1));
+        const y = north + Math.floor(Math.random() * (south - north + 1));
         const z =
           engine.standableZ({ map: field.map, x, y }) ??
           (engine.groundAt({ map: field.map, x, y }) ? undefined : field.z);
@@ -727,6 +761,11 @@ export default system(
             const one = shard.thing(serial);
             const picked = Number(one?.data['pickedAt'] ?? 0);
             if (one?.exists && picked > 0 && Date.now() - picked >= 5 * 60 * 1000) one.remove();
+            // One planted nowhere (a field's area misread before 2026-12-15) cannot be saved: it goes, and another grows.
+            // One in a hand or a container has no spot, and is left alone.
+            const at = one?.spot;
+            if (one?.exists && at && (!Number.isFinite(at.x) || !Number.isFinite(at.y)))
+              one.remove();
             return one?.exists === true;
           });
           // A picked plant is no longer the field's: another grows in its place as the point waits.

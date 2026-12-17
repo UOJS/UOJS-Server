@@ -273,7 +273,8 @@ export interface VoidPool {
   addPoints(who: Being, amount: number): number;
   /** A creature of Covetous comes into its strength (its script asks, a moment after it is made). */
   grow(creature: Creature): void;
-  died(creature: Creature, corpse: Thing | undefined): void;
+  /** A creature of the pool has died; the killer, if any, has its credit though the blow that killed it was its first. */
+  died(creature: Creature, corpse: Thing | undefined, killer?: Being): void;
   coraThinks(cora: Creature): void;
   /** Someone has stepped onto one of Cora's cracks: all their mana is drained. */
   crackStepped(crack: Thing, who: Being): void;
@@ -361,7 +362,8 @@ export default system(
     // ---- who harmed whom ---------------------------------------------------------------------
 
     const harmed = new Map<number, Set<number>>();
-    onHurt((who, by) => {
+    /** Who is credited with harming one of the pool's creatures: a player, or a pet's master. */
+    function credit(who: Being, by: Being | undefined): void {
       if (who.isPlayer || !by) return;
       if (who.data['covetousLevel'] === undefined && who.kind !== 'corathesorceress') return;
       const player = by.isPlayer ? by : by.master?.isPlayer ? by.master : undefined;
@@ -369,7 +371,9 @@ export default system(
       const set = harmed.get(who.serial) ?? new Set<number>();
       set.add(player.serial);
       harmed.set(who.serial, set);
-    });
+    }
+    // The blow that kills is not told as harm: the killer is credited at the death (died).
+    onHurt(credit);
 
     // ---- growth -------------------------------------------------------------------------------
 
@@ -721,8 +725,9 @@ export default system(
 
     // ---- deaths ------------------------------------------------------------------------------
 
-    function died(creature: Creature, corpse: Thing | undefined): void {
+    function died(creature: Creature, corpse: Thing | undefined, killer?: Being): void {
       if (!hs()) return;
+      credit(creature, killer);
       const damagers = [...(harmed.get(creature.serial) ?? [])];
       harmed.delete(creature.serial);
       const level = Number(creature.data['covetousLevel'] ?? 0);

@@ -22,10 +22,21 @@ export const OWN_CHANCE = 0.05;
 export const SHARED_CHANCE = 0.1;
 const REACH = 32;
 const HARM = 'renownedHarm';
+/** Its hit points when last hurt: what the blow that kills it takes. */
+const LAST_HITS = 'renownedLastHits';
 
 /** The harm each player has done this one, by the player's serial. */
 const harmDone = (self: Creature): Record<number, number> =>
   (self.data[HARM] as Record<number, number> | undefined) ?? {};
+
+/** Harm done it, counted to the player who did it (a pet's to its master). */
+function noteHarm(self: Creature, by: Being | undefined, amount: number): void {
+  const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
+  if (!player || amount <= 0) return;
+  const done = harmDone(self);
+  done[player.serial] = (done[player.serial] ?? 0) + amount;
+  self.data[HARM] = done;
+}
 
 /** Gives one of those who fought it the artifact, by the harm each did. Says who had it, if anyone. */
 export function award(self: Creature, kind: string): Being | undefined {
@@ -54,13 +65,19 @@ export function renowned(own: readonly string[], shared: readonly string[]): Cre
       self.setTitle('[Renowned]');
     },
     onHurt(self, by, amount) {
-      const player = by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
-      if (!player || amount <= 0) return;
-      const done = harmDone(self);
-      done[player.serial] = (done[player.serial] ?? 0) + amount;
-      self.data[HARM] = done;
+      noteHarm(self, by, amount);
+      self.data[LAST_HITS] = self.hits;
     },
-    onDeath(self) {
+    onDeath(self, killer) {
+      // The blow that kills it is harm done too: what it had left when last hurt.
+      const left = self.data[LAST_HITS];
+      noteHarm(
+        self,
+        killer,
+        self.engine
+          .service<{ killingBlow(victim: Being): number | undefined }>('combat')
+          ?.killingBlow(self) ?? (typeof left === 'number' ? left : self.hitsMax),
+      );
       if (self.summoned || self.noKillAwards) return;
       const roll = Math.random();
       const list = roll < OWN_CHANCE ? own : roll < OWN_CHANCE + SHARED_CHANCE ? shared : [];

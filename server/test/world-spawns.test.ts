@@ -267,6 +267,31 @@ describe("the world's spawns as spawners", () => {
     assert.equal(byUid('shop').spec?.wander, undefined);
   });
 
+  test('a point an update brings is raised as the world starts, where its spawns were raised; one staff took away is not', async () => {
+    const { s, ours, spawns, restart } = await world([point('first'), point('taken', { x: 70 })]);
+    spawns().generate();
+    const byUid = (uid: string) => ours().find((one) => one.spec?.uid === `world:${uid}`);
+    assert.ok(s.world.deleteSpawner(byUid('taken')!.id), 'staff take one away');
+    // An update brings a point the world has not had.
+    s.world.content = {
+      ...s.world.content,
+      spawns: [...(s.world.content.spawns ?? []), point('brought', { x: 90 })],
+    } as typeof s.world.content;
+    await restart();
+    assert.ok(byUid('brought'), 'the new point raised');
+    assert.equal(byUid('taken'), undefined, 'what staff took away stays away');
+    assert.ok(byUid('first'));
+  });
+
+  test('a world whose spawns were never raised is not given them by starting', async () => {
+    const { s, ours, restart } = await world([point('first')]);
+    s.world.content = {
+      ...s.world.content,
+      spawns: [...(s.world.content.spawns ?? []), point('brought', { x: 90 })],
+    } as typeof s.world.content;
+    await restart();
+    assert.deepEqual(ours(), []);
+  });
   test("a point's spawner already standing (brought in from a file) is its own, and one staff changed is not put back", async () => {
     const { s, spawns, ours } = await world([point('herd'), point('flock', { x: 70 })]);
     // The herd's, from another shard's file: kept, not raised again.

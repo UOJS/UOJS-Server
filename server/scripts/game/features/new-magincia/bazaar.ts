@@ -580,7 +580,18 @@ const bazaar = system(
       const [sx, sy, sz] = signOf(stall);
       if (!fits(map, sx, sy)) return;
       const have = store.get<number>(`sign:${map}:${stall.id}`);
-      if (have !== undefined && shard.thing(have)) return;
+      const standing = have !== undefined ? shard.thing(have) : undefined;
+      if (standing) {
+        // One laid where the map was misread (at the ground, under the stall's height) is put back up, its posts too.
+        if (standing.map === map && (standing.spot?.z ?? sz) < sz - 4) {
+          standing.place({ map, x: sx, y: sy, z: sz });
+          const posts = store.get<number[]>(`posts:${map}:${stall.id}`) ?? [];
+          posts.forEach((serial, i) =>
+            shard.thing(serial)?.place({ map, x: sx - (i === 0 ? 1 : 0), y: sy, z: sz }),
+          );
+        }
+        return;
+      }
       const post = shard.create(POSTS[0], { map, x: sx - 1, y: sy, z: sz });
       const pole = shard.create(POSTS[1], { map, x: sx, y: sy, z: sz });
       const sign = shard.create('bazaar stall sign', { map, x: sx, y: sy, z: sz });

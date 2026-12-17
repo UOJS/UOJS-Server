@@ -117,6 +117,8 @@ interface Work {
   divideBy?: number;
   /** Worked with an enhanced bandage (a Fountain of Life's, game/features/heritage-items/index.ts): ten points more Healing to the healing. */
   enhanced?: boolean;
+  /** Asked as the work is done, by whatever began it for the healer: false, and the bandage does nothing (it has said why). */
+  keepOn?: () => boolean;
 }
 
 /** The layer a belt is worn on. */
@@ -243,7 +245,12 @@ export default system(
     }
 
     /** Begins the work on a patient, as the client's "bandage self" or "bandage target" does: false, and why told, if it cannot. */
-    function begin(healer: Being, thing: Thing, patient: Being | undefined): boolean {
+    function begin(
+      healer: Being,
+      thing: Thing,
+      patient: Being | undefined,
+      keepOn?: () => boolean,
+    ): boolean {
       if (healer.dead) return false;
       if (!patient) return (void healer.tellCliloc(Says.notThat), false);
       if (
@@ -279,6 +286,7 @@ export default system(
         callOff: after(seconds, () => finish(healer, patient)),
         endsAt: engine.now() + seconds,
         ...(enhanced ? { enhanced: true } : {}),
+        ...(keepOn ? { keepOn } : {}),
       };
       working.set(healer.serial, work);
       if (
@@ -296,12 +304,15 @@ export default system(
       const slips = working.get(healer.serial)?.slips ?? 0;
       const divideBy = working.get(healer.serial)?.divideBy ?? 1;
       const enhanced = working.get(healer.serial)?.enhanced === true;
+      const keepOn = working.get(healer.serial)?.keepOn;
       working.delete(healer.serial);
       delete healer.data['bandaging'];
       if (healer.gone) return;
       if (healer.dead) return healer.tellCliloc(Says.died);
       if (patient.gone || patient.map !== healer.map || healer.distanceTo(patient) > era().range)
         return healer.tellCliloc(Says.strayed);
+      // Let go by whatever began it (a shard's own system, deciding the healing would no longer do).
+      if (keepOn && !keepOn()) return;
 
       // A creature of Despise's armies is healed by the better of the two (game/features/despise/index.ts).
       const beast =
@@ -453,8 +464,10 @@ export default system(
       /** A bandage double-clicked: who is it for? */
       use: askWho,
       /** Begins work with a bandage on a patient without a cursor, as the client's "bandage self" or "bandage target" does (a creature binding its own wounds): false if it could not. */
-      begin: (healer: Being, bandage: Thing, patient: Being): boolean =>
-        begin(healer, bandage, patient),
+      begin: (healer: Being, bandage: Thing, patient: Being, keepOn?: () => boolean): boolean =>
+        begin(healer, bandage, patient, keepOn),
+      /** How far from the healer a patient may be, in the era: one tile before Age of Shadows, two from it. */
+      reach: (): number => era().range,
       /** When, by the game's clock, the work in a healer's hands is done; nothing if there is none. */
       endsAt: (healer: Being): number | undefined => working.get(healer.serial)?.endsAt,
     });

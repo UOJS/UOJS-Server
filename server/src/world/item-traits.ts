@@ -359,3 +359,78 @@ export function containerGumpFor(itemId: number, version: ClientVersion | undefi
     return SOULSTONE_VESSEL.gump;
   return containerGump(itemId);
 }
+
+/** The sound of a thing put down on the ground or on a pile, when it has none of its own (`ownDropSound`). */
+export const DROP_SOUND = 0x42;
+/** A bag's or a backpack's, the sound of anything put in a container not named here. */
+const BAG_DROP_SOUND = 0x48;
+/** A basket's. */
+const BASKET_DROP_SOUND = 0x4f;
+
+const each = (sound: number | null, ids: readonly number[]): [number, number | null][] =>
+  ids.map((id) => [id, sound]);
+
+/**
+ * The sound a container makes when something is put in it, by its graphic: a bag's for any not named. Chests, boxes,
+ * crates, barrels, bookcases and furniture make the sound of wood; baskets their own; a game board none.
+ */
+const CONTAINER_DROP_SOUNDS: ReadonlyMap<number, number | null> = new Map([
+  ...each(
+    BASKET_DROP_SOUND,
+    [
+      0x0e7a, 0x24d5, 0x24d6, 0x24d9, 0x24da, 0x0990, 0x09ac, 0x09b1, 0x24d7, 0x24d8, 0x24dd,
+      0x1882, 0x24db, 0x24dc,
+    ],
+  ),
+  ...each(null, [0x0fa6, 0x0e1c, 0x0fad]),
+  ...each(DROP_SOUND, [
+    // A corpse and the bones it becomes.
+    ItemId.corpse,
+    ...[0x0eca, 0x0ecb, 0x0ecc, 0x0ecd, 0x0ece, 0x0ecf, 0x0ed0, 0x0ed1, 0x0ed2],
+    // Barrels and kegs, chests, boxes and crates.
+    ...[0x0e77, 0x0e7f, 0x0e40, 0x0e41, 0x4025, 0x4026, 0xa304, 0xa305, 0xa306, 0xa307, 0xa308],
+    ...[0xa309, 0x0e7d, 0x09aa, 0x0e7e, 0x09a9, 0x0e3c, 0x0e3d, 0x0e3e, 0x0e3f, 0x0e42, 0x0e43],
+    ...[0x0e7c, 0x09ab, 0xa30a, 0xa30b, 0x0e80, 0x09a8],
+    // Dressers, drawers, armoires and bookcases.
+    ...[0x0a30, 0x0a38, 0x0a2c, 0x0a34, 0x0a4c, 0x0a4d, 0x0a50, 0x0a51, 0x0a4e, 0x0a4f, 0x0a52],
+    ...[0x0a53, 0xa2a0, 0xa29f, 0xa2a1, 0xa2a2],
+    ...[0x0a97, 0x0a98, 0x0a99, 0x0a9a, 0x0a9b, 0x0a9c, 0x0a9d, 0x0a9e],
+    // A ship's hold, a secure trade's box, a gift box.
+    ...[0x3e65, 0x3e93, 0x3eae, 0x3eb9, TRADE_BOX, 0x232a, 0x232b],
+    // Samurai Empire's chests, cabinets and armoires.
+    ...[0x2857, 0x2858, 0x285b, 0x285c, 0x285d, 0x285e, 0x2859, 0x285a, 0x280b, 0x280c, 0x280f],
+    ...[0x2810, 0x280d, 0x280e, 0x2811, 0x2812, 0x2815, 0x2816, 0x2817, 0x2818, 0x2813, 0x2814],
+    // Mondain's Legacy's furniture (but the incubator, a bag's), the elven washbasins with drawers, the simple
+    // elven armoire, the decorative box and the rarewood chest.
+    ...[...ML_CONTAINERS].filter((id) => id !== 0x407c && id !== 0x407d),
+    ...[0x30e0, 0x30e2, 0x2d05, 0x2d06, 0x2df3, 0x2df4, 0x2df1, 0x2df2],
+    // High Seas' galleons' holds, the veteran's garden shed, the holiday stockings.
+    ...GALLEON_HOLDS,
+    ...[0x4be7, 0x4beb, 0x4be9, 0x4bed, 0x2bd9, 0x2bda, 0x2bdb, 0x2bdc],
+    // The heritage boiling cauldron, vanity and Fountain of Life; the alchemist's bookshelf.
+    ...[0x2068, 0x207a, 0x0a3c, 0x0a44, 0x2ac0, 0x2ac3, 0x4c24, 0x4c25],
+  ]),
+  // The heritage sacrificial altar, and a plague beast's innards.
+  ...each(0x2e4, [0x2a9b, 0x2a9c]),
+  [0x261b, 0x23f],
+]);
+
+/** The sound of something put in a container of this graphic, or undefined for one that makes none (a game board). */
+export function containerDropSound(itemId: number): number | undefined {
+  const sound = CONTAINER_DROP_SOUNDS.get(itemId);
+  return sound === undefined ? BAG_DROP_SOUND : (sound ?? undefined);
+}
+
+/** The sound of something picked up, heard by whoever picks it up; a game board's pieces (0x3584 to 0x3591) make none. */
+export function liftSound(itemId: number): number | undefined {
+  return itemId >= 0x3584 && itemId <= 0x3591 ? undefined : 0x57;
+}
+
+/** The factions' silver. */
+const SILVER = 0x0ef0;
+
+/** A sound of its own something makes put down, wherever: coins clink, more as there are more of them. */
+export function ownDropSound(item: ItemRecord): number | undefined {
+  if (item.itemId !== ItemId.gold && item.itemId !== SILVER) return undefined;
+  return item.amount <= 1 ? 0x2e4 : item.amount <= 5 ? 0x2e5 : 0x2e6;
+}

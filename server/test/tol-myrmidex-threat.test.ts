@@ -384,6 +384,17 @@ describe('Time of Legends: the battle in the Myrmidex Pits', () => {
     assert.equal(w.threat().creditOf(who), 0);
   });
 
+  test("a kill in one blow, with no harm before it, is the killer's point: the blow that kills is harm too", async () => {
+    const w = await world();
+    w.threat().setBattle(false);
+    w.threat().setBattle(true);
+    const m = pledged(w, 1, 'myrmidex', { map: TER_MUR, x: 900, y: 1830 });
+    const who = w.being(m);
+    const lone = w.make('britannian infantry', { map: TER_MUR, x: 902, y: 1830 });
+    lone.damage(lone.hits + 1000, who);
+    assert.ok(lone.dead, 'killed by the one blow');
+    assert.equal(w.threat().creditOf(who), 1);
+  });
   test("a side's wave at the other's banner wins: its players with over twenty-five points may take the side's quests", async () => {
     const w = await world();
     const m = pledged(w, 1, 'eodonians', { map: TER_MUR, x: 912, y: 1800 });

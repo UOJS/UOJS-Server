@@ -1039,16 +1039,31 @@ export default system(
 
     // The harm each one did each member and participant, for the kill's credit.
     const harm = new Map<number, Map<number, number>>();
-    onHurt((who, by, amount) => {
+    /** Their hit points when last hurt: what the blow that kills them takes. */
+    const lastHits = new Map<number, number>();
+    function harmedOne(who: Being, by: Being | undefined, amount: number): void {
       if (!who.isPlayer || !by || amount <= 0 || !isCombatant(who)) return;
       const from = owner(by);
       if (!from.isPlayer || from.is(who)) return;
       const done = harm.get(who.serial) ?? new Map<number, number>();
       done.set(from.serial, (done.get(from.serial) ?? 0) + amount);
       harm.set(who.serial, done);
+    }
+    onHurt((who, by, amount) => {
+      harmedOne(who, by, amount);
+      if (who.isPlayer && isCombatant(who)) lastHits.set(who.serial, who.hits);
     });
 
     onDeath((victim, killer) => {
+      // The blow that killed them is harm done too: what they had left when last hurt.
+      harmedOne(
+        victim,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(victim) ??
+          lastHits.get(victim.serial) ??
+          victim.hitsMax,
+      );
+      lastHits.delete(victim.serial);
       const done = harm.get(victim.serial);
       harm.delete(victim.serial);
       if (!victim.isPlayer) return;

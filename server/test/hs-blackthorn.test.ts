@@ -416,6 +416,30 @@ describe("Minax's invasions", () => {
     assert.notEqual(next.type, inv.type, 'nor the same kind');
   });
 
+  test('one who kills a captain with a single blow, never having harmed him before, has his two Minax artifacts', async () => {
+    const { s, being, service } = await world();
+    const hero = s.person(1, 'Hero', 10, 10);
+    const inv = withLuck(0, () => service().begin(FELUCCA, 0, 9))!;
+    const engine = s.scripts.engine;
+    const find = (serial: number) => engine.creatures().find((one) => one.serial === serial)!;
+    const group = inv.groups[0]!;
+    const captain = find(group.captain);
+    for (const serial of group.members) withLuck(0.99, () => find(serial).slay());
+    assert.equal(captain.data['blessed'], false);
+    s.world.relocate(s.world.mobiles.get(captain.serial)!, {
+      map: FELUCCA,
+      x: hero.x + 1,
+      y: hero.y,
+      z: 0,
+    });
+    const minax = (): number =>
+      (being(hero).pack?.contents() ?? []).filter((thing) => service().isMinax(thing)).length;
+    const before = minax();
+    withLuck(0.99, () => captain.damage(1_000_000, being(hero)));
+    assert.equal(captain.dead, true);
+    assert.equal(minax() - before, 2, 'two Minax artifacts to the one who killed him');
+  });
+
   test("an invasion's creatures are not saved: none of them is left after a restart", async () => {
     const { s, service } = await world();
     const inv = withLuck(0, () => service().begin(TRAMMEL, 1, 4))!;

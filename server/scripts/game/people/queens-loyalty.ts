@@ -259,25 +259,39 @@ export default system(
       victim.isPlayer || victim.master !== undefined || victim.summoned
         ? undefined
         : KILL_POINTS[victim.kind];
-    onHurt((who, by, amount) => {
+    /** Their hit points when last hurt: what the blow that kills one takes. */
+    const lastHits = new Map<number, number>();
+    function harmedOne(who: Being, by: Being | undefined, amount: number): void {
       if (!sa() || worth(who) === undefined || !onTerMur(who)) return;
       const player = responsible(by);
       if (!player || amount <= 0) return;
       const done = harm.get(who.serial) ?? new Map<number, number>();
       done.set(player.serial, (done.get(player.serial) ?? 0) + amount);
       harm.set(who.serial, done);
+    }
+    onHurt((who, by, amount) => {
+      harmedOne(who, by, amount);
+      if (sa() && worth(who) !== undefined && onTerMur(who)) lastHits.set(who.serial, who.hits);
     });
     every(60, () => {
       for (const serial of harm.keys()) if (!shard.being(serial)) harm.delete(serial);
+      for (const serial of lastHits.keys()) if (!shard.being(serial)) lastHits.delete(serial);
     });
     onDeath((victim, killer) => {
       const value = worth(victim);
+      // The blow that killed it is harm done too: what it had left when last hurt.
+      harmedOne(
+        victim,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(victim) ??
+          lastHits.get(victim.serial) ??
+          victim.hitsMax,
+      );
+      lastHits.delete(victim.serial);
       const done = harm.get(victim.serial);
       harm.delete(victim.serial);
       if (!sa() || value === undefined || !onTerMur(victim)) return;
       const tally = done ?? new Map<number, number>();
-      const blow = responsible(killer);
-      if (blow && !tally.has(blow.serial)) tally.set(blow.serial, 1);
       // Who had earned a share of its body, as the corpses system reckons it (asked once it has).
       after(0, () => {
         const rights =

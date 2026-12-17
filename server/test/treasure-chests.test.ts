@@ -245,7 +245,12 @@ describe("the regions' own spawns: the farmers' fields", () => {
     const field = REGION_POINTS.find(
       (one) => one.name === 'A Wheatfield in Yew 1' && one.map === 0,
     )!;
-    const area = { x: 40, y: 40, width: field.area.width, height: field.area.height };
+    const area = {
+      x1: 40,
+      y1: 40,
+      x2: 40 + field.area.x2 - field.area.x1,
+      y2: 40 + field.area.y2 - field.area.y1,
+    };
     const regions = s.world.services.get('region-spawns') as unknown as {
       spawnPoints(): unknown[];
     };

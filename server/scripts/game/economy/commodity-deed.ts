@@ -198,6 +198,20 @@ export const LATER_COMMODITIES: ReadonlySet<string> = new Set([
 const BLANK_SCROLL = 0x0ef3;
 const EMPTY_BOTTLE = 0x0f0e;
 
+/**
+ * A later resource whose kind is plain (a graphic and colour, with no script of its own: the blood
+ * of the Dark Father) is known by those, as its items carry no kind.
+ */
+function plainCommodity(pile: Thing): boolean {
+  for (const name of LATER_COMMODITIES) {
+    const named = pile.engine.named(name);
+    // Only one of a colour of its own: a plain kind of a bare graphic (an apple's, a vial's) is known by its kind already, and its graphic is others' too.
+    if (named && named.kind === undefined && named.hue !== undefined)
+      if (named.graphic === pile.graphic && named.hue === pile.hue) return true;
+  }
+  return false;
+}
+
 /** Whether a pile may fill a deed: a commodity of every era, or from Mondain's Legacy on a blank scroll, an empty bottle, a potion, a spell scroll or a later resource. */
 export function deedable(pile: Thing): boolean {
   if (COMMODITIES.has(pile.graphic)) return true;
@@ -205,6 +219,7 @@ export function deedable(pile: Thing): boolean {
   if (!engine.era.atLeast('ml')) return false;
   return (
     LATER_COMMODITIES.has(pile.madeAs ?? pile.kind ?? '') ||
+    plainCommodity(pile) ||
     pile.graphic === BLANK_SCROLL ||
     pile.graphic === EMPTY_BOTTLE ||
     engine.scrollSpell(pile) !== undefined ||

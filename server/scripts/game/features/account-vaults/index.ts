@@ -844,7 +844,8 @@ const accountVaults = system(
       ];
       for (const [dx, dy] of tries) {
         const spot = { map, x: at.x + dx, y: at.y + dy };
-        const z = engine.standableZ(spot);
+        // The floor's own height where one fits on it: the lowest place to stand may be the ground beneath.
+        const z = engine.canFit({ ...spot, z: floor }) ? floor : engine.standableZ(spot);
         if (z !== undefined && Math.abs(z - floor) <= 4 && !vaultStanding(map, spot.x, spot.y))
           return { ...spot, z };
       }
@@ -1357,7 +1358,10 @@ const accountVaults = system(
 
     const mapOpen = (map: number): boolean =>
       engine.maps().some((one) => one.id === map && one.open);
+    // The height given where one may stand at it: the lowest place to stand may be the ground under a bank's floor,
+    // and is 0 while the map is not yet read (a laying at start-up once put a stack under the floor, out of reach).
     const floorAt = (map: number, x: number, y: number, hint: number): number => {
+      if (engine.canFit({ map, x, y, z: hint })) return hint;
       const z = engine.standableZ({ map, x, y });
       return z !== undefined && Math.abs(z - hint) <= 10 ? z : hint;
     };
@@ -1394,11 +1398,41 @@ const accountVaults = system(
         if (!mapOpen(location.map)) continue;
         for (const [x, y, z, facing] of location.vaults ?? []) {
           const floor = floorAt(location.map, x, y, z);
-          for (let k = 0; k < STACK; k++) {
-            const vz = floor + k * STEP;
-            const standing = shard
+          const heights = Array.from({ length: STACK }, (_, k) => floor + k * STEP);
+          const column = (): Thing[] =>
+            shard
               .thingsAt({ map: location.map, x, y })
-              .some((thing) => thing.kind === 'account vault' && thing.spot?.z === vz);
+              .filter((thing) => thing.kind === 'account vault');
+          // Vaults off the stack's heights (laid on a floor misread): taken away where nobody rents them,
+          // else moved, with all in them, onto a height free in the stack.
+          for (const stray of column().filter((one) => !heights.includes(one.spot?.z ?? NaN))) {
+            if (!accountOfVault(stray) && stray.contents().length === 0) {
+              stray.remove();
+              continue;
+            }
+            // A free height, else that of one in the stack nobody rents with nothing in it, which it takes the place of.
+            const free =
+              heights.find((vz) => !column().some((one) => one.spot?.z === vz)) ??
+              column().find(
+                (one) =>
+                  heights.includes(one.spot?.z ?? NaN) &&
+                  !accountOfVault(one) &&
+                  one.contents().length === 0,
+              );
+            if (free === undefined) continue;
+            const z = typeof free === 'number' ? free : free.spot!.z;
+            if (typeof free !== 'number') free.remove();
+            stray.place({ map: location.map, x, y, z });
+            stray.set('floor', floor);
+          }
+          // Those kept where they stand (a stack misread by less than a vault's height) are of this floor now.
+          for (const one of column()) if (one.data['floor'] !== floor) one.set('floor', floor);
+          store.set(
+            'vaults',
+            allVaults().map((vault) => vault.serial),
+          );
+          for (const vz of heights) {
+            const standing = column().some((thing) => thing.spot?.z === vz);
             if (standing) continue;
             if (makeVault(location, { map: location.map, x, y, z: vz }, facing, floor)) made++;
           }

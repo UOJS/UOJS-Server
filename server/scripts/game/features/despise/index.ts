@@ -495,7 +495,13 @@ export default system(
 
     // Who has harmed each of the armies, by the possessed creatures that did it.
     const harmDone = new Map<number, Map<number, number>>();
+    /** Their hit points when last hurt: what the blow that kills one takes. */
+    const lastHits = new Map<number, number>();
     onHurt((who, by, amount) => {
+      harmedOne(who, by, amount);
+      if (growthOf(who) || isBoss(who)) lastHits.set(who.serial, who.hits);
+    });
+    function harmedOne(who: Being, by: Being | undefined, amount: number): void {
       if (!by || amount <= 0 || by.isPlayer) return;
       if (!growthOf(who) && !isBoss(who)) return;
       const done = harmDone.get(who.serial) ?? new Map<number, number>();
@@ -511,9 +517,10 @@ export default system(
         !battle.fighters?.includes(owner.serial)
       )
         saveBattle({ ...battle, fighters: [...(battle.fighters ?? []), owner.serial] });
-    });
+    }
     every(60, () => {
       for (const serial of harmDone.keys()) if (!shard.being(serial)) harmDone.delete(serial);
+      for (const serial of lastHits.keys()) if (!shard.being(serial)) lastHits.delete(serial);
     });
 
     /** A wild creature's death in Despise, credited to the possessed creature that did it most harm. */
@@ -558,9 +565,18 @@ export default system(
       if (owner && !owner.dead) giveHearts(owner, between(lost.power * 8, lost.power * 10));
     }
 
-    onDeath((victim) => {
+    onDeath((victim, killer) => {
       if (!hs()) return;
       if (victim.isPlayer) return playerDied(victim);
+      // The blow that killed it is harm done too: what it had left when last hurt.
+      harmedOne(
+        victim,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(victim) ??
+          lastHits.get(victim.serial) ??
+          victim.hitsMax,
+      );
+      lastHits.delete(victim.serial);
       const growth = growthOf(victim);
       if (growth) {
         const orb = orbOfPet(victim);

@@ -727,6 +727,8 @@ export interface Arenas {
   status(): ArenasStatus;
   /** A staff action: words saying what was done, or `{ error }`. */
   staff(action: ArenaAction): string | { error: string };
+  /** Whether a spot is on an arena's floor, where no creature of the world's spawns is put (game/creatures/_spawning.ts). */
+  keepsSpawnsOff(spot: Spot): boolean;
   useStone(stone: Thing, by: Being): void;
   useBanner(banner: Thing, by: Being): void;
   enterGate(gate: Thing, by: Being): void;
@@ -2154,6 +2156,11 @@ export default system(
     });
 
     provide('arenas', {
+      keepsSpawnsOff: (spot) =>
+        hs() &&
+        ARENAS.some(
+          (arena) => arena.map === (spot.map ?? -1) && within(arena.floor, spot.x, spot.y),
+        ),
       status,
       staff,
       useStone,

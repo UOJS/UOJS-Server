@@ -316,8 +316,22 @@ export function spawning(tools: SpawningTools) {
 
   // ---- placing --------------------------------------------------------------------------------
 
-  /** A place for something new: within the spawner's rectangles, or near it, at a height it may stand at; nothing where none is found. */
+  /**
+   * A place for something new (see placeAnywhere), never on an arena's floor: a spawn of the land about one
+   * (Haven's, its area the arena's too) put creatures among the duellists. Tried again a few times; nothing
+   * where every try is kept off.
+   */
   function place(spawner: Record_, near?: Spot, within?: number): Spot | undefined {
+    const arenas = use<{ keepsSpawnsOff(spot: Spot): boolean }>('arenas');
+    for (let tries = 0; tries < 4; tries++) {
+      const spot = placeAnywhere(spawner, near, within);
+      if (!spot || !arenas?.keepsSpawnsOff({ ...spot, map: spot.map ?? spawner.map })) return spot;
+    }
+    return undefined;
+  }
+
+  /** A place for something new: within the spawner's rectangles, or near it, at a height it may stand at; nothing where none is found. */
+  function placeAnywhere(spawner: Record_, near?: Spot, within?: number): Spot | undefined {
     const spec = spawner.spec ?? {};
     const water = spec.surface === 'water';
     const both = spec.surface === 'both';

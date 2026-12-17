@@ -862,7 +862,16 @@ export default system(
     }
 
     /** A captain slain: two Minax artifacts to the one or two who did him most harm nearby. */
-    function captainSlain(captain: Being): void {
+    function captainSlain(captain: Being, killer: Being | undefined): void {
+      // The blow that killed him is harm done too: what he had left when last hurt.
+      harmBy(
+        captain.serial,
+        killer,
+        use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(captain) ??
+          captainHits.get(captain.serial) ??
+          captain.hitsMax,
+      );
+      captainHits.delete(captain.serial);
       const done = harmTo.get(captain.serial) ?? new Map<number, number>();
       harmTo.delete(captain.serial);
       const ranked = [...done]
@@ -882,10 +891,13 @@ export default system(
       }
     }
 
+    /** Each captain's hit points when last hurt: what the blow that kills him takes. */
+    const captainHits = new Map<number, number>();
     onHurt((who, by, amount) => {
       if (who.isPlayer || amount <= 0) return;
       if (who.kind !== 'invadercaptain') return;
       harmBy(who.serial, by, amount);
+      captainHits.set(who.serial, who.hits);
     });
 
     function harmBy(serial: number, by: Being | undefined, amount: number): void {
@@ -973,7 +985,7 @@ export default system(
       if (!found) return;
       const { inv, group } = found;
       if (group.captain === victim.serial) {
-        captainSlain(victim);
+        captainSlain(victim, killer);
         inv.groups = inv.groups.filter((one) => one !== group);
         if (inv.groups.every((one) => living(one.captain) === undefined)) {
           tellNear(inv, 1154550); // *A sound roars in the distance...Minax's Beacon is vulnerable to attack!!*

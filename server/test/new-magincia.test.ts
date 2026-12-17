@@ -372,6 +372,31 @@ describe("New Magincia's places", () => {
   });
 });
 
+describe("New Magincia's stones and signs, laid too low", () => {
+  test('a plot stone or stall sign sunk under its height (laid where the map was misread) is put back on its spot, its posts too', async () => {
+    const { s } = await magincia('hs');
+    const at = (x: number, y: number, kind: string) =>
+      s.world.items
+        .at(0, x, y)
+        .map((one) => s.scripts.thing(one))
+        .find((one) => one.kind === kind)!;
+    const stone = at(3683, 2134, 'magincia plot stone');
+    const sign = at(3717, 2196, 'bazaar stall sign');
+    const [stoneZ, signZ] = [stone.spot!.z ?? 0, sign.spot!.z ?? 0];
+    assert.ok(stoneZ > 4 && signZ > 4, `heights to sink below: ${stoneZ}, ${signZ}`);
+    const pole = s.world.items
+      .at(0, 3717, 2196)
+      .map((one) => s.scripts.thing(one))
+      .find((one) => one.serial !== sign.serial)!;
+    for (const one of [stone, sign, pole])
+      one.place({ map: 0, x: one.spot!.x, y: one.spot!.y, z: 0 });
+    await s.scripts.load(null);
+    assert.equal(at(3683, 2134, 'magincia plot stone').serial, stone.serial, 'the same stone');
+    assert.equal(s.scripts.thing(s.world.items.get(stone.serial)!).spot!.z, stoneZ);
+    assert.equal(s.scripts.thing(s.world.items.get(sign.serial)!).spot!.z, signZ);
+    assert.equal(s.scripts.thing(s.world.items.get(pole.serial)!).spot!.z, signZ, 'its pole');
+  });
+});
 describe('the New Magincia Bazaar (High Seas)', () => {
   test('bids: thousands, held from the bank, one to an account; the highest wins, the rest are paid back', async () => {
     const { s, being, bank, banked, bazaar } = await magincia();

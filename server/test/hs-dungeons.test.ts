@@ -827,6 +827,35 @@ describe('Covetous and the Void Pool (Publish 76)', () => {
     assert.ok(w.s.events.some((e) => e.type === 'void-pool.lost'));
   });
 
+  test("creatures of a wave killed in one blow each score for their killer: the blow that kills is the killer's", async () => {
+    const w = await world();
+    const pool = w.service<VoidPool>('void-pool');
+    pool.place();
+    const m = w.person(1, { map: FEL, x: 5510, y: 2010 });
+    assert.equal(pool.staff('start', { map: FEL }), 'Began 1 battle.');
+    const killAll = (): void => {
+      const wave = w.engine.creatures().filter((c) => c.data['voidSpawn'] === true && !c.dead);
+      assert.ok(wave.length > 0);
+      for (const one of wave) one.damage(one.hits + 1000, w.being(m));
+      assert.ok(
+        wave.every((one) => one.dead),
+        'each killed by its one blow',
+      );
+    };
+    // The first wave (stage 0), and the second (stage 1): clearing it is worth 125 to who killed in it.
+    w.s.clock.advance(7000);
+    killAll();
+    w.s.clock.advance(11000);
+    killAll();
+    const status = pool.status() as {
+      facets: { map: number; score: { serial: number; score: number }[] }[];
+    };
+    const score = status.facets.find((one) => one.map === FEL)!.score;
+    assert.ok(
+      (score.find((one) => one.serial === m.serial)?.score ?? 0) >= 125,
+      JSON.stringify(score),
+    );
+  });
   test("after a restart the third level keeps its creatures, not filled again, and a battle's are gone", async () => {
     const w = await world();
     const pool = w.service<VoidPool>('void-pool');

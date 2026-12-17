@@ -1873,8 +1873,8 @@ export interface Being {
   is(other: Being | undefined): boolean;
   /** Tiles to another being or a spot, counting a diagonal as one. To anyone, or any spot that says its map, on another map it is `Infinity`: nothing there is within any range. */
   distanceTo(to: Being | Spot): number;
-  /** Whether there is a clear line to someone and they are not hidden from this one. */
-  canSee(other: Being): boolean;
+  /** Whether there is a clear line to someone and they are not hidden from this one; or, for a thing, from their eyes to its middle (to whoever carries it). */
+  canSee(other: Being | Thing): boolean;
   /** A line of text only they see. Does nothing for a creature. Words that are "#" and a number (and after a tab what fills its blanks) are shown in the client's own words by that number, as a rule's refusal may be (`engine.forbidden`); "#" alone shows nothing. */
   tell(text: string): void;
   /** Hurts them. Say who by, if anyone, so that blame, retaliation and the law follow as for any blow. */
@@ -2443,8 +2443,8 @@ export interface Thing {
   takeGold(amount: number): boolean;
   /** Whether it has room for so many of something, by the limits on what containers hold. */
   fits(graphic: number, amount: number): boolean;
-  /** Whether it has room for a thing as it is, with all that thing holds, by the same limits (its own and those of every container it is in); never for itself or what it is in. */
-  canHold(thing: Thing): boolean;
+  /** Whether it has room for a thing as it is, with all that thing holds, by the same limits (its own and those of every container it is in); never for itself or what it is in. With `by`, as `stow` for them would put it: onto a pile it joins, only the weight the pile grows by, and no more things. */
+  canHold(thing: Thing, by?: Being): boolean;
   /** Puts something in it: a kind by name, or a graphic. A pile of plain things tops up a pile already there before starting another (never a pile of quest items), unless it is to lie `apart`. What was made (or the pile it went on last); nothing if there is no such thing. */
   add(
     what: string | number,
@@ -2513,6 +2513,13 @@ export interface Thing {
   place(at: Spot): boolean;
   /** Moves it into a container, where it is said in the container's window or anywhere: false if either is gone. */
   putIn(container: Thing, at?: { x: number; y: number }): boolean;
+  /**
+   * Moves it into a container as `by` dropping it there would: onto the pile it joins of itself
+   * (gold onto their gold, alike in all a pile keeps), the pile then holding both and this thing
+   * gone; else laid in the container as `putIn` does. False if either is gone. What the container
+   * can hold is the script's to ask.
+   */
+  stow(container: Thing, by: Being): boolean;
   /** Saves it although a creature carries it (or, given false, no longer): a pet's pack, which the pets system puts back on the pet. */
   keep(kept?: boolean): void;
   /** For a container: how much it holds, in stones, where it is more or less than the 400 most hold. */

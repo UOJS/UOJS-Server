@@ -499,3 +499,35 @@ describe('the Collector', () => {
     assert.ok(q.has(hero, QUEST_WINDOW.offer));
   });
 });
+
+test("before Mondain's Legacy Elwood stands in Haven as it was, by its lake: a point of the world's spawns the spawn files lack", async () => {
+  const { s } = await collector();
+  const service = s.world.services.get('quest-collector') as unknown as {
+    spawnPoints(): readonly {
+      id: string;
+      map: number;
+      x: number;
+      y: number;
+      since?: string;
+      until?: string;
+      entries: readonly { kind: string }[];
+    }[];
+  };
+  const [point] = service.spawnPoints();
+  assert.deepEqual(
+    [point?.map, point?.x, point?.y, point?.since, point?.until, point?.entries[0]?.kind],
+    [TRAMMEL, 3666, 2652, 'aos', 'ml', 'elwoodmccarrin'],
+  );
+  const spawns = s.world.services.get('world-spawns') as unknown as {
+    generate(): { spawners: number };
+  };
+  spawns.generate();
+  const his = [...s.world.spawners.values()].find(
+    (one) => one.spec?.uid === 'world:collector:elwood-old-haven',
+  );
+  assert.deepEqual(
+    [his?.map, his?.x, his?.y],
+    [TRAMMEL, 3666, 2652],
+    'raised as a spawner in an AOS world',
+  );
+});

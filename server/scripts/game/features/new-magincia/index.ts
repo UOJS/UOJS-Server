@@ -693,8 +693,14 @@ const newMagincia = system(
     // ---- the plots ---------------------------------------------------------------------
 
     function placeStone(map: number, plot: HousingPlot, record: PlotRecord): void {
-      if (record.stone !== undefined && shard.thing(record.stone)) return;
       const [x, y, z] = plot.stone;
+      const standing = record.stone !== undefined ? shard.thing(record.stone) : undefined;
+      if (standing) {
+        // One laid where the map was misread (at the ground, under the plot's height) is put back up on its spot.
+        if (standing.map === map && (standing.spot?.z ?? z) < z - 4)
+          standing.place({ map, x, y, z });
+        return;
+      }
       if (!fits(map, x, y)) return;
       const stone = shard.create('magincia plot stone', { map, x, y, z });
       if (!stone) return;

@@ -1,4 +1,11 @@
-import { client, system, type Being, type Thing } from '@uojs/server/scripting';
+import {
+  client,
+  system,
+  type Being,
+  type Picked,
+  type Spot,
+  type Thing,
+} from '@uojs/server/scripting';
 import { button, previews, row, text, window, windowKind } from '../_ui/index.ts';
 import type { Quests } from '../quests/_quests.ts';
 import { ingotKind } from '../crafting/_materials.ts';
@@ -242,6 +249,19 @@ const inGravewater = (map: number, x: number, y: number): boolean =>
 
 export interface Fishing {
   begin(by: Being, pole: Thing): void;
+  /**
+   * Casts a pole at a spot picked for it, as its cursor does, with the same checks (a pole in the
+   * pack, not already fishing, not riding, near enough water with fish in it): true when a cast was
+   * begun, false when it was refused and they were told why. For a system that aims the pole
+   * itself (a shard's own).
+   */
+  castAt(by: Being, pole: Thing, picked: Picked): boolean;
+  /** The cast someone last began by answering their own cursor (not one a system aimed), taken so that it is told once: the pole, the spot, where they stood, and when. Nothing if none since. */
+  takeCursorStroke(
+    by: Being,
+  ): { tool: number; spot: Spot; stood: Spot & { map: number }; at: number } | undefined;
+  /** Whether a thing is a fishing pole: one of the poles that fish as any pole does. */
+  isPole(thing: Thing): boolean;
   isDeepWater(at: { map: number; x: number; y: number }): boolean;
   useNet(net: Thing, by: Being): void;
   openBottle(bottle: Thing, by: Being): void;
@@ -427,41 +447,72 @@ export default system(
 
     // ---- fishing ------------------------------------------------------------------------
 
-    function begin(by: Being, pole: Thing): void {
-      if (by.dead) return by.tell('You cannot do that while dead.');
-      if (!pole.holder?.is(by)) return by.tellCliloc(1042001); // That must be in your pack for you to use it.
-      if (by.data['fishing']) return by.tellCliloc(500972); // You are already fishing.
+    /** Whether someone may fish with a pole now: false, and they are told why, if not. */
+    function ready(by: Being, pole: Thing): boolean {
+      if (by.dead) return (by.tell('You cannot do that while dead.'), false);
+      if (!pole.holder?.is(by)) return (by.tellCliloc(1042001), false); // That must be in your pack for you to use it.
+      if (by.data['fishing']) return (by.tellCliloc(500972), false); // You are already fishing.
       // Nobody fishes from the saddle, nor a gargoyle in the air (Stygian Abyss).
-      if (by.flying || by.worn().some(({ layer }) => layer === MOUNT)) return by.tellCliloc(500971); // You can't fish while riding!
+      if (by.flying || by.worn().some(({ layer }) => layer === MOUNT))
+        return (by.tellCliloc(500971), false); // You can't fish while riding!
+      return true;
+    }
+
+    /** The cast each last began from their own cursor, until taken (takeCursorStroke). */
+    const cursorCasts = new Map<
+      number,
+      { tool: number; spot: Spot; stood: Spot & { map: number }; at: number }
+    >();
+
+    function begin(by: Being, pole: Thing): void {
+      if (!ready(by, pole)) return;
       by.tellCliloc(500974); // What water do you want to fish in?
       by.pickThen(
         (picked) => {
-          const spot = picked?.spot;
-          if (!spot) return;
-          const at = { map: by.map, x: spot.x, y: spot.y };
-          if (by.distanceTo(at) > RANGE) return by.tellCliloc(500976); // You need to be closer to the water to fish!
-          const lava = hs() && sea()?.poleOf(pole).hook === 'lava' && isLava(at);
-          if (!lava && !isWater(at)) return by.tellCliloc(500978); // You need water to fish in!
-          if (!lava && bankAt(at).left <= 0 && !sosNear(by)) return by.tellCliloc(503172); // The fish don't seem to be biting here.
-          by.data['fishing'] = true;
-          by.animate(12);
-          after(1.5, () => {
-            if (engine.era.atLeast('ml') && !by.gone) by.reveal();
-            if (lava) engine.sparkle({ ...at, z: spot.z ?? 0 }, 0x1a75, 0x60a);
-            else engine.sparkle({ ...at, z: spot.z ?? -5 }, 0x352d, 0x364);
-          });
-          after(SECONDS, () => {
-            delete by.data['fishing'];
-            if (by.gone || by.dead || !pole.exists || !pole.holder?.is(by)) return;
-            if (by.map !== at.map || by.distanceTo(at) > RANGE) return by.tellCliloc(500976);
-            if (lava) lavaCatch(by, pole, at);
-            else catchAt(by, at, pole);
-            if (engine.era.atLeast('ml')) by.reveal();
-          });
+          if (picked && castAt(by, pole, picked) && picked.spot) {
+            const cast = {
+              tool: pole.serial,
+              spot: picked.spot,
+              stood: { map: by.map, x: by.x, y: by.y },
+              at: engine.now(),
+            };
+            cursorCasts.set(by.serial, cast);
+            // Kept only for the moment it is asked after, so none pile up.
+            after(1, () => {
+              if (cursorCasts.get(by.serial) === cast) cursorCasts.delete(by.serial);
+            });
+          }
         },
         undefined,
         { ground: true },
       );
+    }
+
+    /** A pole cast at a spot: what its cursor does once answered. True when the cast was begun. */
+    function castAt(by: Being, pole: Thing, picked: Picked): boolean {
+      const spot = picked.spot;
+      if (!spot || !ready(by, pole)) return false;
+      const at = { map: by.map, x: spot.x, y: spot.y };
+      if (by.distanceTo(at) > RANGE) return (by.tellCliloc(500976), false); // You need to be closer to the water to fish!
+      const lava = hs() && sea()?.poleOf(pole).hook === 'lava' && isLava(at);
+      if (!lava && !isWater(at)) return (by.tellCliloc(500978), false); // You need water to fish in!
+      if (!lava && bankAt(at).left <= 0 && !sosNear(by)) return (by.tellCliloc(503172), false); // The fish don't seem to be biting here.
+      by.data['fishing'] = true;
+      by.animate(12);
+      after(1.5, () => {
+        if (engine.era.atLeast('ml') && !by.gone) by.reveal();
+        if (lava) engine.sparkle({ ...at, z: spot.z ?? 0 }, 0x1a75, 0x60a);
+        else engine.sparkle({ ...at, z: spot.z ?? -5 }, 0x352d, 0x364);
+      });
+      after(SECONDS, () => {
+        delete by.data['fishing'];
+        if (by.gone || by.dead || !pole.exists || !pole.holder?.is(by)) return;
+        if (by.map !== at.map || by.distanceTo(at) > RANGE) return by.tellCliloc(500976);
+        if (lava) lavaCatch(by, pole, at);
+        else catchAt(by, at, pole);
+        if (engine.era.atLeast('ml')) by.reveal();
+      });
+      return true;
     }
 
     /** An SOS in the pack whose wreck is within sixty tiles. */
@@ -1060,6 +1111,14 @@ export default system(
 
     provide('fishing', {
       begin,
+      castAt,
+      takeCursorStroke(by) {
+        const cast = cursorCasts.get(by.serial);
+        cursorCasts.delete(by.serial);
+        return cast;
+      },
+      isPole: (thing: Thing): boolean =>
+        thing.kind === 'fishing pole' || thing.kind === 'captain blackhearts fishing pole',
       isDeepWater,
       // Water of any depth, by its floor or what is drawn over it: where an aquarium net is cast (game/features/aquariums/index.ts).
       isWater,

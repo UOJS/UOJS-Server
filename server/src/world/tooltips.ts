@@ -1,3 +1,4 @@
+import { clientLabel } from './item-names.ts';
 import {
   objectPropertyList,
   propertyListRevision,
@@ -65,7 +66,7 @@ export function listHash(lines: readonly TooltipLine[]): number {
 }
 
 /** What an item is called when nothing describes it: the client's own name for its graphic. */
-const LABEL = (itemId: number): number => (itemId < 0x4000 ? 1020000 + itemId : 1078872 + itemId);
+const LABEL = clientLabel;
 function fallbackItem(world: World, item: ItemRecord): TooltipLine[] {
   if (item.data?.name) return [{ cliloc: 1042971, args: item.data.name }];
   const corpse = world.corpses.get(item.serial);

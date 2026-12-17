@@ -3,7 +3,8 @@ import { atLeast } from './eras.ts';
 import * as out from '../network/outgoing/items.ts';
 import { removeObject, systemMessage } from '../network/outgoing/world.ts';
 import { Layer, seesItem, type ItemPlace, type ItemRecord } from './item.ts';
-import { ItemId } from './item-traits.ts';
+import { sound } from '../network/outgoing/effects.ts';
+import { containerDropSound, DROP_SOUND, ItemId, liftSound, ownDropSound } from './item-traits.ts';
 import type { CharacterRecord, Mobile } from './mobile.ts';
 import { showGroundItem } from './show-item.ts';
 import { sendRevisions } from './tooltips.ts';
@@ -357,6 +358,9 @@ export function lift(
       if (viewer !== mobile) viewer.client?.send(removeObject(item.serial));
     world.trades.changed(box.serial);
   } else announceGone(world, item, origin, mobile);
+  // Whoever picks it up hears it, where they stand.
+  const picked = liftSound(item.itemId);
+  if (picked !== undefined) mobile.client?.send(sound(picked, mobile));
   // Taken off: whoever was wearing it, which is not always whoever lifted it.
   const wearer = origin.kind === 'equipped' ? world.mobiles.get(origin.parent) : undefined;
   if (wearer) world.itemUnequipped?.(wearer, item);
@@ -458,7 +462,7 @@ function keptOn(item: ItemRecord): Record<string, unknown> {
  * joins of itself in what a creature that is nobody's carries: a player
  * vendor's goods are each priced by themselves.
  */
-function pileFor(
+export function pileFor(
   world: World,
   mobile: Mobile,
   container: ItemRecord,
@@ -480,8 +484,67 @@ function pileFor(
     );
 }
 
-/** Puts what is held on a pile, which it becomes part of, if what the pile is in can hold it. */
-function joinPile(world: World, mobile: Mobile, item: ItemRecord, pile: ItemRecord): void {
+/**
+ * Puts something into a container onto the pile there it would join of itself
+ * were `mobile` to drop it in (`pileFor`: gold onto gold), as a script moving
+ * it for them does: the pile then holds both, and the thing is gone from
+ * wherever it was. Nothing, and nothing moved, where there is no such pile.
+ * What the container can hold is the caller's to have asked.
+ */
+export function joinPileIn(
+  world: World,
+  mobile: Mobile,
+  container: ItemRecord,
+  item: ItemRecord,
+): ItemRecord | undefined {
+  // Never in a secure trade's box: a pile changed there is the trade's own business (joinPile).
+  if (world.trades.boxAround(container) !== undefined) return undefined;
+  const pile = pileFor(world, mobile, container, item);
+  if (!pile) return undefined;
+  // Loot somebody has taken is theirs like the rest, as on a drop (joinPile).
+  if (isCarried(world, container) && pile.data?.props?.['seenBy'] !== undefined) {
+    const { seenBy: _seen, ...props } = pile.data.props;
+    world.items.setData(pile, { ...pile.data, props });
+  }
+  world.items.setAmount(pile, pile.amount + item.amount);
+  removeItem(world, item);
+  announceItem(world, pile);
+  return pile;
+}
+
+/** Where an item is to be heard from: its spot on the ground, or where whoever has it stands. */
+function spotOf(world: World, item: ItemRecord): { x: number; y: number; z: number } | undefined {
+  const seen = new Set<ItemRecord>();
+  for (let current = item; !seen.has(current);) {
+    seen.add(current);
+    const place = current.place;
+    if (place.kind === 'world') return place;
+    if (place.kind === 'held') return world.mobiles.get(place.by);
+    if (place.kind === 'equipped') return world.mobiles.get(place.parent);
+    const parent = world.items.get(place.parent);
+    if (!parent) return undefined;
+    current = parent;
+  }
+  return undefined;
+}
+
+/** Who put something down hears it, from where it went; nobody else does. */
+function hearDrop(world: World, mobile: Mobile, id: number | undefined, from: ItemRecord): void {
+  const at = id === undefined || !mobile.client ? undefined : spotOf(world, from);
+  if (id !== undefined && at) mobile.client?.send(sound(id, at));
+}
+
+/**
+ * Puts what is held on a pile, which it becomes part of, if what the pile is in can hold it. Put in a container that
+ * found it the pile (`into`), it sounds as anything put in that container; put on the pile itself, as the pile.
+ */
+function joinPile(
+  world: World,
+  mobile: Mobile,
+  item: ItemRecord,
+  pile: ItemRecord,
+  into?: ItemRecord,
+): void {
   const within = pile.place.kind === 'container' ? world.items.get(pile.place.parent) : undefined;
   if (within && refuses(world, mobile, within, item, pile)) return putBack(world, mobile);
   // Onto a pile in a secure trade's box: it is traded as anything put in the box is, and both lose their ticks.
@@ -493,10 +556,13 @@ function joinPile(world: World, mobile: Mobile, item: ItemRecord, pile: ItemReco
     const { seenBy: _seen, ...props } = pile.data.props;
     world.items.setData(pile, { ...pile.data, props });
   }
+  const own = ownDropSound(item);
   world.items.setAmount(pile, pile.amount + item.amount);
   world.items.delete(item);
   announceItem(world, pile);
   mobile.client?.send(out.dropAccepted());
+  if (into) hearDrop(world, mobile, own ?? containerDropSound(into.itemId), into);
+  else hearDrop(world, mobile, ownDropSound(pile) ?? DROP_SOUND, pile);
   if (box) world.trades.changed(box.serial);
   if (within) world.itemStored?.(mobile, pile, within);
 }
@@ -547,6 +613,7 @@ export function drop(
       return putBack(world, mobile);
     }
     finishDrop(world, mobile, item, { kind: 'world', map: mobile.map, x, y, z: height });
+    hearDrop(world, mobile, ownDropSound(item) ?? DROP_SOUND, item);
     world.itemDropped?.(mobile, item);
     return;
   }
@@ -609,6 +676,13 @@ export function drop(
     if (item.place.kind !== 'held' || !world.items.get(item.serial)) {
       mobile.holding = undefined;
       mobile.client?.send(out.dropAccepted());
+      // Put in a container, it is heard as anything put in that container is.
+      const into =
+        item.place.kind === 'container' && world.items.get(item.serial)
+          ? world.items.get(item.place.parent)
+          : undefined;
+      if (into)
+        hearDrop(world, mobile, ownDropSound(item) ?? containerDropSound(into.itemId), into);
       return;
     }
     // One is used up; the rest of a pile goes back where it was.
@@ -639,12 +713,13 @@ export function drop(
 
   // A container cannot be put inside itself.
   if (world.items.isWithin(onto, item)) return putBack(world, mobile);
-  if (pile) return joinPile(world, mobile, item, pile);
+  if (pile) return joinPile(world, mobile, item, pile, onto);
   if (refuses(world, mobile, onto, item)) return putBack(world, mobile);
   // Into a secure trade's box, or something in it: only what may be traded, and what both could carry.
   const tradeBox = world.trades.boxAround(onto);
   if (tradeBox && !world.trades.accepts(mobile, tradeBox, item)) return putBack(world, mobile);
   finishDrop(world, mobile, item, { kind: 'container', parent: onto.serial, ...spot });
+  hearDrop(world, mobile, ownDropSound(item) ?? containerDropSound(onto.itemId), onto);
   world.itemStored?.(mobile, item, onto);
 }
 

@@ -632,14 +632,16 @@ export default system(
     }
 
     forbid('step', (who, to) => {
-      if (!hs() || who.isStaff || !underwater(to) || underwater(who)) return undefined;
+      // The step's spot is said without its map: it is the walker's.
+      if (!hs() || who.isStaff || !underwater({ ...to, map: to.map ?? who.map }) || underwater(who))
+        return undefined;
       const problem = underwaterProblem(who);
       return problem === undefined ? undefined : { cliloc: problem };
     });
     forbid('creatureStep', (who, to) => {
       if (!hs() || who.isPlayer) return undefined;
       const inside = underwater(who);
-      const going = underwater(to);
+      const going = underwater({ ...to, map: to.map ?? who.map });
       if (going && !inside && who.kind !== 'paralithode') return true;
       return undefined;
     });

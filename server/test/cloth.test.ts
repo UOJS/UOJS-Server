@@ -333,4 +333,123 @@ describe('cloth', () => {
     assert.ok(spawns.remove() >= 1);
     assert.equal(plants().length, 0, 'taken away with the spawns');
   });
+
+  test('a spawn point whose area is its corners has its crops planted within them, each where it can be saved', async () => {
+    const { s } = await farm();
+    s.world.content = {
+      ...s.world.content,
+      spawns: [
+        {
+          id: 'cotton',
+          name: 'farmablecotton',
+          map: 0,
+          x: 50,
+          y: 50,
+          z: 0,
+          range: 2,
+          max: 12,
+          minDelay: 60,
+          maxDelay: 60,
+          entries: [{ kind: 'farmablecotton', max: 12 }],
+          // The spawn files' corners, east before west as a few points have them.
+          area: { x1: 60, y1: 42, x2: 55, y2: 44 },
+        },
+      ],
+    };
+    const spawns = s.world.services.get('world-spawns') as unknown as {
+      generate(): { points: number };
+    };
+    spawns.generate();
+    const plants = [...s.world.items.all()].filter((item) => item.data?.kind === 'cotton plant');
+    assert.equal(plants.length, 12);
+    for (const plant of plants) {
+      assert.ok(plant.place.kind === 'world');
+      const { x, y } = plant.place;
+      assert.ok(x >= 55 && x <= 60 && y >= 42 && y <= 44, `${x}, ${y} is within the corners`);
+    }
+  });
+
+  test('a field kept before its area was corners grows again within its rectangle', async (t) => {
+    const real = Date.now;
+    t.mock.method(Date, 'now', () => real() + 120_000);
+    const { s } = await farm();
+    // A region's field as it was kept: its west and north edges, width and height, with nothing standing.
+    s.world.setScriptData('cloth', 'fields', {
+      'region-felucca-1': {
+        map: 0,
+        x: 48,
+        y: 48,
+        z: 0,
+        range: 8,
+        minDelay: 10,
+        maxDelay: 30,
+        area: { x: 40, y: 40, width: 4, height: 3 },
+        crops: { farmablecotton: { max: 2, plants: [], next: 0 } },
+      },
+    });
+    s.clock.advance(6000);
+    const plants = [...s.world.items.all()].filter((item) => item.data?.kind === 'cotton plant');
+    assert.equal(plants.length, 1, 'one plant a turn, as the point waits');
+    const place = plants[0]!.place;
+    assert.ok(place.kind === 'world');
+    assert.ok(place.x >= 40 && place.x <= 43 && place.y >= 40 && place.y <= 42);
+  });
+
+  test('a plant standing nowhere goes, and another grows in the field in its place', async (t) => {
+    const real = Date.now;
+    t.mock.method(Date, 'now', () => real() + 120_000);
+    const { s } = await farm();
+    // As a field whose area was misread planted it: no x or y, so it cannot be saved.
+    const lost = s.world.items.create(0x0c51, { kind: 'world', map: 0, x: NaN, y: NaN, z: 0 }, 1);
+    s.world.items.setData(lost, { kind: 'cotton plant' });
+    s.world.setScriptData('cloth', 'fields', {
+      cotton: {
+        map: 0,
+        x: 50,
+        y: 50,
+        z: 0,
+        range: 2,
+        minDelay: 10,
+        maxDelay: 30,
+        crops: { farmablecotton: { max: 1, plants: [lost.serial], next: 0 } },
+      },
+    });
+    s.clock.advance(6000);
+    assert.equal(s.world.items.get(lost.serial), undefined, 'the lost one is gone');
+    const plants = [...s.world.items.all()].filter((item) => item.data?.kind === 'cotton plant');
+    assert.equal(plants.length, 1, 'another in its place');
+    const place = plants[0]!.place;
+    assert.ok(place.kind === 'world' && Number.isFinite(place.x) && Number.isFinite(place.y));
+  });
+
+  test('a field whose area reaches over the map edge is planted only on the map', async () => {
+    const { s } = await farm();
+    const { width, height } = s.world.map(0);
+    s.world.content = {
+      ...s.world.content,
+      spawns: [
+        {
+          id: 'edge',
+          name: 'farmablecotton',
+          map: 0,
+          x: width - 2,
+          y: height - 2,
+          z: 0,
+          range: 2,
+          max: 6,
+          minDelay: 60,
+          maxDelay: 60,
+          entries: [{ kind: 'farmablecotton', max: 6 }],
+          area: { x1: width - 3, y1: height - 3, x2: width + 4, y2: height + 4 },
+        },
+      ],
+    };
+    (s.world.services.get('world-spawns') as unknown as { generate(): unknown }).generate();
+    const plants = [...s.world.items.all()].filter((item) => item.data?.kind === 'cotton plant');
+    assert.equal(plants.length, 6, 'all planted on the part that is on the map');
+    for (const plant of plants) {
+      assert.ok(plant.place.kind === 'world');
+      assert.ok(plant.place.x < width && plant.place.y < height, 'none past the edge');
+    }
+  });
 });

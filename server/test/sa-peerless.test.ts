@@ -660,6 +660,23 @@ describe("Stygian Abyss's bosses", () => {
     assert.ok(s.clilocs(near).includes(1062317));
   });
 
+  test('one who kills a boss with a single blow, never having harmed it before, may be given its artifact', async () => {
+    const { s, player, spawn, being } = await world();
+    const dragon = spawn('stygian dragon', 800, 800);
+    const slayer = player('Slayer', 802, 800);
+    withLuck(0.01, () =>
+      s.scripts.engine
+        .service<{ harm(t: Being, n: number, k: object, f: Being): void }>('combat')!
+        .harm(being(dragon), 1_000_000, { physical: 100 }, being(slayer)),
+    );
+    assert.equal(dragon.dead, true);
+    const pack = s.world.items.equippedOn(slayer.serial, 21)!;
+    assert.ok(
+      s.world.items.childrenOf(pack.serial).some((one) => s.scripts.thing(one)?.data['artifact']),
+      'given to the one who killed it',
+    );
+  });
+
   test("Navrey's body holds a scroll of transcendence of three points one time in ten", async () => {
     const { s, spawn, bosses, player, being } = await world();
     const navrey = spawn('navrey', 800, 800);

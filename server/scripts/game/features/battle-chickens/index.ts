@@ -387,24 +387,17 @@ export default system(
       }
       // A Dragon Turtle egg hatches its hatchling, untamed (Time of Legends).
       if (egg.kind === TURTLE_EGG) {
-        const hatchling = shard.spawn('dragonturtlehatchling', {
-          map: by.map,
-          x: by.x,
-          y: by.y,
-          z: by.z,
-        });
+        const hatchling = besideThem(by, 'dragonturtlehatchling');
+        if (!hatchling) return void by.tellCliloc(500025); // There is no room here.
         by.tellCliloc(1156239); // You hatch a dragon turtle!
         engine.announce('battle-chickens.hatched', { ...engine.describe(by), dragonTurtle: true });
         egg.remove();
         return hatchling;
       }
       const battle = egg.data['battle'] === true;
-      const born = shard.spawn(battle ? 'battlechickenlizard' : 'chickenlizard', {
-        map: by.map,
-        x: by.x,
-        y: by.y,
-        z: by.z,
-      });
+      const born = besideThem(by, battle ? 'battlechickenlizard' : 'chickenlizard');
+      // Nowhere for it (the incubator on their own tile, walls all round): the egg is kept for another try.
+      if (!born) return void by.tellCliloc(500025); // There is no room here.
       by.tellCliloc(battle ? 1112478 : 1112477); // You hatch a battle chicken lizard!! / You hatch a chicken lizard.
       if (born && battle) {
         born.setHue(egg.hue);
@@ -417,6 +410,25 @@ export default system(
       });
       egg.remove();
       return born;
+    }
+
+    /** Makes a hatchling where the one hatching it stands, or on a tile beside them where that is taken (their own incubator there). */
+    function besideThem(by: Being, kind: string): Creature | undefined {
+      for (const [dx, dy] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [-1, 0],
+        [0, -1],
+        [1, 1],
+        [-1, 1],
+        [1, -1],
+        [-1, -1],
+      ] as const) {
+        const made = shard.spawn(kind, { map: by.map, x: by.x + dx, y: by.y + dy, z: by.z });
+        if (made) return made;
+      }
+      return undefined;
     }
 
     /** Lays an egg in a master's pack, or at their feet when they have none. */

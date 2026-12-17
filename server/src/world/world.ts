@@ -166,6 +166,12 @@ export class World {
   /** Set by the script system: a scripted kind's own weapon numbers or armour rating, where it has them (null: a kind that is no weapon, whatever its graphic). */
   kindWeapon: ((item: ItemRecord) => WeaponDefinition | null | undefined) | undefined;
   kindArmour: ((item: ItemRecord) => number | undefined) | undefined;
+  /** Set by the script system: a scripted kind's own resistances, where it says them (a Virtue Shield's); else its graphic's are taken. */
+  kindResists:
+    | ((
+        item: ItemRecord,
+      ) => Partial<Record<'physical' | 'fire' | 'cold' | 'poison' | 'energy', number>> | undefined)
+    | undefined;
   /** Set by the script system: the strength a scripted kind of armour or shield asks of its wearer, where it asks any. */
   kindArmourStrength: ((item: ItemRecord) => number | undefined) | undefined;
   /**

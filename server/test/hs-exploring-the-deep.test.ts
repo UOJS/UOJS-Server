@@ -405,6 +405,11 @@ describe('Exploring the Deep: the lake and the wreck', () => {
     const m = w.person(1, { map: MALAS, x: 1700, y: 1560 });
     const into = { map: MALAS, x: 1700, y: 1567, z: 0 };
     assert.ok(w.engine.forbidden('step', w.being(m), into), 'a stranger');
+    // As a step asks it: the spot without its map, which is the walker's.
+    assert.ok(
+      w.engine.forbidden('step', w.being(m), { x: 1700, y: 1567, z: 0 }),
+      'a stranger, the map not said',
+    );
     w.setStep(m, 'componentsDone');
     assert.ok(w.engine.forbidden('step', w.being(m), into), 'without the suit');
     w.wearSuit(m);

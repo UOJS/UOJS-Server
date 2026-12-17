@@ -327,3 +327,16 @@ export function nameOfGraphic(graphic: number): string | undefined {
   for (const [name, known] of ITEM_NAMES) if (known === graphic) return name;
   return undefined;
 }
+
+/**
+ * Graphics the client has no words for (its own number for the graphic is blank), by the number of
+ * the words the game shows for them: Time of Legends' blood of the Dark Father.
+ */
+const UNNAMED_GRAPHICS: Readonly<Record<number, number>> = {
+  0x9d7f: 1157343, // Blood of the Dark Father
+};
+
+/** The client's number for the words that name an item of a graphic. */
+export function clientLabel(graphic: number): number {
+  return UNNAMED_GRAPHICS[graphic] ?? (graphic < 0x4000 ? 1020000 : 1078872) + graphic;
+}

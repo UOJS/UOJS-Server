@@ -382,6 +382,16 @@ export interface Pets {
     what: 'follow' | 'guard' | 'attack' | 'stay' | 'come' | 'stop',
     target?: Being,
   ): void;
+  /**
+   * A master tells a pet to do something, as their spoken order does: it heeds them or not, by its
+   * obedience (a shard's assist orders pets so). True if it heeded and was so ordered.
+   */
+  command(
+    pet: Creature,
+    master: Being,
+    what: 'follow' | 'guard' | 'attack' | 'stay' | 'come' | 'stop',
+    target?: Being,
+  ): boolean;
   transfer(pet: Creature, from: Being, to: Being): void;
   /** A new name typed on a creature's paperdoll (packet 0x75): its master's, or staff's. */
   renameRequest(by: Being, request: { of: number; name: string }): void;
@@ -2245,6 +2255,25 @@ export default system(
       adopt,
       release,
       order,
+      command: (pet: Creature, master: Being, what: Order, target?: Being): boolean => {
+        // As a spoken order: only within earshot.
+        if (
+          !serviceOf(pet) ||
+          // An escort takes no orders.
+          serviceOf(pet)?.escort ||
+          // Nor will a pet be set on its own master, nor on a fellow of theirs.
+          (target && (target.is(master) || target.master?.is(master))) ||
+          // Nor at one the master may not harm (a pacified master), as their spoken order would be refused.
+          (what === 'attack' && target && engine.forbidden('harm', master, target) !== undefined) ||
+          !pet.master?.is(master) ||
+          pet.map !== master.map ||
+          master.distanceTo(pet) > mine.hearing ||
+          !heeds(pet, master)
+        )
+          return false;
+        order(pet, what, target);
+        return true;
+      },
       transfer,
       renameRequest,
       summon,

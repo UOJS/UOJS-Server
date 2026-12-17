@@ -255,6 +255,8 @@ export default system(
      * Those below full health, stamina or mana, which are the only ones regeneration looks at, with
      * when each is next due a point (`FULL` for one that was full), and when they were last looked at.
      */
+    /** The hit points the blow that kills someone took, while their death is told. */
+    const killingBlows = new Map<number, number>();
     const recovering = new Map<
       number,
       { who: Being; seen: number; hits: number; stam: number; mana: number }
@@ -1063,7 +1065,13 @@ export default system(
       setHits(target, before - amount);
       const lost = before - target.hits;
       if (target.hits <= 0) {
-        kill(target, from);
+        // What the blow took is known to the death's handlers while they run (killingBlow).
+        killingBlows.set(target.serial, lost);
+        try {
+          kill(target, from);
+        } finally {
+          killingBlows.delete(target.serial);
+        }
         return lost;
       }
       // From Mondain's Legacy, a spell's harm may give the hidden away: a chance in three, less under a ninja's Shadow (Time of Legends).
@@ -1346,6 +1354,8 @@ export default system(
     }
 
     provide('combat', {
+      /** While a death is being told: the hit points the blow that killed took (what was left of them); nothing for a death of no blow (a staff kill). */
+      killingBlow: (victim: Being): number | undefined => killingBlows.get(victim.serial),
       asSpell,
       /** Whether the harm being dealt now is a spell's. */
       bySpell: () => spellDepth > 0,

@@ -520,10 +520,8 @@ export default system(
         by.tellCliloc(500446); // That is too far away.
         return false;
       }
-      const seen =
-        'isPlayer' in at
-          ? at.is(by) || by.canSee(at)
-          : engine.lineOfSight({ map: by.map, x: by.x, y: by.y, z: by.z }, spot);
+      // A thing (a champion's idol) from their eyes to its middle: from their feet the ground was in the way.
+      const seen = ('isPlayer' in at && at.is(by)) || by.canSee(at);
       if (!seen) by.tellCliloc(500237); // Target can not be seen.
       return seen;
     }

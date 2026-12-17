@@ -84,7 +84,7 @@ interface VvV {
   status(): {
     battle: {
       city: string;
-      sides: { name: string; score: number; silver: number }[];
+      sides: { name: string; score: number; silver: number; kills?: number }[];
       altar: number;
       sigil: string | null;
     } | null;
@@ -479,6 +479,28 @@ describe('Vice vs Virtue: the battles', () => {
     assert.equal(vvv.status().battle!.sigil, null);
     void STEALING;
     void DETECTING;
+  });
+
+  test('the kill is theirs who did a member most harm, the killing blow counted as what it took', async () => {
+    const { being, vvv, member } = await world();
+    setNow(realNow());
+    const ann = member(1, 'Ann');
+    const bob = member(2, 'Bob', 1451, 1690);
+    const carl = member(3, 'Carl', 1452, 1690);
+    vvv.end();
+    setNow(Date.now() + BATTLE.cooldownMinutes * MINUTE + 1000);
+    vvv.begin('britain');
+    assert.equal(vvv.status().battle?.city, 'Britain');
+    // Ann scratches Bob; Carl, who never harmed him, kills him with a single blow that takes the rest.
+    const hits = being(bob).hits;
+    assert.ok(hits > 25, `hits ${hits}`);
+    being(bob).damage(10, being(ann));
+    being(bob).damage(1_000_000, being(carl));
+    assert.equal(bob.dead, true);
+    const kills = (name: string): number =>
+      vvv.status().battle!.sides.find((one) => one.name === name)?.kills ?? 0;
+    assert.equal(kills('CAR'), 1, 'the kill is the one who did most harm');
+    assert.equal(kills('ANN'), 0, 'an assist only');
   });
 
   test("the battle ends at the time, or a full bar; each side's fighters are given its silver and score, and another waits five minutes", async () => {

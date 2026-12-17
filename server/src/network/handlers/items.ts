@@ -1,3 +1,4 @@
+import { clientLabel } from '../../world/item-names.ts';
 import type { PacketReader } from '@uojs/protocol';
 import { drop, equip, lift, canReach } from '../../world/inventory.ts';
 import { sendRevisions } from '../../world/tooltips.ts';
@@ -313,7 +314,7 @@ function singleClick(conn: Connection, reader: PacketReader): void {
     return;
   }
   // Item names are in the client's own string table, numbered from the graphic; a pile says how many it is after it.
-  const label = (item.itemId < 0x4000 ? 1020000 : 1078872) + item.itemId;
+  const label = clientLabel(item.itemId);
   const pile = pileOf(item);
   if (pile > 1)
     conn.send(

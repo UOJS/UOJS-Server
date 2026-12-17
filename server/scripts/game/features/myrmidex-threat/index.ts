@@ -775,15 +775,17 @@ const threat = system(
       return 600;
     }
 
-    // Who harms one of the field's creatures (or a player's pet does) has a right to its credit.
-    onHurt((who, by) => {
+    // Who harms one of the field's creatures (or a player's pet does) has a right to its credit; the blow that kills
+    // is not told as harm, so its striker is given it at the death.
+    function harmedOne(who: Being, by: Being | undefined): void {
       if (!by || who.isPlayer || !inPits(who)) return;
       const player = by.isPlayer ? by : by.master?.isPlayer ? by.master : undefined;
       if (!player) return;
       let set = harmedBy.get(who.serial);
       if (!set) harmedBy.set(who.serial, (set = new Set()));
       set.add(player.serial);
-    });
+    }
+    onHurt(harmedOne);
 
     /** Whether a fallen one of the field was at the front: an enemy of it other than its killer within twelve tiles, on the same leg. */
     const atFront = (fallen: Being, killer: Being): boolean =>
@@ -800,6 +802,7 @@ const threat = system(
 
     onDeath((victim, killer) => {
       if (victim.isPlayer || !tol()) return;
+      harmedOne(victim, killer);
       const rights = harmedBy.get(victim.serial);
       harmedBy.delete(victim.serial);
       // The field's credit, while the battle is on, for a creature of no master.
@@ -819,7 +822,6 @@ const threat = system(
         }
       }
       waveOf.delete(victim.serial);
-      void killer;
     });
 
     function fallen(self: Being, killer: Being | undefined, corpse: Thing | undefined): void {

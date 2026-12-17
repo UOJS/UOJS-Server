@@ -255,6 +255,10 @@ export interface Potions {
   potionOf(thing: Thing): (Potion & { kind: PotionKind }) | undefined;
   /** Drinks (or, for an explosion potion, lights) a potion. */
   drink(by: Being, thing: Thing): void;
+  /** Whether someone has a hand free to drink with, as drinking asks. */
+  hasFreeHand(who: Being): boolean;
+  /** When, by the game's clock, someone may drink another heal potion (the wait after one: from Age of Shadows 3, 8 or 10 seconds by its strength). */
+  healReadyAt(who: Being): number;
   /** How much stronger someone's potions are, in per cent: Enhance Potions and Alchemy, from Age of Shadows on. */
   enhancement(who: Being): number;
   /** Whether an invisibility potion is taking hold of someone: the two seconds before they are hidden. */
@@ -717,6 +721,8 @@ export default system(
     provide('potions', {
       potionOf,
       drink,
+      hasFreeHand,
+      healReadyAt: (who) => healLock.get(who.serial) ?? 0,
       enhancement,
       takingHold: (who) => holding.has(who.serial),
     } satisfies Potions);

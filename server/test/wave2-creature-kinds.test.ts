@@ -274,13 +274,24 @@ describe('what the named creatures do', () => {
     assert.ok(packKinds().includes('breastplate of the berserker'), packKinds().join(', '));
   });
 
-  test('nobody fought it, and no artifact is made', async () => {
+  test('one who kills a renowned creature with a single blow, never having harmed it before, has fought it', async () => {
     const { hero, being, spawn, packKinds } = await world([
       'acid elemental renowned',
       'breastplate of the berserker',
     ]);
     const renowned = spawn('acid elemental renowned');
-    lucky(() => renowned.slay(being(hero)));
+    lucky(() => renowned.damage(100_000, being(hero)));
+    assert.ok(renowned.dead);
+    assert.ok(packKinds().includes('breastplate of the berserker'), packKinds().join(', '));
+  });
+
+  test('nobody fought it, and no artifact is made', async () => {
+    const { spawn, packKinds } = await world([
+      'acid elemental renowned',
+      'breastplate of the berserker',
+    ]);
+    const renowned = spawn('acid elemental renowned');
+    lucky(() => renowned.slay());
     assert.ok(!packKinds().includes('breastplate of the berserker'));
   });
 

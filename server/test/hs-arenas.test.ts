@@ -523,3 +523,59 @@ describe('High Seas arenas: in the world', () => {
     assert.equal(api().staff({ act: 'reset', arena: 'haven' }), 'Cleared the rankings of Haven.');
   });
 });
+
+test("no creature of a spawner about it is put on an arena's floor (Haven's: the land's spawn covers it)", async () => {
+  for (const era of ['hs', 'tol'] as const) {
+    const s = scene();
+    for (const id of [0, 1]) s.world.maps.set(id, { ...DEFAULT_MAPS[id]!, tiles: undefined });
+    s.world.setEra(era, { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const floor = HAVEN.floor;
+    // A spawner over the floor and a little beyond it, at the floor's middle.
+    const spawner = s.world.addSpawner({
+      kind: 'chicken',
+      count: 30,
+      map: HAVEN.map,
+      x: floor.x + Math.floor(floor.width / 2),
+      y: floor.y + Math.floor(floor.height / 2),
+      z: 0,
+      range: 16,
+      respawnSeconds: 30,
+      spec: { minDelay: 1, maxDelay: 1 },
+    });
+    s.clock.advance(60_000);
+    const out = [...s.world.mobiles.values()].filter((m) => m.npc?.spawner === spawner.id);
+    assert.ok(out.length > 0, `${era}: some were put out`);
+    const onFloor = out.filter((m) => within(floor, m.x, m.y));
+    assert.deepEqual(
+      onFloor.map((m) => `${m.x},${m.y}`),
+      [],
+      `${era}: none on the floor`,
+    );
+  }
+});
+
+test('before High Seas there is no arena, and a spawn there is as it was', async () => {
+  const s = scene();
+  for (const id of [0, 1]) s.world.maps.set(id, { ...DEFAULT_MAPS[id]!, tiles: undefined });
+  s.world.setEra('sa', { by: 'a test', backup: null });
+  await s.scripts.load(null);
+  const floor = HAVEN.floor;
+  const spawner = s.world.addSpawner({
+    kind: 'chicken',
+    count: 30,
+    map: HAVEN.map,
+    x: floor.x + Math.floor(floor.width / 2),
+    y: floor.y + Math.floor(floor.height / 2),
+    z: 0,
+    range: 16,
+    respawnSeconds: 30,
+    spec: { minDelay: 1, maxDelay: 1 },
+  });
+  s.clock.advance(60_000);
+  const out = [...s.world.mobiles.values()].filter((m) => m.npc?.spawner === spawner.id);
+  assert.ok(
+    out.some((m) => within(floor, m.x, m.y)),
+    'some on what is later the floor',
+  );
+});
