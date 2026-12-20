@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { ProtocolChange, supports, type ClientVersion } from '@uojs/protocol';
 import { who } from '../events.ts';
 import type { KernelKind } from '../core.ts';
@@ -4539,12 +4540,20 @@ export class ScriptSystem {
       else those?.delete(mobile);
     };
     for (const key of marked.keys()) list(key, data[key] !== undefined);
+    // What an effect lays on a player (`laid …`) may change what their status bar shows.
+    const isLaid = (key: string | symbol): boolean =>
+      !mobile.npc && typeof key === 'string' && key.startsWith('laid ');
+    const laid = (key: string | symbol): void => {
+      if (isLaid(key)) this.laidChanged(mobile);
+    };
     return new Proxy(data, {
       set(target, key, value) {
         const was = Reflect.get(target, key);
         const done = Reflect.set(target, key, value);
         if (was !== value) list(key, value !== undefined);
         if (was !== value || typeof value === 'object') npcs.mark(mobile);
+        // Laid again as it was (an effect that renews itself every tick) changes nothing shown.
+        if (was !== value && isLaid(key) && !isDeepStrictEqual(was, value)) laid(key);
         return done;
       },
       deleteProperty(target, key) {
@@ -4553,10 +4562,32 @@ export class ScriptSystem {
         if (had) {
           list(key, false);
           npcs.mark(mobile);
+          laid(key);
         }
         return done;
       },
     });
+  }
+
+  /** Players something was laid on or lifted from, whose status bars are sent again once the work in hand is done. */
+  private readonly laidOn = new Set<Mobile>();
+
+  private laidChanged(mobile: Mobile): void {
+    if (this.laidOn.size === 0)
+      queueMicrotask(() => {
+        const those = [...this.laidOn];
+        this.laidOn.clear();
+        const { world } = this.deps;
+        for (const one of those) {
+          if (!one.client || one.entering || world.mobiles.get(one.serial) !== one) continue;
+          try {
+            sendStatus(world, one);
+          } catch (error) {
+            world.trouble?.(`the status bar of ${one.name}`, error);
+          }
+        }
+      });
+    this.laidOn.add(mobile);
   }
 
   /** The creatures with something kept under a name in their data, by the names asked for so far. */

@@ -69,6 +69,12 @@ export const ProtocolChange = {
    * An older client is shown a backpack's window, which every client has.
    */
   soulstoneVesselGump: clientVersion(7, 0, 98, 3),
+  /**
+   * A player's own status bar (0x11) may be layout 6: fifteen more figures after the tithing points (the
+   * resistance caps, hit and defense chance, swing speed, damage, and the casting figures), which the
+   * longer status window of this client shows.
+   */
+  extendedStatus: clientVersion(7, 0, 30, 0),
   /** Mobile incoming (0x78) always carries a hue for each worn item. */
   newMobileIncoming: clientVersion(7, 0, 33, 1),
   /** Character creation moved to packet 0xF8 with a fourth starting skill. */

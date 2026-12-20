@@ -17,6 +17,7 @@ import {
   type ConfirmOptions,
 } from '../_ui/index.ts';
 import { sayCliloc } from '../people/_people.ts';
+import { reach as tamingReach, tameAt } from '../skills/_taming.ts';
 
 /**
  * Creatures that serve someone: pets that were tamed, and what magic calls up.
@@ -365,6 +366,10 @@ interface Creatures {
 export interface Pets {
   /** Thinks for a creature that serves: how many milliseconds until its next thought, or nothing if it serves nobody. */
   think(self: Creature): number | undefined;
+  /** Animal Taming of the animal picked, as the skill's cursor answered with it does (game/skills/_taming.ts): whether the taming was begun. For a shard's own system. */
+  tame(by: Being, animal: Being | undefined): boolean;
+  /** How near a tamer must be to begin a taming, and to keep on with it, in this era. */
+  tamingReach(by: Being): { begin: number; keep: number };
   /** Makes a creature someone's pet; or, by `terms`, their escort (not saved, deaf to orders) or their hireling (paid, not fed). */
   adopt(
     pet: Creature,
@@ -2252,6 +2257,8 @@ export default system(
 
     provide('pets', {
       think,
+      tame: tameAt,
+      tamingReach,
       adopt,
       release,
       order,

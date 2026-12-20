@@ -63,6 +63,67 @@ describe('the status bar', () => {
     assert.equal(sent.length, 91);
   });
 
+  test("a client from 7.0.30 gets layout 6 from Mondain's Legacy on: the longer window's fifteen figures, as they count", async () => {
+    const s = await world('ml');
+    const newer = s.person(1, 'Newer', 30, 30);
+    newer.client = { ...newer.client!, version: clientVersion(7, 0, 30, 0) };
+    // A ring of casting and fighting figures, past some of their caps.
+    const ring = s.world.items.create(0x108a, { kind: 'equipped', parent: newer.serial, layer: 8 });
+    s.world.items.setData(ring, {
+      props: {
+        properties: {
+          castSpeed: 1,
+          castRecovery: 3,
+          lowerReagentCost: 20,
+          lowerManaCost: 8,
+          spellDamage: 12,
+          hitChance: 50,
+          defendChance: 15,
+          swingSpeed: 10,
+          damageIncrease: 25,
+        },
+      },
+    });
+    sendStatus(s.world, newer);
+    const sent = s.packets(newer, 0x11).at(-1)!;
+    assert.equal(sent[LAYOUT], 6);
+    assert.equal(sent.readUInt16BE(1), sent.length);
+    assert.equal(sent.length, 91 + 30);
+    const extra = Array.from({ length: 15 }, (_, i) => sent.readInt16BE(91 + i * 2));
+    assert.deepEqual(extra, [70, 70, 70, 70, 70, 15, 45, 45, 10, 25, 20, 12, 3, 1, 8]);
+
+    // An effect laid on them (Divine Fury's, say) and lifted sends the bar again, once each, with what it changes.
+    const before = s.packets(newer, 0x11).length;
+    const being = s.scripts.being(newer);
+    being.data['laid fury'] = { hitChance: -40, swingSpeed: 5 };
+    being.data['laid other'] = { castSpeed: 1 };
+    await new Promise((done) => setImmediate(done));
+    const laid = s.packets(newer, 0x11);
+    assert.equal(laid.length, before + 1);
+    assert.deepEqual(
+      [laid.at(-1)!.readInt16BE(91 + 7 * 2), laid.at(-1)!.readInt16BE(91 + 8 * 2)],
+      [10, 15],
+    );
+    // Laid again just as it was (an effect renewing itself), nothing is sent.
+    being.data['laid other'] = { castSpeed: 1 };
+    await new Promise((done) => setImmediate(done));
+    assert.equal(s.packets(newer, 0x11).length, before + 1);
+    delete being.data['laid fury'];
+    await new Promise((done) => setImmediate(done));
+    assert.equal(s.packets(newer, 0x11).length, before + 2);
+
+    // A client before 7.0.30 still gets layout 5; so does a newer one before Mondain's Legacy.
+    const older = s.person(2, 'Older', 31, 30);
+    older.client = { ...older.client!, version: clientVersion(7, 0, 29, 9) };
+    sendStatus(s.world, older);
+    assert.equal(s.packets(older, 0x11).at(-1)![LAYOUT], 5);
+    const se = await world('se');
+    const early = se.person(1, 'Early', 30, 30);
+    early.client = { ...early.client!, version: clientVersion(7, 0, 30, 0) };
+    sendStatus(se.world, early);
+    assert.equal(se.packets(early, 0x11).at(-1)![LAYOUT], 5);
+  });
+
   test('before Age of Shadows, layout 3 for an older client: no resistances, luck, damage or tithing', async () => {
     const s = await world('lbr');
     const old = s.person(1, 'Old', 30, 30);

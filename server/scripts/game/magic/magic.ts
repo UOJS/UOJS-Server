@@ -1319,7 +1319,7 @@ export default system(
     }
 
     /**
-     * Whether a caster could pay a spell's reagents now, using none: they carry them, worn arcane
+     * Whether a caster could pay a spell's reagents (a paladin's, its tithing points) now, using none: they carry them, worn arcane
      * clothing holds charges enough, or they are spared for certain (staff, a creature, Lower
      * Reagent Cost of a hundred). For what begins a spell on someone's behalf (a shard's own
      * system), so that it does not begin one that will want for them.
@@ -1327,6 +1327,12 @@ export default system(
     const hasReagents = (caster: Being, id: number): boolean => {
       const spell = engine.spell(id);
       if (!spell) return false;
+      // A paladin's spell takes tithing points in place of reagents, whatever spares them, from every player.
+      if (schoolOf(spell) === 'chivalry')
+        return (
+          !caster.isPlayer ||
+          (use<Chivalry>('chivalry')?.tithingOf(caster) ?? 0) >= (spell.script.tithing ?? 0)
+        );
       if (caster.staffRank > 0 || !caster.isPlayer) return true;
       if (engine.era.atLeast('aos') && propertyOf(caster, 'lowerReagentCost') >= 100) return true;
       if (reagentStacks(caster, spell).every((stack) => stack !== undefined)) return true;
@@ -2612,7 +2618,13 @@ export default system(
       // The share of casts of a spell, by its number, this caster gets off from a book (0 to 1), as the school's roll has it.
       chance: (caster: Being, id: number): number => {
         const spell = engine.spell(id);
-        return spell ? Math.min(1, Math.max(0, chanceOf(caster, spell))) : 1;
+        if (!spell) return 1;
+        // Below the least skill Bushido's, Ninjitsu's or Spellweaving's spell takes, it is not begun at all.
+        const school = schoolOf(spell);
+        const least = spell.script.skill ?? 0;
+        if (eastern(school) && caster.skill(EASTERN_SKILL[school]) < least) return 0;
+        if (school === 'spellweaving' && caster.skill('Spellweaving') < least) return 0;
+        return Math.min(1, Math.max(0, chanceOf(caster, spell)));
       },
       // Magic Reflection's later form, cast or purged (spells/magery/circle-5/magic-reflection-aos.ts, mysticism.ts).
       poolReflection,

@@ -1016,6 +1016,8 @@ export default system(
       luckBonus(killer: Being, victim: Being): number;
       helped(helper: Being, whom: Being): void;
       targetPoisoned(target: Being): void;
+      declare(source: Being, target: Being): void;
+      honours(source: Being): number | undefined;
     } = {
       damageBonus(attacker, target) {
         if (!engine.era.atLeast('se') || !attacker.isPlayer) return 0;
@@ -1075,6 +1077,16 @@ export default system(
         icons()?.hide(helper, 'achieve perfection');
         helper.tellCliloc(1063256); // You have lost all Perfection in fighting this opponent.
       },
+      /** Honor used on another, as the virtue's cursor answered with them would (from Samurai Empire on): for a shard's own system. */
+      declare(source, target) {
+        if (!engine.era.atLeast('se') || source.dead || target.is(source)) return;
+        if (target.map !== source.map || source.distanceTo(target) > HONOR_RANGE)
+          return source.tellCliloc(1063232); // You are too far away to honor your opponent
+        if (!source.canSee(target)) return source.tellCliloc(500237); // Target can not be seen.
+        honour(source, target);
+      },
+      /** Whom someone honours now, by serial, if anyone. */
+      honours: (source) => sentBy(source)?.target,
       /** A poison is about to harm someone: if they are honoured, it counts as a poison's harm. */
       targetPoisoned(target) {
         const context = receivedBy(target);

@@ -502,7 +502,8 @@ export default system(
 
     // ---- the curses ---------------------------------------------------------
 
-    function bloodOath(caster: Being, target: Being): string | undefined {
+    /** Why a Blood Oath could not bind these two now, if it could not: before anything is spent on it. */
+    function oathRefusal(caster: Being, target: Being): string | undefined {
       if (target.is(caster)) return "You can't curse that.";
       if ((oaths.get(caster.serial)?.until ?? 0) > now())
         return 'You are already bonded in a Blood Oath.';
@@ -514,6 +515,12 @@ export default system(
         return target.isPlayer
           ? 'That player is already bonded in a Blood Oath.'
           : 'That creature is already bonded in a Blood Oath.';
+      return undefined;
+    }
+
+    function bloodOath(caster: Being, target: Being): string | undefined {
+      const refused = oathRefusal(caster, target);
+      if (refused !== undefined) return refused;
       const seconds = (spiritSpeak(caster) - resistOf(target)) / 8 + 8;
       oaths.set(caster.serial, { target: target.serial, until: now() + seconds });
       disturb(target);
@@ -1142,6 +1149,36 @@ export default system(
         conduit(caster, target, (other, strength) => corpseSkinOn(caster, other, strength));
       },
       curseWeapon,
+      /** Whether Curse Weapon holds on someone's weapon now: what a shard's own system asks before casting it again. */
+      weaponCursed: (who: Being) => {
+        const cursed = cursedWeapons.get(who.serial);
+        // Only the weapon it was cast on, as a blow's life is given back only from that one.
+        return (
+          cursed !== undefined && cursed.until > now() && who.weapon.thing?.serial === cursed.weapon
+        );
+      },
+      /** Why a Blood Oath could not bind a caster and a target now, if it could not: what a shard's own system asks before casting it. */
+      oathRefusal,
+      /** Whether one of the curses a necromancer lays one at a time is on someone now (Blood Oath: one of `by`'s). */
+      cursedWith: (
+        target: Being,
+        curse: 'Corpse Skin' | 'Evil Omen' | 'Mind Rot' | 'Blood Oath',
+        by?: Being,
+      ): boolean => {
+        const t = now();
+        switch (curse) {
+          case 'Corpse Skin':
+            return (corpseSkin.get(target.serial) ?? 0) > t;
+          case 'Evil Omen':
+            return (omens.get(target.serial)?.until ?? 0) > t;
+          case 'Mind Rot':
+            return (mindRot.get(target.serial)?.until ?? 0) > t;
+          case 'Blood Oath': {
+            const oath = by ? oaths.get(by.serial) : undefined;
+            return oath !== undefined && oath.target === target.serial && oath.until > t;
+          }
+        }
+      },
       evilOmen: (caster: Being, target: Being) => {
         const done = evilOmen(caster, target);
         conduit(caster, target, (other, strength) => void evilOmen(caster, other, strength));

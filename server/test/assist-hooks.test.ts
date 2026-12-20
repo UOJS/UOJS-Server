@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { system, type Picked } from '../src/scripting/index.ts';
+import { creature, system, type Being, type Picked } from '../src/scripting/index.ts';
+import { SKILL_NAMES } from '../src/world/skills.ts';
 import { scene, withLuck } from './support/scene.ts';
 import { testTerrain } from './support/terrain.ts';
 
@@ -99,6 +100,28 @@ describe("whether a spell's reagents could be paid (magic's `hasReagents`)", () 
     assert.equal(magic.hasReagents(being, MAGIC_ARROW), true, 'spared for certain');
     s.world.items.setData(ring, { props: { properties: { lowerReagentCost: 50 } } });
     assert.equal(magic.hasReagents(being, MAGIC_ARROW), false, 'only spared by chance');
+  });
+
+  test("a paladin's spell, by the tithing points it takes, which Lower Reagent Cost does not spare", async () => {
+    const s = scene();
+    s.world.setEra('ej', { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    const magic = s.world.services.get('magic') as unknown as {
+      hasReagents(caster: unknown, id: number): boolean;
+    };
+    const paladin = s.scripts.being(s.person(1, 'Paladin', 10, 10, { 51: 100 }));
+    // Remove Curse takes ten.
+    const REMOVE_CURSE = 209;
+    const ring = s.world.items.create(0x108a, {
+      kind: 'equipped',
+      parent: paladin.serial,
+      layer: 8,
+    });
+    s.world.items.setData(ring, { props: { properties: { lowerReagentCost: 100 } } });
+    paladin.save('tithing', 9);
+    assert.equal(magic.hasReagents(paladin, REMOVE_CURSE), false);
+    paladin.save('tithing', 10);
+    assert.equal(magic.hasReagents(paladin, REMOVE_CURSE), true);
   });
 });
 
@@ -261,5 +284,143 @@ describe('a thing stowed in a container for someone ("stow")', () => {
     assert.ok(s.scripts.thing(red).stow(pack, being));
     assert.equal(s.world.items.get(red.serial)?.place.kind, 'container', 'laid in the pack');
     assert.equal(kept.amount, 65);
+  });
+});
+
+describe("what a shard's own system may ask of the other skills", () => {
+  const skillOf = (name: string): number => SKILL_NAMES.indexOf(name);
+  const KATANA = 0x13ff;
+  const LUTE = 0x0eb3;
+
+  async function world() {
+    const s = scene();
+    s.world.setEra('ej', { by: 'a test', backup: null });
+    s.scripts.builtin(
+      creature('test hind', {
+        name: 'a hind',
+        bodies: [0xed],
+        hits: [30, 30],
+        damage: [1, 2],
+        taming: 50,
+      }),
+    );
+    await s.scripts.load(null);
+    const being = (m: Parameters<typeof s.scripts.being>[0]): Being => s.scripts.being(m);
+    const service = <T>(name: string): T => s.world.services.get(name) as unknown as T;
+    return { s, being, service };
+  }
+
+  test('necromancy tells whether Curse Weapon holds, and which of its curses are on someone, Blood Oath by whose', async () => {
+    const { s, being, service } = await world();
+    const necro = service<{
+      curseWeapon(caster: Being): string | undefined;
+      corpseSkin(caster: Being, target: Being): void;
+      bloodOath(caster: Being, target: Being): string | undefined;
+      weaponCursed(who: Being): boolean;
+      cursedWith(target: Being, curse: string, by?: Being): boolean;
+    }>('necromancy');
+    const caster = s.person(1, 'Necro', 10, 10, {
+      [skillOf('Necromancy')]: 100,
+      [skillOf('Spirit Speak')]: 100,
+    });
+    const other = s.person(3, 'Other', 14, 10);
+    const first = s.world.items.create(KATANA, {
+      kind: 'equipped',
+      parent: caster.serial,
+      layer: 1,
+    });
+    const target = s.person(2, 'Target', 12, 10);
+    assert.equal(necro.weaponCursed(being(caster)), false);
+    assert.equal(necro.curseWeapon(being(caster)), undefined);
+    assert.equal(necro.weaponCursed(being(caster)), true);
+    // Another weapon taken up: it is not the one cursed.
+    s.world.items.delete(first);
+    s.world.items.create(KATANA, { kind: 'equipped', parent: caster.serial, layer: 1 });
+    assert.equal(necro.weaponCursed(being(caster)), false, 'a new weapon');
+    assert.equal(necro.cursedWith(being(target), 'Corpse Skin'), false);
+    necro.corpseSkin(being(caster), being(target));
+    assert.equal(necro.cursedWith(being(target), 'Corpse Skin'), true);
+    assert.equal(necro.cursedWith(being(target), 'Evil Omen'), false);
+    assert.equal(necro.bloodOath(being(caster), being(target)), undefined);
+    assert.equal(necro.cursedWith(being(target), 'Blood Oath', being(caster)), true);
+    assert.equal(necro.cursedWith(being(target), 'Blood Oath', being(other)), false);
+    // Worn off: none holds.
+    s.clock.advance(5 * 60_000);
+    assert.equal(necro.weaponCursed(being(caster)), false);
+    assert.equal(necro.cursedWith(being(target), 'Corpse Skin'), false);
+  });
+
+  test('the moves tell the Bushido stance held, one at a time', async () => {
+    const { s, being, service } = await world();
+    const moves = service<{
+      stance(who: Being): number | undefined;
+      confidence(who: Being): void;
+      counterAttack(who: Being): void;
+    }>('moves');
+    const samurai = s.person(1, 'Samurai', 10, 10, { [skillOf('Bushido')]: 100 });
+    assert.equal(moves.stance(being(samurai)), undefined);
+    moves.confidence(being(samurai));
+    assert.equal(moves.stance(being(samurai)), 402);
+    moves.counterAttack(being(samurai));
+    assert.equal(moves.stance(being(samurai)), 404, 'the one taken last');
+    s.clock.advance(31_000);
+    assert.equal(moves.stance(being(samurai)), undefined, 'ended');
+  });
+
+  test('Discordance at someone with the instrument last played; with none played, nothing', async () => {
+    const { s, being, service } = await world();
+    const barding = service<{
+      discordAt(by: Being, target: Being): boolean;
+      inDiscord(target: Being): boolean;
+    }>('barding');
+    const bard = s.person(1, 'Bard', 10, 10, {
+      [skillOf('Discordance')]: 100,
+      [skillOf('Musicianship')]: 100,
+    });
+    const hind = s.npcs.spawn('testhind', { map: 0, x: 12, y: 10, z: 0 }, 0);
+    assert.ok(hind);
+    assert.equal(barding.discordAt(being(bard), being(hind)), false, 'no instrument played');
+    const lute = s.give(bard, LUTE);
+    being(bard).data['instrument'] = lute.serial;
+    assert.equal(
+      withLuck(0, () => barding.discordAt(being(bard), being(hind))),
+      true,
+    );
+    assert.ok(barding.inDiscord(being(hind)));
+  });
+
+  test('Honor declared on someone as its cursor would: unhurt and near, and whom one honours', async () => {
+    const { s, being, service } = await world();
+    const honor = service<{
+      declare(source: Being, target: Being): void;
+      honours(source: Being): number | undefined;
+    }>('honor');
+    const fighter = s.person(1, 'Fighter', 10, 10);
+    const near = s.npcs.spawn('testhind', { map: 0, x: 12, y: 10, z: 0 }, 0);
+    const hurt = s.npcs.spawn('testhind', { map: 0, x: 13, y: 10, z: 0 }, 0);
+    const far = s.npcs.spawn('testhind', { map: 0, x: 40, y: 10, z: 0 }, 0);
+    assert.ok(near && hurt && far);
+    hurt.hits = 5;
+    honor.declare(being(fighter), being(far));
+    assert.equal(honor.honours(being(fighter)), undefined, 'too far');
+    honor.declare(being(fighter), being(hurt));
+    assert.equal(honor.honours(being(fighter)), undefined, 'hurt');
+    honor.declare(being(fighter), being(near));
+    assert.equal(honor.honours(being(fighter)), near.serial);
+  });
+
+  test("pets' `tame` begins a taming of the animal given, as the skill's cursor would, or refuses it", async () => {
+    const { s, being, service } = await world();
+    const pets = service<{ tame(by: Being, animal: Being | undefined): boolean }>('pets');
+    const tamer = s.person(1, 'Tamer', 10, 10, { [skillOf('Animal Taming')]: 100 });
+    const person = s.person(2, 'Person', 11, 10);
+    const hind = s.npcs.spawn('testhind', { map: 0, x: 12, y: 10, z: 0 }, 0);
+    assert.ok(hind);
+    assert.equal(pets.tame(being(tamer), being(person)), false, 'a person');
+    assert.equal(pets.tame(being(tamer), undefined), false, 'nothing');
+    assert.equal(pets.tame(being(tamer), being(hind)), true);
+    assert.equal(being(tamer).data['taming'], true, 'under way');
+    withLuck(0, () => s.clock.advance(20_000));
+    assert.equal(being(hind).master?.is(being(tamer)), true, 'tamed');
   });
 });

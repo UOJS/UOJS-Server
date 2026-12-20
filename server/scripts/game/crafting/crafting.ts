@@ -1218,6 +1218,27 @@ export interface Crafting {
   useAlterContract(contract: Thing, by: Being): void;
   /** What a trade alters a thing into in this era, if it alters it. */
   alterationOf(tradeName: string, thing: Thing): Alteration | undefined;
+  /**
+   * Lets a shard's own script change a making of a number (MAKE NUMBER, MAKE MAX) for those it
+   * chooses; nothing given, the game's own again. Only one script's at a time: the last given.
+   */
+  helpRuns(help: RunHelp | undefined): void;
+  /** What `helpRuns` was last given: asked at each turn of a making, so one begun before a reload follows the help as it is now. */
+  helpingRuns(): RunHelp | undefined;
+}
+
+/** What a shard's own script may change about a making of a number, each for one maker. */
+export interface RunHelp {
+  /** The most MAKE NUMBER takes from them (the game's, and anything less: 100; never more than 9999). */
+  most?(by: Being): number;
+  /**
+   * Where the tool of their making wears out, another to go on with (nothing: it stops, as in the
+   * game). Only one that FITS is taken: a tool of the same trade on them, not a craft station, not
+   * waiting to recharge, not set to repair, one the shard's rules let them use, runic of the worn
+   * one's material if that was runic (else not runic at all), and of a skill bonus (an ancient
+   * smithy hammer) only if that was. A tool gone any other way stops it still.
+   */
+  nextTool?(by: Being, tradeName: string, fits: (thing: Thing) => boolean): Thing | undefined;
 }
 
 /** What the magic-items system offers, as far as a runic tool asks it. */
@@ -1246,6 +1267,12 @@ interface OldMagicItems {
  */
 const MARK_CHOICES = ['mark', 'do not mark', 'ask'] as const;
 type MarkChoice = (typeof MARK_CHOICES)[number];
+
+/**
+ * Kept on a tool a making of a number went on with in place of a worn one (`helpRuns`): from then
+ * on, whatever it is used for, it is held to the shard's rules on using it, through reloads too.
+ */
+const SWAPPED_IN = 'craftSwappedIn';
 
 /** The trades whose window has the maker's mark to choose, as the game's do; any other's grandmaster always marks. */
 const MARKING_TRADES: ReadonlySet<string> = new Set([
@@ -2069,6 +2096,12 @@ export default system(
       } else if (!tool.exists || !tool.holder?.is(by))
         return 'The tool must be on your person to use.';
       if (spent(tool)) return 1072306; // You must wait a moment for it to recharge.
+      // A tool a making of a number went on with in place of a worn one (`helpRuns`), whatever it is used for
+      // from then on (the last of the number, a repair's cursor left open): as the shard's rules on using it say now.
+      if (tool.data[SWAPPED_IN] === true) {
+        const barred = engine.forbidden('use', by, tool);
+        if (barred !== undefined) return barred;
+      }
       if (workshop.near && !station) {
         const about = new Set(engine.fixturesNear({ map: by.map, x: by.x, y: by.y, z: by.z }, 2));
         if (!workshop.near.each.every((any) => any.some((graphic) => about.has(graphic))))
@@ -2078,6 +2111,17 @@ export default system(
     }
 
     // ---- making ---------------------------------------------------------------
+
+    /** Why someone cannot make a thing with a tool where they stand: as for any work, and a tool gone on with in place of a worn one (\`helpRuns\`) set to repair since makes nothing (Time of Legends on); it still mends. */
+    const makingProblem = (
+      by: Being,
+      tool: Thing,
+      workshop: Workshop,
+    ): string | number | undefined =>
+      workshopProblem(by, tool, workshop) ??
+      (tool.data[SWAPPED_IN] === true && inRepairMode(tool)
+        ? 'That tool is set to repair.'
+        : undefined);
 
     /** Whether someone may make a recipe that must be learnt from a scroll first: they have learnt it, it needs none now, or they are staff. */
     function knows(by: Being, recipe: Recipe): boolean {
@@ -2128,7 +2172,7 @@ export default system(
     /**
      * Has someone try to make a thing. Says whether the work was begun
      * (`'begun'`), or waits on them pointing at the colour of their scales or
-     * plants (`'asked'`); nothing where they were told why not. `after`, for
+     * plants (`'asked'`); nothing where they were told why not. `turn`, for
      * a making of a number of things, is told once the work is over whether
      * it was done (made or failed by the skill), or stopped for want of
      * something.
@@ -2139,11 +2183,11 @@ export default system(
       tradeName: string,
       recipe: Offer,
       chosenColour?: string,
-      after?: (went: boolean) => void,
+      turn?: RunTurn,
     ): 'begun' | 'asked' | void {
       const [workshop, trade] = [WORKSHOPS[tradeName], tradeNamed(tradeName)];
       if (!workshop || !trade) return;
-      const problem = workshopProblem(by, tool, workshop);
+      const problem = makingProblem(by, tool, workshop);
       if (problem) return say(by, problem);
       const near = workshop.groupNeeds?.[recipe.group];
       if (near && !nearAny(by, near.any)) return by.tellCliloc(near.missing);
@@ -2217,12 +2261,11 @@ export default system(
             const one = picked?.thing;
             const its = one ? scaleColourOf(one) : undefined;
             if (!one || !these.some((pile) => pile.serial === one.serial && pile.exists) || !its)
-              return (by.tell('Those are not scales you carry.'), after?.(false));
+              return (by.tell('Those are not scales you carry.'), turn?.done(false, false));
             if (
-              make(by, tool, tradeName, recipe, its === 'plain' ? real[0] : its, after) ===
-              undefined
+              make(by, tool, tradeName, recipe, its === 'plain' ? real[0] : its, turn) === undefined
             )
-              after?.(false);
+              turn?.done(false, false);
           });
           return 'asked';
         }
@@ -2236,12 +2279,15 @@ export default system(
           by.pickThen((picked) => {
             const one = picked?.thing;
             if (!one || !these.some((pile) => pile.serial === one.serial && pile.exists))
-              return (by.tell(`That is not ${coloured.label} you carry.`), after?.(false));
+              return (
+                by.tell(`That is not ${coloured.label} you carry.`),
+                turn?.done(false, false)
+              );
             if (
-              make(by, tool, tradeName, recipe, staining.colourOf(one) ?? 'plain', after) ===
+              make(by, tool, tradeName, recipe, staining.colourOf(one) ?? 'plain', turn) ===
               undefined
             )
-              after?.(false);
+              turn?.done(false, false);
           });
           return 'asked';
         }
@@ -2277,16 +2323,18 @@ export default system(
       by.animate(9);
       /** Whether the work was done (made, or failed by the skill), not stopped for want of something: for a making of a number of things. */
       let went = false;
+      /** Whether the work wore the tool out. */
+      let wornOut = false;
       /** The work done: a thing made, or for a tinker's container trap the trap laid on the chest pointed at. */
       const complete = (trapOn?: Thing): void => {
         work(trapOn);
-        after?.(went);
+        turn?.done(went, wornOut);
       };
       const work = (trapOn?: Thing): void => {
         delete by.data['crafting'];
         if (by.gone || by.dead) return;
         // What was there when the work began may not be there when it ends.
-        const again = workshopProblem(by, tool, workshop);
+        const again = makingProblem(by, tool, workshop);
         if (again) return say(by, again);
         const lacking = recipe.needs.find((need) => haveOf(need) < needed(need));
         if (lacking?.lacking !== undefined) return by.tellCliloc(lacking.lacking);
@@ -2307,7 +2355,7 @@ export default system(
         );
         const made = by.isStaff || odds >= 1 || odds > Math.random();
         went = true;
-        wearTool(by, tool);
+        wornOut = !wearTool(by, tool);
         // An alchemist's potion goes into a bottle; what is made of no bottle (Samurai Empire's smoke bomb) is made as anything is.
         // (A pigment is put up in a bottle too, but is no potion.)
         const bottled =
@@ -2530,8 +2578,8 @@ export default system(
          */
         const markChoice =
           fine && by.baseSkill(trade.skill) >= 100 ? marks.of(by, tradeName) : undefined;
-        const asking = markChoice === 'ask' && after === undefined;
-        const marked = markChoice === 'mark' || (markChoice === 'ask' && after !== undefined);
+        const asking = markChoice === 'ask' && turn === undefined;
+        const marked = markChoice === 'mark' || (markChoice === 'ask' && turn !== undefined);
         const fineName = `exceptional ${recipe.label}`;
         /** The maker's mark put on it: their name kept on it, and in its name where it is still the one it was made with. */
         const putMark = (on: Thing): void => {
@@ -2705,17 +2753,17 @@ export default system(
       engine.later(mine.makingSeconds, () => {
         if (!recipe.trap) return complete();
         delete by.data['crafting'];
-        if (by.gone || by.dead) return after?.(false);
+        if (by.gone || by.dead) return turn?.done(false, false);
         // A container trap is laid on a lockable chest the tinker points at once the work is done; nothing is spent until then.
         by.tellCliloc(502921); // What would you like to set a trap on?
         by.pickThen((picked) => {
-          if (!picked) return (reopen(by, tool, tradeName), after?.(false));
+          if (!picked) return (reopen(by, tool, tradeName), turn?.done(false, false));
           const chest = picked.thing;
           const locks = use<Locks>('locks');
           const problem = locks ? locks.trapProblem(chest, by) : 1005638;
           if (problem !== undefined || !chest) {
             by.tellCliloc(problem ?? 1005638);
-            return (reopen(by, tool, tradeName), after?.(false));
+            return (reopen(by, tool, tradeName), turn?.done(false, false));
           }
           complete(chest);
         });
@@ -3658,10 +3706,17 @@ export default system(
      * another (MAKE NUMBER, one to a hundred; MAKE MAX, until something
      * runs out): kept while they are in the game.
      */
+    /** One making of a making of a number, told how it went. */
+    interface RunTurn {
+      /** Whether the work was done (made, or failed by the skill), and whether it wore the tool out. */
+      done(went: boolean, wornOut: boolean): void;
+    }
     interface Run extends Making {
       trade: string;
       label: string;
       group: string;
+      /** The tool that wore out while it went on, by its serial. */
+      worn?: number;
     }
     const runOf = (by: Being): Run | undefined => by.data['craftRun'] as Run | undefined;
     const endRun = (by: Being, run: Run): void => {
@@ -3702,23 +3757,73 @@ export default system(
     function runOn(by: Being, tool: Thing, run: Run): void {
       if (runOf(by) !== run) return;
       const recipe = recipeNamed(run.trade, run);
-      if (by.gone || by.dead || !tool.exists || !recipe) return endRun(by, run);
+      if (by.gone || by.dead || !recipe) return endRun(by, run);
+      // A tool worn out stops it, unless a shard's own script finds another of the trade to go on with.
+      if (!tool.exists) {
+        const worn = tool;
+        if (run.worn !== worn.serial) return endRun(by, run);
+        delete run.worn;
+        const fits = (thing: Thing): boolean =>
+          thing.serial !== worn.serial &&
+          thing.exists &&
+          thing.holder?.is(by) === true &&
+          tradeOf(thing) === run.trade &&
+          stationTrade(thing) === undefined &&
+          !spent(thing) &&
+          !inRepairMode(thing) &&
+          runicOf(thing)?.name === runicOf(worn)?.name &&
+          // A tool of a skill bonus (an ancient smithy hammer, a bulk order's reward) only for another such.
+          (thing.data['skillBonuses'] !== undefined) ===
+            (worn.data['skillBonuses'] !== undefined) &&
+          engine.forbidden('use', by, thing) === undefined;
+        const next = helpNow()?.nextTool?.(by, run.trade, fits);
+        if (!next || !fits(next)) return endRun(by, run);
+        tool = next;
+        next.set(SWAPPED_IN, true);
+      }
       run.done += 1;
       if (run.done >= run.total) endRun(by, run);
-      const begun = make(by, tool, run.trade, recipe, undefined, (went) => {
-        if (runOf(by) !== run) return;
-        if (!went) return (endRun(by, run), reopen(by, tool, run.trade));
-        engine.later(1, () => runOn(by, tool, run));
+      const begun = make(by, tool, run.trade, recipe, undefined, {
+        done(went, wornOut) {
+          // Worn out by this making's own work, which a shard's own script may let it go on from (`helpRuns`).
+          if (wornOut) run.worn = tool.serial;
+          if (runOf(by) !== run) return;
+          if (!went) return (endRun(by, run), reopenAfter(by, tool, run.trade));
+          engine.later(1, () => runOn(by, tool, run));
+        },
       });
       if (begun === undefined && runOf(by) === run) {
         endRun(by, run);
-        reopen(by, tool, run.trade);
+        reopenAfter(by, tool, run.trade);
       }
     }
 
-    /** MAKE NUMBER: how many, typed into the speech bar, from one to a hundred. */
+    /** What a shard's own script has changed about makings of a number (`helpRuns`): nothing, as in the game. */
+    let runHelp: RunHelp | undefined;
+    /** The help as it is now: the crafting now loaded's (after a reload, a making begun before it asks the new one). */
+    const helpNow = (): RunHelp | undefined => {
+      const now = use<Partial<Pick<Crafting, 'helpingRuns'>>>('crafting');
+      return typeof now?.helpingRuns === 'function' ? now.helpingRuns() : undefined;
+    };
+    /** The most MAKE NUMBER takes from someone: a hundred, or more where a shard's own script allows it. */
+    const mostOf = (by: Being): number => {
+      const most = helpNow()?.most?.(by);
+      return typeof most === 'number' && Number.isFinite(most)
+        ? Math.min(9999, Math.max(100, Math.floor(most)))
+        : 100;
+    };
+
+    /** The trade's window again where a making of a number stops: none for a tool gone on with in place of a worn one that has been set to repair since, which is for mending alone. */
+    const reopenAfter = (by: Being, tool: Thing, tradeName: string): void => {
+      if (tool.data[SWAPPED_IN] === true && inRepairMode(tool)) return;
+      reopen(by, tool, tradeName);
+    };
+
+    /** MAKE NUMBER: how many, typed into the speech bar, from one to a hundred (or the most a shard allows). */
     function askNumber(by: Being, tool: Thing, tradeName: string, recipe: Offer): void {
+      const most = mostOf(by);
       by.tellCliloc(1112576); // Please type the amount you wish to create(1 - 100): <Escape to cancel>
+      if (most > 100) by.tell(`You may make up to ${most} here.`);
       by.promptThen((typed) => {
         if (by.gone) return;
         if (typed === undefined) {
@@ -3726,7 +3831,8 @@ export default system(
           return reopen(by, tool, tradeName);
         }
         const amount = /^\s*[+-]?\d+\s*$/.test(typed) ? Number.parseInt(typed, 10) : 0;
-        if (amount < 1 || amount > 100) {
+        // As many as may be made now: the help may have changed while they typed.
+        if (amount < 1 || amount > mostOf(by)) {
           by.tellCliloc(1112587); // Invalid entry.
           return reopen(by, tool, tradeName);
         }
@@ -4069,6 +4175,10 @@ export default system(
       alter,
       useAlterContract,
       alterationOf,
+      helpRuns(help) {
+        runHelp = help;
+      },
+      helpingRuns: () => runHelp,
       recipes: (trade) => tradeNamed(trade)?.recipes ?? [],
       exceptionalChance(by, tradeName, recipe) {
         const [workshop, trade] = [WORKSHOPS[tradeName], tradeNamed(tradeName)];

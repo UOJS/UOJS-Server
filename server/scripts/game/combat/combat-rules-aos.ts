@@ -22,6 +22,7 @@ import {
 import type { Honor } from '../social/_honor.ts';
 import type { Moves } from './_moves.ts';
 import { gearOf, laidOf, propertiesOf, propertyOf } from '../items/_properties.ts';
+import { lowerManaCostOf } from './_armour-revamp.ts';
 import { REFINED_CAPS } from '../items/_loot-revamp.ts';
 import { leeched } from '../items/_sa-properties.ts';
 import { spellDamageAgainst } from '../magic/_spell-focus.ts';
@@ -326,13 +327,17 @@ export default system(
         if (train) attacker.checkSkill('Lumberjacking', lumberjacking / 100);
         total += bonus(lumberjacking, 0.2, 10);
       }
-      // Damage Increase: an exceptional weapon's and what is worn, never more than a hundred per cent.
-      const increase =
-        (weapon.thing?.data['quality'] === 'exceptional' ? exceptional() : 0) +
-        propertyOf(attacker, 'damageIncrease');
-      total += Math.min(100, increase) / 100;
+      total += damageIncreaseOf(attacker, weapon) / 100;
       return dealt + Math.floor(dealt * total);
     }
+
+    /** Damage Increase: an exceptional weapon's and what is worn, never more than a hundred per cent. */
+    const damageIncreaseOf = (who: Being, weapon: Weapon): number =>
+      Math.min(
+        100,
+        (weapon.thing?.data['quality'] === 'exceptional' ? exceptional() : 0) +
+          propertyOf(who, 'damageIncrease'),
+      );
 
     /**
      * What someone resists of a kind of harm. A creature's own is held
@@ -342,15 +347,7 @@ export default system(
     function resistOf(who: Being, kind: ResistKind): number {
       const raw = who.resists[kind];
       if (!who.isPlayer) return Math.max(-100, Math.min(100, raw));
-      // From Mondain's Legacy on an elf may resist five more of energy.
-      // From Stygian Abyss on, a mystic's Stone Form raises every one's most (its laid `resistCap`, game/magic/mysticism.ts).
-      const elf = kind === 'energy' && who.race === 'elf' && ml() ? 5 : 0;
-      const cap =
-        refinedCaps(who).resist(kind, mine.playerResistCap) +
-        elf +
-        laidOf(who, 'resistCap') +
-        // From High Seas a Defense Mastery lets physical resistance pass the cap (weapon-abilities.ts).
-        laidOf(who, `${kind}ResistCap`);
+      const cap = resistCapOf(who, kind);
       const spells = who.skill('Resisting Spells') * 10;
       const floor =
         spells >= 1000
@@ -368,6 +365,28 @@ export default system(
      * energy five more), and
      * Defense Chance Increase's the other way, at most 70.
      */
+    /** The most a player may resist of a kind of harm. */
+    function resistCapOf(who: Being, kind: ResistKind): number {
+      // From Mondain's Legacy on an elf may resist five more of energy.
+      // From Stygian Abyss on, a mystic's Stone Form raises every one's most (its laid `resistCap`, game/magic/mysticism.ts).
+      const elf = kind === 'energy' && who.race === 'elf' && ml() ? 5 : 0;
+      return (
+        refinedCaps(who).resist(kind, mine.playerResistCap) +
+        elf +
+        laidOf(who, 'resistCap') +
+        // From High Seas a Defense Mastery lets physical resistance pass the cap (weapon-abilities.ts).
+        laidOf(who, `${kind}ResistCap`)
+      );
+    }
+
+    /** The most Defense Chance Increase counts for: from High Seas refined armour moves a player's (game/crafting/armour-refinement.ts), from Time of Legends the white tiger's form raises it by five (game/skills/mastery-abilities.ts). */
+    const defendCapOf = (who: Being): number =>
+      (who.isPlayer ? refinedCaps(who).defend : 45) + (masteryArts()?.defendCap(who) ?? 0);
+
+    /** The most Hit Chance Increase counts for: forty-five, a gargoyle player's more until High Seas. */
+    const hitChanceCapOf = (who: Being): number =>
+      gargoylePlayer(who) ? (hs() ? HS_GARGOYLE_HIT_CHANCE_CAP : GARGOYLE_HIT_CHANCE_CAP) : 45;
+
     function refinedCaps(who: Being): {
       defend: number;
       resist(kind: ResistKind, cap: number): number;
@@ -579,7 +598,7 @@ export default system(
         // From Stygian Abyss a gargoyle player has five of its own (Deadly Aim), and its cap is fifty.
         const gargoyle = gargoylePlayer(attacker);
         const hci = Math.min(
-          gargoyle ? (hs() ? HS_GARGOYLE_HIT_CHANCE_CAP : GARGOYLE_HIT_CHANCE_CAP) : 45,
+          hitChanceCapOf(attacker),
           propertyOf(attacker, 'hitChance') +
             (gargoyle ? GARGOYLE_HIT_CHANCE : 0) +
             move -
@@ -588,11 +607,7 @@ export default system(
         // Surprise Attack's malus on the target, from Samurai Empire on; the attacker's Force Arrow's, from Mondain's Legacy on.
         // From High Seas a lowered player's defence loses a share of their own, held at its cap.
         const worn = propertyOf(target, 'defendChance');
-        // From High Seas refined armour moves a player's cap (game/crafting/armour-refinement.ts).
-        // From Time of Legends the white tiger's form raises it by five (game/skills/mastery-abilities.ts).
-        const dciCap =
-          (target.isPlayer ? refinedCaps(target).defend : 45) +
-          (masteryArts()?.defendCap(target) ?? 0);
+        const dciCap = defendCapOf(target);
         const loweredBy = !isLowered('defend', target)
           ? 0
           : hs() && target.isPlayer
@@ -991,6 +1006,29 @@ export default system(
             resistOf(who, 'energy'),
           ],
           luck: propertyOf(who, 'luck'),
+          // The longer status window's figures, each held at the cap it counts to.
+          extended: {
+            resistCaps: [
+              resistCapOf(who, 'physical'),
+              resistCapOf(who, 'fire'),
+              resistCapOf(who, 'cold'),
+              resistCapOf(who, 'poison'),
+              resistCapOf(who, 'energy'),
+            ],
+            defendChance: Math.min(defendCapOf(who), propertyOf(who, 'defendChance')),
+            defendCap: defendCapOf(who),
+            hitChance: Math.min(
+              hitChanceCapOf(who),
+              propertyOf(who, 'hitChance') + (gargoylePlayer(who) ? GARGOYLE_HIT_CHANCE : 0),
+            ),
+            swingSpeed: Math.min(60, propertyOf(who, 'swingSpeed')),
+            damageIncrease: damageIncreaseOf(who, weapon),
+            lowerReagentCost: Math.min(100, propertyOf(who, 'lowerReagentCost')),
+            spellDamage: propertyOf(who, 'spellDamage'),
+            castRecovery: Math.min(6, propertyOf(who, 'castRecovery')),
+            castSpeed: Math.min(4, propertyOf(who, 'castSpeed')),
+            lowerManaCost: lowerManaCostOf(who),
+          },
         };
       },
     };

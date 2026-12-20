@@ -152,6 +152,24 @@ export interface StatusFigures {
   /** The control slots their pets and summoned creatures take up, and the most they have: none of five where nothing says. */
   followers?: number;
   followersMax?: number;
+  /** The longer status window's figures (layout 6), as the era's rules reckon them; nothing where they have none. */
+  extended?: StatusExtras;
+}
+
+/** What the longer status window of a 7.0.30 client shows past the tithing points, each held at its cap as it counts. */
+export interface StatusExtras {
+  /** The most each resistance may come to: physical, fire, cold, poison, energy. */
+  resistCaps: readonly [number, number, number, number, number];
+  defendChance: number;
+  defendCap: number;
+  hitChance: number;
+  swingSpeed: number;
+  damageIncrease: number;
+  lowerReagentCost: number;
+  spellDamage: number;
+  castRecovery: number;
+  castSpeed: number;
+  lowerManaCost: number;
 }
 
 /** The most a player's three stats may come to together: 225, or more by the Harrower's scrolls. */
@@ -197,9 +215,10 @@ const STATUS_RACE: Readonly<Record<Mobile['race'], number>> = { human: 1, elf: 2
  * 6.0.1.7 whatever the era. Older clients before it get layout 4 and work
  * the limit out from strength themselves. Before Age of Shadows they get
  * layout 3, which stops after the follower count: there are no resistances,
- * luck, damage range or tithing points in that era to show. Layout 6, with
- * the figures of the 7.0.30 client's longer status window, is not sent: that
- * window is of a later era's client.
+ * luck, damage range or tithing points in that era to show. Layout 6 adds the
+ * fifteen figures of the longer status window (StatusExtras): it is sent from
+ * Mondain's Legacy on to a client from 7.0.30, which shows them, nothing where
+ * they would otherwise read as nought.
  */
 export function mobileStatus(
   m: Mobile,
@@ -210,11 +229,13 @@ export function mobileStatus(
 ): Buffer {
   const withLimit = mlOrLater || supports(version, ProtocolChange.dropGridIndex);
   const short = !withLimit && !aosOrLater;
+  const extras =
+    mlOrLater && supports(version, ProtocolChange.extendedStatus) ? figures.extended : undefined;
   const w = new PacketWriter(0x11);
   w.u32(m.serial).ascii(m.name, 30);
   w.u16(m.hits).u16(m.hitsMax);
   w.u8(0); // name cannot be changed
-  w.u8(withLimit ? 5 : short ? 3 : 4); // layout
+  w.u8(extras ? 6 : withLimit ? 5 : short ? 3 : 4); // layout
   w.u8(m.female ? 1 : 0);
   w.u16(m.str).u16(m.dex).u16(m.int);
   w.u16(m.stam).u16(m.stamMax);
@@ -231,6 +252,22 @@ export function mobileStatus(
   w.u16((figures.luck ?? 0) & 0xffff); // luck (negative is sent as the client reads a short)
   w.u16(figures.damage?.[0] ?? 1).u16(figures.damage?.[1] ?? 4); // damage range
   w.u32(figures.tithing ?? 0); // tithing points
+  if (extras) {
+    for (const figure of [
+      ...extras.resistCaps,
+      extras.defendChance,
+      extras.defendCap,
+      extras.hitChance,
+      extras.swingSpeed,
+      extras.damageIncrease,
+      extras.lowerReagentCost,
+      extras.spellDamage,
+      extras.castRecovery,
+      extras.castSpeed,
+      extras.lowerManaCost,
+    ])
+      w.u16(Math.trunc(figure) & 0xffff); // negative is sent as the client reads a short
+  }
   return w.finish();
 }
 

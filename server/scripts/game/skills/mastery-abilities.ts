@@ -2592,6 +2592,8 @@ export default system(
       halt,
       ready,
       readied,
+      /** The seconds before someone may use an ability (a move) again, for a shard's own system: none, 0. */
+      waitLeft: (who: Being, spell: number) => Math.max(0, waitLeft(who, spell)),
       moveChosen(who: Being) {
         clearMove(who);
         const injected = goingOf(who, INJECTED_STRIKE);

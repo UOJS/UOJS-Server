@@ -69,6 +69,8 @@ export interface Moves {
   request(who: Being, id: number): void;
   /** The move someone has readied, by its number, if it still holds. */
   current(who: Being): number | undefined;
+  /** The Bushido stance someone holds now (Confidence, Evasion or Counter Attack), by its number, if any. */
+  stance(who: Being): number | undefined;
   /** Lets go of the move someone has readied, darkening its icon. */
   clear(who: Being): void;
   /** A swing is about to be made: the readied move is checked, and may fall away. */

@@ -109,6 +109,8 @@ export interface Barding {
   peacemaking(by: Being): void;
   provocation(by: Being): void;
   discordance(by: Being): void;
+  /** A song of discord at someone with the instrument last played, as the skill's cursor answered would: false if no such instrument is in the pack. */
+  discordAt(by: Being, target: Being): boolean;
   /** How hard a creature is for a bard, before the instrument's say. */
   difficulty(target: Being): number;
   /** Whether a creature is calmed now. */
@@ -618,44 +620,48 @@ export default system(
         by.pickThen(
           (picked) => {
             by.reveal();
-            const target = picked?.being;
-            if (!inPack(instrument, by)) return by.tellCliloc(1062488);
-            if (
-              !target ||
-              target.is(by) ||
-              !mayHarm(by, target) ||
-              deaf(target) ||
-              (target.isPlayer && !mayDiscordPlayer(by, target))
-            )
-              return by.tellCliloc(1049535); // A song of discord would have no effect on that.
-            if (!inReach(by, target, 'Discordance')) return;
-            if (discorded.has(target.serial)) return by.tellCliloc(1049537); // Your target is already in discord.
-            const diff = difficultyWith(instrument, target, by) - 10;
-            if (by.isPlayer && !musicianship(by)) {
-              by.tellCliloc(500612);
-              playBadly(instrument, by);
-              consumeUse(instrument, by);
-              return wait(by, 'Discordance', 5);
-            }
-            if (!between(by, 'Discordance', diff - 25, diff + 25, target)) {
-              by.tellCliloc(1049540); // You attempt to disrupt your target, but fail.
-              if (target.isPlayer) target.tellCliloc(1072064); // You hear jarring music, but it fails to disrupt you.
-              playBadly(instrument, by);
-              consumeUse(instrument, by);
-              return wait(by, 'Discordance', 5);
-            }
-            by.tellCliloc(1049539); // You play the song surpressing your targets strength
-            playWell(instrument, by);
-            consumeUse(instrument, by);
-            wait(by, 'Discordance', 8);
-            if (target.isPlayer) discordPlayer(by, target);
-            else discord(by, target);
-            mastery()?.played(by, 'Discordance', target);
+            discordWith(by, instrument, picked?.being);
           },
           undefined,
           { ground: false },
         );
       });
+    }
+
+    /** A song of discord played at someone, with an instrument: what the cursor's answer does, offered to a shard's own system as `discordAt`. */
+    function discordWith(by: Being, instrument: Thing, target: Being | undefined): void {
+      if (!inPack(instrument, by)) return void by.tellCliloc(1062488);
+      if (
+        !target ||
+        target.is(by) ||
+        !mayHarm(by, target) ||
+        deaf(target) ||
+        (target.isPlayer && !mayDiscordPlayer(by, target))
+      )
+        return void by.tellCliloc(1049535); // A song of discord would have no effect on that.
+      if (!inReach(by, target, 'Discordance')) return;
+      if (discorded.has(target.serial)) return void by.tellCliloc(1049537); // Your target is already in discord.
+      const diff = difficultyWith(instrument, target, by) - 10;
+      if (by.isPlayer && !musicianship(by)) {
+        by.tellCliloc(500612);
+        playBadly(instrument, by);
+        consumeUse(instrument, by);
+        return void wait(by, 'Discordance', 5);
+      }
+      if (!between(by, 'Discordance', diff - 25, diff + 25, target)) {
+        by.tellCliloc(1049540); // You attempt to disrupt your target, but fail.
+        if (target.isPlayer) target.tellCliloc(1072064); // You hear jarring music, but it fails to disrupt you.
+        playBadly(instrument, by);
+        consumeUse(instrument, by);
+        return void wait(by, 'Discordance', 5);
+      }
+      by.tellCliloc(1049539); // You play the song surpressing your targets strength
+      playWell(instrument, by);
+      consumeUse(instrument, by);
+      wait(by, 'Discordance', 8);
+      if (target.isPlayer) discordPlayer(by, target);
+      else discord(by, target);
+      mastery()?.played(by, 'Discordance', target);
     }
 
     function discord(by: Being, target: Being): void {
@@ -913,6 +919,14 @@ export default system(
       peacemaking,
       provocation,
       discordance,
+      /** A song of discord played at someone with the instrument last played (as the skill's cursor answered would), for a shard's own system: false, with nothing done, if there is no such instrument in the pack. */
+      discordAt(by: Being, target: Being): boolean {
+        const instrument = instrumentOf(by);
+        if (!instrument) return false;
+        by.reveal();
+        discordWith(by, instrument, target);
+        return true;
+      },
       difficulty,
       pacified,
       inDiscord: (target: Being) => discorded.has(target.serial),

@@ -220,6 +220,20 @@ describe('a fight by the rules of Age of Shadows', () => {
       damage: [28, 33],
       resists: [3, 2, 3, 2],
       luck: 0,
+      // The longer status window's: the caps, and nothing worn adds to the rest.
+      extended: {
+        resistCaps: [70, 70, 70, 70, 70],
+        defendChance: 0,
+        defendCap: 45,
+        hitChance: 0,
+        swingSpeed: 0,
+        damageIncrease: 0,
+        lowerReagentCost: 0,
+        spellDamage: 0,
+        castRecovery: 0,
+        castSpeed: 0,
+        lowerManaCost: 0,
+      },
     });
   });
 

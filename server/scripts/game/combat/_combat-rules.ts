@@ -52,6 +52,20 @@ export interface CombatRules {
     damage: readonly [number, number];
     resists?: readonly [number, number, number, number];
     luck?: number;
+    /** What a newer client's longer status window shows besides, each as it counts in a fight or a cast. */
+    extended?: {
+      resistCaps: readonly [number, number, number, number, number];
+      defendChance: number;
+      defendCap: number;
+      hitChance: number;
+      swingSpeed: number;
+      damageIncrease: number;
+      lowerReagentCost: number;
+      spellDamage: number;
+      castRecovery: number;
+      castSpeed: number;
+      lowerManaCost: number;
+    };
   };
   /** The skill a blow is struck and trained with: the weapon's, or another where the era lets something else stand in for it. */
   attackSkill(attacker: Being, weapon: Weapon): string;

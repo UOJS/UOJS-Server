@@ -1297,6 +1297,14 @@ export default system(
         use<Magic>('magic')?.cast(who, id);
       },
       current: (who) => current(who),
+      stance: (who) =>
+        confident.has(who.serial)
+          ? BUSHIDO.confidence
+          : evading.has(who.serial)
+            ? BUSHIDO.evasion
+            : countering.has(who.serial)
+              ? BUSHIDO.counterAttack
+              : undefined,
       clear,
 
       beforeSwing(attacker, _target) {
