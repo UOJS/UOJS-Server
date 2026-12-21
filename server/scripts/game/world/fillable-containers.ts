@@ -49,8 +49,8 @@ import type { Locks } from '../items/locks.ts';
  * container stealables"), eight times in a hundred in place of a thing,
  * while it holds none (game/crafting/armour-refinement.ts).
  *
- * Left out: pouring water into a town's barrel to turn it into a water barrel, which this
- * server does not have.
+ * From Mondain's Legacy an empty barrel takes water and is a barrel of water until that is gone
+ * (game/items/beverages.ts): it does not fill with wares meanwhile.
  *
  * Offered as "fillable-containers": `adopt` for the decoration, and what a
  * container holds for staff.
@@ -209,7 +209,7 @@ export default system(
       due.delete(box.serial);
       const state = stateOf(box);
       const content = state && contentOf(state);
-      if (!state || !content || !box.exists) return;
+      if (!state || !content || !box.exists || box.data['water'] !== undefined) return;
       const count = spawnCount(box, state, all);
       // From High Seas a Felucca smith's, tailor's or carpenter's container may hold one of Armor Refinement's
       // components (Publish 81), eight times in a hundred in place of a thing, while it holds none.
@@ -256,6 +256,7 @@ export default system(
         contentOf(state) !== undefined &&
         box.exists &&
         holds(box) <= state.most - 1 &&
+        box.data['water'] === undefined &&
         !box.movable &&
         box.container === undefined &&
         box.data['lockedDown'] === undefined &&

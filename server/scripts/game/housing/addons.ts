@@ -1456,6 +1456,8 @@ export default system(
 
     /** Takes an add-on away: its pieces and what is kept of it. */
     function takeAway(head: number, placed: Placed): void {
+      // What grew in a garden bed goes with it.
+      use<{ clearBed(pieces: readonly number[]): void }>('plants')?.clearBed(placed.parts);
       for (const serial of placed.parts) {
         const piece = shard.thing(serial);
         if (!piece) continue;
@@ -1472,6 +1474,13 @@ export default system(
       const found = recordOf(piece);
       if (!found) return false;
       const { head, placed } = found;
+      // A garden bed stays while anything grows in it.
+      if (
+        use<{ bedPlanted(pieces: readonly number[]): boolean }>('plants')?.bedPlanted(placed.parts)
+      ) {
+        by.tellCliloc(1150383); // You need to remove all plants through the plant menu before destroying this.
+        return true;
+      }
       if (placed.answers) {
         use<{ chopped(by: Being, piece: Thing): void }>(placed.answers)?.chopped(by, piece);
         return true;

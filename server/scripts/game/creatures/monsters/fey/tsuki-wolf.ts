@@ -8,7 +8,7 @@ import { rage } from '../../_monster-abilities.ts';
  * hides, and it carries a body part or bones. One in three is of a neutral
  * colour.
  * Its Rage bleeds its foe (game/creatures/_monster-abilities.ts).
- * Left out: Mondain's Legacy's peculiar seeds.
+ * From Mondain's Legacy it may carry a peculiar seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

@@ -77,8 +77,41 @@ export const STORE_DECORATIONS: readonly StoreDecoration[] = [
 
 const at = (what: number, dx = 0, dy = 0) => ({ what, dx, dy });
 
+/** The pieces of a garden bed, by where each stands in it: raised, and laid in the field. */
+const bed = (graphics: readonly number[], columns: readonly number[], rows: readonly number[]) =>
+  rows.flatMap((row, y) => columns.map((column, x) => at(graphics[row * 3 + column]!, x, y)));
+const bedSizes = (graphics: readonly number[]) => [
+  { name: 'South', parts: bed(graphics, [0, 1, 2], [0, 2]) },
+  { name: 'East', parts: bed(graphics, [0, 2], [0, 1, 2]) },
+  { name: 'Large', parts: bed(graphics, [0, 1, 2], [0, 1, 2]) },
+  { name: 'Small', parts: bed(graphics, [0, 2], [0, 2]) },
+];
+/** North-west to south-east, a row at a time. */
+const RAISED_BED = [19234, 19240, 19235, 19236, 19241, 19237, 19238, 19242, 19239];
+const FIELD_BED = [41741, 41747, 41742, 41743, 41748, 41744, 41745, 41749, 41746];
+/** How far above its floor a piece of a garden bed holds a plant; nothing for what is not one. */
+export const bedHeight = (graphic: number): number | undefined =>
+  RAISED_BED.includes(graphic) ? 5 : FIELD_BED.includes(graphic) ? 1 : undefined;
+
 /** The sets' add-ons: blessed deeds named by the client's words; each a house's add-on as any other (game/housing/addons.ts). */
 export const STORE_ADDONS: readonly AddonType[] = [
+  // The Rustic Theme Pack's (Publish 70.0.4), and later the store's: what grows in one is game/features/plants/index.ts's.
+  {
+    deed: 'raised garden bed deed',
+    name: 'Raised Garden Bed',
+    cliloc: 1150359,
+    since: 'hs',
+    parts: [],
+    facings: bedSizes(RAISED_BED),
+  },
+  {
+    deed: 'field garden bed deed',
+    name: 'Field Garden Bed',
+    cliloc: 1159056,
+    since: 'ej',
+    parts: [],
+    facings: bedSizes(FIELD_BED),
+  },
   {
     deed: 'dungeon fountain deed',
     name: 'Dungeon Fountain',

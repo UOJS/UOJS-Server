@@ -14,8 +14,8 @@ import { bePerson, clothesToCorpse, hue, oneOf, wear } from '../../../people/_pe
  *   one who comes near him is frozen in terror, once a minute; he finds the
  *   hidden. No poison harms him.
  * - The brigand cannibals, the brigands of the prison, and their mages, of
- *   the evil mages' kind (the severed human ears the mages carry in later
- *   years are for a later era's quest, and left out). A mage carries six of a
+ *   the evil mages' kind; three in four of either leave a pair of severed
+ *   human ears, as the brigands of the roads do. A mage carries six of a
  *   reagent, and has Life Leech (game/creatures/_creature-abilities.ts).
  *
  * The prisoners are game/features/wrong/quests.ts's.
@@ -113,7 +113,11 @@ export default [
     fame: 14500,
     karma: -14500,
     since: 'hs',
-    loot: [...lootPack('average'), ...lootPack('meager')],
+    loot: [
+      ...lootPack('average'),
+      ...lootPack('meager'),
+      { item: 'severed human ears', chance: 0.75 },
+    ],
     onSpawn(self) {
       bePerson(self, 'the brigand cannibal', { skin: false });
       self.setHue(33782);
@@ -168,7 +172,12 @@ export default [
     since: 'hs',
     abilities: [castsSpells(), library('LifeLeech')],
     treasureLevel: 1,
-    loot: [...lootPack('average'), ...lootPack('medium scrolls'), { item: REAGENTS, amount: 6 }],
+    loot: [
+      ...lootPack('average'),
+      ...lootPack('medium scrolls'),
+      { item: REAGENTS, amount: 6 },
+      { item: 'severed human ears', chance: 0.75 },
+    ],
     onSpawn(self) {
       self.rename(
         `${oneOf(['Zain', 'Kranor', 'Terus', 'Quain', 'Thulack', 'Garigor'])} the brigand cannibal mage`,

@@ -13,8 +13,7 @@ import { library } from '../_monster-abilities.ts';
  * Its Grasping Claw weakens its foe's physical resistance
  * (game/creatures/_monster-abilities.ts).
  *
- * Left out: the bonsai seed a third carry, which this server's plants do
- * not have. Taming it costs it half its stats and
+ * A third carry a bonsai seed (game/features/plants/index.ts). Taming it costs it half its stats and
  * hit points (skills/animal-taming.ts;
  * the halving of its strength and dexterity alone is Time of Legends').
  *

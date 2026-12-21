@@ -498,6 +498,14 @@ export default system(
         use<{ chop(by: Being, thing: Thing): boolean }>('shadowguard')?.chop(by, picked.thing)
       )
         return false;
+      // From Stygian Abyss an axe destroys a barrel, tub or bucket of water (game/items/beverages.ts).
+      if (
+        what === 'wood' &&
+        picked?.thing &&
+        by.distanceTo(spot) <= RANGE &&
+        use<{ chop(by: Being, thing: Thing): boolean }>('beverages')?.chop(by, picked.thing)
+      )
+        return false;
       // From High Seas an owner's axe destroys their temporary forge (game/features/void-pool/index.ts).
       if (
         what === 'wood' &&

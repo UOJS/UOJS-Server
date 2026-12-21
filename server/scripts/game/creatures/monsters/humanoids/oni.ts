@@ -4,8 +4,8 @@ import { library } from '../../_monster-abilities.ts';
 /**
  * An oni, of Tokuno, from Samurai Empire on. Goes for people on sight, casts spells.
  * It rummages through corpses. Its blows may burn with Angry Fire
- * (game/creatures/_monster-abilities.ts). Left out: the bonsai seed a third
- * carry, which this server's plants do not have.
+ * (game/creatures/_monster-abilities.ts). A third carry a bonsai seed
+ * (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

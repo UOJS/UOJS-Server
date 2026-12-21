@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { drop, lift } from '../src/world/inventory.ts';
+import { bestiary } from './support/game.ts';
 import { scene, withLuck } from './support/scene.ts';
 
 const BOTTLE_OF_ALE = 0x099f,
@@ -215,5 +216,111 @@ describe('potion kegs', () => {
     s.scripts.thing(keg).set('held', 100);
     pour('cure potion');
     assert.equal(s.clilocs(m).at(-1), 502233, 'The keg will not hold any more!');
+  });
+});
+
+describe("Mondain's Legacy's milk and water", () => {
+  async function farm(era: 'se' | 'ml' | 'sa') {
+    const s = scene();
+    const cow = (await bestiary()).find((kind) => kind.key === 'cow')!;
+    s.scripts.builtin(cow);
+    s.world.setEra(era, { by: 'a test', backup: null });
+    await s.scripts.load(null);
+    assert.deepEqual(s.scripts.errors, []);
+    const m = s.person(1, 'Dairy', 30, 30);
+    const use = (item: ItemRecord, at: Mobile | ItemRecord): void => {
+      s.scripts.use(m, item);
+      s.pick(m, at);
+    };
+    const data = (item: ItemRecord): Readonly<Record<string, unknown>> =>
+      s.scripts.thing(item).data;
+    const being = s.scripts.engine.makeCreature('cow', { map: 0, x: 31, y: 30, z: 0 }, 0)!;
+    return { s, m, use, data, being, cow: s.world.mobiles.get(being.serial)! };
+  }
+
+  test('a cow fills an empty pitcher four times, then not for a day; not before the expansion', async () => {
+    const before = await farm('se');
+    const dry = before.s.give(before.m, EMPTY_PITCHER);
+    before.use(dry, before.cow);
+    assert.equal(before.data(dry)['content'], undefined);
+
+    const { s, m, use, data, cow } = await farm('ml');
+    for (let i = 0; i < 4; i++) {
+      const pitcher = s.give(m, EMPTY_PITCHER);
+      use(pitcher, cow);
+      assert.deepEqual([data(pitcher)['content'], data(pitcher)['quantity']], ['milk', 5]);
+      assert.equal(s.clilocs(m).at(-1), 1080197);
+    }
+    const fifth = s.give(m, EMPTY_PITCHER);
+    use(fifth, cow);
+    assert.equal(s.clilocs(m).at(-1), 1080198);
+    assert.equal(data(fifth)['content'], undefined);
+    const realNow = Date.now;
+    Date.now = () => realNow() + 86_400_001;
+    try {
+      use(fifth, cow);
+    } finally {
+      Date.now = realNow;
+    }
+    assert.equal(data(fifth)['content'], 'milk', 'a day later');
+  });
+
+  test("another's tame cow is not milked, nor one out of reach", async () => {
+    const { s, m, use, data, being, cow } = await farm('ml');
+    const other = s.person(2, 'Owner', 32, 30);
+    being.setMaster(s.scripts.being(other));
+    const pitcher = s.give(m, EMPTY_PITCHER);
+    use(pitcher, cow);
+    assert.equal(s.clilocs(m).at(-1), 1071182);
+    being.setMaster(s.scripts.being(m));
+    s.world.relocate(m, { x: 27, y: 30, z: 0 });
+    use(pitcher, cow);
+    assert.equal(s.clilocs(m).at(-1), 1080400);
+    s.world.relocate(m, { x: 30, y: 30, z: 0 });
+    use(pitcher, cow);
+    assert.equal(data(pitcher)['content'], 'milk', 'by its owner');
+  });
+
+  test("a town's empty barrel takes water, gives it, and is the town's barrel again when dry", async () => {
+    const { s, m, use, data } = await farm('ml');
+    const barrel = s.scripts.thing(
+      s.scripts.createItem(0x0e77, { kind: 'world', map: 0, x: 31, y: 31, z: 0 })!,
+    );
+    barrel.setFixed(true);
+    barrel.set('fillable', { box: 'FillableBarrel', most: 4 });
+    const record = s.world.items.get(barrel.serial)!;
+    const wares = barrel.add(0x0f3f, 1)!;
+    const full = s.give(m, WATER_PITCHER);
+    use(full, record);
+    assert.equal(s.clilocs(m).at(-1), 500841, 'something in it');
+    wares.remove();
+    const ale = s.give(m, 0x1f95);
+    use(ale, record);
+    assert.equal(s.clilocs(m).at(-1), 500842, 'only water');
+    use(full, record);
+    assert.deepEqual([barrel.graphic, data(record)['water']], [0x154d, 5]);
+    assert.equal(data(full)['quantity'], 0);
+    const mug = s.give(m, 0x1f81);
+    use(mug, record);
+    assert.deepEqual([data(mug)['content'], data(mug)['quantity']], ['water', 5]);
+    assert.deepEqual([barrel.graphic, data(record)['water']], [0x0e77, undefined]);
+    assert.ok(barrel.fixed);
+  });
+
+  test('a tub of water holds fifty and is fixed; from Stygian Abyss an axe destroys it', async () => {
+    for (const era of ['ml', 'sa'] as const) {
+      const { s, m, use, data } = await farm(era);
+      const tub = s.scripts.thing(
+        s.scripts.createItem('water tub', { kind: 'world', map: 0, x: 31, y: 31, z: 0 })!,
+      );
+      const record = s.world.items.get(tub.serial)!;
+      assert.deepEqual([tub.graphic, tub.fixed, data(record)['water']], [0x0e7b, true, 50]);
+      const pitcher = s.give(m, EMPTY_PITCHER);
+      use(pitcher, record);
+      assert.equal(data(record)['water'], 45);
+      const axe = s.give(m, 0x0f43);
+      use(axe, record);
+      assert.equal(tub.exists, era === 'ml', era);
+    }
   });
 });

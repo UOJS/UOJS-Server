@@ -33,7 +33,8 @@ import { SAVAGES, type Tribes } from '../../tribes.ts';
  *   they are.
  *
  * From Age of Shadows, when bolas begin, one savage or savage rider in ten
- * carries a bola ball.
+ * carries a bola ball. In Endless Journey three in four of the tribe leave a
+ * pair of severed human ears, as brigands do from Mondain's Legacy.
  */
 
 /** The savage names, which the Valley of Eodon's wandering shamans are given too (game/features/valley-of-eodon/people-wandering-shaman.ts). */
@@ -130,6 +131,7 @@ const savage = creature(
       ...lootPack('meager'),
       { item: 'bandage', amount: [1, 15] },
       { item: 'bola ball', chance: 0.1, since: 'aos' },
+      { item: 'severed human ears', chance: 0.75, since: 'ej' },
     ],
     onSpawn(self) {
       self.rename(oneOf(NAMES));
@@ -174,6 +176,7 @@ const rider = creature(
       ...lootPack('average'),
       { item: 'bandage', amount: [1, 15] },
       { item: 'bola ball', chance: 0.1, since: 'aos' },
+      { item: 'severed human ears', chance: 0.75, since: 'ej' },
     ],
     onSpawn(self) {
       self.rename(oneOf(NAMES));
@@ -299,6 +302,7 @@ const shaman = creature(
         amount: [10, 15],
       },
       { item: 'tribal berry', chance: 0.1 },
+      { item: 'severed human ears', chance: 0.75, since: 'ej' },
     ],
     onSpawn(self) {
       self.rename(oneOf(SHAMAN_NAMES));

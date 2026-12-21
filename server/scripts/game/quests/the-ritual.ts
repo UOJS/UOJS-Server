@@ -64,15 +64,16 @@ const LOTUS_WINDOW = windowKind(0x7e3, import.meta.url, 'the Crystal Lotus won')
  *
  * Where the game's places are not known to this server they are said plainly:
  * Linzrom stands beside Prugyilonus (the throne room's "left hand side" has
- * no spot of its own here); Queen Oakwhisper stands where staff place her
- * ("[ritual oakwhisper", at their feet: her bower on Fire Island and the
- * standard that leads there are not modelled); and the Night Terrors are
- * raised at Atoll Bend, the ghost town of eastern Ter Mur. The quiz asks
+ * no spot of its own here); and the Night Terrors are raised at Atoll Bend,
+ * the ghost town of eastern Ter Mur. Queen Oakwhisper stands in her bower,
+ * reached by a mysterious standard on Fire Island in Trammel, double-clicked
+ * by one looking for her hair; where one arrives is also the way out. Staff
+ * may have her elsewhere besides ("[ritual oakwhisper", at their feet). The quiz asks
  * five of its twelve questions. Pets are not taken to Bexil's playground.
  *
  * Bexil's playground cannot be travelled out of by magic. Staff: "[ritual"
  * says who stands; with place raises the puzzle's tiles, the lotus, the
- * teleporters and Bexil's blockers, and remove takes them away; givers and
+ * teleporters, the bower's standard and Bexil's blockers, and remove takes them away; givers and
  * the Night Terrors come with the world's spawns. Offered as "the-ritual".
  */
 
@@ -119,6 +120,12 @@ const TILES: readonly (readonly [hue: number, x: number, y: number])[] = [
   [1195, 976, 2885],
 ];
 const TILE_Z = 37;
+/** Queen Oakwhisper's bower: where she stands, where the standard on Fire Island (Trammel) brings one, and where its way out leads. */
+const TRAMMEL = 1;
+const OAKWHISPER = { x: 846, y: 2773, z: 0 };
+const BOWER = { x: 856, y: 2783, z: 5 };
+const STANDARD = { map: TRAMMEL, x: 4444, y: 3694, z: 5 };
+const BOWER_LEAVES = { map: TRAMMEL, x: 4446, y: 3692, z: 0 };
 /** The teleporters to and from the lotus's isle. */
 const GATES: readonly (readonly [Required<Omit<Spot, 'map'>>, Required<Omit<Spot, 'map'>>])[] = [
   [
@@ -146,6 +153,14 @@ const KEYS = {
   lifestealers: 'filthy lifestealers',
   nature: 'knowledge of nature',
 } as const;
+
+/** Whether they carry a city's trade order, which nothing takes anywhere at once: told so. */
+function ladenForTrade(who: Being): boolean {
+  if (!who.engine.service<{ carrying(who: Being): boolean }>('city-trades')?.carrying(who))
+    return false;
+  who.tellCliloc(1151733); // You cannot do that while carrying a Trade Order.
+  return true;
+}
 
 const ml = (who: Being): MlQuests | undefined => who.engine.service<MlQuests>('ml-quests');
 const holds = (who: Being, key: string): boolean => ml(who)?.holds(who, key) === true;
@@ -803,8 +818,16 @@ const things = [
     since: 'hs',
     onStep: (pad, who) => {
       const to = pad.data['to'] as Required<Spot> | undefined;
-      if (to && who.isPlayer) who.engine.teleport(who, to);
+      if (to && who.isPlayer && !ladenForTrade(who)) who.engine.teleport(who, to);
     },
+  }),
+  item('mysterious standard', {
+    name: 'a mysterious standard',
+    graphic: 0x159e,
+    hue: 22,
+    since: 'hs',
+    onUse: (standard, by) =>
+      by.engine.service<TheRitual>('the-ritual')?.followStandard(standard, by),
   }),
 ];
 
@@ -828,6 +851,8 @@ export interface TheRitual {
   tile(tile: Thing, who: Being, touched?: boolean): void;
   /** A body cut open with a blade: true if it was a Night Terror's and gave one at the quest its heart. */
   carve(by: Being, body: Thing): boolean;
+  /** The standard on Fire Island used: one looking for the Dryad Queen's hair is taken to her bower. */
+  followStandard(standard: Thing, by: Being): void;
   spawnPoints(): readonly unknown[];
 }
 
@@ -1098,8 +1123,39 @@ const ritual = system(
 
     // ---- what stands, for staff ----------------------------------------------------------
 
+    /** The way to the Dryad Queen's bower and back: the standard on Fire Island, and the pad out of the bower. */
+    function placeBower(): number {
+      const trammel = engine.maps().some((map) => map.id === TRAMMEL && map.open);
+      if (!hs() || !terMurOpen() || !trammel || store.get('bower')) return 0;
+      const made: number[] = [];
+      const stand = (what: string | number, spot: Required<Spot>): Thing | undefined => {
+        const one = shard.create(what, spot);
+        if (!one) return undefined;
+        one.place(spot);
+        one.setFixed(true);
+        made.push(one.serial);
+        return one;
+      };
+      stand('mysterious standard', STANDARD);
+      const pad = stand('ritual teleporter', at(BOWER));
+      pad?.setHidden(true);
+      pad?.set('to', BOWER_LEAVES);
+      stand(0x375a, at(BOWER));
+      store.set('bower', made);
+      return made.length;
+    }
+
+    function followStandard(standard: Thing, by: Being): void {
+      if (!hs() || !by.isPlayer || by.dead) return;
+      const spot = standard.spot;
+      if (!spot || standard.map !== by.map || by.distanceTo(spot) > 2)
+        return by.tellCliloc(1019045); // I can't reach that.
+      if (holds(by, KEYS.hair) && !ladenForTrade(by)) engine.teleport(by, at(BOWER));
+    }
+
     function place(): number {
-      if (!hs() || !terMurOpen() || store.get('placed')) return 0;
+      const bower = placeBower();
+      if (!hs() || !terMurOpen() || store.get('placed')) return bower;
       const made: number[] = [];
       const tileSerials: number[] = [];
       for (const [hue, x, y] of TILES) {
@@ -1149,12 +1205,15 @@ const ritual = system(
       }
       store.set('placed', made);
       store.set('tiles', tileSerials);
-      return made.length;
+      return made.length + bower;
     }
 
     function remove(): number {
       let taken = 0;
-      for (const serial of store.get<number[]>('placed') ?? []) {
+      for (const serial of [
+        ...(store.get<number[]>('placed') ?? []),
+        ...(store.get<number[]>('bower') ?? []),
+      ]) {
         const thing = shard.thing(serial);
         if (thing?.exists) {
           thing.remove();
@@ -1162,14 +1221,22 @@ const ritual = system(
         }
       }
       store.delete('placed');
+      store.delete('bower');
       store.delete('tiles');
       rounds.clear();
       return taken;
     }
+    // A world whose Ritual was placed before the bower had its way in has it raised as the server starts.
+    after(0, () => {
+      if (store.get('placed')) placeBower();
+    });
 
     function placeOakwhisper(spot: Required<Spot>): boolean {
       if (!hs()) return false;
-      for (const one of shard.everyone()) if (one.kind === 'oakwhisper') engine.remove(one);
+      // One staff placed before: not her whom the world's spawns keep in her bower.
+      for (const one of shard.everyone())
+        if (one.kind === 'oakwhisper' && (one as Creature).spawner === undefined)
+          engine.remove(one);
       return engine.makeCreature('oakwhisper', spot, 0) !== undefined;
     }
 
@@ -1215,6 +1282,7 @@ const ritual = system(
           PLAYGROUND,
         ),
         point('grubbix', 'Grubbix the Soulbinder (the Ritual)', 'grubbix', GRUBBIX),
+        point('oakwhisper', 'Queen Oakwhisper in her bower (the Ritual)', 'oakwhisper', OAKWHISPER),
         point(
           'night-terrors',
           'The Night Terrors of Atoll Bend (the Ritual)',
@@ -1261,7 +1329,7 @@ const ritual = system(
     command('ritual', {
       access: 'gm',
       usage: 'ritual [place | remove | oakwhisper]',
-      help: "says how the Ritual's places stand; with place raises the lotus puzzle, its teleporters and Bexil's blockers, remove takes them away, oakwhisper puts Queen Oakwhisper at your feet",
+      help: "says how the Ritual's places stand; with place raises the lotus puzzle, its teleporters, the way to the Dryad Queen's bower and Bexil's blockers, remove takes them away, oakwhisper puts Queen Oakwhisper at your feet",
       run(by, args) {
         if (!hs()) return by.tell('The Ritual is from High Seas on.');
         if (args[0] === 'place') return by.tell(`Placed ${place()} of the Ritual's things.`);
@@ -1292,6 +1360,7 @@ const ritual = system(
       struck,
       tile,
       carve,
+      followStandard,
       spawnPoints,
     } satisfies TheRitual);
   },

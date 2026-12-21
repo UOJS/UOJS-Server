@@ -28,6 +28,7 @@ import {
 import { CONVERTS, FOUNDATIONS, foundationOf, type Foundation } from './_foundations.ts';
 import { onInnerSide, shutRow } from './_doors.ts';
 import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
+import { bedHeight } from '../features/store-items/_data.ts';
 import type { EndlessAccounts } from '../social/endless-accounts.ts';
 import {
   CONTEST_HOUSES,
@@ -3691,7 +3692,9 @@ export default system(
     function holdsSpecial(houseSerial: number): boolean {
       const addons = use<{ ofHouse(house: number): Thing[][] }>('addons');
       if (
-        (addons?.ofHouse(houseSerial) ?? []).some((pieces) => pieces.some((one) => one.isContainer))
+        (addons?.ofHouse(houseSerial) ?? []).some((pieces) =>
+          pieces.some((one) => one.isContainer || bedHeight(one.graphic) !== undefined),
+        )
       )
         return true;
       const counted = (system: string): number =>

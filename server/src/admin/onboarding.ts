@@ -414,7 +414,7 @@ const PIECES: readonly {
     key: 'the-ritual',
     label: "The Ritual's Crystal Lotus",
     about:
-      "The Ritual's puzzle on Ter Mur, from High Seas: the Crystal Lotus's tiles and pedestal, and Bexil's playground (its givers come with the world spawns).",
+      "The Ritual's puzzle on Ter Mur, from High Seas: the Crystal Lotus's tiles and pedestal, Bexil's playground and the way to Queen Oakwhisper's bower (its givers come with the world spawns).",
     service: 'the-ritual',
     path: '/api/world/the-ritual',
     body: { action: 'place' },

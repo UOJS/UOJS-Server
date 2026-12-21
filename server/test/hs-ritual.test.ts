@@ -37,10 +37,11 @@ const ACCEPT = 4;
 const COMPLETE = 8;
 const ACCEPT_REWARD = 5;
 
-async function world(era: EraKey = 'hs') {
+async function world(era: EraKey = 'hs', trammel = false) {
   const s = scene();
   for (const map of [
     { id: 0, name: 'Felucca', width: 7168, height: 4096 },
+    ...(trammel ? [{ id: 1, name: 'Trammel', width: 7168, height: 4096 }] : []),
     { id: TER_MUR, name: 'Ter Mur', width: 1280, height: 4096, since: 'sa' as const },
   ])
     s.world.maps.set(map.id, { ...map, fileIndex: map.id, tiles: undefined });
@@ -128,8 +129,8 @@ async function world(era: EraKey = 'hs') {
 }
 
 /** A world with Prugyilonus, Bexil at his circle and at play, and Grubbix. */
-async function ritualWorld() {
-  const w = await world();
+async function ritualWorld(trammel = false) {
+  const w = await world('hs', trammel);
   const prugyilonus = w.make('prugyilonus', at(750, 3344, 61));
   const bexil = w.make('bexil', at(662, 3819, -43));
   const playmate = w.make('bexilatplay', at(403, 3391, 38));
@@ -138,8 +139,8 @@ async function ritualWorld() {
 }
 
 /** Up to the lotus: the scales and the tears had and handed in. */
-async function atTheLotus() {
-  const w = await ritualWorld();
+async function atTheLotus(trammel = false) {
+  const w = await ritualWorld(trammel);
   const { hero, take, handIn, prugyilonus, ml, being } = w;
   take(hero, 'ritual scales of a dream serpent', prugyilonus);
   being(hero).give('dream serpent scales');
@@ -414,8 +415,43 @@ describe('The Ritual (High Seas)', () => {
     const points = w.ritual!.spawnPoints() as { entries: { kind: string }[]; map: number }[];
     assert.deepEqual(
       points.map((one) => one.entries[0]!.kind),
-      ['prugyilonus', 'linzrom', 'bexil', 'bexil at play', 'grubbix', 'night terror'],
+      ['prugyilonus', 'linzrom', 'bexil', 'bexil at play', 'grubbix', 'oakwhisper', 'night terror'],
     );
     assert.ok(points.every((one) => one.map === TER_MUR));
+  });
+
+  test("Queen Oakwhisper has her bower in the world's spawns, reached by the standard on Fire Island by one after her hair", async () => {
+    const w = await atTheLotus(true);
+    const { s, hero, being, ritual, prugyilonus, handIn, take, ml } = w;
+    const points = ritual!.spawnPoints() as { id: string; x: number; y: number; map: number }[];
+    const oak = points.find((one) => one.id === 'the-ritual-oakwhisper');
+    assert.deepEqual([oak?.map, oak?.x, oak?.y], [TER_MUR, 846, 2773]);
+    assert.ok(ritual!.place() > 0);
+    assert.equal(ritual!.place(), 0, 'all placed already');
+    const standard = [...s.world.items.inRange(1, 4444, 3694, 0)].find(
+      (item) => item.data?.kind === 'mysterious standard',
+    );
+    assert.ok(standard, 'the standard stands on Fire Island');
+    const linzrom = w.make('linzrom', at(747, 3344, 61));
+    being(hero).give('pristine crystal lotus');
+    ml().toggle(being(hero), w.carried(hero, 'pristine crystal lotus')!);
+    s.world.relocate(hero, { map: 1, x: 4444, y: 3695, z: 5 });
+    s.scripts.use(hero, standard);
+    assert.equal(hero.map, 1, 'nowhere without the quest');
+    w.move(hero, at(750, 3346));
+    handIn(hero, prugyilonus);
+    take(hero, 'ritual hair of the dryad queen', linzrom);
+    s.world.relocate(hero, { map: 1, x: 4444, y: 3700, z: 5 });
+    s.scripts.use(hero, standard);
+    assert.equal(hero.map, 1, 'not from afar');
+    s.world.relocate(hero, { map: 1, x: 4444, y: 3695, z: 5 });
+    s.scripts.use(hero, standard);
+    assert.deepEqual([hero.map, hero.x, hero.y], [TER_MUR, 856, 2783]);
+    const out = [...s.world.items.inRange(TER_MUR, 856, 2783, 0)]
+      .map((record) => s.scripts.thing(record))
+      .find((thing) => thing.kind === 'ritual teleporter');
+    assert.deepEqual(out?.data['to'], { map: 1, x: 4446, y: 3692, z: 0 });
+    ritual!.remove();
+    assert.equal(s.world.items.get(standard.serial), undefined, 'taken away with it');
   });
 });

@@ -9,8 +9,7 @@ import { DEATHWATCH_BEETLE } from './_deathwatch.ts';
  * numbers are in _deathwatch.ts.
  * It makes Crushing Blows of its own (game/creatures/_creature-moves.ts).
  * It spits poison at whoever strikes it (game/creatures/_monster-abilities.ts).
- * Left out: the bonsai seed half carry, which this server's plants do not
- * have.
+ * Half carry a bonsai seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

@@ -1,4 +1,5 @@
 import { creature } from '@uojs/server/scripting';
+import { colossalBlow, fromEra } from '../../_monster-abilities.ts';
 
 /**
  * A golem, of the halls the golem controllers keep: a thing of metal that
@@ -9,9 +10,9 @@ import { creature } from '@uojs/server/scripting';
  * (a fifth of the time), a clockwork assembly (fifteen times in a hundred)
  * and a power crystal (a tenth of the time).
  *
- * From Mondain's Legacy a golem would also carry music gears, which are
- * left out. Its Colossal Blow is of the later special abilities, and left
- * out too.
+ * From Samurai Empire its colossal blows stun (game/creatures/_monster-abilities.ts),
+ * and from Mondain's Legacy one in twenty leaves a music box's gear
+ * (game/features/heritage-items/index.ts).
  */
 export default creature('golem', {
   name: 'a golem',
@@ -49,6 +50,7 @@ export default creature('golem', {
     { item: 'clockwork assembly', chance: 0.15 },
     { item: 'power crystal', chance: 0.1 },
   ],
+  abilities: [fromEra('se', colossalBlow())],
   // A made thing: it takes no food from the hand.
   eats: [],
 });

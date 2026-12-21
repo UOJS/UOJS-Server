@@ -19,8 +19,9 @@ import { healTheYoung } from './_heal-young.ts';
  * - The evil wandering healer (from Age of Shadows on "the Priest Of
  *   Mondain", one made before taking the title as the era moves on),
  *   always reckoned a murderer, raises anyone: murderers too. From
- *   Age of Shadows on, not criminals. The map fragment on its body is of
- *   Mondain's Legacy, and left out.
+ *   Age of Shadows on, not criminals. From Mondain's Legacy one in
+ *   four leaves a fragment of a map, which its quests ask for
+ *   (game/quests/heartwood.ts, sanctuary.ts).
  *
  * Both carry a gnarled staff, sandals, five to ten bandages, a heal
  * potion and a cure potion. They teach nothing here: this server has no
@@ -38,6 +39,13 @@ function retitle(self: Creature): void {
     if (old !== title && self.name.endsWith(` ${old}`))
       self.rename(`${self.name.slice(0, -old.length - 1)} ${title}`);
 }
+
+/** What a healer of the roads carries. */
+const HEALER_LOOT: NonNullable<CreatureScript['loot']> = [
+  { item: 'bandage', amount: [5, 10] },
+  { item: 'heal potion' },
+  { item: 'cure potion' },
+];
 
 /** A wandering healer's robe: one of the yellows for the good, and a black one for the evil. */
 export const roadHealer = (evil: boolean): CreatureScript => ({
@@ -72,7 +80,7 @@ export const roadHealer = (evil: boolean): CreatureScript => ({
   fame: 1000,
   karma: evil ? -10000 : 10000,
   abilities: [castsSpells()],
-  loot: [{ item: 'bandage', amount: [5, 10] }, { item: 'heal potion' }, { item: 'cure potion' }],
+  loot: HEALER_LOOT,
   onSpawn(self: Creature) {
     bePerson(self, undefined);
     wear(self, 'robe', evil ? 0x455 : hue.yellow());
@@ -121,6 +129,7 @@ export default [
   creature('wandering healer', goodHealer),
   creature('evil wandering healer', {
     ...roadHealer(true),
+    loot: [...HEALER_LOOT, { item: 'map fragment', chance: 0.25, since: 'ml' }],
     name: 'an evil wandering healer',
     notoriety: 'murderer',
     onThink(self) {

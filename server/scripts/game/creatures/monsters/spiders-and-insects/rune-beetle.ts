@@ -9,8 +9,7 @@ import { library } from '../../_monster-abilities.ts';
  * carries a body part or bones.
  * It makes Bleed Attacks of its own (game/creatures/_creature-moves.ts).
  * Its Rune Corruption corrupts its foe's armour (game/creatures/_monster-abilities.ts).
- * Left out: the bonsai seed one in four carries, which this server's plants
- * do not have.
+ * One in four carries a bonsai seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

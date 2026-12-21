@@ -20,8 +20,7 @@ import { buffIcons } from '../../../combat/_buff-icons.ts';
  * - Repel: struck, one time in ten, half the harm turned back and none
  *   taken (1070844; game/creatures/creature-abilities.ts).
  *
- * What is left out: the bonsai seed a third of them carry, a seed this
- * server's plants do not have.
+ * A third of them carry a bonsai seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

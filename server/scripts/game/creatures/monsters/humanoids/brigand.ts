@@ -7,8 +7,8 @@ import { bePerson, clothesToCorpse, hue, oneOf, wear } from '../../../people/_pe
  * colours, with one of a longsword, cutlass, broadsword, axe, club, dagger or
  * spear. Brigands keep the brigand camps (game/world/camps.ts).
  *
- * The severed human ears on three in four of their bodies are of a later
- * era's quests, and left out.
+ * From Mondain's Legacy, three in four leave a pair of severed human ears,
+ * which its quests ask for (game/quests/sanctuary.ts, ml-by-hand.ts).
  */
 export default creature('brigand', {
   name: 'a brigand',
@@ -27,7 +27,7 @@ export default creature('brigand', {
   fleesByChance: true,
   fame: 1000,
   karma: -1000,
-  loot: lootPack('average'),
+  loot: [...lootPack('average'), { item: 'severed human ears', chance: 0.75, since: 'ml' }],
   onSpawn(self) {
     bePerson(self, 'the brigand');
     wear(self, self.female ? 'skirt' : 'shortPants', hue.neutral());

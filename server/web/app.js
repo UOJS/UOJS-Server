@@ -23642,7 +23642,7 @@ const sections = {
         ),
         ritual: tool(
           'The Ritual',
-          "From High Seas: Ter Mur's quests for Queen Zhah's ritual. Place the Crystal Lotus's tiles and Bexil's playground, or place Queen Oakwhisper at the spot picked on the map (Ter Mur). Its givers and the Night Terrors come with the world's spawns.",
+          "From High Seas: Ter Mur's quests for Queen Zhah's ritual. Place the Crystal Lotus's tiles, Bexil's playground and the way to Queen Oakwhisper's bower, or place Queen Oakwhisper at the spot picked on the map (Ter Mur). Its givers and the Night Terrors come with the world's spawns.",
           [
             {
               name: 'what',

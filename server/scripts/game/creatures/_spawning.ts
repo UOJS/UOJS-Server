@@ -170,6 +170,57 @@ export function spawning(tools: SpawningTools) {
     store.set('stages', all);
   }
 
+  /** What the spawners have left lying in this run of the server, by spawner: each thing's serial and its entry. */
+  type Lying = { run: number; things: Record<string, [serial: number, entry: number][]> };
+  /** Whether what is left lying has changed since it was last written down. */
+  let lyingChanged = false;
+  /**
+   * Writes down what is left lying, for the scripts being read again: the things stay in the world
+   * then, and are taken up again by `adoptLying`.
+   */
+  function keepLying(): void {
+    if (!lyingChanged) return;
+    lyingChanged = false;
+    const things: Lying['things'] = {};
+    for (const id of withItems) {
+      const one = kept.get(id);
+      if (one && one.items.size > 0)
+        things[id] = [...one.items].map((serial) => [serial, one.out.get(serial) ?? 0]);
+    }
+    store.set('lying', { run: engine.run, things } satisfies Lying);
+  }
+  /**
+   * What was left lying when the scripts were last read, its spawner's again. Only within a run of
+   * the server: after a restart it is gone, not being saved, and is put out anew.
+   */
+  function adoptLying(): void {
+    const was = store.get<Lying>('lying');
+    if (was?.run !== engine.run) return;
+    for (const [key, things] of Object.entries(was.things)) {
+      const spawner = engine.spawner(Number(key));
+      if (!spawner) continue;
+      for (const [serial, index] of things) {
+        const thing = shard.thing(serial);
+        if (!thing?.exists || thing.holder || thing.container) continue;
+        const one = keptOf(spawner.id);
+        one.out.set(serial, index);
+        one.items.add(serial);
+        withItems.add(spawner.id);
+        timeAfresh(spawner, one);
+      }
+    }
+    // Written down afresh: what someone has taken since is never its spawner's again, wherever they leave it.
+    lyingChanged = true;
+    keepLying();
+  }
+  /** What a spawner makes for so long has its time afresh once it is taken up again. */
+  function timeAfresh(spawner: Record_, one: Kept): void {
+    const duration = spawner.spec?.duration;
+    if (!duration || one.endsAt !== 0) return;
+    one.endsAt = now() + duration * 1000;
+    after(duration, () => void needy.add(spawner.id));
+  }
+
   const keptOf = (id: number): Kept => {
     let one = kept.get(id);
     const was = one ? undefined : staged()[id];
@@ -533,6 +584,7 @@ export function spawning(tools: SpawningTools) {
         if (entries[i]!.item) {
           one.items.add(serial);
           withItems.add(spawner.id);
+          lyingChanged = true;
         }
         first ??= shard.being(serial) ?? shard.thing(serial);
         made++;
@@ -540,6 +592,7 @@ export function spawning(tools: SpawningTools) {
       // Nothing of the pick could be made (a kind gone from the scripts): no more this time.
       if (made === before) break;
     }
+    keepLying();
     if (made > 0 && spec.onSpawn) cue(spec.onSpawn, spawner, first);
     return made;
   }
@@ -563,6 +616,7 @@ export function spawning(tools: SpawningTools) {
     // No longer its own before they go: what it takes away itself is not counted as gone of itself, nor waited for.
     const serials = [...one.out.keys()];
     one.out.clear();
+    if (one.items.size > 0) lyingChanged = true;
     one.items.clear();
     one.due = [];
     withItems.delete(id);
@@ -586,7 +640,7 @@ export function spawning(tools: SpawningTools) {
     const spawner = engine.spawner(id);
     if (!one?.out.has(serial) || !spawner) return;
     one.out.delete(serial);
-    one.items.delete(serial);
+    if (one.items.delete(serial)) lyingChanged = true;
     if (one.items.size === 0) withItems.delete(id);
     const spec = spawner.spec ?? {};
     let advanced = false;
@@ -1003,7 +1057,12 @@ export function spawning(tools: SpawningTools) {
 
   // ---- wiring -------------------------------------------------------------------------------
 
-  every(1, tendSpawners);
+  // What was lying when the scripts were read again, before anything is made.
+  adoptLying();
+  every(1, () => {
+    tendSpawners();
+    keepLying();
+  });
   every(1, lookForSleepers);
   every(5, lookAtItems);
   every(60, lookAtTimes);
@@ -1104,12 +1163,7 @@ export function spawning(tools: SpawningTools) {
           : -1;
       const index = onStage >= 0 ? onStage : Math.max(0, entries.findIndex(ofKind));
       one.out.set(creature.serial, index);
-      // What it made for so long has its time afresh after a restart.
-      const duration = spawner.spec?.duration;
-      if (duration && one.endsAt === 0) {
-        one.endsAt = now() + duration * 1000;
-        after(duration, () => void needy.add(id));
-      }
+      timeAfresh(spawner, one);
     },
     clearSpawner,
     holdSpawners,

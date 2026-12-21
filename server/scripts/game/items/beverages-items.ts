@@ -1,11 +1,12 @@
 import { item, type ItemKind } from '@uojs/server/scripting';
-import { DRINKS, VESSELS, type Beverages } from './beverages.ts';
+import { DRINKS, VESSELS, WATER_BUTTS, type Beverages } from './beverages.ts';
 
 /**
  * Bottles, jugs, mugs, goblets and pitchers, each graphic a kind named for
  * what it shows untouched ("pitcher of water", "bottle of ale", "goblet"),
  * so that a vendor's wares and the map's own are drink too. Used, each
- * drinks, pours or fills as game/items/beverages.ts says.
+ * drinks, pours or fills as game/items/beverages.ts says. And the barrel,
+ * tub and bucket of water they are filled from.
  */
 const beverages = (thing: {
   engine: { service<T extends object>(name: string): T | undefined };
@@ -38,4 +39,13 @@ const kinds: ItemKind[] = groups.map(({ key, graphics }) =>
   }),
 );
 
-export default kinds;
+/** A barrel, tub and bucket of water, for staff to put out: made full. */
+const butts: ItemKind[] = WATER_BUTTS.map(({ kind, full, most }) =>
+  item(kind, {
+    graphic: full,
+    since: 'ml',
+    onCreate: (thing) => beverages(thing)?.setWater(thing, most),
+  }),
+);
+
+export default [...kinds, ...butts];

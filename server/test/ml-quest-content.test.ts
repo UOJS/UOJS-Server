@@ -249,8 +249,9 @@ describe("Mondain's Legacy's givers in the world", () => {
   test('a giver is where the world’s spawns put it, in Mondain’s Legacy, dressed as its look says', async () => {
     const { w, made } = await raise('ml');
     // Aniel's, the town escorts' thirteen beside the townsfolk escorts on Felucca (game/quests/town-escorts.ts),
-    // and Felucca's twenty-one fields of crops (game/world/region-spawns.ts).
-    assert.equal(made.points, 1 + 13 + 21);
+    // and Felucca's twenty-one fields of crops (game/world/region-spawns.ts), and Kane and
+    // Sanctuary's four battered buckets (game/quests/ml-by-hand.ts).
+    assert.equal(made.points, 1 + 13 + 21 + 5);
     const aniel = w.s.scripts.engine.creatures().find((one) => one.kind === 'aniel');
     assert.ok(aniel, 'Aniel stands there');
     assert.equal(aniel.name, 'Aniel the aborist');

@@ -60,10 +60,12 @@ import { SATCHEL_HUES } from './reward-bags.ts';
  *   berries for Pepta's Satiety Cure, ten mouthfuls that each leave their
  *   taker hungry enough to eat again.
  *
- * Kane, Derek, Jack, Sadrah and Pepta are kinds for a shard to place (the
- * spawn files have no point for any of them: `kane`, `derekmerchant`,
- * `jackloanshark`, `sadrah`, `pepta`), and the battered bucket a thing to be
- * given or laid out (`batteredbucket`).
+ * What the spawn files leave out is offered here to the world's spawns
+ * (`QUEST_POINTS`; game/creatures/world-spawns.ts): Kane, by Trinsic; the
+ * battered buckets lying about Sanctuary; and the wailing banshees of Doom,
+ * whom "Something to Wail About" asks for. Derek, Jack, Sadrah and Pepta are
+ * kinds for a shard to place (where they stood is not known: `derekmerchant`,
+ * `jackloanshark`, `sadrah`, `pepta`).
  */
 
 interface Spellweaving {
@@ -600,8 +602,33 @@ const blessed = (cliloc: number, weight?: number) => (thing: Thing) => {
 /** What is delivered without a quest item's colour (ml-quests.ts leaves its own showing). */
 const plainlyShown = (thing: Thing): void => void thing.set('hidesQuestHue', true);
 
+/** Whether there is a thing of a kind in a pack or in anything in it. */
+const holds = (inside: Thing | undefined, kind: string): boolean =>
+  inside?.contents().some((thing) => thing.kind === kind || holds(thing, kind)) ?? false;
+
+/** A thing of one stone that joins no pile (a deed), as the prismatic amber is: what there must be room for. */
+const LONE_STONE = 0x14f0;
+/** The prismatic crystal used: its amber to one who has none, and the crystal is gone till another grows. */
+function breakCrystal(crystal: Thing, by: Being): void {
+  if (!by.pack) return;
+  if (holds(by.pack, 'prismatic amber')) return by.tellCliloc(1075464); // You already have as many of those as you need.
+  if (!by.pack.fits(LONE_STONE, 1) || !by.give('prismatic amber')) return by.tellCliloc(1077971); // Make room in your backpack first!
+  crystal.remove();
+}
+
 /** The things only these quests have. */
 export const items = [
+  // "Unfading Memories": it stands in the Prism of Light, where the world's spawns have it (game/creatures/world-spawns.ts).
+  item('prismatic crystal', {
+    graphic: 0x02da,
+    hue: 0x32,
+    since: 'ml',
+    onCreate(thing) {
+      thing.set('cliloc', 1074269); // prismatic crystal
+      thing.setFixed(true);
+    },
+    onUse: breakCrystal,
+  }),
   item('sealed notes for jamal', { name: 'sealed notes for Jamal', graphic: 0x0ef9, since: 'ml' }), // 1074998
   item('notarized application', { name: 'Notarized application', graphic: 0x14ef, since: 'ml' }), // 1073135
   item('sash of might', {
@@ -669,10 +696,61 @@ export const items = [
 /** Aminia, at the north of Ice Island where the world's spawns put her. */
 export { aminia };
 
-/** Aminia cannot be harmed but as a wolf. */
+/** A spawn point as the world's spawns have them. */
+const questPoint = (
+  kind: string,
+  name: string,
+  map: number,
+  [x, y, z]: readonly [number, number, number],
+  range: number,
+  max: number,
+  [minDelay, maxDelay]: readonly [number, number],
+) => ({
+  id: `ml-quests-${kind}-${map}-${x}-${y}`,
+  name,
+  map,
+  x,
+  y,
+  z,
+  range,
+  max,
+  minDelay,
+  maxDelay,
+  entries: [{ kind, max }],
+  since: 'ml' as const,
+});
+const DOOM = 3;
+/** Those the spawn files leave out, whom the quests ask for. */
+export const QUEST_POINTS = [
+  ...[0, 1].flatMap((map) => [
+    questPoint('kane', 'Kane the Master of Arms', map, [2027, 2740, 50], 5, 1, [5, 10]),
+    ...(
+      [
+        [6189, 71, 0],
+        [6265, 48, -10],
+        [6349, 89, -20],
+        [6168, 117, 0],
+      ] as const
+    ).map((spot) =>
+      questPoint('batteredbucket', 'A battered bucket, Sanctuary', map, spot, 3, 1, [300, 600]),
+    ),
+  ]),
+  ...(
+    [
+      [[302, 29, 0], 2],
+      [[321, 116, 0], 3],
+      [[284, 161, -1], 2],
+    ] as const
+  ).map(([spot, max]) =>
+    questPoint('wailingbanshee', 'Wailing banshees, Doom', DOOM, spot, 12, max, [60, 180]),
+  ),
+];
+
+/** Aminia cannot be harmed but as a wolf; and those the spawn files leave out are offered to the world's spawns. */
 export default system(
   'ml-quests-by-hand',
-  ({ forbid }) => {
+  ({ forbid, provide }) => {
+    provide('ml-quests-by-hand', { spawnPoints: () => QUEST_POINTS });
     forbid('harm', (_by, target) =>
       target.kind === 'aminia' && !aminiaIsWolf(target) ? true : undefined,
     );

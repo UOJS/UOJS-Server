@@ -59,8 +59,8 @@ import { healTheYoung } from '../people/townsfolk/_heal-young.ts';
  * escort to the New Haven Alchemist" and its eleven like it, 500 gold each).
  * Those doors are marked out here, on Trammel. Its escorts are the same
  * seven kinds and a peasant besides, each a kind of its own ("new haven
- * merchant" and so on): the spawn files place none of them, so they stand
- * where a shard puts them.
+ * merchant" and so on). They stand at New Haven's two escort points, two at
+ * most at each.
  */
 
 /** The towns, in the order of their quests' words (1072275 on, and 1072289 on for "not yet"). */
@@ -482,11 +482,38 @@ export const TOWN_ESCORT_POINTS: readonly TownEscortPoint[] = SPOTS.flatMap(
     })),
 );
 
-/** Offers the town escorts' points to the world's spawns (game/creatures/world-spawns.ts). */
+/** New Haven's two escort points: any of its eight kinds. */
+export const NEW_HAVEN_POINTS: readonly TownEscortPoint[] = (
+  [
+    [3471, 2589, 10],
+    [3481, 2506, 45],
+  ] as const
+).map(([x, y, z]) => ({
+  id: `new-haven-escorts-${x}-${y}`,
+  name: 'New Haven escorts',
+  map: NEW_HAVEN_MAP,
+  x,
+  y,
+  z,
+  range: 3,
+  max: 2,
+  minDelay: 300,
+  maxDelay: 600,
+  entries: NEW_HAVEN_KINDS.map(([kind]) => ({ kind: kind.replaceAll(' ', ''), max: 1 })),
+  since: 'ml',
+}));
+
+/** Offers the escorts' points to the world's spawns (game/creatures/world-spawns.ts). */
 export default system(
   'town-escorts',
-  ({ provide, region }) => {
-    provide('town-escorts', { spawnPoints: () => TOWN_ESCORT_POINTS });
+  ({ engine, provide, region }) => {
+    provide('town-escorts', {
+      // New Haven's own only where the shard's map has New Haven.
+      spawnPoints: () => [
+        ...TOWN_ESCORT_POINTS,
+        ...(engine.haven === 'new haven' ? NEW_HAVEN_POINTS : []),
+      ],
+    });
     // New Haven's doors, which its escorts are led to.
     for (const [place, , ground] of NEW_HAVEN)
       region(

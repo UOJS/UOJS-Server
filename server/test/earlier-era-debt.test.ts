@@ -47,6 +47,7 @@ const KINDS = [
   'phoenix',
   'stone elemental',
   'juggernaut',
+  'golem',
   'fezzik',
 ];
 
@@ -100,6 +101,7 @@ describe("the creatures' abilities of the earlier eras", () => {
     has('phoenix', 'heat aura');
     has('stone elemental', 'colossal rage');
     has('juggernaut', 'colossal blow');
+    has('golem', 'colossal blow');
     // The ronin's Riding Swipe is a weapon move of its own, likelier at a rider.
     assert.deepEqual(CREATURE_MOVES['ronin'], {
       moves: ['RidingSwipe'],

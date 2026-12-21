@@ -793,7 +793,13 @@ export default [
             if (room) for (const piece of all) piece.setHidden(false);
             else {
               // What it held is packed with its deed, and what its own system keeps in it is settled first.
-              const held = all.flatMap((piece) => piece.contents());
+              // What grew in a garden bed goes with it, potted.
+              const held = [
+                ...all.flatMap((piece) => piece.contents()),
+                ...(use<{ potBed(pieces: readonly number[]): Thing[] }>('plants')?.potBed(
+                  all.map((piece) => piece.serial),
+                ) ?? []),
+              ];
               const taken = add?.takeOff(thing, true);
               for (const one of held) if (one.exists) houses()?.toCrate(houseSerial, one);
               const deed = taken ? shard.create(taken.deed, at) : undefined;

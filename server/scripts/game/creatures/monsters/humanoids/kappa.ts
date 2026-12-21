@@ -18,7 +18,7 @@ import { library } from '../../_monster-abilities.ts';
  *
  * Its Life Leech draws its foe's life to mend it (game/creatures/_monster-abilities.ts).
  *
- * What is left out: Mondain's Legacy's peculiar seeds.
+ * From Mondain's Legacy it may carry a peculiar seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

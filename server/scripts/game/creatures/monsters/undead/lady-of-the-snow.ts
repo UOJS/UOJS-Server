@@ -8,8 +8,8 @@ import { coldWind } from '../../_monster-abilities.ts';
  * It rummages through corpses. She knows Necromancy as well as Magery, and
  * casts as a necromage does (castsSpells): her Necro spells are the fewer of
  * Publish 36 ("Lady of the Snow now casts fewer types of Necro spells"), in
- * every era, nothing saying which others she had before. Left out: the bonsai
- * seed one in four carries, which this server's plants do not have. Her Cold Wind
+ * every era, nothing saying which others she had before. One in four carries a bonsai seed
+ * (game/features/plants/index.ts). Her Cold Wind
  * freezes her foe (game/creatures/_monster-abilities.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.

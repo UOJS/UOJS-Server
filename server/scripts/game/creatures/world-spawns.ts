@@ -53,6 +53,9 @@ import {
  * (game/crafting/cloth.ts), which keeps it planted;
  * a camp it keeps (a brigand, orc, lizardman or rat camp) to the "camps"
  * system (game/world/camps.ts), which raises another a while after each is gone;
+ * the things of Mondain's Legacy's quests that lie about (`GROUND_THINGS`: the
+ * miniature mushrooms, minotaur artifacts and the rest) are its spawner's items,
+ * from that era on, left lying till someone takes them;
  * a dungeon's treasure chests to the "treasure-chests" system
  * (game/world/treasure-chests.ts), which makes another a while after each is
  * opened and gone. What
@@ -64,6 +67,7 @@ import {
  * spawn files stand nobody the game had, as the gargoyle city's alchemist
  * and stone crafter, who sold Publish 16's books (game/skills/specializations.ts), and
  * Mondain's Legacy's town escorts beside the townsfolk's (quests/town-escorts.ts), and
+ * those its quests ask for whom the files leave out (quests/ml-by-hand.ts), and
  * the Abyss's maddening horrors at the Medusa's Lair (game/features/champion-spawns/mini-champs.ts), and
  * the Void Plague's korpre on Ter Mur (game/features/void-plague/index.ts), and the regions'
  * own spawns, the fields of Britain, Yew, Skara Brae and Moonglow (game/world/region-spawns.ts), and Dermott the
@@ -92,6 +96,8 @@ const ORDER = ['t2a', 'uor', 'td', 'lbr', 'aos', 'se', 'ml', 'sa', 'hs', 'tol', 
 const POINT_SYSTEMS = [
   'specializations',
   'town-escorts',
+  // Mondain's Legacy's quest people, things and creatures the spawn files leave out (quests/ml-by-hand.ts).
+  'ml-quests-by-hand',
   'mini-champs',
   'void-plague',
   'underworld',
@@ -118,6 +124,19 @@ const POINT_SYSTEMS = [
  * Endless Journey ends the towns' wandering criers (game/features/town-cryer/index.ts).
  */
 const REVISE_SYSTEMS = ['void-pool', 'town-cryer'];
+/**
+ * The quest things the spawn files leave lying, by their names there: each the kind of item it is
+ * here. All are of Mondain's Legacy's quests (game/quests/, game/features/heritage/quests.ts).
+ */
+const GROUND_THINGS: Readonly<Record<string, string>> = {
+  ariellesbauble: 'arielles bauble',
+  batteredbucket: 'battered bucket',
+  miniaturemushroom: 'miniature mushroom',
+  minotaurartifact: 'minotaur artifact',
+  prismaticcrystal: 'prismatic crystal',
+  samplesofcorruptedwater: 'samples of corrupted water',
+  sosariasap: 'sosaria sap',
+};
 /** How the world's spawns are kept: 2, each point one spawner with all it says. A world of 1 (no mark) is brought over as the server starts. */
 const KEPT_AS = 2;
 /** How the world's spawners place: 1, within their points' areas and keeping to their points. */
@@ -220,6 +239,18 @@ export default system(
       (point.since === undefined || ORDER.indexOf(point.since) <= eraAt()) &&
       (point.until === undefined || ORDER.indexOf(point.until) > eraAt());
 
+    /**
+     * The kinds a point's spawner may make now: every creature there is, and from Mondain's Legacy
+     * the quest things left lying, by their names in the spawn files.
+     */
+    const knownKinds = (): Set<string> => {
+      const known = new Set(engine.creatureKinds());
+      if (engine.era.atLeast('ml'))
+        for (const [kind, thing] of Object.entries(GROUND_THINGS))
+          if (engine.named(thing)) known.add(kind);
+      return known;
+    };
+
     // ---- a point's spawner ------------------------------------------------------------------
 
     /**
@@ -268,8 +299,10 @@ export default system(
       // A sequence's subgroups in number, each a stage; its first entry says what ends it and when it falls back.
       const subgroups = sequential ? [...new Set(kept.map(subgroupOf))].sort((a, b) => a - b) : [];
       const entries = kept.map((one): SpawnEntry => {
+        const thing = GROUND_THINGS[keyOf(one.kind)];
         const entry: SpawnEntry = {
-          kind: keyOf(one.kind),
+          kind: thing ?? keyOf(one.kind),
+          ...(thing ? { item: true } : {}),
           max: within(one.max, 0, SPAWNER_LIMITS.count),
         };
         if (one.hue !== undefined) entry.hue = one.hue;
@@ -336,7 +369,9 @@ export default system(
         ...(z !== undefined ? { zMin: z, zMax: z } : {}),
         ...placing(point),
       };
-      const checked = checkSpawnerSpec(spec, (kind, item) => !item && known.has(kind));
+      const checked = checkSpawnerSpec(spec, (kind, item) =>
+        item ? engine.named(kind) !== undefined : known.has(kind),
+      );
       if ('problem' in checked) return { problem: checked.problem };
       return {
         kind: entries[0]!.kind,
@@ -439,7 +474,7 @@ export default system(
         store.set('keptAs', KEPT_AS);
         return;
       }
-      const known = new Set(engine.creatureKinds());
+      const known = knownKinds();
       const byId = new Map(allPoints().map((point) => [point.id, point]));
       const standing = othersStanding(new Set(Object.values(done).flat()));
       let changed = 0;
@@ -512,7 +547,7 @@ export default system(
       bringOver();
       // What was raised for an era the world has moved past goes first.
       retire();
-      const known = new Set(engine.creatureKinds());
+      const known = knownKinds();
       /** The kinds left out, by how many of them were wanted. */
       const missing = new Map<string, number>();
       const done = { ...raised() };

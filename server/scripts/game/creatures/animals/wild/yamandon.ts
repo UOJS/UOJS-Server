@@ -14,9 +14,8 @@ import { roll } from '../../_tokuno-creatures.ts';
  * summoned) takes 20 to 25 harm that nothing resists, and lethal poison.
  *
  * What is left out: sparing a creature that a bard has provoked into
- * attacking it, which this server's provocation does not mark; and the
- * bonsai seed half carry, which this server's plants do not have. It makes
- * Double Strikes of its own (game/creatures/_creature-moves.ts).
+ * attacking it, which this server's provocation does not mark. Half
+ * carry a bonsai seed (game/features/plants/index.ts). It makes Double Strikes of its own (game/creatures/_creature-moves.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

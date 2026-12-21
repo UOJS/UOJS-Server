@@ -8,7 +8,7 @@ import { REAGENTS } from '../../_tokuno-creatures.ts';
  * Its body yields 1 meat. It rummages through corpses.
  * It carries a robe of a metal's colour, sandals and twenty-three of one
  * reagent, and one time in four a scroll of Blood Oath, Curse Weapon,
- * Strangle or Lich Form.
+ * Strangle or Lich Form; three times in four, a pair of severed human ears.
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
@@ -52,6 +52,7 @@ export default creature('archmage', {
     // Blood Oath, Curse Weapon, Strangle and Lich Form, the necromancer's scrolls.
     { item: [0x2261, 0x2263, 0x226a, 0x2266], chance: 4 / 16 },
     { item: 0x170d }, // sandals
+    { item: 'severed human ears', chance: 0.75 },
   ],
   onSpawn(self) {
     self.rename(oneOf(EVIL_MAGE_NAMES));

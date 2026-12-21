@@ -9,7 +9,7 @@ import { maniacalLaugh } from '../../_tokuno-creatures.ts';
  * It carries a green gourd and an executioner's axe, pants two times in three (long or short), and
  * shoes, sandals, boots or thigh boots two times in three.
  * It rummages through corpses, and makes Double Strikes of its own (game/creatures/_creature-moves.ts).
- * Left out: the bonsai seed one in four carries, which this server's plants do not have.
+ * One in four carries a bonsai seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

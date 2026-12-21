@@ -39,9 +39,9 @@ import { LEATHERS, leatherKind, materialOf } from './_materials.ts';
  *   takes nothing to make, or more than one thing, will not cut (502440), nor
  *   will an artifact that only has the look of something a tailor makes.
  *
- * Deliberately left out: twice the wool on Felucca (a later publish's bonus)
- * and quest wool for those on a shearing quest (Mondain's Legacy). The wheels
- * and looms are known by their graphics, whoever put them there (a house's
+ * From Stygian Abyss one on Laifem's shearing quest has Britannian wool of a
+ * sheep too (game/quests/sa-quests.ts). Deliberately left out: twice the wool
+ * on Felucca (a later publish's bonus). The wheels and looms are known by their graphics, whoever put them there (a house's
  * add-on, or staff). Offered as "cloth", and the fields as "crops".
  */
 

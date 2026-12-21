@@ -43,10 +43,24 @@ import { poisonSortOf, poisonWith } from '../combat/_poison-sorts.ts';
  * without a word; a decorative wishing well fills an empty vessel to the brim once it is locked
  * down in a house (1114298 till then). Water drawn from any of them carries no poison.
  *
- * Left out, as of later expansions: milking cows (Mondain's Legacy), and
- * buckets and barrels of water, which no one sells or makes. Water is
- * not had from the sea or a lake or a trough that is part of the map: only
- * from a placed trough (houses' add-ons), the store's pieces or another vessel.
+ * From Mondain's Legacy (Publish 53) a cow is milked with an empty pitcher,
+ * mug or goblet used on it, within two paces: four times, and then no more
+ * for a day (1080198); a tamed one by its owner alone (1071182).
+ *
+ * From Mondain's Legacy too, barrels, tubs and buckets of water: a hundred
+ * drinks, fifty and twenty-five. One of the towns' barrels, once it is empty,
+ * becomes a barrel of water when water is poured in it, and is the town's
+ * barrel again (and fills with wares again) when the water is gone. Tubs and
+ * buckets are no one's to sell or make: staff put them out ("water tub",
+ * "water bucket", "water barrel"). With water in it, one is fixed where it
+ * stands, holds nothing else and does not open; an empty vessel is filled
+ * from it. From Stygian Abyss (Publish 66) an axe destroys one, outside a
+ * house; a town's barrel only loses its water. That publish's pitchers of
+ * forty drinks, filled at a trough, are left out: a pitcher holds five.
+ *
+ * Water is not had from the sea or a lake or a trough that is part of the
+ * map: only from a placed trough (houses' add-ons), the store's pieces, a
+ * barrel, tub or bucket of water, or another vessel.
  *
  * Offered as "beverages".
  */
@@ -196,6 +210,22 @@ const basinOf = (thing: Thing): { empty: number; full: number } | undefined =>
   BASINS.find((one) => one.empty === thing.graphic || one.full === thing.graphic);
 const basinHeld = (basin: Thing): number =>
   typeof basin.data['quantity'] === 'number' ? basin.data['quantity'] : 0;
+/** What water is kept in: its look empty and full, and how many drinks it holds. */
+export const WATER_BUTTS: readonly { kind: string; empty: number; full: number; most: number }[] = [
+  { kind: 'water barrel', empty: 0x0e77, full: 0x154d, most: 100 },
+  { kind: 'water tub', empty: 0x0e83, full: 0x0e7b, most: 50 },
+  { kind: 'water bucket', empty: 0x14e0, full: 0x2004, most: 25 },
+];
+/** The towns' barrels (game/world/fillable-containers.ts) take water once they are empty, as a water barrel does. */
+const isTownBarrel = (thing: Thing): boolean =>
+  (thing.data['fillable'] as { box?: unknown } | undefined)?.box === 'FillableBarrel';
+const buttOf = (thing: Thing): (typeof WATER_BUTTS)[number] | undefined =>
+  isTownBarrel(thing) ? WATER_BUTTS[0] : WATER_BUTTS.find((one) => one.kind === thing.kind);
+const buttHeld = (butt: Thing): number =>
+  typeof butt.data['water'] === 'number' ? butt.data['water'] : 0;
+/** A cow gives four pails, and is dry for a day after the last. */
+const MILKINGS = 4;
+const MILK_AGAIN_MS = 86_400_000;
 const BAC: Partial<Record<Drink, number>> = { ale: 1, wine: 2, cider: 3, liquor: 4 };
 const MOST_DRUNK = 60;
 const MOST_QUENCHED = 20;
@@ -220,6 +250,11 @@ export interface Beverages {
   /** What a vessel is called, as it is now. */
   nameOf(thing: Thing): string | undefined;
   tooltip(thing: Thing): TooltipLine[];
+  /** How much water a barrel, tub or bucket of water holds, and setting it (staff's, made full). */
+  waterIn(butt: Thing): number | undefined;
+  setWater(butt: Thing, held: number): void;
+  /** An axe taken to a barrel, tub or bucket of water: true if it was one. */
+  chop(by: Being, butt: Thing): boolean;
   /**
    * Lets another system take a drink poured onto something that is not a
    * vessel: true if it has dealt with it (and emptied the vessel as far as it
@@ -230,7 +265,7 @@ export interface Beverages {
 
 export default system(
   'beverages',
-  ({ shard, provide, every, use: service }) => {
+  ({ engine, shard, provide, every, use: service }) => {
     const bacOf = (who: Being): number =>
       typeof who.saved['bac'] === 'number' ? who.saved['bac'] : 0;
     const thirstOf = (who: Being): number =>
@@ -336,6 +371,76 @@ export default system(
       thing.set('poisonSort', undefined);
     }
 
+    /** Sets how much water a barrel, tub or bucket holds: with any in it, it is fixed where it stands. */
+    function setWater(butt: Thing, held: number): void {
+      const looks = buttOf(butt);
+      if (!looks) return;
+      const amount = Math.max(0, Math.min(looks.most, held));
+      butt.set('water', amount > 0 ? amount : undefined);
+      const graphic = amount > 0 ? looks.full : looks.empty;
+      if (butt.graphic !== graphic) butt.engine.setGraphic(butt, graphic);
+      if (!isTownBarrel(butt) && butt.data['lockedDown'] === undefined) butt.setFixed(amount > 0);
+    }
+
+    /** Water poured into a barrel, tub or bucket, as much as it has room for. */
+    function pourInto(by: Being, thing: Thing, butt: Thing, state: BeverageState): void {
+      const looks = buttOf(butt);
+      if (!looks) return;
+      if (butt.holder ? !butt.holder.is(by) : !reachable(by, butt, true)) return;
+      if (state.drink !== 'water') return by.tellCliloc(500842); // Can't pour that in there.
+      if (butt.contents().length > 0) return by.tellCliloc(500841); // That has something in it.
+      const held = buttHeld(butt);
+      const moved = Math.min(looks.most - held, state.quantity);
+      if (moved <= 0) return by.tellCliloc(500848); // Couldn't pour it there.  It was already full.
+      // One in the pack is set down: it cannot be carried with water in it.
+      if (butt.holder) butt.place({ map: by.map, x: by.x, y: by.y, z: by.z });
+      setWater(butt, held + moved);
+      fill(thing, state.drink, state.quantity - moved);
+      by.sound(0x4e);
+    }
+
+    /** From Stygian Abyss an axe destroys one standing outside a house; a town's barrel only loses its water. */
+    function chop(by: Being, butt: Thing): boolean {
+      if (!engine.era.atLeast('sa') || !buttOf(butt) || !butt.spot || !by.lineTo(butt))
+        return false;
+      const town = isTownBarrel(butt);
+      if (town && buttHeld(butt) <= 0) return false;
+      if (
+        butt.data['lockedDown'] !== undefined ||
+        butt.data['secure'] !== undefined ||
+        butt.engine.inHouse(butt)
+      )
+        return false;
+      const at = { map: butt.map ?? by.map, ...butt.spot };
+      butt.engine.soundAt(at, 0x3b3);
+      by.tellCliloc(500461); // You destroy the item.
+      if (town) setWater(butt, 0);
+      else {
+        for (const held of butt.contents()) held.place(at);
+        butt.remove();
+      }
+      return true;
+    }
+
+    /** A cow milked into an empty vessel, which it fills. */
+    function milk(by: Being, thing: Thing, cow: Being, most: number): void {
+      if (by.map !== cow.map || by.distanceTo(cow) > 2 || !by.lineTo(cow))
+        return by.tellCliloc(1080400); // You cannot milk the cow from this location.
+      if (cow.masterSerial !== undefined && cow.masterSerial !== by.serial)
+        return by.tellCliloc(1071182); // The cow nimbly escapes your attempts to milk.
+      const last = Number(cow.data['milked'] ?? 0);
+      let left = Number(cow.data['milk'] ?? 0);
+      if (left <= 0) {
+        if (Date.now() < last + MILK_AGAIN_MS) return by.tellCliloc(1080198); // This cow cannot be milked now. Please wait for some time.
+        left = MILKINGS;
+      }
+      cow.data['milk'] = left - 1;
+      cow.data['milked'] = Date.now();
+      fill(thing, 'milk', most);
+      for (const key of ['poison', 'poisoner', 'poisonSort']) thing.set(key, undefined);
+      by.tellCliloc(1080197); // You fill the container with milk.
+    }
+
     function drink(by: Being, thing: Thing, state: BeverageState): void {
       if (by.dead) return;
       const thirst = thirstOf(by);
@@ -386,6 +491,7 @@ export default system(
         fill(thing, state.drink, state.quantity - moved);
         return by.sound(0x4e);
       }
+      if (into && engine.era.atLeast('ml') && buttOf(into)) return pourInto(by, thing, into, state);
       if (into) for (const hook of pourHooks) if (hook(by, thing, into, state)) return;
       // A pitcher of water poured on anything else (a barrel, say) does nothing, and says nothing.
       if (state.vessel.name === 'pitcher' && state.drink === 'water') return;
@@ -406,6 +512,8 @@ export default system(
         !reachable(by, thing, false)
       )
         return;
+      if (picked.being?.kind === 'cow' && !picked.being.dead && engine.era.atLeast('ml'))
+        return milk(by, thing, picked.being, state.vessel.most);
       const from = picked.thing;
       // Dipped into the ground for a quest: the Witch's Apprentice's swamp water (BaseBeverage, on a LandTarget).
       if (!from && !picked.being && picked.spot)
@@ -425,6 +533,14 @@ export default system(
         thing.setInfused(from.infused);
         fill(from, theirs.drink, theirs.quantity - moved);
         return;
+      }
+      // A barrel, tub or bucket of water gives what the vessel takes; an empty one nothing.
+      if (buttOf(from) && buttHeld(from) > 0) {
+        if (!reachable(by, from, true)) return;
+        const moved = Math.min(state.vessel.most, buttHeld(from));
+        fillWithWater(thing, moved);
+        setWater(from, buttHeld(from) - moved);
+        return by.sound(0x4e);
       }
       // A decorative wishing well (the Ultima Store's Farm Set) fills it to the brim, once locked down in a house.
       if (from.kind === 'decorative wishing well') {
@@ -521,8 +637,11 @@ export default system(
       thirstOf,
       nameOf,
       tooltip,
+      waterIn: (butt) => (buttOf(butt) ? buttHeld(butt) : undefined),
+      setWater,
+      chop,
       onPour: (hook) => void pourHooks.push(hook),
     } satisfies Beverages);
   },
-  'Drink: bottles, jugs, mugs, goblets and pitchers of ale, cider, liquor, milk, wine and water, and from High Seas mugs of coffee, green tea and hot cocoa; pouring, filling from troughs, thirst, and getting drunk.',
+  'Drink: bottles, jugs, mugs, goblets and pitchers of ale, cider, liquor, milk, wine and water, and from High Seas mugs of coffee, green tea and hot cocoa; pouring, filling from troughs, milking cows, barrels of water, thirst, and getting drunk.',
 );

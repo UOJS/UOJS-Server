@@ -20,8 +20,7 @@ import { rage } from '../../_monster-abilities.ts';
  *
  * Its Rage bleeds its foe (game/creatures/_monster-abilities.ts).
  *
- * Left out: the bonsai seed one in four carries, which this server's plants
- * do not have.
+ * One in four carries a bonsai seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */

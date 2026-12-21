@@ -1268,7 +1268,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/world/the-ritual': {
     area: 'world',
     summary:
-      "From High Seas on: the Ritual, Ter Mur's quests for Queen Zhah's ritual. `place` puts the Crystal Lotus's tiles and pedestal, its teleporters and the blockers of Bexil's playground; `remove` takes them away; `oakwhisper` places Queen Oakwhisper, the Dryad Queen, at a spot (`map`, Ter Mur if not said, `x`, `y`, optional `z`). The givers and the Night Terrors come with the world's spawns. 409 before High Seas or where Ter Mur is not open.",
+      "From High Seas on: the Ritual, Ter Mur's quests for Queen Zhah's ritual. `place` puts the Crystal Lotus's tiles and pedestal, its teleporters, the standard on Trammel's Fire Island that leads to the Dryad Queen's bower, and the blockers of Bexil's playground; `remove` takes them away; `oakwhisper` places Queen Oakwhisper, the Dryad Queen, at a spot (`map`, Ter Mur if not said, `x`, `y`, optional `z`). The givers and the Night Terrors come with the world's spawns. 409 before High Seas or where Ter Mur is not open.",
     params: {
       action: 'place, remove or oakwhisper',
       map: 'optional, for oakwhisper: the map (5, Ter Mur, if not said)',

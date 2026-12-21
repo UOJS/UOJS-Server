@@ -27,6 +27,7 @@ import {
   resourceOf,
   seedName,
 } from './_data.ts';
+import { bedHeight } from '../store-items/_data.ts';
 import { HOUSING_PLOTS, NO_GARDENS, within } from '../new-magincia/_data.ts';
 import {
   Sheet,
@@ -96,8 +97,20 @@ import {
  * and snakes from snow, and from sand a hole into the solen hive for a minute.
  *
  * Differences: the plant windows' help buttons open a few lines of help here,
- * not the client's help topic (which ClassicUO does not show);
- * the raised garden beds are left out.
+ * not the client's help topic (which ClassicUO does not show).
+ *
+ * From High Seas, raised garden beds (Publish 70.0.4; from Endless Journey
+ * the field garden bed too): a house's add-on (game/housing/addons.ts), each
+ * of its pieces a plot. A co-owner plants a seed in one (500364 to anyone
+ * else; 1150367 where something grows), asked first whether to use twenty
+ * fertile dirt if there is any in the pack. A plant there needs no water, no
+ * potions and no care, and is never ill: it grows as a healthy one does, and
+ * bears its seeds and resources as in a bowl. It is tended by the house's
+ * owner, and by whoever planted it (any of their account) while they are a
+ * co-owner (1150511 to another co-owner, 1150327 to anyone else). Set to decorative it goes to the pack, and
+ * the plot is free; emptied, a seed or sapling comes back as its seed, and a
+ * grown plant is lost. The bed cannot be taken up while anything grows in it
+ * (1150383), and what grows in it goes with a house that falls.
  *
  * From High Seas, New Magincia's public gardens (Publish 70): a hoe, sold by
  * gardeners, tills the grass or dirt of Magincia (1150492) for a plant in
@@ -157,6 +170,10 @@ const DIRT_NEEDED = 40;
 /** New Magincia's plants in the ground: a patch of dirt (until a plant), then a young plant's green. */
 const MOUND = 0x0913;
 const MOUND_GREEN = 0x0c62;
+/** A sapling in a garden bed. */
+const BED_SAPLING = 0x0c7e;
+/** The fertile dirt a garden bed's plot takes. */
+const BED_DIRT = 20;
 /** A gardener's contract: two weeks; one may begin once in a calendar month. */
 const CONTRACT_MS = 14 * 86_400_000;
 /** Between one New Magincia planting and the next, for a player: four days ("3 days, 23 hours, 59 minutes"). */
@@ -268,6 +285,8 @@ interface PlantData {
   level: Level;
   /** Planted in New Magincia's ground, not in a bowl. */
   magincia?: MaginciaGarden;
+  /** Planted in a garden bed, not in a bowl: the piece it grows in, and whose account planted it. */
+  bed?: { piece: number; account: string | undefined };
   /** Nothing once it is decorative or dead. */
   growth?: Growth;
 }
@@ -304,6 +323,14 @@ function freshGrowth(status: number, fertile: boolean): Growth {
 
 const contracted = (data: PlantData): boolean =>
   data.magincia?.contract !== undefined && Date.now() < data.magincia.contract + CONTRACT_MS;
+
+/** Whether it needs no care: in a garden bed, or under a gardener's contract. */
+const tended = (data: PlantData): boolean => data.bed !== undefined || contracted(data);
+/** Whether it grows in the ground or a bed, not a bowl. */
+const inGround = (data: PlantData): boolean =>
+  data.bed !== undefined || data.magincia !== undefined;
+/** How near one must be to work on it: across a large garden bed, a tile more. */
+const reachOf = (data: PlantData, bowl: number): number => (data.bed ? 4 : bowl);
 
 const read = (plant: Thing): PlantData => {
   const kept = plant.data['plant'] as PlantData | undefined;
@@ -354,8 +381,8 @@ function nameOf(data: PlantData): string {
   if (data.status >= DECORATIVE) return `a decorative ${bright}${colour} ${called}`;
   if (data.status >= GROWN)
     return `a ${health(data)} ${bright}${colour} ${called}${kind.containsPlant ? '' : ' plant'}`;
-  // Under a gardener's contract its dirt is kept soft.
-  const dirt = `a ${data.magincia ? 'mound' : 'bowl'} of ${contracted(data) ? 'soft' : dirtWords(g?.water ?? 0)} dirt`;
+  // In a garden bed, or under a gardener's contract, its dirt is kept soft.
+  const dirt = `a ${inGround(data) ? 'mound' : 'bowl'} of ${tended(data) ? 'soft' : dirtWords(g?.water ?? 0)} dirt`;
   if (data.status < SEED) return dirt;
   // Not yet known: by its colour, or by what its seed was called (a peculiar plant, a bonsai's rarity).
   if (!data.showType)
@@ -413,6 +440,11 @@ export interface Plants {
   /** Asked by the poisons each time one bites: true if an orange petal shrugged it off. */
   resistsPoison(who: Being, level: number): boolean;
   thingMenu(viewer: Being, thing: Thing): { cliloc: number; range: number; run: () => void }[];
+  /** Whether anything grows in a garden bed of these pieces, and clearing it away as the bed goes. */
+  bedPlanted(pieces: readonly number[]): boolean;
+  clearBed(pieces: readonly number[]): void;
+  /** What grows in a garden bed of these pieces, each put in a bowl of its own: for a bed packed away as its house is made anew. */
+  potBed(pieces: readonly number[]): Thing[];
   /** Whether a plant has been set to decorative. */
   isDecorative(thing: Thing): boolean;
   /** Whether someone may tend a plant: in their pack or bank, or locked down where its access level lets them. */
@@ -426,6 +458,7 @@ const WINDOW = windowKind(5310, import.meta.url, 'a plant');
 /** The help, and Set Access Level. */
 const HELP_WINDOW = windowKind(0x7f82, import.meta.url, 'plant growing help');
 const ACCESS_WINDOW = windowKind(0x7f83, import.meta.url, "a plant's Set Access Level");
+const DIRT_WINDOW = windowKind(0x7f8f, import.meta.url, "a garden bed's fertile dirt");
 
 type Topic = keyof typeof HELP;
 type Potion = 'poison' | 'cure' | 'heal' | 'strength';
@@ -682,7 +715,7 @@ function emptySheet(data: PlantData): Sheet<AskPress> {
   const sheet = plantSheet<AskPress>()
     .add(...frame())
     // Empty the bowl? / Abandon this plot?
-    .cliloc(100, 70, 130, 20, data.magincia ? 1150439 : 1053045, 0x1fe7)
+    .cliloc(100, 70, 130, 20, inGround(data) ? 1150439 : 1053045, 0x1fe7)
     .item(90, 100, DIRT_BOWL)
     .item(160, 100, BOWL);
   if (withSeed) sheet.item(156, 130, 0xdcf);
@@ -693,6 +726,25 @@ function emptySheet(data: PlantData): Sheet<AskPress> {
     .text(143, 151, '?', 0x835)
     .button(168, 150, 'ok', [0x481, 0x483]);
 }
+
+/** Whether to use fertile dirt for a garden bed's plot: how much it takes, and how much there is. */
+const dirtSheet = (have: number): Sheet<'use' | 'not'> =>
+  new Sheet<'use' | 'not'>({ width: 300, height: 210, frame: 0, kind: DIRT_WINDOW, at: [50, 50] })
+    .panel(0, 0, 300, 210, 9200)
+    .tiled(5, 5, 290, 30, 2624)
+    .tiled(5, 40, 290, 100, 2624)
+    .tiled(5, 145, 150, 60, 2624)
+    .tiled(160, 145, 135, 60, 2624)
+    .cliloc(90, 10, 150, 16, 1150359, 0x7fff) // Raised Garden Bed
+    .cliloc(10, 45, 280, 90, 1150363, 0x7fff) // Would you like to use fertile dirt? ...
+    .cliloc(10, 150, 80, 16, 1150361, 0x7fff) // Needed:
+    .cliloc(10, 180, 80, 16, 1150360, 0x7fff) // You have:
+    .html(80, 150, 60, 20, `<BASEFONT COLOR=#FFFFFF>${BED_DIRT}</BASEFONT>`)
+    .html(80, 180, 60, 20, `<BASEFONT COLOR=#FFFFFF>${have}</BASEFONT>`)
+    .button(165, 150, 'use', [4023, 4025])
+    .button(165, 180, 'not', [4017, 4019])
+    .html(205, 150, 85, 20, '<BASEFONT COLOR=#FFFFFF>Use</BASEFONT>')
+    .cliloc(205, 180, 85, 16, 1150364, 0x7fff); // Not Use
 
 /** Whether to set the plant to decorative. */
 const decorativeSheet = (): Sheet<AskPress> =>
@@ -821,6 +873,14 @@ previews(
   },
 );
 previews(
+  'garden bed dirt',
+  { 'fertile dirt in the pack': () => dirtSheet(34) },
+  {
+    description: 'A seed planted in a garden bed with fertile dirt in the pack: whether to use it.',
+    file: import.meta.url,
+  },
+);
+previews(
   'plant help',
   Object.fromEntries(
     (Object.keys(HELP) as Topic[]).map((topic) => [topic, () => helpSheet(topic)]),
@@ -860,9 +920,16 @@ const plants = system(
       } else if (data.status >= GROWN) {
         engine.setGraphic(plant, kind.graphic);
         plant.setHue(colourOf(data.hue).hue);
-      } else if (data.magincia) {
+      } else if (inGround(data)) {
         // In the ground: a patch of dirt, then a young plant's green.
-        engine.setGraphic(plant, data.status >= PLANT ? MOUND_GREEN : MOUND);
+        engine.setGraphic(
+          plant,
+          data.status >= PLANT
+            ? MOUND_GREEN
+            : data.bed && data.status >= SAPLING
+              ? BED_SAPLING
+              : MOUND,
+        );
         plant.setHue(0);
       } else {
         engine.setGraphic(plant, data.status >= PLANT ? GREEN_BOWL : DIRT_BOWL);
@@ -934,12 +1001,36 @@ const plants = system(
       return level === 'owner' ? h.owns(by, house) : h.secureAccess(by, house, level);
     }
 
+    /** Whether a plant grows in a garden bed. */
+    const inBed = (plant: Thing): boolean => {
+      const data = read(plant);
+      return (
+        data.bed !== undefined &&
+        plant.spot !== undefined &&
+        !plant.holder &&
+        data.status < DECORATIVE
+      );
+    };
+    /** A garden bed's plant is its house's owner's to tend, and its planter's own account's while they are a co-owner. */
+    function bedTendedBy(plant: Thing, by: Being): boolean {
+      if (by.isStaff) return true;
+      const house = houseOf(plant);
+      const h = houses();
+      if (house === undefined || !h) return false;
+      const account = read(plant).bed?.account;
+      return (
+        h.owns(by, house) ||
+        (account !== undefined && account === by.account && h.coOwns(by, house))
+      );
+    }
+
     /** Whether someone may use a plant: in the pack or bank, or locked down where they may use it, or in a secure container they may open. */
     function usableBy(plant: Thing, by: Being): boolean {
       // New Magincia's: in the ground, its planter's alone (not another of the account's).
       const garden = read(plant).magincia;
       if (garden && plant.spot && !plant.holder && read(plant).status < DECORATIVE)
         return by.isStaff || by.serial === garden.owner;
+      if (inBed(plant)) return bedTendedBy(plant, by);
       if (by.pack && plant.isWithin(by.pack)) return true;
       const bank = by.bankIfAny;
       if (bank && plant.holder?.is(by) && plant.isWithin(bank)) return true;
@@ -963,7 +1054,7 @@ const plants = system(
     /** Where a plant grows: locked down on the ground, or in its holder's pack or bank. */
     function growsWhere(plant: Thing): boolean {
       if (lockedDown(plant)) return true;
-      if (read(plant).magincia && plant.spot && !plant.holder) return true;
+      if (inGround(read(plant)) && plant.spot && !plant.holder) return true;
       const holder = plant.holder;
       if (!holder) return false;
       // Looking in the bank only if they have one: a bank box is not made just to look.
@@ -1038,8 +1129,8 @@ const plants = system(
         if (g.water > 2 || Math.random() < 0.9) g.water = clamp(g.water - 1, 4);
         return write(plant, data);
       }
-      // Under a gardener's contract a New Magincia plant only grows, as any healthy plant does: no ills, no thirst.
-      if (contracted(data)) {
+      // In a garden bed, or New Magincia's under a gardener's contract, a plant only grows, as any healthy one does: no ills, no thirst.
+      if (tended(data)) {
         growOn(data, g);
         return write(plant, data);
       }
@@ -1103,6 +1194,11 @@ const plants = system(
           continue;
         }
         if (data.status >= DECORATIVE) continue;
+        // One whose garden bed is gone goes too.
+        if (inBed(plant) && !shard.thing(data.bed!.piece)?.exists) {
+          plant.remove();
+          continue;
+        }
         still.push(serial);
         if (!plant.holder && data.growth && Date.now() >= data.growth.next) grow(plant);
       }
@@ -1163,6 +1259,8 @@ const plants = system(
     const isDirt = (tile: number): boolean =>
       DIRT.some(([low, high]) => tile >= low && tile <= high);
 
+    const isFertileDirt = (thing: Thing): boolean => thing.graphic === FERTILE_DIRT && !thing.kind;
+
     function useBowl(bowl: Thing, by: Being): void {
       if (!by.pack || !bowl.isWithin(by.pack)) return by.tellCliloc(1042664); // You must have the object in your backpack to use it.
       by.tellCliloc(1061897); // Choose a patch of dirt to scoop up.
@@ -1184,7 +1282,7 @@ const plants = system(
           by.tellCliloc(1061895, by); // You fill the bowl with fresh dirt.
           return true;
         };
-        if (thing && thing.graphic === FERTILE_DIRT && !thing.kind) {
+        if (thing && isFertileDirt(thing)) {
           if (!thing.isWithin(by.pack)) return by.tellCliloc(1042664);
           const needed = engine.era.atLeast('ml') ? ML_DIRT_NEEDED : DIRT_NEEDED;
           if (thing.amount < needed) return by.tellCliloc(1061896, by); // You need more dirt to fill a plant bowl!
@@ -1211,6 +1309,7 @@ const plants = system(
           if (!by.pack || !seed.isWithin(by.pack)) return by.tellCliloc(1042664);
           const plant = picked.thing;
           if (plant?.kind === 'plant') return plantSeed(plant, by, seed);
+          if (plant && isPlot(plant)) return plantInBed(plant, by, seed);
           if (plant) return by.tellCliloc(1061919, plant); // You must use a seed on a bowl of dirt!
           by.tellCliloc(1061919);
         },
@@ -1219,15 +1318,91 @@ const plants = system(
       );
     }
 
+    // ---- garden beds (High Seas) -------------------------------------------------
+
+    /** Whether a thing is a piece of a garden bed placed in a house. */
+    const isPlot = (thing: Thing): boolean =>
+      thing.data['addon'] !== undefined && bedHeight(thing.graphic) !== undefined;
+    /** What grows in any of a bed's pieces. */
+    const growingIn = (pieces: readonly number[]): Thing[] =>
+      known()
+        .map((serial) => shard.thing(serial))
+        .filter(
+          (one): one is Thing =>
+            one?.exists === true &&
+            one.kind === 'plant' &&
+            inBed(one) &&
+            pieces.includes(read(one).bed!.piece),
+        );
+
+    /** A seed planted in a plot of a garden bed, asking first after fertile dirt if there is any in the pack. */
+    function plantInBed(plot: Thing, by: Being, seed: Thing): void {
+      /** Why it may not be planted there now, as the client's words. */
+      const problem = (): number | undefined => {
+        if (!plot.exists || !plot.spot || !isPlot(plot)) return 1061919; // You must use a seed on a bowl of dirt!
+        if (plot.map !== by.map || by.distanceTo(plot.spot) > 4 || !by.lineTo(plot)) return 1019045; // I can't reach that.
+        if (!by.pack || !seed.exists || !seed.isWithin(by.pack)) return 1042664;
+        const house = houseOf(plot);
+        if (!by.isStaff && (house === undefined || !houses()?.coOwns(by, house))) return 500364; // You can't use that, it belongs to someone else.
+        if (growingIn([plot.serial]).length > 0) return 1150367; // This plot already has a plant!
+        return undefined;
+      };
+      const plant = (fertile: boolean): void => {
+        const wrong = problem();
+        if (wrong !== undefined) return by.tellCliloc(wrong);
+        // From the top of the pack, as the client's words say.
+        const dirt = (by.pack?.contents() ?? []).filter(isFertileDirt);
+        if (fertile && dirt.reduce((n, one) => n + one.amount, 0) < BED_DIRT)
+          return by.tellCliloc(1150366); // You don't have enough fertile dirt in the top level of your backpack.
+        const at = {
+          map: by.map,
+          x: plot.spot!.x,
+          y: plot.spot!.y,
+          z: (plot.spot!.z ?? 0) + bedHeight(plot.graphic)!,
+        };
+        const made = shard.create('plant', at);
+        if (!made) return;
+        if (fertile) {
+          let left = BED_DIRT;
+          for (const one of dirt) {
+            const taken = Math.min(left, one.amount);
+            if (taken > 0) one.consume(taken);
+            left -= taken;
+          }
+        }
+        made.place(at);
+        made.setFixed(true);
+        const data = read(made);
+        data.bed = { piece: plot.serial, account: by.account };
+        data.growth = { ...freshGrowth(0, fertile), water: 2 };
+        sow(made, by, seed, data);
+        remember(made);
+      };
+      const wrong = problem();
+      if (wrong !== undefined) return by.tellCliloc(wrong);
+      const have = by
+        .pack!.contents()
+        .filter(isFertileDirt)
+        .reduce((n, one) => n + one.amount, 0);
+      if (have <= 0) return plant(false);
+      show(by, dirtSheet(have), (pressed) => plant(pressed === 'use'));
+    }
+
     function plantSeed(plant: Thing, by: Being, seed: Thing): void {
       const data = read(plant);
       if (data.status >= GROWN) return by.tellCliloc(1061919, plant);
+      if (inBed(plant)) return by.tellCliloc(1150367); // This plot already has a plant!
       if (!usableBy(plant, by)) return by.tellCliloc(1061921, plant); // The bowl of dirt must be in your pack, or you must lock it down.
       if (data.status !== 0)
         return data.magincia
           ? by.tellCliloc(1150441) // This mound of dirt already has a seed in it!
           : by.tellCliloc(1080389, undefined, { args: `#${statusCliloc(data.status)}` }); // This bowl of dirt already has a ~1_val~ in it!
       if ((data.growth?.water ?? 0) < 2) return by.tellCliloc(1061920, plant); // The dirt needs to be softened first.
+      sow(plant, by, seed, data);
+    }
+
+    /** Puts a seed in a bowl or a plot that will take it. */
+    function sow(plant: Thing, by: Being, seed: Thing, data: PlantData): void {
       data.type = plantKind(seed.data['plantType']).name;
       data.hue = PLANT_COLOURS[String(seed.data['plantHue'])]
         ? String(seed.data['plantHue'])
@@ -1246,7 +1421,7 @@ const plants = system(
       setStatus(data, SEED);
       reset(data, false);
       write(plant, data);
-      by.tellCliloc(data.magincia ? 1150442 : 1061922, plant); // You plant the seed in the mound of dirt. / ... in the bowl of dirt.
+      by.tellCliloc(inGround(data) ? 1150442 : 1061922, plant); // You plant the seed in the mound of dirt. / ... in the bowl of dirt.
     }
 
     // ---- pouring -------------------------------------------------------------------
@@ -1286,7 +1461,7 @@ const plants = system(
     ): { ok: boolean; cliloc: number } {
       if (data.status >= DECORATIVE) return { ok: false, cliloc: 1053049 }; // This is a decorative plant, it does not need watering!
       if (data.status === 0) return { ok: false, cliloc: 1053066 }; // You should only pour potions on a plant or seed!
-      if (contracted(data)) return { ok: false, cliloc: 1150619 }; // You don't need to water it.
+      if (tended(data)) return { ok: false, cliloc: 1150619 }; // You don't need to water it.
       if (effect === 'weak') return { ok: false, cliloc: 1053068 }; // This potion is not powerful enough to use on a plant!
       if (effect === 'other' || !data.growth) return { ok: false, cliloc: 1053069 }; // You can't use that on a plant!
       const key = POTION_KEY[effect];
@@ -1305,7 +1480,7 @@ const plants = system(
       if (data.status >= DEAD) return;
       if (data.status === DECORATIVE) return by.tellCliloc(1053049, plant);
       if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant); // You must have the item in your backpack or locked down in order to use it.
-      if (contracted(data)) return by.tellCliloc(1150619, plant); // You don't need to water it.
+      if (tended(data)) return by.tellCliloc(1150619, plant); // You don't need to water it.
       const beverages = use<Beverages>('beverages');
       const drink = beverages?.stateOf(what);
       if (drink && beverages) {
@@ -1438,7 +1613,7 @@ const plants = system(
       if (!plant.exists || data.status >= DECORATIVE) return;
       if (
         (button === 'water' || button === 'empty' || typeof button === 'object') &&
-        !near(by, plant, 3)
+        !near(by, plant, reachOf(data, 3))
       )
         return by.tellCliloc(500446, by);
       if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant);
@@ -1498,7 +1673,8 @@ const plants = system(
       const data = read(plant);
       const g = data.growth;
       if (!plant.exists || !g || data.status >= DECORATIVE || data.status === 0) return;
-      if (button.startsWith('gather') && !near(by, plant, 3)) return by.tellCliloc(500446, by);
+      if (button.startsWith('gather') && !near(by, plant, reachOf(read(plant), 3)))
+        return by.tellCliloc(500446, by);
       if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant);
       const again = (): void => reproductionWindow(plant, by);
       switch (button) {
@@ -1623,17 +1799,18 @@ const plants = system(
       show(by, emptySheet(read(plant)), (button) => {
         const now = read(plant);
         if (!plant.exists || now.status >= DECORATIVE) return;
-        if (button === 'ok' && !near(by, plant, 3)) return by.tellCliloc(500446, by);
+        if (button === 'ok' && !near(by, plant, reachOf(now, 3))) return by.tellCliloc(500446, by);
         if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant);
         if (button === 'cancel') return mainWindow(plant, by);
         if (button === 'help') return help(by, 'empty', () => emptyWindow(plant, by));
         if (button !== 'ok') return;
         const seedBack = now.status !== 0 && now.status < PLANT;
-        // A New Magincia plot is abandoned: no bowl to give back, the seed if it is still one.
-        if (now.magincia) {
+        // A New Magincia plot, or a garden bed's, is abandoned: no bowl to give back, the seed if it is still one.
+        if (inGround(now)) {
           if (seedBack && !by.pack?.fits(0xdcf, 1)) return by.tellCliloc(1053047, plant);
           if (seedBack) makeSeed(by, now.type, now.hue, now.showType);
-          store.delete(`magincia-delay:${now.magincia.owner}`);
+          if (now.magincia) store.delete(`magincia-delay:${now.magincia.owner}`);
+          else by.tellCliloc(1150325); // You have removed the plant from the raised garden bed.
           return plant.remove();
         }
         if (!by.pack?.fits(BOWL, seedBack ? 2 : 1)) {
@@ -1651,15 +1828,22 @@ const plants = system(
       show(by, decorativeSheet(), (button) => {
         const data = read(plant);
         if (!plant.exists || data.status !== LAST) return;
-        if (button === 'ok' && !near(by, plant, 3)) return by.tellCliloc(500446, by);
+        if (button === 'ok' && !near(by, plant, reachOf(data, 3))) return by.tellCliloc(500446, by);
         if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant);
         if (button === 'cancel') return reproductionWindow(plant, by);
         if (button === 'help') return help(by, 'decorative', () => decorativeWindow(plant, by));
         if (button !== 'ok') return;
+        if (data.bed && !by.pack?.canHold(plant, by)) return by.tellCliloc(500720); // You don't have enough room in your backpack!
         setStatus(data, DECORATIVE);
         // A New Magincia plant is dug up, keeping who planted it and when, and when it was harvested.
         if (data.magincia) {
           data.magincia.harvested = Date.now();
+          plant.setFixed(false);
+          if (by.pack) plant.putIn(by.pack);
+        }
+        // Out of its garden bed, whose plot is free again.
+        if (data.bed) {
+          delete data.bed;
           plant.setFixed(false);
           if (by.pack) plant.putIn(by.pack);
         }
@@ -1672,9 +1856,14 @@ const plants = system(
       const data = read(plant);
       if (data.status >= DECORATIVE) return;
       const at = whereOf(plant);
-      if (!at || !near(by, plant, 2) || (!plant.holder && !by.lineTo(plant)))
+      if (!at || !near(by, plant, reachOf(data, 2)) || (!plant.holder && !by.lineTo(plant)))
         return by.tellCliloc(1019045, by); // I can't reach that.
-      if (!usableBy(plant, by)) return by.tellCliloc(1061856, plant);
+      if (!usableBy(plant, by)) {
+        if (!data.bed) return by.tellCliloc(1061856, plant);
+        const house = houseOf(plant);
+        const coOwner = house !== undefined && houses()?.coOwns(by, house) === true;
+        return by.tellCliloc(coOwner ? 1150511 : 1150327); // That is not your gardening plot. / Only the house owner and co-owners can use the raised garden bed.
+      }
       mainWindow(plant, by);
     }
 
@@ -2308,6 +2497,16 @@ const plants = system(
       resistsPoison,
       thingMenu,
       isDecorative: (thing: Thing) => thing.kind === 'plant' && read(thing).status === DECORATIVE,
+      bedPlanted: (pieces: readonly number[]) => growingIn(pieces).length > 0,
+      clearBed: (pieces: readonly number[]) => growingIn(pieces).forEach((one) => one.remove()),
+      potBed: (pieces: readonly number[]) =>
+        growingIn(pieces).map((one) => {
+          const data = read(one);
+          delete data.bed;
+          one.setFixed(false);
+          write(one, data);
+          return one;
+        }),
       mayTend: (plant: Thing, by: Being) => plant.kind === 'plant' && usableBy(plant, by),
       // For the items below.
       useHoe,
@@ -2350,6 +2549,8 @@ const plantBowl = item('plant bowl', {
 const plant = item('plant', {
   name: 'a bowl of hard dirt',
   graphic: DIRT_BOWL,
+  // As far as across a garden bed; a bowl's two paces are `usePlant`'s to say.
+  reach: 4,
   onCreate(thing) {
     thing.set('weight', 1);
     own(thing)?.remember(thing);
@@ -2363,8 +2564,9 @@ const plant = item('plant', {
     if (status >= DECORATIVE) return { cliloc: 1061924 }; // a decorative plant
     if (status >= GROWN)
       return { cliloc: 1020000 + plantKind((thing.data['plant'] as PlantData).type).graphic };
-    // A New Magincia plant not yet grown is a patch of dirt.
-    if ((thing.data['plant'] as PlantData | undefined)?.magincia) return { cliloc: 1022321 };
+    // A New Magincia plant not yet grown, or a garden bed's, is a patch of dirt.
+    const data = thing.data['plant'] as PlantData | undefined;
+    if (data && inGround(data)) return { cliloc: 1022321 };
     return { cliloc: 1029913 }; // plant bowl
   },
 });

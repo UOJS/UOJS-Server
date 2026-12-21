@@ -12,9 +12,8 @@ import { graspingClaw } from '../../../features/valley-of-eodon/_creatures.ts';
  * meat, and four pelts of its colour besides while it was no one's ("You cut
  * away some pelts, but they remain on the corpse.", game/items/blade.ts): tiger pelts,
  * white tiger pelts ("Fixed issue where white tiger pelts could be obtained
- * without killing white tigers", Publish 91) or black. Left out, as from
- * every creature here: the peculiar seed of Mondain's Legacy's plants that a
- * third of them carry.
+ * without killing white tigers", Publish 91) or black. A third of
+ * them carry a peculiar seed (game/features/plants/index.ts).
  *
  * Its numbers can be changed from the panel's Scripts page without touching this file.
  */
