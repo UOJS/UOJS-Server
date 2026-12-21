@@ -211,7 +211,12 @@ function standingOf(target: Being, ownerOfPet: boolean): Seen {
   if (typeof own === 'number') return byAll(own);
   // A creature is what its kind is: an animal may be attacked, a monster is an enemy, townsfolk cannot be harmed.
   const kind = target.kindNotoriety;
-  if (kind !== undefined) return byAll(kind);
+  if (kind !== undefined) {
+    if (kind !== Noto.innocent) return byAll(kind);
+    // One blue by its kind has given cause to whoever it attacked, who may defend themselves (the paladin Dark Tides
+    // sends after a necromancer), and stays fair game to one who attacked it with no crime in it.
+    return (viewer) => (atOdds(viewer, target) ? Noto.attackable : kind);
+  }
   // One blessed cannot be harmed, and is named so: in yellow, as the invulnerable are ([blessed). Not their pets.
   if (target.blessed && !ownerOfPet) return byAll(Noto.invulnerable);
   // Staff are nobody's victim: harming one is never a crime.
@@ -268,6 +273,16 @@ const enemiesOf = (target: Being, name: string): ((viewer: Being) => boolean) | 
   return ask && orAsked(ask, two);
 };
 
+/** Whether a quarrel between the two makes `target` fair game to `viewer`. */
+function atOdds(viewer: Being, target: Being): boolean {
+  const mine = viewer.quarrels;
+  // Whoever attacked the viewer has given cause, whatever kind of attack it was.
+  if (mine.aggressors.has(target.serial)) return true;
+  // Someone the viewer attacked stays fair game only if that attack was no crime; an innocent victim stays innocent.
+  const attacked = mine.aggressed.get(target.serial);
+  return attacked !== undefined && !attacked.criminal;
+}
+
 function outsideDuels(target: Being, person: boolean): Seen {
   if (isMurderer(target.murders.long)) return byAll(Noto.murderer);
   // Under Trammel's rules a criminal is not shown as one: there is nothing anyone may do about it there.
@@ -288,12 +303,7 @@ function outsideDuels(target: Being, person: boolean): Seen {
     if (faction?.(viewer)) return ENEMY;
     if (vvv?.(viewer)) return ENEMY;
     if (robbed.includes(viewer.serial)) return Noto.attackable;
-    const mine = viewer.quarrels;
-    // Whoever attacked the viewer has given cause, whatever kind of attack it was.
-    if (mine.aggressors.has(target.serial)) return Noto.attackable;
-    // Someone the viewer attacked stays fair game only if that attack was no crime; an innocent victim stays innocent.
-    const attacked = mine.aggressed.get(target.serial);
-    return attacked && !attacked.criminal ? Noto.attackable : Noto.innocent;
+    return atOdds(viewer, target) ? Noto.attackable : Noto.innocent;
   };
 }
 

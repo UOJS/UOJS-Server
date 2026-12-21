@@ -345,6 +345,36 @@ describe("Stygian Abyss's quests", () => {
     assert.equal(w.ml().offer(w.being(other), 'the arisen, gargoyle shades'), false);
   });
 
+  test('Dugan offers "Ending the Threat" once both "Missing" and "The Lost Brightwhistle" are done', async () => {
+    const w = await world();
+    const hero = w.person(1, at(1040, 1196, -46));
+    const dugan = w.make('dugan', at(1041, 1196, -46));
+    w.takeFrom(hero, 'missing', dugan);
+    w.give(hero, 'ariel haven writ of membership', 4);
+    for (const one of w
+      .pack(hero)
+      .filter((thing) => thing.kind === 'ariel haven writ of membership'))
+      assert.equal(w.ml().toggle(w.being(hero), one), true);
+    w.finish(hero, 'missing', dugan);
+    assert.deepEqual(w.held(hero), []);
+    assert.ok(w.kinds(hero).includes('candlewood torch'));
+    assert.equal(w.ml().offer(w.being(hero), 'missing', dugan), false, 'once only');
+    w.talk(hero, dugan);
+    assert.equal(w.opened(hero, QUEST_WINDOW), false, 'nothing till Neville is led out');
+    w.being(hero).save('mlQuestsDone', {
+      ...(w.being(hero).saved['mlQuestsDone'] as object),
+      'the lost brightwhistle': { until: 0, once: true, forever: true },
+    });
+    w.talk(hero, dugan);
+    assert.match(w.layout(hero), /1095014/, 'then "Ending the Threat"');
+    w.press(hero, 4);
+    assert.deepEqual(w.held(hero), ['ending the threat']);
+    w.finish(hero, 'ending the threat', dugan);
+    assert.deepEqual(w.held(hero), []);
+    w.talk(hero, dugan);
+    assert.equal(w.opened(hero, QUEST_WINDOW), false, 'and never again');
+  });
+
   test('before Stygian Abyss none of it is here', async () => {
     const w = await world('ml');
     const hero = w.person(1, { map: 0, x: 40, y: 40 });

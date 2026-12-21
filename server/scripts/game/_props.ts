@@ -169,7 +169,7 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
     set: (who, value) =>
       who.isPlayer
         ? yesNo(value, (on) => void who.setFemale(on))
-        : "Only a player's can be set: a creature's goes by its body.",
+        : "Only a player's can be set: a creature's is settled as it is made.",
   },
   hue: {
     get: (who) => String(who.hue),

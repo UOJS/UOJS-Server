@@ -67,7 +67,9 @@ import { look } from '../people/_giver.ts';
  *   after he is gone, and cannot be hurt), is led to the settlers' camp
  *   (1087 to 1095, 1127 to 1132) for a Talisman of Goblin Slaying. He calls
  *   to those coming near ("Please help me, where am I?"), and cries out now
- *   and then while someone is fighting whoever leads him.
+ *   and then while someone is fighting whoever leads him. Once only; done, with
+ *   Elder Dugan's "Missing", she offers "Ending the Threat"
+ *   (game/features/underworld/quests.ts).
  */
 
 const isAbyssBound = (who: Being): boolean => who.saved['abyssEntry'] === true;
@@ -245,6 +247,7 @@ mlQuest({
   refuse: 1095006,
   uncomplete: 1095007,
   complete: 1095008,
+  doneOnce: true,
   objectives: [escort(ENCAMPMENT, { label: 1113623 })], // Human settler camp entrance
   rewards: [{ item: 'talisman of goblin slaying', name: 1095011 }], // Talisman of Goblin Slaying
   since: 'sa',

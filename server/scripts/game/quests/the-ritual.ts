@@ -577,6 +577,8 @@ const playmate = creature('bexil at play', {
   wrestling: 0,
   aggroRange: 0,
   notoriety: 'innocent',
+  // Blue, but there to be struck: under Ter Mur's rules too, and no crime.
+  initialInnocent: true,
   since: 'hs',
   onHurt(self: Creature, by: Being | undefined, amount: number) {
     self.heal(amount);
@@ -983,7 +985,14 @@ const ritual = system(
     function beginRound(who: Being): void {
       const all = tiles();
       if (all.length === 0) return;
-      const order = Array.from({ length: between(4, 7) }, () => all[random(all.length)]!.serial);
+      // Never one tile twice running: its two flashes would be seen as one, and nobody could tell.
+      let last = -1;
+      const order = Array.from({ length: between(4, 7) }, () => {
+        const others = last < 0 || all.length === 1 ? all.length : all.length - 1;
+        const drawn = random(others);
+        last = others < all.length && drawn >= last ? drawn + 1 : drawn;
+        return all[last]!.serial;
+      });
       const round = { order, entered: 0, showing: true };
       rounds.set(who.serial, round);
       order.forEach((serial, i) => {

@@ -91,6 +91,23 @@ describe('the law, as the second pass left it', () => {
     assert.equal(s.world.law.notoriety(thug, pilgrim), 1);
   });
 
+  test('one of an innocent kind that attacks someone is fair game to them, and to nobody else', async () => {
+    const { s, being, law, spawn } = await world();
+    const victim = s.person(1, 'Victim', 30, 30);
+    const other = s.person(2, 'Other', 32, 30);
+    const pilgrim = spawn('testpilgrim', 31);
+    assert.equal(s.world.law.notoriety(victim, pilgrim), 1);
+    law.harmful(being(pilgrim), being(victim));
+    assert.equal(s.world.law.notoriety(victim, pilgrim), 3, 'it struck first');
+    assert.equal(s.world.law.notoriety(other, pilgrim), 1, 'innocent to one it did nothing to');
+    law.harmful(being(victim), being(pilgrim));
+    assert.equal(victim.criminal, false, 'striking back is no crime');
+    // Struck back at, it is still the one who began it: the other way about it stays innocent.
+    law.harmful(being(other), being(pilgrim));
+    law.harmful(being(pilgrim), being(other));
+    assert.equal(s.world.law.notoriety(other, pilgrim), 1, 'it only defended itself');
+  });
+
   test("the heat of battle: a fight with a player, or with a player's pet, and not one with a creature that is nobody's", async () => {
     const { s, being, law, spawn } = await world('aos');
     const owner = s.person(1, 'Owner', 30, 30);

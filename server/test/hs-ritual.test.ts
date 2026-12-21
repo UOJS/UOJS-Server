@@ -42,7 +42,14 @@ async function world(era: EraKey = 'hs', trammel = false) {
   for (const map of [
     { id: 0, name: 'Felucca', width: 7168, height: 4096 },
     ...(trammel ? [{ id: 1, name: 'Trammel', width: 7168, height: 4096 }] : []),
-    { id: TER_MUR, name: 'Ter Mur', width: 1280, height: 4096, since: 'sa' as const },
+    {
+      id: TER_MUR,
+      name: 'Ter Mur',
+      width: 1280,
+      height: 4096,
+      since: 'sa' as const,
+      trammelRules: true,
+    },
   ])
     s.world.maps.set(map.id, { ...map, fileIndex: map.id, tiles: undefined });
   for (const kind of await bestiary())
@@ -190,6 +197,11 @@ describe('The Ritual (High Seas)', () => {
     move(hero, at(661, 3818));
     ritual!.useCharm(charm, being(hero));
     assert.deepEqual([hero.x, hero.y], [403, 3391]);
+    assert.equal(
+      s.scripts.engine.forbidden('harm', being(hero), playmate as never),
+      undefined,
+      'he may be struck there',
+    );
     // Six blows (each told by his onHurt): back they come with the game won.
     for (let i = 0; i < 6; i++)
       withLuck(0.99, () => ritual!.struck(playmate as never, being(hero)));
@@ -299,14 +311,21 @@ describe('The Ritual (High Seas)', () => {
       .inRange(TER_MUR, 978, 2876, 12)
       .map((record) => s.scripts.thing(record))
       .filter((one) => one.kind === 'lotus puzzle tile');
-    // A round: the first tile flashes four times; stepping too soon, then wrongly.
+    // A round: four flashes, never one tile twice running; stepping too soon, then wrongly.
     s.say(hero, 'I seek the lotus');
     withLuck(0, () => press(hero, 1, COLOR_GUARD));
     const order = [...tiles].sort((a, b) => a.serial - b.serial);
     const shown = order[0]!;
+    const white: number[] = [];
     ritual!.tile(shown, being(hero));
     assert.equal(s.clilocs(hero).at(-1), 1151327);
-    s.clock.advance(5000);
+    for (let flash = 0; flash < 4; flash++) {
+      s.clock.advance(600);
+      white.push(...tiles.filter((one) => one.hue === 1150).map((one) => order.indexOf(one)));
+      s.clock.advance(600);
+    }
+    assert.deepEqual(white, [0, 1, 0, 1], 'one tile white at a time, each flash to be seen');
+    s.clock.advance(200);
     assert.ok(s.clilocs(hero).includes(1151328));
     ritual!.tile(order[1]!, being(hero));
     assert.equal(s.clilocs(hero).at(-1), 1151162);
@@ -316,7 +335,7 @@ describe('The Ritual (High Seas)', () => {
       s.say(hero, 'I seek the lotus');
       withLuck(0, () => press(hero, 1, COLOR_GUARD));
       s.clock.advance(5000);
-      for (let i = 0; i < 4; i++) ritual!.tile(shown, being(hero));
+      for (let i = 0; i < 4; i++) ritual!.tile(order[i % 2]!, being(hero));
       assert.equal(s.clilocs(hero).at(-1), said);
     }
     s.say(hero, 'give me the lotus');

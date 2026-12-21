@@ -267,6 +267,35 @@ describe("the world's spawns as spawners", () => {
     assert.equal(byUid('shop').spec?.wander, undefined);
   });
 
+  test("the tinker's shop of the Royal City has room for Aliabeth beside its tinker, in a world raised before too, but not where staff said how many", async () => {
+    const id = '8263a24b-7f69-416a-95be-2d5b0db6db2e';
+    const shop = point(id, {
+      max: 1,
+      entries: [
+        { kind: 'horse', max: 1 },
+        { kind: 'cow', max: 1 },
+      ],
+    });
+    const { s, spawns, store, ours, alive, restart } = await world([shop]);
+    spawns().generate();
+    assert.equal(ours()[0]!.count, 2);
+    s.clock.advance(300_000);
+    assert.deepEqual([alive('horse').length, alive('cow').length], [1, 1], 'both of them stand');
+    // As raised before: room for one.
+    s.world.changeSpawner(ours()[0]!.id, { count: 1 });
+    store().delete('roomGiven');
+    await restart();
+    assert.equal(ours()[0]!.count, 2);
+    // Once: what staff change afterwards stays, and so does another number of theirs before.
+    s.world.changeSpawner(ours()[0]!.id, { count: 1 });
+    await restart();
+    assert.equal(ours()[0]!.count, 1);
+    s.world.changeSpawner(ours()[0]!.id, { count: 5 });
+    store().delete('roomGiven');
+    await restart();
+    assert.equal(ours()[0]!.count, 5);
+  });
+
   test('a point an update brings is raised as the world starts, where its spawns were raised; one staff took away is not', async () => {
     const { s, ours, spawns, restart } = await world([point('first'), point('taken', { x: 70 })]);
     spawns().generate();

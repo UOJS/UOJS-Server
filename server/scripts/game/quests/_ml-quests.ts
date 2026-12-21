@@ -207,6 +207,8 @@ export interface MlQuestDef {
   completeMessage?: number;
   /** The sound played to one who accepts it: 0x5B4 if not said (the Town Cryer's quests play 0x2E8). */
   acceptSound?: number;
+  /** Quests, by key, that must have been done before it is offered: each one remembered as done (`doneOnce` or `forceRemember`). */
+  after?: readonly string[];
   /** Who may be offered it, beyond the engine's own rules: a race, a skill. */
   canOffer?(who: Being): boolean;
   /**

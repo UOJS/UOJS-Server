@@ -141,6 +141,15 @@ const GROUND_THINGS: Readonly<Record<string, string>> = {
 const KEPT_AS = 2;
 /** How the world's spawners place: 1, within their points' areas and keeping to their points. */
 const PLACED_AS = 1;
+/**
+ * Points whose room is too small for the people they name, by their id: each keeps all it names
+ * instead. The Royal City's tinker's shop names a tinker and Aliabeth the Tinker with room for one,
+ * so that whichever came first kept the other away for good, and her two quests with them (the
+ * weaver's shop there has room for both its own).
+ */
+const ROOM_FOR_ALL: ReadonlySet<string> = new Set(['8263a24b-7f69-416a-95be-2d5b0db6db2e']);
+/** Whether the spawners of `ROOM_FOR_ALL`, raised before, have been given their room: 1. */
+const ROOM_GIVEN = 1;
 /** A creature kind as the server keys it: "Energy Vortex" is "energyvortex". */
 const keyOf = (kind: string): string => kind.toLowerCase().replaceAll(' ', '');
 /** A point's spawner's own name for files, from the point's id: the same on every shard. */
@@ -211,10 +220,13 @@ export default system(
             if (now) return [...now];
           }
           return [point];
-        });
+        })
+        .map((point) => (ROOM_FOR_ALL.has(point.id) ? { ...point, max: roomOf(point) } : point));
       contentKept = { from, owned, revisers, points };
       return points;
     };
+    /** Room for as many as a point's entries ask for between them. */
+    const roomOf = (point: Point): number => point.entries.reduce((sum, one) => sum + one.max, 0);
     /** Every point: the content folder's, and the game's own systems'. */
     const allPoints = (): readonly Point[] => {
       const content = contentPoints();
@@ -454,6 +466,23 @@ export default system(
         );
     }
 
+    /** A world whose spawns were raised before `ROOM_FOR_ALL`: those points' spawners are given their room, once. One staff gave another number is left as it is. */
+    function giveRoom(): void {
+      if (store.get<number>('roomGiven') === ROOM_GIVEN) return;
+      const done = raised();
+      // Never raised, or raised with nothing of these: there is nothing to put right, now or later.
+      for (const point of contentPoints()) {
+        if (!ROOM_FOR_ALL.has(point.id)) continue;
+        const id = done[point.id]?.[0];
+        const spawner = id === undefined ? undefined : engine.spawner(id);
+        if (!spawner || spawner.spec?.source !== 'world') continue;
+        const was = engine.spawnPoints().find((one) => one.id === point.id)?.max;
+        if (spawner.count === was && spawner.count < point.max)
+          engine.changeSpawner(spawner.id, { count: point.max });
+      }
+      store.set('roomGiven', ROOM_GIVEN);
+    }
+
     // ---- bringing over a world raised before ------------------------------------------------
 
     /**
@@ -649,6 +678,7 @@ export default system(
     after(0, () => {
       bringOver();
       placeAsPoints();
+      giveRoom();
       raiseNew();
     });
 

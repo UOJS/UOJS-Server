@@ -944,6 +944,12 @@ export default system(
 
     // ---- may it be offered (CanOffer, Delayed) ----
 
+    /** Whether a quest is remembered as done. */
+    const doneBefore = (who: Being, key: string): boolean => {
+      const def = defOf(key);
+      return doneOf(who.saved)[def ? recordKeyOf(def) : key] !== undefined;
+    };
+
     /** Why a quest may not be offered someone; `said` if the reason has been said to them. */
     function offerProblem(
       who: Being,
@@ -958,6 +964,8 @@ export default system(
         engine.attempt(`ml quest ${def.key}, may it be offered`, () => def.canOffer!(who)) !== true
       )
         return 'no';
+      // One that follows on from others: each of them done first (staff's quests are not remembered, and they need none).
+      if (!who.isStaff && def.after?.some((key) => !doneBefore(who, key))) return 'no';
       // From Stygian Abyss on, an apprentice quest is not offered while a scroll of alacrity's time runs (game/skills/alacrity.ts).
       if (
         def.objectives.some((o) => o.kind === 'apprentice') &&

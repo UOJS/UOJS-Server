@@ -65,6 +65,8 @@ mlQuest({
   refuse: 1095015,
   uncomplete: 1095016,
   complete: 1095017,
+  doneOnce: true,
+  after: ['missing', 'the lost brightwhistle'],
   objectives: [slay('Gray Goblin', 10, ['gray goblin'])],
   rewards: [{ item: 'large treasure bag', name: 1072706 }],
   since: 'sa',
@@ -89,7 +91,7 @@ mlQuest({
   refuse: 1094952,
   uncomplete: 1094953,
   complete: 1094956,
-  next: 'ending the threat',
+  doneOnce: true,
   objectives: [
     obtain('ariel haven writ of membership', 'Ariel Haven Writ of Membership', 4, {
       image: 0x2831,
@@ -141,7 +143,7 @@ mlQuest({
 chain('flint the quartermaster', ['thieves be afoot', 'bibliophile']);
 
 mlQuester('barreraak', { quests: ['something fishy'] });
-mlQuester('dugan', { quests: ['missing'] });
+mlQuester('dugan', { quests: ['missing', 'ending the threat'] });
 mlQuester('gretchen', { quests: ['curiosities'] });
 mlQuester('quartermaster flint', { quests: ['thieves be afoot'] });
 mlQuester('tobin', { quests: ['done in the name of tinkering'], callouts: [1094984] });
