@@ -1,6 +1,7 @@
 import { client, system, type Being, type Quarrel } from '@uojs/server/scripting';
 import { previews, sample, Sheet, windowKind } from '../_ui/index.ts';
 import type { NpcGuilds } from '../people/npc-guilds.ts';
+import { BUFF_ICONS, hideBuffs, type BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * Crime and punishment, by the pre-AOS rules of Felucca: anything may be
@@ -30,6 +31,9 @@ import type { NpcGuilds } from '../people/npc-guilds.ts';
  * Whether someone is in the heat of battle, for what bars travel and the
  * like, is asked here too (\`heatOfBattle\`): only a quarrel with a player, or
  * with a pet or summons of a player's, counts, never one with a monster.
+ * From High Seas' Publish 80 the client shows both of it by the status bar:
+ * a criminal the Criminal icon while they are one, and each side of such a
+ * quarrel the Heat of Battle icon, counting down to its end.
  *
  * What the guards do about any of this is another script (guards.ts). The
  * server keeps none of the law but room on each character for what is
@@ -340,7 +344,7 @@ previews(
 
 export default system(
   'law',
-  ({ engine, shard, settings, provide, use, after, every, onLogout, forbid }) => {
+  ({ engine, shard, settings, provide, use, after, every, onLogout, onDeath, forbid }) => {
     // Trammel's rules, on the maps that have them.
     forbid(
       'harm',
@@ -397,6 +401,8 @@ export default system(
         reversed.at = now;
         const mirror = defender.quarrels.aggressed.get(attacker.serial);
         if (mirror) mirror.at = now;
+        heat(attacker);
+        heat(defender);
         return;
       }
       const known = defender.quarrels.aggressors.has(attacker.serial);
@@ -408,6 +414,60 @@ export default system(
         attacker.showTo(defender);
         defender.showTo(attacker);
       }
+      heat(attacker);
+      heat(defender);
+    }
+
+    // ---- the heat of battle icon ----------------------------------------------
+
+    /** For each player shown the heat of battle icon, the moment its count was shown to end at. */
+    const heatShown = new Map<number, number>();
+    /** Seconds the fight's end must move on, or the count shown come within, before it is shown afresh. */
+    const HEAT_STEP = 5;
+
+    /** When someone's heat of battle ends as things stand: the last blow of a quarrel that counts, and the time a fight is remembered. */
+    function heatUntil(who: Being): number | undefined {
+      let last: number | undefined;
+      for (const list of [who.quarrels.aggressed, who.quarrels.aggressors])
+        for (const [serial, quarrel] of list)
+          if (
+            (quarrel.player || quarrel.serves === true) &&
+            shard.being(serial)?.dead !== true &&
+            (last === undefined || quarrel.at > last)
+          )
+            last = quarrel.at;
+      return last === undefined ? undefined : last + mine.aggressionSeconds;
+    }
+
+    /**
+     * From High Seas on, a player at odds with another player (or a player's pet) is shown the
+     * heat of battle icon, counting down to the quarrel's end, and it goes when the quarrel does or
+     * they die. Every blow renews a quarrel, but the icon is shown afresh only as its end moves on
+     * by some seconds, or as the count shown nears its end with the fight not over: not at every blow.
+     */
+    function heat(who: Being): void {
+      if (!who.isPlayer || !engine.era.atLeast('hs')) return;
+      const icons = use<BuffIcons>('buff-icons');
+      if (!icons) return;
+      const now = engine.now();
+      const until = who.dead ? undefined : heatUntil(who);
+      const shown = heatShown.get(who.serial);
+      if (until === undefined || until <= now) {
+        if (shown === undefined) return;
+        heatShown.delete(who.serial);
+        icons.hide(who, 'heat of battle');
+        return;
+      }
+      if (
+        shown !== undefined &&
+        icons.shown(who, 'heat of battle') &&
+        until >= shown &&
+        until - shown < HEAT_STEP &&
+        (shown - now > HEAT_STEP || until === shown)
+      )
+        return;
+      heatShown.set(who.serial, until);
+      icons.show(who, 'heat of battle', { seconds: Math.max(1, until - now) });
     }
 
     /**
@@ -505,6 +565,8 @@ export default system(
       if (!who.criminal) {
         who.setCriminal(true);
         who.showAfresh();
+        // From High Seas on, the client's Criminal icon, with no count, for as long as they are one.
+        use<BuffIcons>('buff-icons')?.show(who, 'criminal');
         engine.announce('justice.criminal', engine.describe(who));
       }
       if (announce) who.tellCliloc(1005040); // You've committed a criminal act!!
@@ -540,6 +602,9 @@ export default system(
       if (!who.criminal) return;
       who.setCriminal(false);
       who.showAfresh();
+      const icons = use<BuffIcons>('buff-icons');
+      if (icons) icons.hide(who, 'criminal');
+      else hideBuffs(who, 'criminal');
     }
 
     /** A character entering the world: a crime committed just before logging out is not escaped by doing so. */
@@ -586,6 +651,12 @@ export default system(
         }
         if (who.quarrels.aggressors.size + who.quarrels.aggressed.size === 0)
           embroiled.delete(serial);
+      }
+      // The heat of battle icons: gone with the quarrels that kept them, or shown afresh as their count runs out with the fight still on.
+      for (const serial of [...heatShown.keys()]) {
+        const who = shard.being(serial);
+        if (who) heat(who);
+        else heatShown.delete(serial);
       }
     });
 
@@ -748,6 +819,19 @@ export default system(
       criminalTimers.get(who.serial)?.();
       criminalTimers.delete(who.serial);
       embroiled.delete(who.serial);
+      heatShown.delete(who.serial);
+    });
+
+    // A player killed is out of the heat of battle; those at odds with them are looked at again, for whom it was the last quarrel.
+    onDeath((victim) => {
+      if (heatShown.size === 0) return;
+      if (heatShown.delete(victim.serial))
+        use<BuffIcons>('buff-icons')?.hide(victim, 'heat of battle');
+      for (const list of [victim.quarrels.aggressors, victim.quarrels.aggressed])
+        for (const serial of list.keys()) {
+          const other = heatShown.has(serial) ? shard.being(serial) : undefined;
+          if (other) heat(other);
+        }
     });
 
     // Whoever was in a quarrel, or marked a criminal, when the scripts were last read: the quarrels are looked over
@@ -759,6 +843,12 @@ export default system(
           who.serial,
           after(mine.criminalSeconds, () => clearCriminal(who)),
         );
+      // A heat of battle icon still counting down is looked after from here.
+      const hot = who.isPlayer
+        ? who.buffs.find((shown) => shown.icon === BUFF_ICONS['heat of battle'].icon)
+        : undefined;
+      if (hot?.seconds !== undefined && hot.seconds > 0)
+        heatShown.set(who.serial, engine.now() + hot.seconds);
     }
 
     provide('law', {

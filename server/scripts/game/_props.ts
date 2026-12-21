@@ -1,4 +1,5 @@
 import type { Being, Engine, Thing } from '@uojs/server/scripting';
+import { buffIcons, hideBuffs } from './combat/_buff-icons.ts';
 
 /**
  * The properties staff read and change by name: what [get and [set know,
@@ -214,7 +215,13 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
   },
   criminal: {
     get: (who) => who.criminal,
-    set: (who, value) => yesNo(value, (on) => who.setCriminal(on)),
+    set: (who, value) =>
+      yesNo(value, (on) => {
+        who.setCriminal(on);
+        // The client's Criminal icon follows (from High Seas on).
+        if (on) buffIcons(who)?.show(who, 'criminal');
+        else hideBuffs(who, 'criminal');
+      }),
   },
   frozen: {
     get: (who) => who.frozen,

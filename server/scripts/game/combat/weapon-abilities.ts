@@ -1652,6 +1652,13 @@ export default system(
       engine.glow(target, 0x373a, 1, 17, 0);
       taloned.add(target.serial);
       const total = Math.trunc((10 * (attacker.skill('Ninjitsu') - 50)) / 70 + 5);
+      // From High Seas' Publish 71 the one struck has an icon for the wound while it bleeds them (twelve quarter
+      // seconds): the client words it as hit point regeneration lost, so the harm it does a second.
+      if (total > 0)
+        icons()?.show(target, 'talon strike', {
+          seconds: 3,
+          args: [Math.max(1, Math.round(total / 3))],
+        });
       const each = total / 12 + 0.01;
       let remaining = total;
       let owed = 0;

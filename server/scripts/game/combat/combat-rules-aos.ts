@@ -28,6 +28,7 @@ import { leeched } from '../items/_sa-properties.ts';
 import { spellDamageAgainst } from '../magic/_spell-focus.ts';
 import { opposedBonus, opposes, slayerMultiplier, slays } from '../items/_slayers.ts';
 import type { Specials } from './_specials.ts';
+import type { BuffIcons } from './_buff-icons.ts';
 import type { MasteryArts } from '../skills/_masteries.ts';
 import type { SaProperties } from '../items/sa-properties.ts';
 import type { Throwing } from './throwing.ts';
@@ -273,6 +274,7 @@ export default system(
     /** Bushido's and Ninjitsu's moves, the weapon special moves, and the Honor virtue: what each has to say in a fight. */
     const moves = (): Moves | undefined => use<Moves>('moves');
     const specials = (): Specials | undefined => use<Specials>('weapon-abilities');
+    const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
     const masteryArts = (): MasteryArts | undefined => use<MasteryArts>('mastery-abilities');
     const sa = (): boolean => engine.era.atLeast('sa');
     const hs = (): boolean => engine.era.atLeast('hs');
@@ -461,6 +463,15 @@ export default system(
       return Math.trunc(damage / 100);
     }
 
+    /** What Hit Lower Defense takes off someone's defence chance: 25; from High Seas, of a player, a share of their own, held at its cap. */
+    function defendLoweredBy(target: Being): number {
+      if (!(hs() && target.isPlayer)) return LOWERED.by;
+      const worn = propertyOf(target, 'defendChance');
+      return Math.trunc(
+        (Math.min(defendCapOf(target), Math.max(0, worn)) * LOWER_DEFENSE_SHARE) / 100,
+      );
+    }
+
     /** Lowers someone's attack or defence for a while, unless it is lowered already. */
     function lower(which: 'attack' | 'defend', target: Being, ranged = false): void {
       if (isLowered(which, target)) return;
@@ -470,6 +481,10 @@ export default system(
       engine.glow(target, 0x37be, 1, 4, 0);
       // "Your attack chance has been reduced!" / "Your defense chance has been reduced!"
       target.tellCliloc(which === 'attack' ? 1062319 : 1062318);
+      // From High Seas' Publish 71 an icon for it, counting down: how much less, in per cent.
+      if (which === 'attack')
+        icons()?.show(target, 'hit lower attack', { seconds, args: [LOWERED.by] });
+      else icons()?.show(target, 'hit lower defense', { seconds, args: [defendLoweredBy(target)] });
       engine.later(seconds, () => {
         if ((lowered[which].get(target.serial) ?? 0) > engine.now()) return;
         lowered[which].delete(target.serial);
@@ -608,11 +623,7 @@ export default system(
         // From High Seas a lowered player's defence loses a share of their own, held at its cap.
         const worn = propertyOf(target, 'defendChance');
         const dciCap = defendCapOf(target);
-        const loweredBy = !isLowered('defend', target)
-          ? 0
-          : hs() && target.isPlayer
-            ? Math.trunc((Math.min(dciCap, Math.max(0, worn)) * LOWER_DEFENSE_SHARE) / 100)
-            : LOWERED.by;
+        const loweredBy = isLowered('defend', target) ? defendLoweredBy(target) : 0;
         const dci = Math.min(
           dciCap,
           (hs() && loweredBy > 0 ? Math.min(dciCap, worn) : worn) -

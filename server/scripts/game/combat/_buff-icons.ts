@@ -1,4 +1,4 @@
-import type { Being } from '@uojs/server/scripting';
+import type { Being, EraKey } from '@uojs/server/scripting';
 
 /**
  * The buff and debuff icons of Mondain's Legacy: the little pictures the
@@ -13,14 +13,19 @@ import type { Being } from '@uojs/server/scripting';
  *
  * Stygian Abyss's follow Mondain's Legacy's: its six (0x419 to 0x41E), and
  * the bard masteries' six of Publish 66 (0x41F to 0x424); they are shown
- * only by what that era brings. The icons after them came with later eras,
- * and are not here until those eras are.
+ * only by what that era brings. Those of later eras say `since`: High
+ * Seas' Publish 71 gave Healing, the Hit Lower debuffs and Consecrate
+ * Weapon theirs, and its Publish 80 most of the rest (the forms, the
+ * Bushido moves, the creatures' debuffs, criminal and heat of battle); an
+ * effect older than its icon shows none before that era.
  */
 export interface BuffIconKind {
   icon: number;
   title: number;
   secondary: number;
   keep?: boolean;
+  /** The era the icon came with, where later than Mondain's Legacy: shown from it only. */
+  since?: EraKey;
 }
 
 export const BUFF_ICONS = {
@@ -129,7 +134,7 @@ export const BUFF_ICONS = {
   'orange petals': { icon: 0x44a, title: 1153785, secondary: 1153814 },
   /** Armour pierced: how much more harm it lets through. */
   'armor pierce': { icon: 0x461, title: 1028860, secondary: 1154367 },
-  /** Slowed to a walk by a Frenzied Whirlwind (High Seas' Publish 81, beside the pierced armour's): "You suddenly find yourself unable to run." */
+  /** Slowed to a walk by a Frenzied Whirlwind (High Seas' Publish 81, beside the pierced armour's): "You suddenly find yourself unable to run." A Splintering Weapon's strike shows it too, titled 1154670. */
   slowed: { icon: 0x462, title: 1153804, secondary: 1152144 },
   // Time of Legends' (Publish 90): the Humility Hunt's lowered resistances, a Spirituality shield, and a pet embraced with Humility.
   'humility hunt': { icon: 0x467, title: 1025327, secondary: 1155806 },
@@ -179,6 +184,74 @@ export const BUFF_ICONS = {
   potency: { icon: 0x48f, title: 1155928, secondary: 1156195, keep: true },
   'thrust debuff': { icon: 0x490, title: 1155989, secondary: 1156234 },
   'fists of fury': { icon: 0x491, title: 1155930, secondary: 1156256 },
+  // High Seas' Publish 71: Healing and Veterinary on the healer (whom), the Hit Lower debuffs, Consecrate Weapon.
+  /** Bandaging another or oneself: whom, counting down to the bandage's end. */
+  healing: { icon: 0x42d, title: 1002082, secondary: 1151400, since: 'hs' },
+  /** Bandaging a creature: whom. */
+  veterinary: { icon: 0x44d, title: 1002167, secondary: 1151400, since: 'hs' },
+  /** Struck by Hit Lower Attack: hit chance less, in per cent. */
+  'hit lower attack': { icon: 0x427, title: 1151315, secondary: 1151314, since: 'hs' },
+  /** Struck by Hit Lower Defense: defence chance less, in per cent. */
+  'hit lower defense': { icon: 0x428, title: 1151313, secondary: 1151286, since: 'hs' },
+  /** Consecrate Weapon: the chance of striking at the weakest resistance, and the damage more. */
+  'consecrate weapon': { icon: 0x43a, title: 1151385, secondary: 1151386, since: 'hs' },
+  /** A weapon's Focus (Weapon Focusing): the one focused on, and the damage more. */
+  'weapon focusing': { icon: 0x431, title: 1151393, secondary: 1151394, since: 'hs' },
+  /** The Runed Sash of Warding's ward: its kind, by the client's words. */
+  warding: { icon: 0x432, title: 1151395, secondary: 1151396, since: 'hs' },
+  /** The Surge Shield's surge: its kind. */
+  surge: { icon: 0x436, title: 1151397, secondary: 1151398, since: 'hs' },
+  /** A Talon Strike's wound, on the one struck: hit point regeneration less. */
+  'talon strike': { icon: 0x438, title: 1028856, secondary: 1151309, since: 'hs' },
+  // High Seas' Publish 80: the forms, the weapon spells, the Bushido moves, foods and charms.
+  'grapes of wrath': { icon: 0x43b, title: 1032247, secondary: 1153762, since: 'hs' },
+  'horrific beast': { icon: 0x43d, title: 1060514, secondary: 1153763, since: 'hs' },
+  'lich form': { icon: 0x43e, title: 1060515, secondary: 1153767, since: 'hs' },
+  'vampiric embrace': { icon: 0x43f, title: 1028812, secondary: 1153768, since: 'hs' },
+  'wraith form': { icon: 0x464, title: 1060524, secondary: 1153829, since: 'hs' },
+  'curse weapon': { icon: 0x440, title: 1060512, secondary: 1153780, since: 'hs' },
+  'reaper form': { icon: 0x441, title: 1071034, secondary: 1153781, since: 'hs' },
+  'immolating weapon': { icon: 0x442, title: 1071028, secondary: 1153782, since: 'hs' },
+  /** Enchant: the description is the property's own (`secondary` given at each showing). */
+  enchant: { icon: 0x443, title: 1080126, secondary: 1080126, since: 'hs' },
+  /** Honorable Execution: the swing speed more for a kill (1153807), or the resistances less for a miss (1153808). */
+  'honorable execution': { icon: 0x444, title: 1060595, secondary: 1153807, since: 'hs' },
+  confidence: { icon: 0x445, title: 1060596, secondary: 1153809, since: 'hs' },
+  evasion: { icon: 0x446, title: 1060597, secondary: 1153810, since: 'hs' },
+  'counter attack': { icon: 0x447, title: 1060598, secondary: 1063266, since: 'hs' },
+  'lightning strike': { icon: 0x448, title: 1060599, secondary: 1153811, since: 'hs' },
+  'momentum strike': { icon: 0x449, title: 1060600, secondary: 1063268, since: 'hs' },
+  /** Immune to most poisons (Vampiric Embrace, Stone Form). */
+  'poison immunity': { icon: 0x44c, title: 1153785, secondary: 1153814, since: 'hs' },
+  /** The Mana Phasing Orb readied: the next spell or move costs no mana. */
+  'mana phase': { icon: 0x450, title: 1116158, secondary: 1153816, since: 'hs' },
+  // Publish 80's debuffs of creatures' doing, and the two of the law.
+  'fan dancer fire': { icon: 0x451, title: 1153787, secondary: 1153817, since: 'hs' },
+  webbing: { icon: 0x453, title: 1153789, secondary: 1153825, since: 'hs' },
+  'medusa stone': { icon: 0x454, title: 1153790, secondary: 1153825, since: 'hs' },
+  'true fear': { icon: 0x455, title: 1153791, secondary: 1153827, since: 'hs' },
+  'aura of nausea': { icon: 0x456, title: 1153792, secondary: 1153819, since: 'hs' },
+  'howl of cacophony': { icon: 0x457, title: 1153793, secondary: 1153820, since: 'hs' },
+  'rune beetle corruption': { icon: 0x45a, title: 1153796, secondary: 1153823, since: 'hs' },
+  'bloodworm anemia': { icon: 0x45b, title: 1153797, secondary: 1153824, since: 'hs' },
+  'rotworm blood disease': { icon: 0x45c, title: 1153798, secondary: 1153798, since: 'hs' },
+  /** Fighting or fought: in the heat of battle, counting down. */
+  'heat of battle': { icon: 0x45f, title: 1153801, secondary: 1153827, since: 'hs' },
+  /** A criminal, while they are one. */
+  criminal: { icon: 0x460, title: 1153802, secondary: 1153828, keep: true, since: 'hs' },
+  /** The city's trade deal a loyal citizen enjoys: its kind, by the client's words. */
+  'city trade deal': { icon: 0x466, title: 1154168, secondary: 1154169, keep: true, since: 'hs' },
+  // Time of Legends': the Eodonian potions (by each potion's own name) and three weapon properties.
+  'barrab hemolymph concentrate': { icon: 0x492, title: 1156724, secondary: 1156738, since: 'tol' },
+  'jukari burn poultice': { icon: 0x493, title: 1156726, secondary: 1156739, since: 'tol' },
+  'kurak ambushers essence': { icon: 0x494, title: 1156728, secondary: 1156740, since: 'tol' },
+  'barako draft of might': { icon: 0x495, title: 1156729, secondary: 1156741, since: 'tol' },
+  'urali trance tonic': { icon: 0x496, title: 1156734, secondary: 1156742, since: 'tol' },
+  'sakkhra prophylaxis': { icon: 0x497, title: 1156732, secondary: 1156743, since: 'tol' },
+  sparks: { icon: 0x498, title: 1157330, secondary: 1157361, since: 'tol' },
+  swarm: { icon: 0x499, title: 1157328, secondary: 1157362, since: 'tol' },
+  'bone breaker': { icon: 0x49a, title: 1157318, secondary: 1157363, since: 'tol' },
+  'bone breaker immune': { icon: 0x49d, title: 1157318, secondary: 1157364, since: 'tol' },
   /** Endless Journey's (Publish 101): what of someone's is Caddellite infused, the weapon or spellbook in hand and the pet fed a treat (game/features/treasures-of-khaldun/index.ts). */
   'caddellite infused': { icon: 1186, title: 1158662, secondary: 1158677 },
   /** Endless Journey's (Publish 103): in the shape of a Mystical Polymorph Totem's costume, "You have been transformed into a ~1_NAME~." (game/features/store-items/polymorph-totem.ts). */

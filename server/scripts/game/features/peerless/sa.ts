@@ -7,7 +7,7 @@ import {
   type TooltipLine,
 } from '@uojs/server/scripting';
 import type { Pets } from '../../creatures/pets.ts';
-import { unpetrify } from '../../creatures/named/_sa-bosses.ts';
+import { stoneIcon, unpetrify } from '../../creatures/named/_sa-bosses.ts';
 import { Sheet, classicConfirm, offerConfirm, previews, windowKind } from '../../_ui/index.ts';
 import {
   declareInstance,
@@ -1375,6 +1375,7 @@ export default system(
       const until = who.data['petrified until'];
       if (typeof until !== 'number') return;
       who.setFrozen(true);
+      stoneIcon(who, until - engine.now());
       after(until - engine.now(), () => {
         if (!who.gone && who.data['petrified until'] === until) unpetrify(who);
       });

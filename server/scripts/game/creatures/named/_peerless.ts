@@ -1,5 +1,6 @@
 import type { Being, Creature, Spot, Thing } from '@uojs/server/scripting';
 import type { PeerlessBoss } from '../../features/peerless/index.ts';
+import { buffIcons } from '../../combat/_buff-icons.ts';
 
 /**
  * What the six peerless masters share (game/features/peerless/index.ts keeps their
@@ -107,6 +108,8 @@ export function auraOfNausea(self: Creature): void {
     );
     who.animate(32, 5);
     who.tellCliloc(1072068); // Your enemy's putrid presence envelops you, overwhelming you with nausea.
+    // From High Seas on, the client's icon for it, counting down: swings, hits and defence 60 worse, casting 5 slower.
+    buffIcons(who)?.show(who, 'aura of nausea', { seconds: 30, args: [60, 60, 60, 5] });
   }
 }
 
@@ -120,6 +123,8 @@ export function howlOfCacophony(self: Creature, target: Being): void {
   putOff(self, 'howl', 30);
   lay(target, 'howl of cacophony', { castSpeed: -5, castRecovery: -5, swingSpeed: -60 }, 30);
   target.setSpeed('walk');
+  // From High Seas on, the client's icon for it, counting down: swings 60 slower, casting and recovery 5.
+  buffIcons(target)?.show(target, 'howl of cacophony', { seconds: 30, args: [60, 5, 5] });
   target.tellCliloc(1072069); // A cacophonic sound lambastes you, suppressing your ability to move.
   target.sound(0x584);
 }

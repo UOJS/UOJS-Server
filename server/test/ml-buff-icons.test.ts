@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';
+﻿import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { clientVersion } from '@uojs/protocol';
 import { buildApi } from '../src/admin/admin-api.ts';
@@ -164,6 +164,14 @@ async function world(era: EraKey = 'ml') {
 
 const icon = (kind: keyof typeof BUFF_ICONS): number => BUFF_ICONS[kind].icon;
 
+/** The icons of High Seas' Publishes 71 and 80, the city trade deal's, and Time of Legends' Eodonian potions and weapon properties. */
+const LATER_ICONS = [
+  0x427, 0x428, 0x42d, 0x431, 0x432, 0x436, 0x438, 0x43a, 0x43b, 0x43d, 0x43e, 0x43f, 0x440, 0x441,
+  0x442, 0x443, 0x444, 0x445, 0x446, 0x447, 0x448, 0x449, 0x44c, 0x44d, 0x450, 0x451, 0x453, 0x454,
+  0x455, 0x456, 0x457, 0x45a, 0x45b, 0x45c, 0x45f, 0x460, 0x464, 0x466, 0x492, 0x493, 0x494, 0x495,
+  0x496, 0x497, 0x498, 0x499, 0x49a, 0x49d,
+];
+
 describe('buff icons: the packet', () => {
   test('an icon added, without and with what fills its blanks, and taken away, byte for byte', () => {
     assert.deepEqual(
@@ -193,10 +201,10 @@ describe('buff icons: the packet', () => {
     assert.equal(addBuff(1, 0x3e9, 1, 2, -5).readUInt16BE(23), 0);
   });
 
-  test("Mondain's Legacy's icons are 0x3E9 to 0x418, Stygian Abyss's 0x419 to 0x41E and orange petals' 0x44A and its bard masteries' 0x41F to 0x424, High Seas' fish pie 0x426 and its weapon moves' six, and Time of Legends' Humility and Spirituality 0x467 to 0x469 and the Dragon Turtle's bubbles 0x48D, and its skill masteries' 0x46A to 0x491, and Endless Journey's Caddellite Infused 0x4A2", () => {
+  test("Mondain's Legacy's icons are 0x3E9 to 0x418, Stygian Abyss's 0x419 to 0x41E and orange petals' 0x44A and its bard masteries' 0x41F to 0x424, High Seas' fish pie 0x426 and its weapon moves' six, and Time of Legends' Humility and Spirituality 0x467 to 0x469 and the Dragon Turtle's bubbles 0x48D, and its skill masteries' 0x46A to 0x491, and Endless Journey's Caddellite Infused 0x4A2, and High Seas' Publish 71 and 80 icons and the later ones after them", () => {
     const numbers: number[] = Object.values(BUFF_ICONS).map((b) => b.icon);
-    assert.equal(numbers.length, 112);
-    assert.equal(new Set(numbers).size, 112);
+    assert.equal(numbers.length, 160);
+    assert.equal(new Set(numbers).size, 160);
     assert.equal(numbers.filter((n) => n >= 0x3e9 && n <= 0x418).length, 46);
     assert.deepEqual(
       numbers.filter((n) => n > 0x418).sort((a, b) => a - b),
@@ -238,7 +246,9 @@ describe('buff icons: the packet', () => {
         0x4a2,
         // The Mystical Polymorph Totem's.
         0x4a4,
-      ],
+        // High Seas' Publish 71 and 80, and the trade deal's and Time of Legends' after them.
+        ...LATER_ICONS,
+      ].sort((a, b) => a - b),
     );
     assert.ok(!numbers.includes(0x3eb) && !numbers.includes(0x3ec));
   });

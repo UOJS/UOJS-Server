@@ -1,6 +1,7 @@
 import { system, type Being, type ResistKind, type Weapon } from '@uojs/server/scripting';
 import { lowerManaCostOf } from '../combat/_armour-revamp.ts';
 import { propertiesOf } from './_properties.ts';
+import type { BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * Time of Legends' new weapon properties, of Doom's rework (Publish 96, 9
@@ -27,6 +28,10 @@ import { propertiesOf } from './_properties.ts';
  *   energy harm a second for five seconds, twice that on a creature; and
  *   "a 30 second per-target immunity timer to the victim when used in PvP
  *   Combat" (1157324 to one who tries meanwhile).
+ *
+ * Each has its buff icon on the one struck while it lasts, and Bone
+ * Breaker's immunity its own, counting down through the drain and the
+ * minute after.
  *
  * The numbers the notes do not give (the 50, the 10 every five seconds for
  * fifteen, the 20 to 40 for five) are those the emulators have. Their error
@@ -83,9 +88,10 @@ const between = (low: number, high: number): number => low + random(high - low +
 
 export default system(
   'tol-weapon-properties',
-  ({ engine, shard, provide, use, every, onDeath, onLogout }) => {
+  ({ engine, shard, provide, use, every, onDeath, onLogin, onLogout }) => {
     const tol = (): boolean => engine.era.atLeast('tol');
     const combat = (): Combat | undefined => use<Combat>('combat');
+    const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
     const ofWeapon = (weapon: Weapon, key: string): number =>
       weapon.thing ? (propertiesOf(weapon.thing)[key] ?? 0) : 0;
     /** Whether the blow is a special move: a weapon's, a Bushido or Ninjitsu move readied, or a mastery's. */
@@ -114,6 +120,11 @@ export default system(
       if ((boneSpared.get(target.serial) ?? 0) > now) return attacker.tellCliloc(1157316); // Your target is currently immune to bone breaking!
       if (random(100) >= BONE_BREAKER.chance || draining.has(target.serial)) return;
       draining.set(target.serial, { until: now + BONE_BREAKER.seconds, by: attacker.serial });
+      // Its icons: the drain while it lasts, and the immunity counting down through it and the minute after.
+      icons()?.show(target, 'bone breaker');
+      icons()?.show(target, 'bone breaker immune', {
+        seconds: BONE_BREAKER.seconds + BONE_BREAKER.immunity,
+      });
       target.tellCliloc(1157363); // Your bones are broken! Stamina drain over time!
       target.sound(0x204);
       engine.glow(target, 0x376a, 9, 32, 0);
@@ -127,6 +138,7 @@ export default system(
         next: now + SWARM.every,
         until: now + SWARM.seconds,
       });
+      icons()?.show(target, 'swarm');
       for (const near of engine.beingsNear(target, 12))
         if (near.isPlayer && !near.is(target))
           near.tellCliloc(1114447, target, { args: target.name, hue: 0x5c }); // * ~1_NAME~ is stung by a swarm of insects *
@@ -148,6 +160,7 @@ export default system(
       const pair = `${attacker.serial} ${target.serial}`;
       if (sparks.has(pair)) return;
       sparks.set(pair, { by: attacker.serial, target: target.serial, until: now + SPARKS.seconds });
+      icons()?.show(target, 'sparks');
       attacker.sound(0x20a);
       engine.glow(target, 0x3818, 1, 11, 0);
     }
@@ -162,7 +175,14 @@ export default system(
     }
 
     function harmed(target: Being, kinds: Partial<Record<ResistKind, number>> | undefined): void {
-      if ((kinds?.fire ?? 0) > 0) swarms.delete(target.serial);
+      if ((kinds?.fire ?? 0) > 0 && swarms.delete(target.serial)) icons()?.hide(target, 'swarm');
+    }
+
+    /** Sparks on someone gone out: their icon goes once no one's sparks are left on them. */
+    function sparksOut(serial: number): void {
+      if ([...sparks.values()].some((on) => on.target === serial)) return;
+      const who = shard.being(serial);
+      if (who) icons()?.hide(who, 'sparks');
     }
 
     every(1, () => {
@@ -171,6 +191,7 @@ export default system(
         const who = shard.being(serial);
         if (!who || who.dead || now >= drain.until) {
           draining.delete(serial);
+          if (who) icons()?.hide(who, 'bone breaker');
           if (who && !who.dead) boneSpared.set(serial, now + BONE_BREAKER.immunity);
           continue;
         }
@@ -181,11 +202,13 @@ export default system(
         const who = shard.being(serial);
         if (!who || who.dead || now >= held.until) {
           swarms.delete(serial);
+          if (who) icons()?.hide(who, 'swarm');
           continue;
         }
         if (holdsTorch(who)) {
           who.tellCliloc(1071925, who, { hue: 0x61 }); // * The open flame begins to scatter the swarm of insects! *
           swarms.delete(serial);
+          icons()?.hide(who, 'swarm');
           continue;
         }
         if (now < held.next) continue;
@@ -197,6 +220,7 @@ export default system(
         const by = shard.being(on.by);
         if (!target || target.dead || now > on.until) {
           sparks.delete(pair);
+          sparksOut(on.target);
           if (target && by?.isPlayer && target.isPlayer)
             sparksSpared.set(on.target, now + SPARKS.pvpImmunity);
           continue;
@@ -213,9 +237,20 @@ export default system(
     const forget = (serial: number): void => {
       draining.delete(serial);
       swarms.delete(serial);
+      const who = shard.being(serial);
+      if (who) icons()?.hide(who, 'bone breaker', 'swarm');
       for (const [pair, on] of sparks)
-        if (on.target === serial || on.by === serial) sparks.delete(pair);
+        if (on.target === serial || on.by === serial) {
+          sparks.delete(pair);
+          sparksOut(on.target);
+        }
     };
+    // Back in the game, what ended while they were out has no icon left.
+    onLogin((who) => {
+      if (!draining.has(who.serial)) icons()?.hide(who, 'bone breaker');
+      if (!swarms.has(who.serial)) icons()?.hide(who, 'swarm');
+      sparksOut(who.serial);
+    });
     onDeath((victim) => {
       forget(victim.serial);
       // A creature's body keeps no immunity.

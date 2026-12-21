@@ -1,5 +1,6 @@
 import { client, item, system, type Being, type Thing } from '@uojs/server/scripting';
 import type { Specials } from '../combat/_specials.ts';
+import type { BuffIcons } from '../combat/_buff-icons.ts';
 import { confirmSheet, previews, sample, windowKind } from '../_ui/index.ts';
 
 /**
@@ -175,6 +176,7 @@ export default system(
     const era = (): Numbers =>
       engine.era.atLeast('hs') ? HS : engine.era.atLeast('aos') ? AOS : PRE_AOS;
     const specials = (): Specials | undefined => use<Specials>('weapon-abilities');
+    const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
 
     /**
      * High Seas' self-cure, halfway through the work on oneself: the poison
@@ -274,6 +276,7 @@ export default system(
       engine.helped(healer, patient);
       // One patient at a time: starting again throws away the work in hand, and its bandage.
       working.get(healer.serial)?.callOff();
+      icons()?.hide(healer, 'healing', 'veterinary');
       const enhanced = thing.kind === 'enhanced bandage';
       thing.consume();
 
@@ -289,6 +292,11 @@ export default system(
         ...(keepOn ? { keepOn } : {}),
       };
       working.set(healer.serial, work);
+      // From High Seas' Publish 71 the healer has an icon for the work, counting down to its end: Veterinary's for a beast.
+      icons()?.show(healer, isBeast(patient) ? 'veterinary' : 'healing', {
+        seconds,
+        args: [patient.name],
+      });
       if (
         engine.era.atLeast('hs') &&
         patient.is(healer) &&
@@ -307,6 +315,7 @@ export default system(
       const keepOn = working.get(healer.serial)?.keepOn;
       working.delete(healer.serial);
       delete healer.data['bandaging'];
+      icons()?.hide(healer, 'healing', 'veterinary');
       if (healer.gone) return;
       if (healer.dead) return healer.tellCliloc(Says.died);
       if (patient.gone || patient.map !== healer.map || healer.distanceTo(patient) > era().range)

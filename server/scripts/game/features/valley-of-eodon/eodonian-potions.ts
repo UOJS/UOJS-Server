@@ -14,6 +14,7 @@ import {
   type PotionKey,
 } from '../myrmidex-threat/_data.ts';
 import type { MyrmidexThreat } from '../myrmidex-threat/index.ts';
+import { hideBuffs, type BuffIcons, type BuffKind } from '../../combat/_buff-icons.ts';
 
 /**
  * The Eodonian potions, from Time of Legends' Publish 93 (31 May 2016), made
@@ -70,6 +71,16 @@ export interface EodonianPotions {
   status(): { plants: Record<string, number>; drinking: number };
 }
 
+/** Each potion's buff icon (game/combat/_buff-icons.ts). */
+const ICON_OF: Readonly<Record<PotionKey, BuffKind>> = {
+  barrab: 'barrab hemolymph concentrate',
+  jukari: 'jukari burn poultice',
+  kurak: 'kurak ambushers essence',
+  barako: 'barako draft of might',
+  urali: 'urali trance tonic',
+  sakkhra: 'sakkhra prophylaxis',
+};
+
 const BOTTLE = 0x0f0e;
 const DRINK_SOUND = 0x031;
 /** The plants of the potions: what each is, where it grows, how many at once. */
@@ -89,7 +100,6 @@ export default system(
     const tol = (): boolean => engine.era.atLeast('tol');
     const now = (): number => engine.now();
     const byKind = new Map(POTIONS.map((potion) => [potion.kind, potion]));
-    const byKey = new Map(POTIONS.map((potion) => [potion.key, potion]));
     /** Each drinker's effects, by serial: the potion and when it ends; and what calls off its endings. */
     const effects = new Map<number, Map<PotionKey, { until: number; cancel: (() => void)[] }>>();
 
@@ -120,7 +130,9 @@ export default system(
       delete who.data[`laid eodonian ${key}`];
       delete who.data[`laid eodonian ${key} surge`];
       who.setResistMod(`eodonian ${key}`, undefined);
-      who.hideBuff(byKey.get(key)!.icon);
+      const icons = use<BuffIcons>('buff-icons');
+      if (icons) icons.hide(who, ICON_OF[key]);
+      else hideBuffs(who, ICON_OF[key]);
       refresh(who);
     }
 
@@ -150,11 +162,10 @@ export default system(
       let mine = effects.get(who.serial);
       if (!mine) effects.set(who.serial, (mine = new Map()));
       mine.set(key, { until: now() + seconds, cancel });
-      who.showBuff(potion.icon, {
-        title: potion.cliloc,
-        secondary: potion.words,
+      // Its icon for as long as it lasts, filled with its figures.
+      use<BuffIcons>('buff-icons')?.show(who, ICON_OF[key], {
         seconds,
-        args: potion.args,
+        args: potion.args.split('\t'),
       });
       const resists = (change: Record<string, number>): void => {
         who.setResistMod(`eodonian ${key}`, change);

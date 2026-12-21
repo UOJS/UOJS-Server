@@ -1,5 +1,6 @@
 import type { Being, Creature, ResistKind, Spot, Thing } from '@uojs/server/scripting';
 import type { SaPeerlessBoss } from '../../features/peerless/sa.ts';
+import { buffIcons } from '../../combat/_buff-icons.ts';
 
 /**
  * What Stygian Abyss's bosses do beyond swinging and casting, as the
@@ -128,11 +129,17 @@ export function unpetrify(who: Being): void {
   delete who.data['petrified'];
   delete who.data['petrified until'];
   who.setFrozen(false);
+  buffIcons(who)?.hide(who, 'medusa stone');
   const hue = who.data['hue before stone'];
   if (typeof hue === 'number') {
     who.setHue(hue);
     delete who.data['hue before stone'];
   }
+}
+
+/** From High Seas on, the client's Medusa Stone icon on a player she has turned to stone, counting down to free. */
+export function stoneIcon(who: Being, seconds: number): void {
+  if (who.isPlayer && seconds > 0) buffIcons(who)?.show(who, 'medusa stone', { seconds });
 }
 
 // ---- Medusa --------------------------------------------------------------------------
@@ -214,6 +221,7 @@ export function gaze(self: Creature): void {
   if (owner)
     owner.tellCliloc(1113281, undefined, { hue: 43 }); // Your pet has been petrified!
   else target.tellCliloc(1112768); // You have been turned to stone!!!
+  stoneIcon(target, seconds);
   self.engine.later(seconds, () => {
     unpetrify(target);
     if (owner) owner.tellCliloc(1113285, undefined, { hue: 43 }); // Beware! A statue of your pet has been created!
@@ -252,6 +260,7 @@ export function restoreStone(self: Creature): void {
     if (left <= 0) wake();
     else {
       who.setFrozen(true);
+      stoneIcon(who, left);
       self.engine.later(left, wake);
     }
   }
@@ -423,9 +432,12 @@ export function trueFear(self: Creature, who: Being): void {
             : 1080343; // Everything around you dissolves into darkness as ~1_name~'s burning eyes fill your vision
   who.tellCliloc(cliloc, undefined, { args: self.name, hue: 0x21 });
   who.setFrozen(true);
+  // From High Seas on, the client's True Fear icon, counting down to free.
+  buffIcons(who)?.show(who, 'true fear', { seconds });
   self.engine.later(seconds, () => {
     if (who.gone) return;
     who.setFrozen(false);
+    buffIcons(who)?.hide(who, 'true fear');
     who.tellCliloc(1005603); // You can move again!
   });
 }

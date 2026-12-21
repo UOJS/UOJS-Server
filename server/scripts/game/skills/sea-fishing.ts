@@ -532,7 +532,10 @@ export default system(
       if (use<{ together(who: Being, other: number): boolean }>('parties')?.together(by, owner))
         return true;
       if (by.map === FELUCCA) {
-        by.setCriminal(true);
+        // A criminal by the law's own rules: its time, the icon and the guards' notice.
+        const law = use<{ criminalAction(who: Being, announce: boolean): void }>('law');
+        if (law) law.criminalAction(by, false);
+        else by.setCriminal(true);
         by.tellCliloc(1149823); // The owner of the lobster trap notices you committing a criminal act!
         theirs?.tell(`You notice ${by.name} taking your lobster trap out of the water!`);
         return true;

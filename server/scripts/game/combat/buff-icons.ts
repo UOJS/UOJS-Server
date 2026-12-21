@@ -1,5 +1,5 @@
 import { system, type Being } from '@uojs/server/scripting';
-import { BUFF_ICONS, type BuffIcons, type BuffKind } from './_buff-icons.ts';
+import { BUFF_ICONS, type BuffIconKind, type BuffIcons, type BuffKind } from './_buff-icons.ts';
 
 /**
  * Buff and debuff icons, from Mondain's Legacy on: the pictures the client
@@ -50,7 +50,8 @@ export default system(
     const icons: BuffIcons = {
       show(who, kind, options = {}) {
         if (!engine.era.atLeast('ml') || !who.isPlayer || who.gone) return;
-        const info = BUFF_ICONS[kind];
+        const info: BuffIconKind = BUFF_ICONS[kind];
+        if (info.since && !engine.era.atLeast(info.since)) return;
         const seconds = Math.max(0, Math.ceil(options.seconds ?? 0));
         callOff(who, info.icon);
         who.showBuff(info.icon, {
@@ -110,8 +111,11 @@ export default system(
     );
 
     // Read again, the icons still shown that count down are timed afresh. Of those that do not, what is plain on someone stays
-    // (hidden, in a trance, a protective spell on), and the rest go: what kept them was taken down with the scripts.
+    // (hidden, in a trance, a protective spell on, a criminal, a trade deal), and the rest go: what kept them was taken down
+    // with the scripts (a form's workings among them, so its icon goes too).
     const stillSo: Partial<Record<BuffKind, (who: Being) => boolean>> = {
+      criminal: (who) => who.criminal,
+      'city trade deal': (who) => who.data['laid trade deal'] !== undefined,
       hiding: (who) => who.hidden,
       'active meditation': (who) => who.meditating,
       'reactive armor': (who) => who.resistMod('reactive armour') !== undefined,

@@ -1,4 +1,5 @@
 import { system, type Being, type ResistKind } from '@uojs/server/scripting';
+import type { BuffArgs, BuffIcons, BuffKind } from '../combat/_buff-icons.ts';
 
 /**
  * The forms a spell turns someone into: a necromancer's (Horrific Beast,
@@ -9,7 +10,9 @@ import { system, type Being, type ResistKind } from '@uojs/server/scripting';
  * only the colour), lays what it gives on its wearer (resistances under the
  * form's own name, properties as `laid <name>` in their data), and ends at
  * death or on leaving the game, as it ends when it is undone; whoever laid it
- * is told it has ended (`ended`), however it ends.
+ * is told it has ended (`ended`), however it ends. Its icons by the status
+ * bar (`icons`) are shown as it is taken and taken away as it ends, however
+ * it ends.
  *
  * Not the ninja's Animal Form, which is a stance of the moves system
  * (game/combat/moves.ts) and bars these spells while it lasts.
@@ -32,6 +35,8 @@ export interface Shape {
   /** True for a form that cannot ride: a rider is put down from their mount as they take it. */
   readonly unseats?: boolean;
   readonly sound?: number;
+  /** The icons by the status bar shown while it lasts, each with what fills its description (game/combat/buff-icons.ts). */
+  readonly icons?: readonly { readonly kind: BuffKind; readonly args?: BuffArgs }[];
   /** Told once it has ended, however it ended (undone, replaced, death): by whose serial, and who, unless they have left the game. */
   ended?(serial: number, who: Being | undefined): void;
 }
@@ -54,13 +59,20 @@ interface Mounts {
 
 export default system(
   'transformations',
-  ({ provide, use, onDeath, onLogout }) => {
+  ({ shard, provide, use, onDeath, onLogout }) => {
     const forms = new Map<number, Shape>();
+    /** The icons by the status bar, from Mondain's Legacy on (game/combat/buff-icons.ts). */
+    const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
+    /** Takes a form's icons away from someone, still in the game or only just gone from it. */
+    const hideIcons = (who: Being, shape: Shape): void => {
+      if (shape.icons?.length) icons()?.hide(who, ...shape.icons.map((one) => one.kind));
+    };
 
     function undo(who: Being): boolean {
       const shape = forms.get(who.serial);
       if (!shape) return false;
       forms.delete(who.serial);
+      hideIcons(who, shape);
       if (!who.gone) {
         if (shape.resists) who.setResistMod(shape.source, undefined);
         delete who.data[`laid ${shape.source}`];
@@ -86,14 +98,19 @@ export default system(
       if (shape.sound !== undefined) who.sound(shape.sound);
       who.redraw();
       who.recomputeStats();
+      for (const one of shape.icons ?? [])
+        icons()?.show(who, one.kind, one.args ? { args: one.args } : {});
     }
 
     onDeath((victim) => void undo(victim));
     onLogout(({ serial }) => {
       const shape = forms.get(serial);
       forms.delete(serial);
-      // Gone from the world: nothing is put back on them, but whoever laid the form hears that it ended.
-      shape?.ended?.(serial, undefined);
+      if (!shape) return;
+      // Gone from the world: nothing is put back on them, but their icons go and whoever laid the form hears that it ended.
+      const who = shard.being(serial);
+      if (who) hideIcons(who, shape);
+      shape.ended?.(serial, undefined);
     });
 
     provide('transformations', {

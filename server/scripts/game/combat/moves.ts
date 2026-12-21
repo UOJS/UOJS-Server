@@ -1,4 +1,4 @@
-import {
+﻿import {
   system,
   type Being,
   type Creature,
@@ -17,7 +17,7 @@ import { BUSHIDO, NINJITSU, type Moves } from './_moves.ts';
 import { propertyOf } from '../items/_properties.ts';
 import { armourLowerManaCost } from './_armour-revamp.ts';
 import type { Specials } from './_specials.ts';
-import type { BuffIcons } from './_buff-icons.ts';
+import type { BuffIcons, BuffKind } from './_buff-icons.ts';
 import { ANTICIPATE_HIT, WHITE_TIGER_FORM } from '../skills/_masteries.ts';
 import { stalkingBonus } from '../skills/_tracking.ts';
 import { isStealthing, tryStealth } from '../skills/_stealth.ts';
@@ -32,13 +32,13 @@ import { isStealthing, tryStealth } from '../skills/_stealth.ts';
  * icon is lit while it holds):
  *
  * - Honorable Execution (Bushido 25, no mana): a blow a fifth harder at a
- *   hundred. If it kills, the samurai mends 20 + Bushido² / 480 and swings
- *   faster by Bushido² / 720 per cent (at least one) for twenty seconds; if
+ *   hundred. If it kills, the samurai mends 20 + BushidoÂ² / 480 and swings
+ *   faster by BushidoÂ² / 720 per cent (at least one) for twenty seconds; if
  *   not, for seven seconds they lose forty of every resistance and all their
  *   Resisting Spells, and may use no weapon special move nor ready another
  *   (1063024), until a blow they parry lifts it.
  * - Lightning Strike (50, 5 mana): fifty more to the chance to hit, held in
- *   Hit Chance Increase's 45; a Bushido² / 72000 chance that the blow goes
+ *   Hit Chance Increase's 45; a BushidoÂ² / 72000 chance that the blow goes
  *   through all armour; the mana is spent only as it lands.
  * - Momentum Strike (70, 10): the blow's momentum carries into another foe
  *   within the weapon's reach (not one's own pets, party, guild or its
@@ -46,10 +46,10 @@ import { isStealthing, tryStealth } from '../skills/_stealth.ts';
  *   weight, half as much again if the first target died; "There are no
  *   valid targets to attack!" (1063123) and no mana spent if there is none.
  * - Focus Attack (Ninjitsu 60, 20): with a hand weapon and no shield, a blow
- *   Ninjitsu² / 43636 harder, and the weapon's hit properties that much
+ *   NinjitsuÂ² / 43636 harder, and the weapon's hit properties that much
  *   likelier (three times as much, and a hundredth).
  * - Death Strike (85, 30): the blow lands at half its weight; then, a chance
- *   of 30 + (Ninjitsu - 85) × 2.2 per cent (63 + (Ninjitsu - 100) × 1.1 above
+ *   of 30 + (Ninjitsu - 85) Ã— 2.2 per cent (63 + (Ninjitsu - 100) Ã— 1.1 above
  *   a hundred), the target is marked: five steps of theirs, or five seconds,
  *   and they take physical harm through all armour of Ninjitsu / 3 (after
  *   five steps, held at 62) or Ninjitsu / 8 (held at 22), with the tracker's
@@ -80,7 +80,7 @@ import { isStealthing, tryStealth } from '../skills/_stealth.ts';
  *
  * - Confidence (25, 10): for fifteen seconds a blow parried mends 1 to
  *   Bushido / 12 hit points and 1 to Bushido / 5 stamina (1063117); and over
- *   five seconds about 15 + Bushido² / 5760 hit points come back (a fifth a
+ *   five seconds about 15 + BushidoÂ² / 5760 hit points come back (a fifth a
  *   second, and at the last what four fifths leave), until a hurt.
  * - Evasion (60, 10, a weapon or a shield in hand): for eight seconds the
  *   chance to parry is half as much again, and a Magery spell's harm is
@@ -124,12 +124,12 @@ import { isStealthing, tryStealth } from '../skills/_stealth.ts';
  * mana, Surprise Attack 60 and Backstab 40; Ki Attack is refused with a bow
  * ("You can only use this with melee attacks.", 1075858); Death Strike's harm
  * is Ninjitsu / 3 (after five steps, held at 60) or Ninjitsu / 9 (held at 30),
- * scaled by 0.3 + 0.7 × (Hiding + Stealth) / 220 (at most one), with the
+ * scaled by 0.3 + 0.7 Ã— (Hiding + Stealth) / 220 (at most one), with the
  * stalking bonus, nothing more for a second strike, and halved if it was
  * struck with a bow; Evasion takes fifty points learnt in the weapon's skill
  * ("Your skill with your equipped weapon must be 50 or higher to use
  * Evasion.", 1076206), lasts 3 + (Bushido - 60) / 20 whole seconds, and adds
- * 16 per cent and (Bushido - 60) × 0.4 to the parry (a second and ten per
+ * 16 per cent and (Bushido - 60) Ã— 0.4 to the parry (a second and ten per
  * cent more above a hundred Bushido with a grandmaster's Anatomy and
  * Tactics), and turns no spell aside while its samurai is casting, lacks the
  * weapon's skill or has nothing in hand; Mirror Image takes Ninjitsu 20
@@ -140,10 +140,14 @@ import { isStealthing, tryStealth } from '../skills/_stealth.ts';
  * seconds after it is struck, not five, and does no more than 50 to a player.
  * From Publish 71 on (MOVES_HS): Lightning Strike costs ten mana.
  *
+ * From High Seas' Publish 80 the Bushido moves have buff icons: Honorable
+ * Execution's swing speed or penalty for its twenty or seven seconds,
+ * Confidence's for its first four, Evasion's and Counter Attack's while
+ * they hold, and Lightning Strike's and Momentum Strike's while readied.
+ *
  * Dropped, as later still (Stygian Abyss and after): Lightning Strike's
  * training to 120, the later forms, form talismans and
- * dismounting in a form; Mysticism's, the skill masteries' and
- * the buff icons' parts. Also dropped: a Mirror Image clone taking a spell's
+ * dismounting in a form; Mysticism's and the skill masteries' parts. Also dropped: a Mirror Image clone taking a spell's
  * harm in the ninja's place (a later addition, and a broken one), Focus
  * Attack's note on the weapon's tooltip, and onlookers' line when a unicorn
  * shrugs off poison (1114442, a later cliloc).
@@ -309,6 +313,7 @@ export default system(
     const moveInfo = (id: number): MoveInfo | undefined =>
       (engine.era.atLeast('hs') ? MOVES_HS : ml() ? MOVES_ML : MOVES)[id];
     const combat = (): Combat | undefined => use<Combat>('combat');
+    const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
     const rules = (): CombatRules | undefined => use<CombatRules>('combat-rules');
     const random = (least: number, most: number): number =>
       least + Math.floor(Math.random() * (most - least + 1));
@@ -489,7 +494,20 @@ export default system(
         kiAttacks.get(who.serial)?.cancel();
         kiAttacks.delete(who.serial);
       }
+      // From High Seas' Publish 80, Lightning Strike and Momentum Strike have an icon while they are readied.
+      if (id === BUSHIDO.lightningStrike) icons()?.hide(who, 'lightning strike');
+      else if (id === BUSHIDO.momentumStrike) icons()?.hide(who, 'momentum strike');
       who.showMoveIcon(id, false);
+    }
+
+    /** The icon of a readied Lightning Strike or Momentum Strike: the chance to hit more and the chance of a blow through all armour, or none. */
+    function showReadiedIcon(who: Being, id: number): void {
+      if (id === BUSHIDO.lightningStrike) {
+        const bushido = who.skill('Bushido');
+        icons()?.show(who, 'lightning strike', {
+          args: [50, Math.trunc((bushido * bushido) / 720)],
+        });
+      } else if (id === BUSHIDO.momentumStrike) icons()?.show(who, 'momentum strike');
     }
 
     /** A move readied: checked, then readied (or, the same again, let go), letting go of a weapon's move. */
@@ -517,6 +535,7 @@ export default system(
         kiAttacks.set(who.serial, { x: who.x, y: who.y, cancel });
       }
       who.showMoveIcon(id, true);
+      showReadiedIcon(who, id);
       who.tellCliloc(moveInfo(id)?.message ?? 0);
       return true;
     }
@@ -561,12 +580,16 @@ export default system(
           attacker,
           Math.min(attacker.hitsMax, attacker.hits + 20 + Math.trunc((bushido * bushido) / 480)),
         );
-        attacker.data['laid honorable execution'] = {
-          swingSpeed: Math.max(1, Math.trunc((bushido * bushido) / 720)),
-        };
+        const swingSpeed = Math.max(1, Math.trunc((bushido * bushido) / 720));
+        attacker.data['laid honorable execution'] = { swingSpeed };
         executions.set(attacker.serial, {
           penalty: false,
           cancel: after(20, () => endExecution(attacker)),
+        });
+        icons()?.show(attacker, 'honorable execution', {
+          seconds: 20,
+          secondary: 1153807,
+          args: [swingSpeed],
         });
       } else {
         attacker.setResistMod('honorable execution', {
@@ -583,6 +606,12 @@ export default system(
           penalty: true,
           cancel: after(7, () => endExecution(attacker)),
         });
+        // Resisting Spells lost, then the forty off each of the five resistances.
+        icons()?.show(attacker, 'honorable execution', {
+          seconds: 7,
+          secondary: 1153808,
+          args: [Math.round(resisting * 10) / 10, 40, 40, 40, 40, 40],
+        });
       }
       attacker.refreshStatus();
       trained(attacker, BUSHIDO.honorableExecution);
@@ -597,6 +626,7 @@ export default system(
       delete who.data['laid honorable execution'];
       who.setResistMod('honorable execution', undefined);
       who.setSkillMod('honorable execution', 'Resisting Spells', undefined);
+      icons()?.hide(who, 'honorable execution');
       if (!who.gone) who.refreshStatus();
     }
 
@@ -761,6 +791,12 @@ export default system(
           if (!who.gone) who.tellCliloc(1063116); // Your confidence wanes.
         }),
       );
+      // Its icon: what a parry mends and refreshes at most, and the mending of the first seconds.
+      const bushidoNow = who.skill('Bushido');
+      icons()?.show(who, 'confidence', {
+        seconds: 4,
+        args: [Math.trunc(bushidoNow / 12), Math.trunc(bushidoNow / 5), 100],
+      });
       // Mending over five seconds: a fifth each second, and what is left over at the last.
       regenerating.get(who.serial)?.();
       lessened.delete(who.serial);
@@ -803,6 +839,7 @@ export default system(
       if (!cancel) return;
       confident.delete(who.serial);
       cancel();
+      icons()?.hide(who, 'confidence');
       if (!who.gone) who.showMoveIcon(BUSHIDO.confidence, false);
     }
 
@@ -862,6 +899,7 @@ export default system(
           if (!who.gone) who.tellCliloc(1063121); // You no longer feel that you could deflect any attack.
         }),
       );
+      icons()?.show(who, 'evasion', { seconds });
       // From Endless Journey (Publish 104) the twenty seconds are counted from its end, not its beginning.
       evasionLocked.set(who.serial, now() + EVASION_WAIT + (ej() ? seconds : 0));
     }
@@ -872,6 +910,7 @@ export default system(
       evading.delete(who.serial);
       if (ej()) evasionLocked.set(who.serial, now() + EVASION_WAIT);
       cancel();
+      icons()?.hide(who, 'evasion');
       if (!who.gone) who.showMoveIcon(BUSHIDO.evasion, false);
     }
 
@@ -888,6 +927,7 @@ export default system(
           if (!who.gone) who.tellCliloc(1063119); // You return to your normal stance.
         }),
       );
+      icons()?.show(who, 'counter attack', { seconds: 30 });
     }
 
     function endCounter(who: Being): void {
@@ -895,6 +935,7 @@ export default system(
       if (!cancel) return;
       countering.delete(who.serial);
       cancel();
+      icons()?.hide(who, 'counter attack');
       if (!who.gone) who.showMoveIcon(BUSHIDO.counterAttack, false);
     }
 
@@ -1588,6 +1629,15 @@ export default system(
     // As they come into the game every move's icon is dark, and a form they left in is theirs again.
     onLogin((who) => {
       for (const id of MOVE_IDS) who.showMoveIcon(id, false);
+      // A move no longer readied, or a stance no longer held, loses its icon (back in a character that stayed in the world, they may be).
+      const gone: BuffKind[] = [];
+      const move = readied.get(who.serial);
+      if (move !== BUSHIDO.lightningStrike) gone.push('lightning strike');
+      if (move !== BUSHIDO.momentumStrike) gone.push('momentum strike');
+      if (!confident.has(who.serial)) gone.push('confidence');
+      if (!evading.has(who.serial)) gone.push('evasion');
+      if (!countering.has(who.serial)) gone.push('counter attack');
+      icons()?.hide(who, ...gone);
       const kept = who.saved['animalForm'] as FormState | undefined;
       if (!kept || !ANIMAL_FORMS[kept.index]) return;
       if (who.dead) return void who.save('animalForm', undefined);

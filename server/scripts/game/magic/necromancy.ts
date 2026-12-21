@@ -11,8 +11,8 @@ import { laidOf, propertyOf } from '../items/_properties.ts';
 import { focusedOn, spellDamageAgainst } from './_spell-focus.ts';
 import { slays } from '../items/_slayers.ts';
 import { sparedByArea } from './_indirect.ts';
-import type { Transformations } from './transformations.ts';
-import type { BuffIcons } from '../combat/_buff-icons.ts';
+import type { Shape, Transformations } from './transformations.ts';
+import { hideBuffs, type BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * Necromancy, from Age of Shadows on.
@@ -581,6 +581,8 @@ export default system(
       const seconds = spiritSpeak(caster) / 3.4 + 1;
       const until = now() + seconds;
       cursedWeapons.set(caster.serial, { weapon: weapon.serial, until });
+      // From High Seas' Publish 80, its icon counts down the curse.
+      icons()?.show(caster, 'curse weapon', { seconds });
       engine.later(seconds, () => {
         if (cursedWeapons.get(caster.serial)?.until !== until) return;
         cursedWeapons.delete(caster.serial);
@@ -883,6 +885,58 @@ export default system(
 
     // ---- forms ----------------------------------------------------------------
 
+    /**
+     * A form's icons by the status bar, from High Seas' Publish 80 on, with
+     * what each gives: a beast's hit point regeneration and damage; a lich's
+     * hit points lost, mana regeneration and resistances; a vampire's life
+     * drunk, stamina and mana regeneration and fire resistance lost, and its
+     * shrugging off poison; a wraith's resistances and the share of mana it
+     * drinks, a fifth of its Spirit Speak.
+     */
+    function formIcons(caster: Being, form: Form): Shape['icons'] {
+      const { laid, resists } = FORMS[form] as {
+        laid: Readonly<Record<string, number>>;
+        resists: Readonly<Partial<Record<ResistKind, number>>>;
+      };
+      const less = (kind: ResistKind): number => Math.abs(resists[kind] ?? 0);
+      switch (form) {
+        case 'horrific beast':
+          return [
+            {
+              kind: 'horrific beast',
+              args: [laid['regenHitsBonus'] ?? 0, laid['damageIncrease'] ?? 0],
+            },
+          ];
+        case 'lich form':
+          return [
+            {
+              kind: 'lich form',
+              args: [5, laid['regenMana'] ?? 0, less('fire'), less('poison'), less('cold')],
+            },
+          ];
+        case 'vampiric embrace':
+          return [
+            {
+              kind: 'vampiric embrace',
+              args: [20, laid['regenStam'] ?? 0, laid['regenMana'] ?? 0, less('fire')],
+            },
+            { kind: 'poison immunity' },
+          ];
+        case 'wraith form':
+          return [
+            {
+              kind: 'wraith form',
+              args: [
+                less('physical'),
+                less('energy'),
+                less('fire'),
+                Math.trunc(spiritSpeak(caster) / 5),
+              ],
+            },
+          ];
+      }
+    }
+
     /** Takes on a form, or undoes it if it is the one already taken; any other form (an arcanist's too) is undone first. */
     function transform(caster: Being, form: Form): void {
       const shared = transformations();
@@ -903,6 +957,7 @@ export default system(
         ...(Object.keys(shape.resists).length > 0 ? { resists: shape.resists } : {}),
         laid: shape.laid,
         sound: shape.sound,
+        icons: formIcons(caster, form),
       });
       if (form === 'lich form') {
         const wither = (): void => {
@@ -1123,6 +1178,9 @@ export default system(
       for (const { being, strength } of reached)
         engine.attempt('conduit', () => reach(being, strength));
     }
+
+    // Read again, a Curse Weapon has been taken down with the scripts, and its icon goes.
+    for (const who of shard.players()) hideBuffs(who, 'curse weapon');
 
     provide('necromancy', {
       manaScalar,

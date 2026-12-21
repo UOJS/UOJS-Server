@@ -25,6 +25,7 @@ import {
   windowKind,
   type CircuitWay,
 } from '../../_ui/index.ts';
+import { buffIcons, hideBuffs } from '../../combat/_buff-icons.ts';
 import type { MlQuests } from '../../quests/_ml-quests.ts';
 import type { SacredQuest } from '../../quests/sacred-quest.ts';
 import {
@@ -1398,6 +1399,7 @@ export default system(
       who.unhide();
       who.setFrozen(true);
       if (who.isPlayer) who.save('webbed', true);
+      buffIcons(who)?.show(who, 'webbing');
       who.tellCliloc(1113247); // You are wrapped in spider webbing and cannot move!
     }
     function free(web: Thing): void {
@@ -1406,6 +1408,7 @@ export default system(
         if (!who || who.gone) continue;
         who.setFrozen(false);
         if (who.isPlayer) who.save('webbed', undefined);
+        hideBuffs(who, 'webbing');
         if (!who.dead) who.tellCliloc(1113248); // You escape the spider's web!
       }
       webs.delete(web.serial);
@@ -1443,7 +1446,10 @@ export default system(
     }
     // A web left when the server stopped holds nobody now.
     for (const one of shard.players())
-      if (one.frozen && one.saved['webbed'] === true) one.setFrozen(false);
+      if (one.frozen && one.saved['webbed'] === true) {
+        one.setFrozen(false);
+        hideBuffs(one, 'webbing');
+      }
 
     // ---- the Puzzle Room ------------------------------------------------------------------
 
@@ -1969,6 +1975,7 @@ export default system(
       if (who.saved['webbed'] === true) {
         if (who.frozen) who.setFrozen(false);
         who.save('webbed', undefined);
+        hideBuffs(who, 'webbing');
       }
       // Back in the maze with the compass, its window is before them again.
       if (sa() && inMazeNow(who) && carries(who, 'golden compass')) showCompass(who);

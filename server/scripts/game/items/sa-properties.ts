@@ -337,6 +337,9 @@ export default system(
       const walked = target.isPlayer && !target.isStaff && target.speed !== 'walk';
       const before = target.speed;
       if (walked) target.setSpeed('walk');
+      // From High Seas' Publish 81 the one splintered has the slowed icon for as long, titled for the splinter.
+      if (engine.era.atLeast('hs'))
+        icons()?.show(target, 'slowed', { seconds: SPLINTER_SECONDS, title: 1154670 });
       engine.later(SPLINTER_SECONDS, () => {
         if (splinters.get(pair) !== until) return;
         splinters.delete(pair);

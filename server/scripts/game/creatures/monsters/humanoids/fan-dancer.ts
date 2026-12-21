@@ -1,6 +1,7 @@
 import { creature, lootPack, type Being, type Creature } from '@uojs/server/scripting';
 import { harm, roll } from '../../_tokuno-creatures.ts';
 import { library } from '../../_monster-abilities.ts';
+import { buffIcons } from '../../../combat/_buff-icons.ts';
 
 /**
  * A fan dancer, of Tokuno's dojos, from Samurai Empire on. Goes for people
@@ -27,8 +28,6 @@ import { library } from '../../_monster-abilities.ts';
 
 const TESSEN = 0x27a3;
 const FANNED = 'fanning fire';
-/** The client's icon for it: "Fan Dancer Fire". */
-const FANNED_ICON = 0x451;
 
 /** Fan Throw: its fan thrown back at one who struck it from afar. */
 function fanThrow(self: Creature, attacker: Being): void {
@@ -85,17 +84,12 @@ export default creature('fan dancer', {
     const lost = Math.trunc(target.resists.fire / 10);
     target.setResistMod(FANNED, { fire: -lost });
     self.engine.glow(target, 0x37b9, 10, 30, 0x208);
-    if (target.isPlayer)
-      target.showBuff(FANNED_ICON, {
-        title: 1153787,
-        secondary: 1153817,
-        seconds: 10,
-        args: String(lost),
-      });
+    // The client's Fan Dancer Fire icon, from High Seas on: the fire resistance taken, counting down.
+    buffIcons(target)?.show(target, 'fan dancer fire', { seconds: 10, args: [lost] });
     self.engine.later(10, () => {
       if (target.gone || !target.resistMod(FANNED)) return;
       target.setResistMod(FANNED, undefined);
-      target.hideBuff(FANNED_ICON);
+      buffIcons(target)?.hide(target, 'fan dancer fire');
       target.tellCliloc(1070834); // Your resistance to fire attacks has returned.
     });
   },

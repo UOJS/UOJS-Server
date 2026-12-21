@@ -29,7 +29,7 @@ const KINDS = [
 ];
 const CORPSE = 0x2006;
 
-async function world(era: 'se' | 'ej' = 'ej') {
+async function world(era: 'se' | 'hs' | 'ej' = 'ej') {
   const s = scene();
   const terrain = testTerrain();
   s.world.tileData = terrain.data;
@@ -110,8 +110,8 @@ describe("Khal Ankur's cultists", () => {
 });
 
 describe('the fan dancer', () => {
-  test("its fanning fire shows the client's icon for ten seconds", async () => {
-    const { s, being, spawn } = await world('se');
+  test("its fanning fire shows the client's icon for ten seconds (High Seas' Publish 80 gave it one)", async () => {
+    const { s, being, spawn } = await world('hs');
     const dancer = spawn('fandancer', 30);
     const near = s.person(1, 'Near', 31, 30);
     const kind = (await bestiary()).find((one) => one.key === 'fandancer') as unknown as {

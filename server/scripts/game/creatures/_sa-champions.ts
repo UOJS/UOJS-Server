@@ -1,5 +1,6 @@
 import type { Ability, Being, Creature, ResistKind } from '@uojs/server/scripting';
 import { sayCliloc } from '../people/_people.ts';
+import { buffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * What Stygian Abyss's two champions of Felucca do beyond swinging and
@@ -254,6 +255,8 @@ export function condemnation(self: Creature): Being | undefined {
   who.effect(0x376a, { speed: 9, duration: 32 });
   who.sound(0x1fe);
   who.setFrozen(true);
+  // From High Seas on, held by the client's True Fear icon, counting down the fifteen seconds.
+  buffIcons(who)?.show(who, 'true fear', { seconds: 15 });
   let left = 7;
   const burn = (): void => {
     if (who.gone || who.dead || left-- <= 0) return;
@@ -265,6 +268,7 @@ export function condemnation(self: Creature): Being | undefined {
     condemned.delete(who.serial);
     if (who.gone) return;
     who.setFrozen(false);
+    buffIcons(who)?.hide(who, 'true fear');
     who.tellCliloc(1005603); // You can move again!
   });
   return who;

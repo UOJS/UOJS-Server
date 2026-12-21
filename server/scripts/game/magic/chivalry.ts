@@ -1,6 +1,6 @@
 import { system, type Being, type ResistKind, type Stat } from '@uojs/server/scripting';
 import { Sheet, pickNumber, previews, type Step } from '../_ui/index.ts';
-import type { BuffIcons } from '../combat/_buff-icons.ts';
+import { hideBuffs, type BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * Chivalry, from Age of Shadows on.
@@ -362,6 +362,15 @@ export default system(
                     : 5;
       const until = now() + seconds;
       consecrated.set(caster.serial, { weapon, until });
+      // From High Seas' Publish 71, its icon counts it down with the chance of a blow striking the weakest resistance and how much harder it strikes.
+      const chivalry = caster.skill('Chivalry');
+      icons()?.show(caster, 'consecrate weapon', {
+        seconds,
+        args: [
+          chivalry >= 80 ? 100 : Math.trunc(chivalry),
+          chivalry >= 90 ? Math.trunc((chivalry - 90) / 2) : 0,
+        ],
+      });
       caster.sound(0x20c);
       caster.sound(
         caster.weapon.skill === 'Mace Fighting'
@@ -604,6 +613,9 @@ export default system(
       enemies.delete(victim.serial);
       if (furious.delete(victim.serial)) delete victim.data['laid divine fury'];
     });
+
+    // Read again, a Consecrate Weapon has been taken down with the scripts, and its icon goes.
+    for (const who of shard.players()) hideBuffs(who, 'consecrate weapon');
 
     provide('chivalry', {
       tithingOf,

@@ -11,7 +11,7 @@ import { FIZZLES, transformationProblem } from './_guises.ts';
 import { propertiesOf, propertyOf } from '../items/_properties.ts';
 import { spellDamageAgainst } from './_spell-focus.ts';
 import type { Shape, Transformations } from './transformations.ts';
-import type { BuffIcons } from '../combat/_buff-icons.ts';
+import { hideBuffs, type BuffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * Mysticism, a mystic's art, from Stygian Abyss on: what its sixteen spells
@@ -565,6 +565,7 @@ export default system(
     function stopEnchant(who: Being, tell: boolean): void {
       if (!enchanted.delete(who.serial)) return;
       lay(who, 'enchant', undefined);
+      icons()?.hide(who, 'enchant');
       if (tell && !who.gone) {
         who.tellCliloc(1115273); // The enchantment on your weapon has expired.
         who.sound(0x1e6);
@@ -593,6 +594,8 @@ export default system(
         until,
       });
       lay(caster, 'enchant', { [chosen.property]: amount, ...(channels ? { castSpeed: -1 } : {}) });
+      // From High Seas' Publish 80, its icon counts it down in the words of the hit spell given, with how much.
+      icons()?.show(caster, 'enchant', { seconds, secondary: chosen.said, args: [amount] });
       engine.later(seconds, () => {
         if (enchanted.get(caster.serial)?.until === until) stopEnchant(caster, true);
       });
@@ -712,6 +715,8 @@ export default system(
         laid: { castSpeed: -2, swingSpeed: -10, damageIncrease: harm, resistCap: most },
         unseats: true,
         sound: 0x65a,
+        // From High Seas' Publish 80 a statue is shown to shrug off most poisons.
+        icons: [{ kind: 'poison immunity' }],
         ended: (_serial, who) => {
           if (!who) return;
           icons()?.hide(who, 'stone form');
@@ -1098,7 +1103,10 @@ export default system(
         icons()?.hide(who, 'sleep', 'mass sleep');
         pace(who);
       }
-      if (who.data['laid enchant']) lay(who, 'enchant', undefined);
+      if (who.data['laid enchant']) {
+        lay(who, 'enchant', undefined);
+        hideBuffs(who, 'enchant');
+      }
     }
 
     provide('mysticism', {

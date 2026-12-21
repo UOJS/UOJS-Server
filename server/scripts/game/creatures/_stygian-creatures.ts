@@ -1,5 +1,6 @@
 import type { Ability, Being, Creature, ResistKind, Stat } from '@uojs/server/scripting';
 import { sayCliloc } from '../people/_people.ts';
+import { buffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * What Stygian Abyss's creatures do beyond swinging, as the game had them
@@ -122,21 +123,27 @@ function drainBlood(self: Creature, victim: Being): void {
   victim.sound(0x1ed);
   victim.effect(0x373a, { speed: 1, duration: 15 });
   const raw = victim.rawStats;
-  victim.engine.service<Afflictions>('afflictions')?.curse(
-    victim,
-    ['str', 'dex', 'int'],
-    {
-      str: Math.floor(raw.str / 3),
-      dex: Math.floor(raw.dex / 3),
-      int: Math.floor(raw.int / 3),
-    },
-    60,
-  );
+  const drained = {
+    str: Math.floor(raw.str / 3),
+    dex: Math.floor(raw.dex / 3),
+    int: Math.floor(raw.int / 3),
+  };
+  victim.engine
+    .service<Afflictions>('afflictions')
+    ?.curse(victim, ['str', 'dex', 'int'], drained, 60);
+  // From High Seas on, the client's Bloodworm Anemia icon for the minute: the strength, dexterity and intelligence drained.
+  buffIcons(victim)?.show(victim, 'bloodworm anemia', {
+    seconds: 60,
+    args: [drained.str, drained.dex, drained.int],
+  });
   let left = 30;
   const bleed = (): void => {
     if (!here(victim) || --left <= 0) {
       anemic.delete(victim.serial);
-      if (!victim.gone) victim.tellCliloc(1111670); // You recover from your anemia.
+      if (!victim.gone) {
+        buffIcons(victim)?.hide(victim, 'bloodworm anemia');
+        victim.tellCliloc(1111670); // You recover from your anemia.
+      }
       return;
     }
     if (victim.stam >= 2) victim.setStam(Math.max(0, victim.stam - roll(2, 5)));
@@ -169,12 +176,17 @@ export function bloodDisease(): Ability {
       target.tellCliloc(1111672, undefined, { hue: 0x25 }); // The rotworm has infected you with blood disease!!
       target.sound(0x213);
       target.effect(0x373a, { speed: 1, duration: 15 });
+      // From High Seas on, the client's Rotworm Blood Disease icon while it lasts: seven bouts two seconds apart.
+      buffIcons(target)?.show(target, 'rotworm blood disease', { seconds: 16 });
       let count = 0;
       const sicken = (): void => {
         count++;
         if (!here(target) || count > 7) {
           diseased.delete(target.serial);
-          if (!target.gone) target.tellCliloc(1111673); // You no longer feel sick.
+          if (!target.gone) {
+            buffIcons(target)?.hide(target, 'rotworm blood disease');
+            target.tellCliloc(1111673); // You no longer feel sick.
+          }
           return;
         }
         harm(self, target, roll(10, 20), { poison: 100 });
@@ -333,7 +345,7 @@ export function mendFromCorpse(self: Creature): void {
  * in ten (thirty seconds apart, no mana), she throws a web over someone
  * about her (within twelve tiles: a player or another's pet), which the
  * Underworld keeps (game/features/underworld/index.ts): it holds them ten seconds, and whoever
- * else steps on it.
+ * else steps on it, with the client's Webbing icon from High Seas on.
  */
 export function webbing(): Ability {
   const throwWeb = (self: Creature): void => {

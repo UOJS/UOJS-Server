@@ -1,4 +1,5 @@
-import { system, type Being, type Thing } from '@uojs/server/scripting';
+﻿import { system, type Being, type Thing } from '@uojs/server/scripting';
+import type { BuffIcons, BuffKind } from '../../combat/_buff-icons.ts';
 
 /**
  * What the treasure chests' artifacts of Publish 67 (August 2010) do, from
@@ -20,6 +21,10 @@ import { system, type Being, type Thing } from '@uojs/server/scripting';
  * - The forged pardon, used from the pack: a murder off the user's count
  *   (1116208), and gone; one with none has no use for it, none in a fight
  *   (1116588), and only one a day (1116587).
+ *
+ * From High Seas' Publish 80 the orb's phase, the surge and the ward each
+ * have a buff icon while they are on (the surge's named for its kind, the
+ * ward's by the client's words for its kind).
  *
  * The orb's phase, the surge and the ward are not saved: a restart ends them.
  * A day's wait after a pardon is kept with the player.
@@ -59,8 +64,10 @@ const SURGE_KEYS: Readonly<Record<string, string>> = {
 
 export default system(
   'treasure-artifacts',
-  ({ engine, shard, provide, adjust, after, onLogout, onDeath, onGearChange }) => {
+  ({ engine, shard, provide, use, adjust, after, onLogin, onLogout, onDeath, onGearChange }) => {
     const sa = (): boolean => engine.era.atLeast('sa');
+    /** From High Seas' Publish 80, an icon for each while it is on (buff-icons.ts). */
+    const icons = (): BuffIcons | undefined => use<BuffIcons>('buff-icons');
     /** Free uses of mana left, by person. */
     const phases = new Map<number, number>();
     /** Surges on, by person: their kind, and the call that ends it. */
@@ -75,11 +82,13 @@ export default system(
       phases.set(who.serial, PHASE_USES);
       who.tellCliloc(1116164); // Your next use of magical energy will draw its power from the void.
       engine.glow(who, 0x375a, 1, 17, 0x1ea);
+      icons()?.show(who, 'mana phase');
       return true;
     }
     const phased = (who: Being): boolean => sa() && (phases.get(who.serial) ?? 0) > 0;
     function endPhase(who: Being): void {
       if (!phases.delete(who.serial)) return;
+      icons()?.hide(who, 'mana phase');
       if (!who.gone) who.tellCliloc(1116165); // You will no longer attempt to draw magical energy from the void.
     }
     function spendPhase(who: Being): void {
@@ -115,7 +124,10 @@ export default system(
       const end = after(SURGE.seconds, () => {
         surges.delete(serial);
         const who = shard.being(serial);
-        if (who) delete who.data['laid surge'];
+        if (who) {
+          delete who.data['laid surge'];
+          icons()?.hide(who, 'surge');
+        }
       });
       surges.set(serial, {
         kind,
@@ -123,12 +135,15 @@ export default system(
           end();
           surges.delete(serial);
           delete by.data['laid surge'];
+          icons()?.hide(by, 'surge');
         },
       });
       by.sound(0x0f5);
       by.sound(0x1ed);
       engine.glow(by, 0x375a, 1, 30, 0);
       by.tell('You feel a surge of energy through your body.');
+      // Its icon, named for the kind: Hits, Stam or Mana.
+      icons()?.show(by, 'surge', { args: [kind.charAt(0).toUpperCase() + kind.slice(1)] });
     }
 
     const wardOn = (who: Being, kind: string): boolean => {
@@ -149,10 +164,14 @@ export default system(
       engine.later(WARD.seconds, () => {
         if (wards.get(serial)?.until !== until) return;
         wards.delete(serial);
-        shard.being(serial)?.tellCliloc(1116244); // The magical ward around you dissipates.
+        const who = shard.being(serial);
+        if (who) icons()?.hide(who, 'warding');
+        who?.tellCliloc(1116244); // The magical ward around you dissipates.
       });
       engine.glow(by, 0x374a, 1, 30, 0x5c1);
       by.tellCliloc(1116243); // The runes glow and a magical warding forms around your body.
+      // Its icon, by the client's words for the kind: "Weapon Damage Reduction: 10%" or "Spell Damage Reduction: 10%".
+      icons()?.show(by, 'warding', { args: [kind === 'spell' ? '#1116173' : '#1116172'] });
     }
     const lessened = (damage: number): number => damage * (1 - WARD.share / 100);
     adjust('damage', (_attacker, target, damage) =>
@@ -184,8 +203,18 @@ export default system(
       phases.delete(serial);
       surges.get(serial)?.end();
       wards.delete(serial);
+      const who = shard.being(serial);
+      if (who) icons()?.hide(who, 'mana phase', 'surge', 'warding');
     }
     onLogout(({ serial }) => forget(serial));
+    // Back in the game, whichever of these is no longer on them loses its icon (back in a character that stayed in the world, it may be).
+    onLogin((who) => {
+      const gone: BuffKind[] = [];
+      if (!phases.has(who.serial)) gone.push('mana phase');
+      if (!surges.has(who.serial)) gone.push('surge');
+      if (!wards.has(who.serial)) gone.push('warding');
+      icons()?.hide(who, ...gone);
+    });
     onDeath((victim) => forget(victim.serial));
 
     provide('treasure-artifacts', {

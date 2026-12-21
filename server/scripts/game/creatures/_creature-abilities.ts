@@ -13,6 +13,7 @@ import {
   lifeLeech,
   poisonBreath,
 } from '../features/valley-of-eodon/_creatures.ts';
+import { buffIcons } from '../combat/_buff-icons.ts';
 
 /**
  * The library of what creatures do beyond swinging that many kinds share:
@@ -463,21 +464,19 @@ function runeCorruption(mana = 30): Ability {
       const ends = self.engine.now() + 5;
       corrupted.set(target.serial, ends);
       target.setResistMod('rune corruption', change);
-      // The rune beetle's corruption: physical, cold, poison, energy and fire lost.
-      target.showBuff(0x45a, {
-        title: 1153796,
-        secondary: 1153823,
+      // The rune beetle's corruption, from High Seas on: physical, cold, poison, energy and fire lost, counting down.
+      buffIcons(target)?.show(target, 'rune beetle corruption', {
         seconds: 5,
-        args: [change.physical, change.cold, change.poison, change.energy, change.fire]
-          .map((n) => Math.abs(n ?? 0))
-          .join('\t'),
+        args: [change.physical, change.cold, change.poison, change.energy, change.fire].map((n) =>
+          Math.abs(n ?? 0),
+        ),
       });
       self.engine.later(5, () => {
         if (corrupted.get(target.serial) !== ends) return;
         corrupted.delete(target.serial);
         if (target.gone) return;
         target.setResistMod('rune corruption', undefined);
-        target.hideBuff(0x45a);
+        buffIcons(target)?.hide(target, 'rune beetle corruption');
         target.tell('The corruption of your armor has worn off');
       });
     },
@@ -582,16 +581,8 @@ function auraOfNausea(mana = 100): Ability {
         { swingSpeed: -60, hitChance: -60, defendChance: -60, castSpeed: -5 },
         30,
       );
-      foe.showBuff(0x456, {
-        title: 1153792,
-        secondary: 1153819,
-        seconds: 30,
-        args: '60\t60\t60\t5',
-      });
-      self.engine.later(
-        30,
-        () => !foe.gone && !isLaid(foe, 'aura of nausea') && foe.hideBuff(0x456),
-      );
+      // From High Seas on, the client's icon for it, counting down: swings, hits and defence 60 worse, casting 5 slower.
+      buffIcons(foe)?.show(foe, 'aura of nausea', { seconds: 30, args: [60, 60, 60, 5] });
     },
     { reach: 4, range: 4, seconds: () => 40 + Math.random() * 30 },
   );

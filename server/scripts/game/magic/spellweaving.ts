@@ -516,6 +516,7 @@ export default system(
       const entry = immolating.get(who.serial);
       if (!entry) return;
       immolating.delete(who.serial);
+      icons()?.hide(who, 'immolating weapon');
       if (!who.gone) who.sound(0x27);
       shard.thing(entry.weapon)?.set('immolated', undefined);
     }
@@ -538,12 +539,11 @@ export default system(
       if (entry) stopImmolating(caster);
       const seconds = 10 + steps(caster) + focus;
       const until = now() + seconds;
-      immolating.set(caster.serial, {
-        weapon: weapon.serial,
-        damage: 5 + steps(caster) + focus,
-        until,
-      });
+      const damage = 5 + steps(caster) + focus;
+      immolating.set(caster.serial, { weapon: weapon.serial, damage, until });
       weapon.set('immolated', true);
+      // From High Seas' Publish 80, its icon says the fire each blow adds, until it ends.
+      icons()?.show(caster, 'immolating weapon', { args: [damage] });
       engine.later(seconds, () => {
         if (immolating.get(caster.serial)?.until === until) stopImmolating(caster);
       });
@@ -757,6 +757,10 @@ export default system(
         laid: { swingSpeed: 10 + focus, spellDamage: 10 + focus },
         unseats: true,
         sound: 0x1ba,
+        // From High Seas' Publish 80, its icon: swing speed and spell damage more, the four resistances more, fire less.
+        icons: [
+          { kind: 'reaper form', args: [10 + focus, 10 + focus, more, more, more, more, 25] },
+        ],
         // A reaper walks until Stygian Abyss (whose publish of April 2010 let it run): told to the client as the form is taken, and again as it ends.
         ended: (_serial, who) => who?.setSpeed('normal'),
       });
@@ -1068,7 +1072,10 @@ export default system(
       // The weapon is no longer marked as burning, and an attunement cut short leaves its two minutes' wait, as one that ends does.
       const burning = immolating.get(serial);
       if (burning) shard.thing(burning.weapon)?.set('immolated', undefined);
-      immolating.delete(serial);
+      if (immolating.delete(serial)) {
+        const who = shard.being(serial);
+        if (who) icons()?.hide(who, 'immolating weapon');
+      }
       if (attuned.delete(serial)) attuneWait.set(serial, now() + 120);
       renewals.get(serial)?.stop();
       empowered.delete(serial);

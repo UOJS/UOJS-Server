@@ -30,6 +30,7 @@ import {
   type Words,
 } from '../../_ui/index.ts';
 import { sayCliloc } from '../../people/_people.ts';
+import { hideBuffs, type BuffIcons } from '../../combat/_buff-icons.ts';
 import type { Addons } from '../../housing/addons.ts';
 import type { EndlessAccounts } from '../../social/endless-accounts.ts';
 import type { Houses } from '../../housing/houses.ts';
@@ -210,7 +211,6 @@ const COFFER = 0x0e7c;
 /** The city's bulletin board: on a wall by the stone (Publish 83), freestanding from Endless Journey (Publish 99). */
 const WALL_BOARD = 0x1e5e;
 const FREESTANDING_BOARD = 0xa0c5;
-const DEAL_ICON = 0x466;
 
 const bare = (kind: string | undefined): string => (kind ?? '').toLowerCase().replace(/\s+/g, '');
 /** Tells someone why not, in the client's words or the server's own, and says so to whoever asked. */
@@ -2462,13 +2462,8 @@ export default system(
         gives['resists'] ? { physical: 1, fire: 1, cold: 1, poison: 1, energy: 1 } : undefined,
       );
       use<{ refresh(who: Being): void }>('item-properties')?.refresh(who);
-      const seconds = Math.ceil((record.deal!.until - now()) / 1000);
-      who.showBuff(DEAL_ICON, {
-        title: 1154168,
-        secondary: 1154169,
-        seconds,
-        args: `#${deal.about}`,
-      });
+      // The client's City Trade Deal icon while they enjoy it, with no count: the deal's kind, by the client's words.
+      use<BuffIcons>('buff-icons')?.show(who, 'city trade deal', { args: [`#${deal.about}`] });
     }
     function endDeal(who: Being, tell: boolean): void {
       const record = read(who);
@@ -2478,7 +2473,9 @@ export default system(
       delete who.data['laid trade deal'];
       who.setResistMod('trade deal', undefined);
       use<{ refresh(who: Being): void }>('item-properties')?.refresh(who);
-      who.hideBuff(DEAL_ICON);
+      const icons = use<BuffIcons>('buff-icons');
+      if (icons) icons.hide(who, 'city trade deal');
+      else hideBuffs(who, 'city trade deal');
       if (had && tell && who.connected) who.tellCliloc(1154074); // The benefit from your City's Trade Deal has expired! Visit the City Stone to reclaim it.
     }
     every(30, () => {
