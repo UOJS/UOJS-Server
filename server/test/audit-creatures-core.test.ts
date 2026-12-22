@@ -341,7 +341,7 @@ describe('the creature systems, the second time through', () => {
     );
     assert.equal(horse.masterSerial, owner.serial);
     // Its blows land, and it is called off: the fight is still its own for a while after.
-    s.clock.advance(5_000);
+    withLuck(0, () => s.clock.advance(5_000));
     assert.ok(horse.quarrels.aggressed.has(rat.serial), 'the horse struck the rabbit');
     horse.stopFighting();
     pets.transfer(horse, s.scripts.being(owner), s.scripts.being(other));

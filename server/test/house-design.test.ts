@@ -429,6 +429,8 @@ describe('houses built to their own design', () => {
     const crate = s.world.items.get(houseData(serial).crate!);
     assert.ok(crate, 'a moving crate');
     assert.equal(s.scripts.thing(crate).hidden, true);
+    // Not as a crate, which would stop whoever steps below the sign though nobody sees it.
+    assert.equal(crate.itemId, 0x0e75);
     assert.ok(s.world.items.isWithin(s.world.items.get(vase.serial)!, crate), 'the vase is in it');
     assert.equal(
       s.scripts.thing(s.world.items.get(vase.serial)!).fixed,
@@ -459,6 +461,7 @@ describe('houses built to their own design', () => {
     s.world.relocate(owner, { x: 39, y: 40, z: 7 });
     relocate();
     assert.equal(s.scripts.thing(s.world.items.get(crate.serial)!).hidden, false, 'brought out');
+    assert.equal(s.world.items.get(crate.serial)!.itemId, 0x0e3d, 'a crate again');
     const visitor = s.person(3, 'Visitor', 39, 41);
     const box = s.world.items.childrenOf(crate.serial)[0]!;
     assert.notEqual(

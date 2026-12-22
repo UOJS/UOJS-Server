@@ -349,6 +349,7 @@ const decorator = system(
 );
 
 const tool = item('interior decorator', {
+  name: 'an interior decorator',
   graphic: 0x0fc1,
   since: 'td',
   onCreate(thing) {

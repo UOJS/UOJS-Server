@@ -125,7 +125,11 @@ export default system(
         if (statuette.data['turnedOn'] !== true || !lockedDown(statuette)) continue;
         if (
           !within(spot, now, RANGE) ||
-          (before && before.map === now.map && within(spot, before, RANGE))
+          (before &&
+            before.map === now.map &&
+            // A step's: one who left by magic and came back on foot comes by anew.
+            within(before, now, 1) &&
+            within(spot, before, RANGE))
         )
           continue;
         const type = statuetteOf(statuette);

@@ -175,6 +175,13 @@ describe('the tool and its era', () => {
     assert.equal(one.graphic, 0x0fc1);
     assert.equal(one.data['cliloc'], 1041280);
     assert.equal(one.data['blessed'], true);
+    // A shop lists it by its own words, to buy and to sell, not by its picture's (paints and brush); so too the placement tool (a spyglass).
+    const { being: aosBeing, pat: aosPat } = await world('aos');
+    const house = aosBeing(aosPat).give('house placement tool', 1)!;
+    assert.equal(one.clientName, 'an interior decorator');
+    assert.equal(house.clientName, 'a house placement tool');
+    for (const thing of [one, house])
+      assert.equal(aosBeing(aosPat).engine.named(thing.kind!)?.label, thing.clientName);
     const before = await world('uor');
     assert.equal(before.being(before.pat).give('interior decorator', 1), undefined);
     const sells =

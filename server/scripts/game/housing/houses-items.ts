@@ -18,7 +18,13 @@ const deeds: ItemKind[] = HOUSE_TYPES.map((type) =>
 );
 
 const placementTool = item('house placement tool', {
+  name: 'a house placement tool',
   graphic: 0x14f6,
+  onCreate(tool) {
+    tool.set('cliloc', 1060651); // a house placement tool
+    tool.set('blessed', true);
+    tool.set('weight', 3);
+  },
   onUse: (tool, by) => houses(by)?.usePlacementTool(tool, by),
 });
 

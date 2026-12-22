@@ -7183,8 +7183,7 @@ export class ScriptSystem {
         return world.traits(item.itemId).stackable === true;
       },
       get clientName() {
-        const item = itemBehind(this);
-        return item.data?.name ?? String(clientLabel(item.itemId));
+        return this.givenName ?? String(this.label);
       },
       isWithin(container) {
         const item = itemBehind(this);

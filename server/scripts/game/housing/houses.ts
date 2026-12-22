@@ -2484,7 +2484,7 @@ export default system(
       // Its moving crate is left where it is, for anyone, as everything else is.
       const crate = data?.crate !== undefined ? shard.thing(data.crate) : undefined;
       if (crate?.exists) {
-        crate.setHidden(false);
+        bringOut(crate);
         crate.setFixed(false);
         crate.set('movingCrate', undefined);
         // Its packing boxes too: marked as the house's, nobody could take from them once it was gone.
@@ -3364,6 +3364,8 @@ export default system(
     // ---- the moving crate ------------------------------------------------------------
 
     const CRATE = 0x0e3d;
+    /** A backpack: what the moving crate is while it is out of sight. */
+    const STOWED = 0x0e75;
     const PACKING_BOX = 0x09a8;
     const PER_BOX = 20;
     const CRATE_SHOWN_MS = 5 * 60 * 1000;
@@ -3371,6 +3373,15 @@ export default system(
       const serial = dataOf(houseSerial)?.crate;
       const crate = serial !== undefined ? shard.thing(serial) : undefined;
       return crate?.exists ? crate : undefined;
+    };
+    /** Out of sight, in a look that can be walked over: a hidden crate would still stop whoever steps below the sign. */
+    const stow = (crate: Thing): void => {
+      crate.setHidden(true);
+      engine.setGraphic(crate, STOWED);
+    };
+    const bringOut = (crate: Thing): void => {
+      engine.setGraphic(crate, CRATE);
+      crate.setHidden(false);
     };
     /** The house a moving crate (or a packing box in one) is a house's, if it is one. */
     const crateHouse = (thing: Thing): number | undefined => {
@@ -3391,7 +3402,7 @@ export default system(
       crate.setHue(0x8a5);
       crate.rename('Packing Crate'); // 1061690
       crate.setFixed(true);
-      crate.setHidden(true);
+      stow(crate);
       crate.setHolds(1_000_000);
       crate.set('movingCrate', houseSerial);
       save(houseSerial, { ...data, crate: crate.serial, crateHidesAt: undefined });
@@ -3493,7 +3504,7 @@ export default system(
       if (!crate || !data) return;
       if (!inside(by, houseSerial)) return by.tellCliloc(502092); // You must be in your house to do this.
       crate.place({ map: by.map, x: by.x, y: by.y, z: by.z });
-      crate.setHidden(false);
+      bringOut(crate);
       save(houseSerial, { ...data, crateHidesAt: Date.now() + CRATE_SHOWN_MS });
     }
 
@@ -3511,13 +3522,19 @@ export default system(
         return;
       }
       if (hide) {
-        crate.setHidden(true);
+        stow(crate);
         const spot = banSpot(houseSerial);
         if (spot) crate.place(spot);
         save(houseSerial, { ...data, crateHidesAt: undefined });
       }
     }
 
+    // Those put away before they were given a look that can be walked over.
+    for (const house of engine.allHouses()) {
+      const crate = crateOf(house.serial);
+      if (crate && crate.graphic === CRATE && dataOf(house.serial)?.crateHidesAt === undefined)
+        stow(crate);
+    }
     every(30, () => {
       for (const house of engine.allHouses()) {
         const data = dataOf(house.serial);

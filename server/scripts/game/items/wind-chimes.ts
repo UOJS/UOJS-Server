@@ -40,12 +40,17 @@ export default system(
       }
       const now = { map: who.map, x: who.x, y: who.y };
       last.set(who.serial, now);
+      // Where a step came from; one who left by magic and came back on foot comes near anew.
+      const stepped =
+        before !== undefined &&
+        before.map === now.map &&
+        Math.max(Math.abs(before.x - now.x), Math.abs(before.y - now.y)) <= 1;
       if (who.hidden && who.isStaff) return;
       for (const chime of chimes) {
         if (chime.data['turnedOn'] !== true || chime.data['lockedDown'] === undefined) continue;
         const spot = chime.spot!;
         const at = { map: chime.map ?? who.map, x: spot.x, y: spot.y };
-        if (!near(now, at) || (before && near(before, at))) continue;
+        if (!near(now, at) || (stepped && near(before, at))) continue;
         engine.soundAt({ ...at, z: spot.z }, 0x505 + Math.floor(Math.random() * 3));
       }
     });

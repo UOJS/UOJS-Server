@@ -2373,7 +2373,7 @@ export interface Thing {
   readonly isContainer: boolean;
   /** Whether things like it pile up as one item with an amount. */
   readonly stacks: boolean;
-  /** What the client is told it is called: its own name if it has one, or the client's number for its graphic. */
+  /** What the client is told it is called: its own name or its kind's if it has one, or the client's number for its words (`label`). */
   readonly clientName: string;
   /** Whether it is inside something, however deep. */
   isWithin(container: Thing): boolean;
@@ -3488,7 +3488,10 @@ export interface SystemTools {
    * give again. Nothing it was made with is told again (no onSpawn).
    */
   onCreatureRestored(handler: (creature: Creature) => void): void;
-  /** Someone, a player or a creature, has arrived on a tile: by a step, or by being put there. */
+  /**
+   * Someone, a player or a creature, has arrived on a tile by a step. One moved by magic, a gate or
+   * staff is not told of here: onPlaced is, for players.
+   */
   onArrive(handler: (who: Being) => void): void;
   /**
    * A player has come to be somewhere, however they came: into the world, by a step, by magic, a

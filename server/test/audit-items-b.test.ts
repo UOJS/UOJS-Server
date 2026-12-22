@@ -105,10 +105,16 @@ describe('items, m to z', () => {
     to(35, 31);
     to(33, 31);
     assert.equal(chimed(), 2, 'come back');
+    // Sent off by magic, which no step tells of, and come back on foot.
+    s.world.relocate(walker, { map: 0, x: 60, y: 60, z: 0 });
+    s.world.relocate(walker, { map: 0, x: 35, y: 30, z: 0 });
+    to(34, 30);
+    to(33, 30);
+    assert.equal(chimed(), 3, 'come back after magic took them away');
     // Turned off, they are silent.
     s.world.items.setData(chimes, { props: { lockedDown: 1 } });
     to(40, 31);
     to(32, 31);
-    assert.equal(chimed(), 2);
+    assert.equal(chimed(), 3);
   });
 });
