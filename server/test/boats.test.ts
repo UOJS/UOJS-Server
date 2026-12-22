@@ -329,6 +329,49 @@ describe('boats', () => {
     assert.equal(s.scripts.thing(docked!).holder?.serial, mate.serial, "in the mate's pack");
   });
 
+  test('its tillerman is hailed from ashore as far as twelve tiles off, seen or not', async () => {
+    const { s, settle, captain, store } = await afloat();
+    s.scripts.heard(captain, 'drop anchor');
+    const tiller = s.world.items.get(store().tiller)!;
+    const at = s.scripts.thing(tiller).spot!;
+    s.world.relocate(captain, { x: at.x, y: at.y + 13, z: 0 });
+    s.scripts.use(captain, tiller);
+    await settle();
+    assert.equal(captain.gumps.size, 0, 'thirteen tiles off is too far');
+    s.world.relocate(captain, { x: at.x, y: at.y + 12, z: 0 });
+    s.scripts.use(captain, tiller);
+    await settle();
+    assert.equal(captain.gumps.size, 1, 'at twelve he asks whether to dry dock the ship');
+  });
+
+  test('from High Seas the helm is taken from beside the tillerman only', async () => {
+    const { s, settle, captain, ship, store } = await afloat();
+    s.world.setEra('hs', { by: 'a test', backup: null });
+    // Read again, for what High Seas brings.
+    await s.scripts.load(null);
+    const tiller = s.world.items.get(store().tiller)!;
+    const { x, y } = s.scripts.thing(tiller).spot!;
+    const boats = s.world.services.get('boats') as { shipOf(who: unknown): number | undefined };
+    const aboard = (far: number): void => {
+      for (let dx = -far; dx <= far; dx++)
+        for (let dy = -far; dy <= far; dy++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== far) continue;
+          s.world.relocate(captain, { x: x + dx, y: y + dy, z: ship.z });
+          if (boats.shipOf(s.scripts.being(captain)) === ship.serial) return;
+        }
+      assert.fail(`no deck ${far} tiles from the tillerman`);
+    };
+    aboard(3);
+    s.scripts.use(captain, tiller);
+    await settle();
+    assert.equal(s.clilocs(captain).at(-1), 500295, 'You are too far away to do that.');
+    aboard(2);
+    s.clock.advance(1000);
+    s.scripts.use(captain, tiller);
+    await settle();
+    assert.ok(s.clilocs(captain).includes(1116727), 'You are now piloting this vessel.');
+  });
+
   test('the pets beside their master come aboard by the plank with them; a plank with someone on it is not shut', async () => {
     const { s, captain, ship, store } = await afloat();
     const starboard = s.world.items.get(store().planks[0]!)!;

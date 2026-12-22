@@ -51,6 +51,9 @@ const tiller = item('tiller man', {
   graphic: TILLERS[0]!,
   alsoGraphics: TILLERS.slice(1),
   everyOne: true,
+  // Hailed from the shore too, to dry dock the ship: from as far as his menu is from High Seas, seen or not.
+  reach: 12,
+  needsSight: false,
   onUse: (thing, by) => boats(by)?.useTiller(thing, by),
   // The tillerman of a named ship is called by it.
   onLook: (thing) => thing.engine.service<Boats>('boats')?.tillerLook(thing),

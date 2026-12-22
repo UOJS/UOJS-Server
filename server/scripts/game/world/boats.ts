@@ -2949,7 +2949,11 @@ export default system(
       const data = ship !== undefined ? dataOf(ship) : undefined;
       if (ship === undefined || !data) return;
       // From High Seas the tillerman is the helm.
-      if (hs()) return takeHelm(ship, by);
+      if (hs()) {
+        // Hailed from far off only to dry dock the ship: the helm is taken from beside him.
+        if (shipOf(by) === ship && !by.canReach(tiller)) return by.tellCliloc(500295); // You are too far away to do that.
+        return takeHelm(ship, by);
+      }
       // From aboard, its owner is asked its name; anyone else is growled at.
       if (shipOf(by) === ship) {
         if (by.serial !== data.owner && !by.isStaff)
