@@ -9249,6 +9249,8 @@ export function buildApi(deps: AdminDeps): {
           throw new HttpError(400, 'Only an item on the ground can be scenery.');
 
         const made: ItemRecord[] = [];
+        // The kind it is known by afterwards: none for a plain item, or one that is every item of its graphic.
+        const madeAs = kindName === undefined ? undefined : ctx.scripts.named(kindName)?.kind;
         // Stackable things join a stack already in the container if one has room, as they would if dropped on it.
         const stack =
           stackable && into
@@ -9256,8 +9258,11 @@ export function buildApi(deps: AdminDeps): {
                 (other) =>
                   other.itemId === itemId &&
                   other.hue === hue &&
-                  // A pile of quest items, or of infused things, takes nothing plain into it, as in the game.
+                  // A pile of quest items, or of infused or exceptional things, takes nothing plain into it, as in the game;
+                  // nor does one of another kind that looks the same.
+                  other.data?.kind === madeAs &&
                   !other.data?.questItem &&
+                  other.data?.props?.['quality'] === undefined &&
                   other.data?.infused === undefined &&
                   other.amount + amount <= MAX_STACK,
               )

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { Being, Recipe, Thing } from '../src/scripting/index.ts';
+import type { EraKey } from '../src/world/eras.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { SKILL_NAMES } from '../src/world/skills.ts';
@@ -21,8 +22,9 @@ interface Crafting {
   make(by: Being, tool: Thing, trade: string, recipe: Recipe): void;
 }
 
-async function kitchen() {
+async function kitchen(era: EraKey = 'ml') {
   const s = scene();
+  s.world.setEra(era, { by: 'a test', backup: null });
   const recipe = (
     label: string,
     graphic: number,
@@ -52,6 +54,10 @@ async function kitchen() {
       },
     },
   };
+  // Pies pile up, as the client's data says.
+  const traits = s.world.traits.bind(s.world);
+  s.world.traits = (graphic) =>
+    graphic === PIE ? { layer: 0, container: false, stackable: true } : traits(graphic);
   await s.scripts.load(null);
   assert.deepEqual(s.scripts.errors, []);
   const crafting = s.world.services.get('crafting') as unknown as Crafting;
@@ -104,5 +110,52 @@ describe('cooking', () => {
       1,
       'the quiche is untouched',
     );
+  });
+
+  test('fine food is a pile of its own, and what is plain never goes on it', async () => {
+    const { s, cook, make, inPack } = await kitchen();
+    s.world.items.create(OVEN, { kind: 'world', map: 0, x: 31, y: 30, z: 0 });
+    const being = s.scripts.being(cook);
+    being.give('apple pie', 2);
+    being.give('unbaked apple pie', 2);
+    const pies = () =>
+      inPack(cook)
+        .filter((i) => i.data?.kind === 'apple pie')
+        .map((i) => [i.amount, i.data?.props?.['quality'], i.data?.props?.['maker']]);
+    make('apple pie');
+    assert.deepEqual(pies(), [
+      [2, undefined, undefined],
+      [1, 'exceptional', 'Cook'],
+    ]);
+    // Bought or given into the pack, a plain one goes on the plain pile, and starts one where there is none.
+    being.pack!.add('apple pie', 1);
+    assert.deepEqual(pies(), [
+      [3, undefined, undefined],
+      [1, 'exceptional', 'Cook'],
+    ]);
+    s.world.items.delete(inPack(cook).find((i) => i.data?.kind === 'apple pie')!);
+    being.pack!.add('apple pie', 1);
+    assert.deepEqual(pies(), [
+      [1, 'exceptional', 'Cook'],
+      [1, undefined, undefined],
+    ]);
+  });
+
+  test('a loaf has no quality, nor has any food before Mondain’s Legacy', async () => {
+    const now = await kitchen();
+    now.s.world.items.create(OVEN, { kind: 'world', map: 0, x: 31, y: 30, z: 0 });
+    now.s.scripts.being(now.cook).give('dough', 1);
+    now.make('bread loaf');
+    const loaf = now.inPack(now.cook).find((i) => i.itemId === BREAD);
+    assert.ok(loaf);
+    assert.equal(loaf.data?.props?.['quality'], undefined);
+
+    const then = await kitchen('se');
+    then.s.world.items.create(OVEN, { kind: 'world', map: 0, x: 31, y: 30, z: 0 });
+    then.s.scripts.being(then.cook).give('unbaked apple pie', 1);
+    then.make('apple pie');
+    const pie = then.inPack(then.cook).find((i) => i.data?.kind === 'apple pie');
+    assert.ok(pie);
+    assert.equal(pie.data?.props?.['quality'], undefined);
   });
 });

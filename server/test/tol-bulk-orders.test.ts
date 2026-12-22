@@ -800,7 +800,11 @@ describe('what the revamp touches elsewhere', () => {
   });
 
   test("a tinker sets gems; a scribe makes a necromancer's book; the rock hammer digs", async () => {
-    const { s } = await world();
+    const { s, being, crafter } = await world();
+    const hammer = being(crafter).give('rock hammer', 1)!;
+    assert.equal(hammer.data['uses'], 500);
+    s.scripts.use(crafter, s.world.items.get(hammer.serial)!);
+    assert.ok(crafter.targetRequest, 'it asks where to dig');
     const crafting = s.world.services.get('crafting') as unknown as {
       recipes(trade: string): { label: string; needs: { label: string }[] }[];
     };

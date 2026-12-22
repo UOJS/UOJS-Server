@@ -88,6 +88,20 @@ interface Fishing {
   ): string | undefined;
 }
 
+test('a bottle that names no facet is of Trammel, but of Felucca in the Second Age, which has no other', async () => {
+  for (const [era, map] of [
+    ['t2a', 0],
+    ['uor', 1],
+  ] as const) {
+    const { s, being, kindIn } = await world(era);
+    const opener = s.person(1, 'Opener', 3, 10);
+    const bottle = being(opener).give('message in a bottle', 1)!;
+    s.scripts.use(opener, s.world.items.get(bottle.serial)!);
+    const target = kindIn(opener, 'sos')?.data['target'] as { map: number };
+    assert.equal(target.map, map, era);
+  }
+});
+
 describe("Mondain's Legacy's and Stygian Abyss's finds", () => {
   test("a white pearl from Mondain's Legacy, delicate scales only from Stygian Abyss", async () => {
     for (const era of ['se', 'ml', 'sa'] as const) {

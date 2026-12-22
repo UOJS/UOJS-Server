@@ -6,6 +6,7 @@ import {
   type Thing,
   type TooltipLine,
 } from '@uojs/server/scripting';
+import type { Gathering } from '../../crafting/gathering.ts';
 import { DYES } from './_data.ts';
 import { dressArtifact } from '../../items/_artifacts.ts';
 import type { Beverages } from '../../items/beverages.ts';
@@ -528,14 +529,14 @@ export default [
   }),
   item('rock hammer', {
     graphic: 0x9e7e,
-    alsoGraphics: [0x9e7f],
     since: TOL,
-    plain: true,
     onCreate(hammer) {
       hammer.set('cliloc', 1124598); // rock hammer
       hammer.set('weight', 5);
-      if (hammer.data['uses'] === undefined) hammer.set('uses', ROCK_HAMMER_USES);
+      hammer.set('uses', ROCK_HAMMER_USES);
     },
+    // It digs as a pickaxe does (game/crafting/gathering.ts).
+    onUse: (hammer, by) => by.engine.service<Gathering>('gathering')?.begin(by, hammer),
     tooltip: (hammer) => [{ cliloc: 1060584, args: String(Number(hammer.data['uses'] ?? 0)) }], // uses remaining: ~1_val~
   }),
   item('powder of fortifying keg', {

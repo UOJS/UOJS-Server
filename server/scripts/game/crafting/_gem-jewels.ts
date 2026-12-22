@@ -52,6 +52,7 @@ interface GemRecipe extends Recipe {
 export const GEM_JEWEL_RECIPES: readonly GemRecipe[] = SET_GEMS.flatMap(([gem, look], offset) =>
   PIECES.map(([piece, graphic, cliloc]): GemRecipe => ({
     label: `${gem} ${piece}`,
+    nameCliloc: cliloc + offset,
     graphic,
     group: 'Jewelry',
     skill: [40, 90],

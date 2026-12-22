@@ -2445,7 +2445,7 @@ export interface Thing {
   fits(graphic: number, amount: number): boolean;
   /** Whether it has room for a thing as it is, with all that thing holds, by the same limits (its own and those of every container it is in); never for itself or what it is in. With `by`, as `stow` for them would put it: onto a pile it joins, only the weight the pile grows by, and no more things. */
   canHold(thing: Thing, by?: Being): boolean;
-  /** Puts something in it: a kind by name, or a graphic. A pile of plain things tops up a pile already there before starting another (never a pile of quest items), unless it is to lie `apart`. What was made (or the pile it went on last); nothing if there is no such thing. */
+  /** Puts something in it: a kind by name, or a graphic. A pile of plain things tops up a pile already there before starting another (never a pile of quest items, nor an exceptional one), unless it is to lie `apart`. What was made (or the pile it went on last); nothing if there is no such thing. */
   add(
     what: string | number,
     amount?: number,

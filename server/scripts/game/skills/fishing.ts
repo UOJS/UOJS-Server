@@ -1026,7 +1026,9 @@ export default system(
 
     function openBottle(bottle: Thing, by: Being): void {
       if (!bottle.holder?.is(by) || !by.pack) return by.tellCliloc(1042001);
-      const facet = Number(bottle.data['facet'] ?? TRAMMEL) === FELUCCA ? FELUCCA : TRAMMEL;
+      // One that names no facet is of Trammel, but in the Second Age, which has only Felucca.
+      const facet =
+        !engine.era.atLeast('uor') || bottle.data['facet'] === FELUCCA ? FELUCCA : TRAMMEL;
       const level = typeof bottle.data['level'] === 'number' ? bottle.data['level'] : bottleLevel();
       let target: { map: number; x: number; y: number } | undefined;
       for (let i = 0; i < 50 && !target; i++) {

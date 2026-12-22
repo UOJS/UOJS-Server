@@ -29,7 +29,7 @@ const [KATANA, PLATE_CHEST, GOLD_RING, SOUL_FORGE, TONGS, ANVIL, FORGE] = [
   0x13ff, 0x1415, 0x108a, 0x4263, 0x0fbb, 0x0faf, 0x0fb1,
 ];
 
-async function world(era: EraKey) {
+async function world(era: EraKey, more: Record<string, unknown> = {}) {
   const s = scene();
   s.scripts.builtin(
     creature('testhorse', {
@@ -76,6 +76,7 @@ async function world(era: EraKey) {
           },
         ],
       },
+      ...more,
     } as Record<string, CraftTrade>,
     regions: [
       ...(s.world.content.regions ?? []),
@@ -278,6 +279,117 @@ describe('the classic windows of the trades', () => {
     w.press(owner, 1, [2]);
     assert.equal(w.open(owner), 0);
   });
+});
+
+/** A recipe of a trade as the content gives it: its group with the client's words. */
+const listed = (label: string, group: string, groupCliloc: number, graphics: number[]) => ({
+  label,
+  graphic: KATANA,
+  group,
+  groupCliloc,
+  skill: [0, 50],
+  alsoSkills: [],
+  all: false,
+  needs: [{ label: graphics[0] === 0x26b4 ? 'red scales' : 'material', graphics, amount: 2 }],
+});
+
+describe('what the trade menus offer', () => {
+  const armour = {
+    Blacksmithy: {
+      skill: skill('Blacksmithy'),
+      chanceAtMin: 0,
+      recipes: [
+        listed('ringmail gloves', 'Ringmail', 1111704, [0x1bf2]),
+        listed('chainmail coif', 'Chainmail', 1111704, [0x1bf2]),
+        listed('platemail gorget', 'Platemail', 1111704, [0x1bf2]),
+        listed('dragon gloves', 'Miscellaneous', 1011173, [0x26b4]),
+      ],
+    },
+  };
+  /** The things a window lists for someone, by their buttons to make them. */
+  const things = (ids: readonly number[]): number =>
+    ids.filter((id) => id > 0 && (id - 1) % 7 === 1).length;
+
+  for (const era of ['lbr', 'ml', 'sa'] as const)
+    test(`a smith's armour in ${era}: ${era === 'sa' ? 'one group, Metal Armor' : 'three groups by their own names'}`, async () => {
+      const w = await world(era, armour);
+      w.ground(ANVIL, 31, 30);
+      w.ground(FORGE, 30, 32);
+      const m = w.s.person(1, 'Hob', 30, 30, { [skill('Blacksmithy')]: 100 });
+      w.s.scripts.use(m, w.s.give(m, TONGS));
+      const groups = w.buttons(m).filter((id) => id > 0 && (id - 1) % 7 === 0).length;
+      if (era === 'sa') {
+        assert.equal(groups, 2);
+        w.press(m, w.buttonFor(m, 1111704));
+        assert.equal(things(w.buttons(m)), 3);
+        return;
+      }
+      // Armour of a dragon's scales is of Age of Shadows on.
+      assert.equal(groups, era === 'lbr' ? 3 : 4);
+      assert.equal(w.buttons(m).includes(56), era !== 'lbr', 'the list of scales');
+      for (const words of [1011076, 1011077, 1011078]) {
+        w.press(m, w.buttonFor(m, words));
+        assert.equal(things(w.buttons(m)), 1);
+      }
+    });
+
+  test("a smith's second list is of scales by colour: what is chosen is what is worked", async () => {
+    const w = await world('aos', armour);
+    w.ground(ANVIL, 31, 30);
+    w.ground(FORGE, 30, 32);
+    const m = w.s.person(1, 'Hob', 30, 30, { [skill('Blacksmithy')]: 100 });
+    w.s.scripts.use(m, w.s.give(m, TONGS));
+    w.press(m, w.buttonFor(m, 1060875)); // RED SCALES, until another is chosen
+    w.press(m, w.buttonFor(m, 1060878)); // GREEN SCALES
+    assert.equal(w.being(m).data['craft scales'], 'green');
+    assert.ok(w.buttonFor(m, 1060878));
+    w.press(m, w.buttonFor(m, 1011173));
+    w.press(m, 2); // MAKE the gloves
+    assert.equal(w.s.told(m).at(-1), 'You do not have enough green scales to make that.');
+  });
+
+  for (const era of ['lbr', 'ml'] as const)
+    test(`a carpenter in ${era} works no coloured metal, nor a tinker leather`, async () => {
+      const w = await world(era, {
+        Carpentry: {
+          skill: skill('Carpentry'),
+          chanceAtMin: 0,
+          recipes: [
+            listed('staff', 'Weapons', 1044566, [0x1bd7]),
+            listed('oven', 'Add-ons', 1044290, [0x1bf2]),
+          ],
+        },
+        Tinkering: {
+          skill: skill('Tinkering'),
+          chanceAtMin: 0,
+          recipes: [
+            listed('gears', 'Parts', 1044047, [0x1bf2]),
+            listed('bola', 'Misc', 1044050, [0x1081]),
+          ],
+        },
+      });
+      const m = w.s.person(1, 'Hob', 30, 30, {
+        [skill('Carpentry')]: 100,
+        [skill('Tinkering')]: 100,
+      });
+      const p = w.being(m);
+      p.data['craft metal'] = 'valorite';
+      w.s.scripts.use(m, w.s.give(m, 0x1034));
+      assert.equal(w.buttons(m).includes(7), era === 'ml', 'a wood to choose, from ML');
+      assert.equal(w.buttons(m).includes(56), false, 'no second list');
+      // The smith's valorite is not asked of a carpenter: plain iron does.
+      w.s.give(m, 0x1bf2, 2);
+      w.press(m, w.buttonFor(m, 1044290));
+      withLuck(0, () => {
+        w.press(m, 2);
+        w.s.clock.advance(2600);
+      });
+      assert.ok(p.pack!.contents().some((one) => one.graphic === KATANA));
+      w.press(m, 0);
+      w.s.scripts.use(m, w.s.give(m, 0x1eb8));
+      assert.ok(w.buttons(m).includes(7));
+      assert.equal(w.buttons(m).includes(56), false);
+    });
 });
 
 describe('the windows of the trade menus and the creatures', () => {

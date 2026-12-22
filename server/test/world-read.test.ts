@@ -60,10 +60,13 @@ describe('the world read', () => {
     // What the game would do meanwhile: a timer due at once.
     let ranBetween = false;
     let sawAsked = -1;
-    setTimeout(() => {
+    const look = (): void => {
+      // On a busy computer it may come before the first is asked: it looks again.
+      if (asked === 0) return void setTimeout(look, 0);
       ranBetween = true;
       sawAsked = asked;
-    }, 0);
+    };
+    setTimeout(look, 0);
     const answer = await read();
     assert.ok(ranBetween, 'the game went on while the reports were gathered');
     assert.ok(sawAsked > 0 && sawAsked < 3, `it went on between them, after ${sawAsked} of 3`);

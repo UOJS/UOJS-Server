@@ -253,6 +253,31 @@ describe('the staff channel keeps to the rules of the panel', () => {
     }
   });
 
+  test('what staff make goes on no pile of another kind, nor on an exceptional one', async () => {
+    const { world } = server.ctx;
+    const gold = async (): Promise<number> =>
+      (
+        data(
+          await helper.staff({
+            op: 'act',
+            path: '/api/items/create',
+            body: { itemId: 0x0eed, amount: 5, character: pat.player?.serial },
+          }),
+        )['serials'] as number[]
+      )[0] ?? 0;
+    const pile = world.items.get(await gold());
+    assert.ok(pile);
+    assert.equal(await gold(), pile.serial, 'the same joins it');
+    const { amount, data: plain } = pile;
+    for (const other of [{ kind: 'fool’s gold' }, { props: { quality: 'exceptional' } }]) {
+      world.items.setData(pile, { ...plain, ...other });
+      const made = await gold();
+      assert.notEqual(made, pile.serial);
+      assert.equal(pile.amount, amount);
+      world.items.delete(world.items.get(made)!);
+    }
+    world.items.setData(pile, { ...plain });
+  });
   test('a list of things to delete is deleted whole or not at all', async () => {
     const { world } = server.ctx;
     const made = data(

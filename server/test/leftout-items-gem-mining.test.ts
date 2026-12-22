@@ -122,3 +122,41 @@ test('a smith on Ter Mur sells the gem mining book for 10,625', async () => {
   const sells = s.scripts.being(keeper).shop?.sells ?? [];
   assert.equal(sells.find((line) => line.item === 'gem mining book')?.price, 10625);
 });
+
+test('a grandmaster miner now and then finds a rare gem beside the ore, from Mondain’s Legacy', async () => {
+  const rare = [
+    ['blue diamond', 1072562],
+    ['dark sapphire', 1072567],
+    ['ecru citrine', 1072570],
+    ['fire ruby', 1072564],
+    ['perfect emerald', 1072566],
+    ['turquoise', 1072568],
+    ['small pieceof blackrock', 1077180],
+  ] as const;
+  for (const [era, skill] of [
+    ['hs', 100],
+    ['ml', 100],
+    ['ml', 95],
+    ['se', 100],
+  ] as const) {
+    const s = await world(era);
+    const miner = s.person(1, 'Dig', 39, 30, { [MINING]: skill });
+    const pick = s.give(miner, PICKAXE);
+    s.scripts.thing(pick).set('uses', 1000);
+    for (const [at, [kind, cliloc]] of rare.entries()) {
+      s.clock.advance(3_600_000); // The bank fills again.
+      const before = s.events.length;
+      withLuck((at + 0.5) / 1000, () => dig(s, miner, pick, 40 + (at % 2)));
+      const found = s.events
+        .slice(before)
+        .filter((e) => e.type === 'resource.gathered')
+        .map((e) => e.data['what']);
+      // The blackrock's kind is High Seas'.
+      const expected =
+        skill === 100 && (era === 'hs' || (era === 'ml' && kind !== 'small pieceof blackrock'));
+      assert.ok(found.includes('ore'), `${era} ${skill}: ore`);
+      assert.equal(found.includes(kind), expected, `${era} ${skill}: ${kind}`);
+      assert.equal(s.clilocs(miner).includes(cliloc), expected);
+    }
+  }
+});

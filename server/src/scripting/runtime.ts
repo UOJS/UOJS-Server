@@ -7290,6 +7290,8 @@ export class ScriptSystem {
             stack.hue !== hue ||
             stack.data?.kind !== found.kind ||
             stack.data?.infused !== options?.infused ||
+            // Nor does something plain go on an exceptional pile (a fine cook's cakes).
+            stack.data?.props?.['quality'] !== undefined ||
             stack.amount >= MAX_STACK
           )
             continue;

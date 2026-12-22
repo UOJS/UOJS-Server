@@ -389,7 +389,7 @@ describe('a runebook', () => {
 });
 
 describe('dragon armour', () => {
-  test("is of one colour of scales, pointed at where the pack holds more, and takes the colour's hue and resistances", async () => {
+  test("is of the colour of scales the smith chose, red until then, and takes the colour's hue and resistances", async () => {
     const w = await world('aos', { crafts: DRAGON });
     const smith = w.s.person(1, 'Hob', 30, 30, { [SMITHING]: 100 });
     const me = w.being(smith);
@@ -407,10 +407,12 @@ describe('dragon armour', () => {
     const blue = pile(40, DRAGON_SCALES['blue']!.hue);
     // Medusa's, of her own colour, are no dragon's.
     const medusa = pile(50, 2223);
-    const chest = withLuck(0, () =>
-      w.make(smith, tongs, 'Blacksmithy', 'dragon chest', w.record(blue)),
-    );
-    assert.equal(chest.told[0], 'Which scales will you use?');
+    // Red until another is chosen, and there are none.
+    assert.deepEqual(w.make(smith, tongs, 'Blacksmithy', 'dragon chest').told, [
+      'You do not have enough red scales to make that.',
+    ]);
+    me.data['craft scales'] = 'blue';
+    const chest = withLuck(0, () => w.make(smith, tongs, 'Blacksmithy', 'dragon chest'));
     assert.equal(chest.made?.graphic, DRAGON_CHEST);
     assert.equal(chest.made?.hue, DRAGON_SCALES['blue']!.hue);
     assert.deepEqual(chest.made?.data['resists'], {
@@ -421,11 +423,12 @@ describe('dragon armour', () => {
       energy: 11,
     });
     assert.deepEqual([blue.amount, white.amount, medusa.amount], [4, 36, 50]);
-    // Blue has four left, too few: pointed at, the white are used.
-    const second = withLuck(0, () =>
-      w.make(smith, tongs, 'Blacksmithy', 'dragon chest', w.record(white)),
-    );
-    assert.equal(second.told[0], 'Which scales will you use?');
+    // Blue has four left, too few; the white are used once chosen.
+    assert.deepEqual(w.make(smith, tongs, 'Blacksmithy', 'dragon chest').told, [
+      'You do not have enough blue scales to make that.',
+    ]);
+    me.data['craft scales'] = 'white';
+    withLuck(0, () => w.make(smith, tongs, 'Blacksmithy', 'dragon chest'));
     const made = me
       .pack!.contents()
       .filter((one) => one.graphic === DRAGON_CHEST && one.hue === DRAGON_SCALES['white']!.hue);
@@ -435,7 +438,7 @@ describe('dragon armour', () => {
     // Medusa's alone make nothing.
     blue.remove();
     assert.deepEqual(w.make(smith, tongs, 'Blacksmithy', 'dragon chest').told, [
-      'You do not have enough red scales to make that.',
+      'You do not have enough white scales to make that.',
     ]);
   });
 });

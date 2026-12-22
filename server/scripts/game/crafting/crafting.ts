@@ -109,8 +109,8 @@ import {
  *   the skill fails, an ingot for every five, and a wait after.
  * - A runebook takes a recall rune that is not marked besides its scrolls;
  *   a marked rune is never taken for anything.
- * - Dragon armour is a smith's, of a dragon's scales of one colour: where the
- *   pack holds more colours than one the smith points at the one to use. It
+ * - Dragon armour is a smith's, of a dragon's scales of one colour: the one
+ *   chosen in the window's second list of materials, red until another is. It
  *   takes that colour, and what the colour is proof against (red fire, black
  *   blows, green poison, white cold, blue energy, each ten more, with three
  *   less of what it is weak to and a point of the rest; yellow three less
@@ -239,7 +239,8 @@ import {
  *   spellbooks, which one of 80 Magery or more may give properties (from
  *   Time of Legends one more while the spellbook improvement talisman is
  *   worn, game/items/talismans.ts). From Mondain's Legacy a scribe makes the
- *   necromancer's book too (50 to 100). In every era a tinker sets the nine
+ *   necromancer's book too (50 to 100), and a cook's food may be
+ *   exceptional and bear its maker's mark. In every era a tinker sets the nine
  *   gems in rings, necklaces, earrings and bracelets (_gem-jewels.ts).
  *   From Time of Legends a master craftsman talisman worn saves the
  *   materials of a failure while it has charges, and the master chef's
@@ -360,6 +361,8 @@ interface Workshop {
   weapons?: readonly string[];
   /** What it makes that is never exceptional, by label: a thing with no quality. */
   neverExceptional?: readonly string[];
+  /** From this expansion whatever it makes may be exceptional, but for what is plain or `neverExceptional`: a cook's food. */
+  fineFrom?: EraKey;
   /** Never makes anything exceptional. */
   plain?: boolean;
   /** Makes nothing exceptional before this expansion: glassblowers and masons before Stygian Abyss, whose glass and stone arms may be. */
@@ -634,6 +637,14 @@ export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
     alters: true,
     // (The metal keg, of High Seas, is for the distillery: distillery.ts.)
     withUses: ['shuriken'],
+    // Armour of a dragon's scales, which dragons give from Age of Shadows (game/items/blade.ts).
+    since: {
+      'dragon gloves': 'aos',
+      'dragon helm': 'aos',
+      'dragon legs': 'aos',
+      'dragon arms': 'aos',
+      'dragon chest': 'aos',
+    },
     // Endless Journey's shield orb, of its recipe, Krampus's (Publish 111, features/krampus/items.ts).
     extra: [SHIELD_ORB_RECIPE],
     // Endless Journey's cannons (Publish 104): the light and heavy ship cannons' deeds become the culverin's and the
@@ -819,6 +830,23 @@ export const WORKSHOPS: Readonly<Record<string, Workshop>> = {
     tools: [0x097f, 0x103e, 0x1043],
     sound: 0x225,
     exceptional: 'less sixty to forty-five',
+    // Exceptional food was already made when it came to show its maker's mark ("Exceptional crafted food will now
+    // display the maker's mark", Mondain's Legacy's Publish 59); a cook's bulk orders ask for it. What is not food, and
+    // a plain loaf, has no quality.
+    fineFrom: 'ml',
+    neverExceptional: [
+      'bread loaf',
+      'egg bomb',
+      'parrot wafer',
+      'plant pigment',
+      'natural dye',
+      'color fixative',
+      'wood pulp',
+      'charcoal',
+      'wheat wort',
+      'food engraver',
+      'khaldun tasty treat',
+    ],
     // Time of Legends' chocolate nutcrackers (recipes 600 to 602, the 2015 holiday gift's, game/features/holiday-gifts/index.ts): the data
     // lists the three under one name and asks two sweet cocoa butters; "Chocolate nutcrackers require a foil sheet to
     // craft" (Publish 91), so each is a sweet cocoa butter, a gold foil sheet and cocoa liquor, under its own name.
@@ -1319,6 +1347,30 @@ const CANNOT_WORK: Readonly<Record<Sort, number>> = {
   wood: 1072652, // You cannot work this strange and unusual wood.
   stone: 1044527, // You cannot work this strange and unusual stone.
 };
+/** A smith's second list of materials, a dragon's scales: each colour, and the client's words for how much of it is carried. */
+const SCALE_CHOICES: readonly { colour: string; cliloc: number }[] = [
+  { colour: 'red', cliloc: 1060875 },
+  { colour: 'yellow', cliloc: 1060876 },
+  { colour: 'black', cliloc: 1060877 },
+  { colour: 'green', cliloc: 1060878 },
+  { colour: 'white', cliloc: 1060879 },
+  { colour: 'blue', cliloc: 1060880 },
+];
+/** The one sort of material each trade works in many colours. Of any other sort (a carpenter's ingots, the leather of a tinker's bola) it uses the plain. */
+const TRADE_SORTS: Readonly<Record<string, Sort>> = {
+  Blacksmithy: 'metal',
+  Tinkering: 'metal',
+  Tailoring: 'leather',
+  Masonry: 'stone',
+  Carpentry: 'wood',
+  BowFletching: 'wood',
+};
+/** A smith's armour before Stygian Abyss, which put its three groups together as Metal Armor: each by the client's words. */
+const OLD_ARMOUR_GROUPS: Readonly<Record<string, number>> = {
+  Ringmail: 1011076,
+  Chainmail: 1011077,
+  Platemail: 1011078,
+};
 /** What a sort of material is, by its graphics: for counting what is carried. */
 const SORT_GRAPHICS: Readonly<Record<Sort, readonly number[]>> = {
   metal: [INGOTS],
@@ -1753,8 +1805,14 @@ export default system(
     const worksWoods = (tradeName: string): boolean =>
       WORKSHOPS[tradeName]?.woods === true && engine.era.atLeast('ml');
     /** The sort of material a recipe is worked in, in a trade (recipeSortOf). */
-    const sortOf = (recipe: Recipe, tradeName: string): Sort | undefined =>
-      recipeSortOf(recipe, worksWoods(tradeName));
+    const sortOf = (recipe: Recipe, tradeName: string): Sort | undefined => {
+      const sort = recipeSortOf(recipe, worksWoods(tradeName));
+      return sort === TRADE_SORTS[tradeName] ? sort : undefined;
+    };
+    /** The colour of a dragon's scales a smith works in: the one chosen, or red. */
+    const scalesOf = (by: Being): string =>
+      SCALE_CHOICES.find((one) => one.colour === by.data['craft scales'])?.colour ??
+      SCALE_CHOICES[0]!.colour;
 
     /** The metal, leather, granite or wood someone works in, of a sort: their choice, or the plain one (nothing). Leathers but plain are of Age of Shadows, woods of Mondain's Legacy. */
     function workingIn(by: Being, sort: Sort | undefined): Material | undefined {
@@ -2015,6 +2073,9 @@ export default system(
       if (FURNITURE_GROUPS.includes(recipe.group) && engine.era.atLeast('tol')) return 'furniture';
       return undefined;
     }
+    /** Whether a recipe makes food that may be exceptional: a cook's, from Mondain's Legacy on. */
+    const makesFineFood = (recipe: Recipe, workshop: Workshop): boolean =>
+      workshop.fineFrom !== undefined && engine.era.atLeast(workshop.fineFrom) && !recipe.plain;
     /**
      * Whether what a recipe makes may come out exceptional, for its window
      * (the Exceptional Chance, "This item may hold its maker's mark"): arms,
@@ -2036,6 +2097,7 @@ export default system(
         ) ||
         (tradeName === 'Tailoring' && recipe.group !== 'Materials') ||
         qualityByLook(recipe, tradeName) !== undefined ||
+        makesFineFood(recipe, workshop) ||
         workshop.withUses?.includes(recipe.label) === true ||
         workshop.fineToo?.includes(recipe.label) === true
       );
@@ -2171,8 +2233,8 @@ export default system(
 
     /**
      * Has someone try to make a thing. Says whether the work was begun
-     * (`'begun'`), or waits on them pointing at the colour of their scales or
-     * plants (`'asked'`); nothing where they were told why not. `turn`, for
+     * (`'begun'`), or waits on them pointing at the colour of their plants
+     * (`'asked'`); nothing where they were told why not. `turn`, for
      * a making of a number of things, is told once the work is over whether
      * it was done (made or failed by the skill), or stopped for want of
      * something.
@@ -2241,36 +2303,9 @@ export default system(
         ? recipe.needs.find((need) => staining.carriesColour(need.label))
         : undefined;
       let colour = chosenColour;
-      // A dragon's scales: a smith works whichever one colour is in the pack (pointed at, where there are more);
-      // another trade's thing takes the very colour it asks for.
+      // A dragon's scales: a smith works the colour chosen in the window; another trade's thing takes the very colour it asks for.
       const scaled = recipe.needs.find((need) => scalesAsked(need) !== undefined);
-      if (scaled && tradeName !== 'Blacksmithy') colour = scalesAsked(scaled);
-      else if (scaled && colour === undefined) {
-        const these: Thing[] = [];
-        const look = (container: Thing): void => {
-          for (const thing of container.contents())
-            if (scaleColourOf(thing) !== undefined && !thing.questItem) these.push(thing);
-            else if (thing.graphic !== SCALES) look(thing);
-        };
-        if (by.pack) look(by.pack);
-        const colours = [...new Set(these.map((pile) => scaleColourOf(pile)!))];
-        const real = colours.filter((one) => one !== 'plain');
-        if (real.length > 1) {
-          by.tell('Which scales will you use?');
-          by.pickThen((picked) => {
-            const one = picked?.thing;
-            const its = one ? scaleColourOf(one) : undefined;
-            if (!one || !these.some((pile) => pile.serial === one.serial && pile.exists) || !its)
-              return (by.tell('Those are not scales you carry.'), turn?.done(false, false));
-            if (
-              make(by, tool, tradeName, recipe, its === 'plain' ? real[0] : its, turn) === undefined
-            )
-              turn?.done(false, false);
-          });
-          return 'asked';
-        }
-        colour = real[0] ?? scalesAsked(scaled);
-      }
+      if (scaled) colour = tradeName === 'Blacksmithy' ? scalesOf(by) : scalesAsked(scaled);
       if (staining && coloured && colour === undefined) {
         const these = piles(by, coloured.graphics, material, coloured.label, woods);
         const colours = [...new Set(these.map((pile) => staining.colourOf(pile) ?? 'plain'))];
@@ -2304,7 +2339,7 @@ export default system(
       if (short?.lacking !== undefined) return by.tellCliloc(short.lacking);
       if (short)
         return by.tell(
-          `You do not have enough ${material ? `${material.name} ` : ''}${short.label} to make that.`,
+          `You do not have enough ${material && short !== scaled ? `${material.name} ` : ''}${short === scaled ? `${colour} scales` : short.label} to make that.`,
         );
       // A scroll is written from the book, and the writing takes what the casting would.
       const mana =
@@ -2458,6 +2493,10 @@ export default system(
         const makesAs = (recipe as Offer).makes ?? recipe.graphic;
         // A blank scroll of wood pulp is five of them (Stygian Abyss's recipe; "5 scrolls from each woodpulp").
         const handful = MADE_BY_THE_HANDFUL[recipe.label] ?? 1;
+        // Food's quality is settled first: a fine handful is made apart, so as not to better a plain pile already had.
+        const fineFood =
+          makesFineFood(recipe, workshop) &&
+          exceptionalChance(by, workshop, skill, raw, tradeName) > Math.random();
         // What keeps a colour is made apart, so as not to colour a pile already had; what is infused piles only with its like.
         const thing =
           recipe.all && !withUses
@@ -2494,7 +2533,7 @@ export default system(
         const pile =
           recipe.all && !withUses
             ? by.pack.add(scripted ? recipe.label : recipe.graphic, times, {
-                ...(asQuestItem ? { apart: true } : {}),
+                ...(asQuestItem || fineFood ? { apart: true } : {}),
                 ...(infused !== undefined ? { infused } : {}),
               })
             : undefined;
@@ -2507,14 +2546,17 @@ export default system(
         const crafted =
           thing && thing.arms === undefined ? qualityOf(thing, recipe, tradeName) : undefined;
         const fine =
-          thing !== undefined &&
-          !recipe.plain &&
-          (thing.arms !== undefined ||
-            clothing ||
-            withUses ||
-            crafted !== undefined ||
-            workshop.fineToo?.includes(recipe.label) === true) &&
-          exceptionalChance(by, workshop, skill, raw, tradeName) > Math.random();
+          fineFood ||
+          (thing !== undefined &&
+            !recipe.plain &&
+            (thing.arms !== undefined ||
+              clothing ||
+              withUses ||
+              crafted !== undefined ||
+              workshop.fineToo?.includes(recipe.label) === true) &&
+            exceptionalChance(by, workshop, skill, raw, tradeName) > Math.random());
+        /** What bears the quality: the thing, or a cook's pile made all at once. */
+        const finePiece = thing ?? (fineFood ? pile : undefined);
         // An exceptional shuriken or pile of darts holds twice as many.
         if (thing && fine && withUses) thing.set('uses', times * 2);
         // A craftsman's tool is made with 25 to 75 uses (as many more or fewer as the shard's tools have more or fewer
@@ -2586,7 +2628,7 @@ export default system(
           on.set('maker', by.name);
           if (on.name === fineName) on.rename(`${fineName} (crafted by ${by.name})`);
         };
-        if (thing && fine) thing.set('quality', 'exceptional');
+        if (finePiece && fine) finePiece.set('quality', 'exceptional');
         if (thing && fine && !clothing && !withUses && thing.arms !== undefined) {
           // A fifth more lasting; a fifth harder-hitting, or eight points better armour.
           const most = Math.floor(between(31, 80) * 1.2);
@@ -2601,8 +2643,8 @@ export default system(
               thing.set('resists', exceptionalResists());
           }
         }
-        if (thing && fine) thing.rename(fineName);
-        if (thing && marked) putMark(thing);
+        if (finePiece && fine) finePiece.rename(fineName);
+        if (finePiece && marked) putMark(finePiece);
         // Arms and armour a player made are known for it: they melt down to more metal (resmelting). So is clothing: it cuts into more cloth (cloth.ts).
         // So are jewels: what Imbuing asks of a ring or a bracelet (imbuing.ts).
         if (
@@ -2741,13 +2783,13 @@ export default system(
             bottled ? undefined : fine ? (withMark ? 1044156 : 1044155) : 1044154,
           );
         };
-        if (!thing || !asking) return finish(thing !== undefined && marked);
+        if (!finePiece || !asking) return finish(finePiece !== undefined && marked);
         // Asked: CONTINUE marks it, CANCEL or closing the window does not.
         markQuery().showThen(by, (answer) => {
           const yes = answer?.pressed === true;
-          if (yes && thing.exists) putMark(thing);
+          if (yes && finePiece.exists) putMark(finePiece);
           if (!by.gone) by.tellCliloc(yes ? 501808 : 501809); // You mark the item. / Cancelled mark.
-          finish(yes && thing.exists);
+          finish(yes && finePiece.exists);
         });
       };
       engine.later(mine.makingSeconds, () => {
@@ -3864,7 +3906,20 @@ export default system(
 
     // ---- the window -----------------------------------------------------------
 
-    /** The sorts of material a trade works in, as its window lists them: the first its recipes ask, then the next. */
+    /** What a trade's window calls the group of each of its recipes: the client's words where the recipe, or another of its group, has them. */
+    const groupWords = (recipes: readonly Recipe[]): ((recipe: Recipe) => number | string) => {
+      const known = new Map<string, number>();
+      for (const { group, groupCliloc } of recipes)
+        if (groupCliloc && !known.has(group)) known.set(group, groupCliloc);
+      return (recipe) => {
+        const words = recipe.groupCliloc ?? known.get(recipe.group) ?? recipe.group;
+        const older = OLD_ARMOUR_GROUPS[recipe.group];
+        return words === 1111704 && older !== undefined && !engine.era.atLeast('sa')
+          ? older
+          : words;
+      };
+    };
+    /** The sorts of material a trade works in, as its window lists them. */
     const sortsOf = (tradeName: string, recipes: readonly Recipe[]): Sort[] =>
       [
         ...new Set(
@@ -3910,23 +3965,42 @@ export default system(
       const [workshop, trade] = [WORKSHOPS[tradeName], tradeNamed(tradeName)];
       if (!workshop || !trade || by.gone || !tool.exists) return;
       const recipes = trade.recipes;
-      const groups = [...new Set(recipes.map((recipe) => recipe.group))];
-      const sorts = sortsOf(tradeName, recipes).slice(0, 2);
+      // Each group by the client's words where it has them; groups of the same words are one.
+      const named = groupWords(recipes);
+      const groups = [...new Set(recipes.map(named))];
+      const sorts = sortsOf(tradeName, recipes).slice(0, 1);
+      // A smith's second list: a dragon's scales, by colour.
+      const scaleSmith =
+        tradeName === 'Blacksmithy' &&
+        recipes.some((recipe) => recipe.needs.some((need) => scalesAsked(need) !== undefined));
+      const scaleLines = scaleSmith
+        ? SCALE_CHOICES.map(({ colour, cliloc }) => ({
+            colour,
+            cliloc,
+            count: has(by, [SCALES], undefined, undefined, false, colour),
+          }))
+        : [];
+      const pickScales = picking === 1 && scaleSmith;
       const recent = lastTen.of(by, tradeName);
       const shown = shownOf(by, tradeName);
       const listed =
-        typeof shown === 'number' ? recipes.filter((recipe) => recipe.group === groups[shown]) : [];
+        typeof shown === 'number'
+          ? recipes.filter((recipe) => named(recipe) === groups[shown])
+          : [];
       const pickSort = picking === undefined ? undefined : sorts[picking];
       // The plain one first, then each colour.
       const choices: readonly (Material | undefined)[] = pickSort
         ? [undefined, ...choicesOf(pickSort)]
         : [];
       const selections: Selections =
-        pickSort !== undefined
+        pickSort !== undefined || pickScales
           ? {
               kind: 'materials',
               slot: picking!,
-              choices: choices.map((one) => materialLine(by, pickSort, one)),
+              choices:
+                pickSort === undefined
+                  ? scaleLines
+                  : choices.map((one) => materialLine(by, pickSort, one)),
               ...(engine.era.atLeast('aos') ? { doNotColor: doesNotColour(by, tradeName) } : {}),
             }
           : shown === 'last ten'
@@ -3936,14 +4010,12 @@ export default system(
               : undefined;
       const view: CraftView = {
         title: TRADE_TITLES[tradeName] ?? workshop.name,
-        // Each group by the client's words where one of its recipes has them.
-        groups: groups.map(
-          (group) =>
-            recipes.find((recipe) => recipe.group === group && recipe.groupCliloc)?.groupCliloc ??
-            group,
-        ),
+        groups,
         selections,
-        materials: sorts.map((sort) => materialLine(by, sort, workingIn(by, sort))),
+        materials: [
+          ...sorts.map((sort) => materialLine(by, sort, workingIn(by, sort))),
+          ...scaleLines.filter((one) => one.colour === scalesOf(by)),
+        ],
         doNotColor: doesNotColour(by, tradeName),
         repair: mends(workshop) || mendsAutomatons(tradeName),
         smelt: workshop.resmelts === true,
@@ -4024,10 +4096,16 @@ export default system(
           return reopen(by, tool, tradeName);
         }
         if ('choose' in pressed)
-          return sorts[pressed.choose] !== undefined
+          return sorts[pressed.choose] !== undefined || (pressed.choose === 1 && scaleSmith)
             ? reopen(by, tool, tradeName, undefined, pressed.choose)
             : undefined;
         if ('material' in pressed) {
+          if (pickScales) {
+            const scales = SCALE_CHOICES[pressed.material];
+            if (!scales) return;
+            by.data['craft scales'] = scales.colour;
+            return reopen(by, tool, tradeName);
+          }
           if (pickSort === undefined || pressed.material >= choices.length) return;
           const material = choices[pressed.material];
           // A material beyond their skill is not chosen: the game's words for it, in the window.
@@ -4084,9 +4162,15 @@ export default system(
             }
           : {}),
         materials: needs.map((need) => {
-          const sorted = needSortOf(need.graphics, woods) !== undefined;
+          const sort = needSortOf(need.graphics, woods);
+          const sorted = sort !== undefined && sort === TRADE_SORTS[tradeName];
+          const scales = tradeName === 'Blacksmithy' && scalesAsked(need) !== undefined;
           return {
-            label: sorted && material ? `${material.name} ${need.label}` : need.label,
+            label: scales
+              ? `${scalesOf(by)} scales`
+              : sorted && material
+                ? `${material.name} ${need.label}`
+                : need.label,
             amount: amountOf(need),
             ...(sorted ? { colours: true } : {}),
           };
