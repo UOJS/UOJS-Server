@@ -41,6 +41,7 @@ import {
   statLocksOf,
 } from '../network/outgoing/world.ts';
 import { showGroundItem } from '../world/show-item.ts';
+import { paperdollFor } from '../world/show-paperdoll.ts';
 import {
   houseCustomization,
   houseDesign,
@@ -6210,6 +6211,11 @@ export class ScriptSystem {
       send(packet) {
         const mobile = mobileBehind(this);
         if (packet.length > 0 && here(mobile)) mobile.client?.send(Buffer.from(packet));
+      },
+      showPaperdoll(of) {
+        const mobile = mobileBehind(this);
+        const shown = mobileBehind(of);
+        if (here(mobile) && here(shown)) mobile.client?.send(paperdollFor(world, mobile, shown));
       },
       showProfile(of, shown) {
         const mobile = mobileBehind(this);

@@ -158,21 +158,32 @@ function reachesInto(world: World, mobile: Mobile, item: ItemRecord, carrier: nu
   );
 }
 
+/** The systems whose creatures may be dressed on their paperdolls: each says by whom, and in what. */
+const DRESSERS: readonly string[] = ['mannequins', 'player-vendors'];
+
 /**
- * Whether someone may dress a creature: a mannequin by its owner, the "mannequins" system says
- * (game/features/mannequins/index.ts), with the thing to be put on where it is asked of one.
+ * Whether someone may dress a creature: a mannequin or a player vendor by its owner, their systems
+ * say (game/features/mannequins/index.ts, game/economy/player-vendors.ts), with the thing to be
+ * put on where it is asked of one.
  */
-function dresses(world: World, mobile: Mobile, creature: Mobile, item?: ItemRecord): boolean {
+export function dresses(
+  world: World,
+  mobile: Mobile,
+  creature: Mobile,
+  item?: ItemRecord,
+): boolean {
   if (!creature.npc) return false;
-  const mannequins = world.services.get('mannequins') as
-    { mayDress?(wearer: unknown, who: unknown, thing?: unknown): boolean } | undefined;
-  return (
-    mannequins?.mayDress?.(
-      world.handleOf?.(creature),
-      world.handleOf?.(mobile),
-      item && world.thingOf?.(item),
-    ) === true
-  );
+  return DRESSERS.some((name) => {
+    const system = world.services.get(name) as
+      { mayDress?(wearer: unknown, who: unknown, thing?: unknown): boolean } | undefined;
+    return (
+      system?.mayDress?.(
+        world.handleOf?.(creature),
+        world.handleOf?.(mobile),
+        item && world.thingOf?.(item),
+      ) === true
+    );
+  });
 }
 
 /**
@@ -740,7 +751,7 @@ export function equip(
   const known = world.traits(item.itemId).layer;
   const layer = world.tileData ? known : known || requestedLayer;
   const wearable = layer >= 1 && layer <= Layer.lastWorn && !FIXED_LAYERS.includes(layer);
-  // Onto someone else's paperdoll: only a creature its system lets them dress (a mannequin, by its owner), which
+  // Onto someone else's paperdoll: only a creature its system lets them dress (a mannequin or vendor, by its owner), which
   // wears it as it would wear it itself; the system has said whether the thing may go on it.
   if (target !== mobile.serial) {
     const wearer = world.mobiles.get(target);

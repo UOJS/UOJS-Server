@@ -233,7 +233,6 @@ export default system(
 
     function mayDress(wearer: Being, who: Being, thing?: Thing): boolean {
       if (!isMannequin(wearer) || who.dead || !isOwner(wearer, who)) return false;
-      if (who.distanceTo(wearer) > 2) return false;
       if (!thing) return true;
       const why = whyNot(wearer, thing);
       if (why !== undefined) who.tell(why);

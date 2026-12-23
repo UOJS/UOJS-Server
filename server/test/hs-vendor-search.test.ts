@@ -516,6 +516,48 @@ describe('vendor search (High Seas, Publish 85.4 and 86)', () => {
     assert.deepEqual(vs.status().maps, []);
   });
 
+  test('results still open make no map to a vendor taken out of the search since', async () => {
+    const { s, vs, sell, ring, being, keeper } = await market();
+    sell(ring, '20000');
+    vs.open(being(keeper));
+    press(s, keeper, SEARCH, `266 ${50 + 22 * 15}`, { 4: '1' });
+    press(s, keeper, SEARCH, '740 570');
+    const kept = s.world.scriptData.get('player-vendors')!.get('vendors') as Record<string, object>;
+    s.world.setScriptData(
+      'player-vendors',
+      'vendors',
+      Object.fromEntries(
+        Object.entries(kept).map(([id, one]) => [id, { ...one, unsearched: true }]),
+      ),
+    );
+    press(s, keeper, RESULTS, '386 101');
+    assert.equal(s.clilocs(keeper).at(-1), 1154643, 'That item is no longer for sale.');
+  });
+
+  test('a map goes with its half hour though the scripts were read again meanwhile', async () => {
+    const { s, vs, sell, ring, being, keeper } = await market();
+    sell(ring, '20000');
+    vs.open(being(keeper));
+    press(s, keeper, SEARCH, `266 ${50 + 22 * 15}`, { 4: '1' });
+    press(s, keeper, SEARCH, '740 570');
+    press(s, keeper, RESULTS, '386 101');
+    const map = being(keeper)
+      .pack!.contents()
+      .find((one) => one.kind === 'vendor search map')!;
+    await s.scripts.load(null);
+    withLuck(0, () => s.clock.advance(61_000));
+    assert.equal(s.world.items.get(map.serial) !== undefined, true, 'its half hour runs on');
+    const real = Date.now;
+    const then = real() + 31 * 60_000;
+    Date.now = () => then;
+    try {
+      withLuck(0, () => s.clock.advance(61_000));
+    } finally {
+      Date.now = real;
+    }
+    assert.equal(s.world.items.get(map.serial), undefined);
+  });
+
   test("from Endless Journey's Publish 110 an Endless Journey account searches by no name, and a minute apart", async () => {
     const { s, vs, sell, dagger, ring, keeper, being, makeEndless } = await market('ej');
     sell(dagger, '5000');

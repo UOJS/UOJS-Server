@@ -11,6 +11,7 @@ import { systemMessage } from '../outgoing/world.ts';
 import { Affix, clilocAffix } from '../outgoing/text.ts';
 import { acted, readyToAct } from '../../world/action-delay.ts';
 import { paperdollOpens } from '../../world/body-types.ts';
+import { paperdollFor } from '../../world/show-paperdoll.ts';
 import { containerGumpFor, pileOf } from '../../world/item-traits.ts';
 import { sendStatus } from '../../world/status.ts';
 import type { Mobile } from '../../world/mobile.ts';
@@ -105,13 +106,8 @@ function doubleClick(conn: Connection, reader: PacketReader): void {
       paperdollOpens(world.bodyTypes, target, target === mobile) &&
       inSight(conn.ctx.world, mobile, target) &&
       canSee(mobile, target, conn.ctx.world)
-    ) {
-      // What the paperdoll calls them is the fame system's to say, where there is one.
-      const fame = world.services.get('fame') as
-        { title?(who: unknown, beholder: unknown): string } | undefined;
-      const title = fame?.title?.(conn.ctx.scripts.being(target), conn.ctx.scripts.being(mobile));
-      conn.send(out.paperdoll(target, target === mobile, title));
-    }
+    )
+      conn.send(paperdollFor(world, mobile, target));
     return;
   }
 

@@ -24,6 +24,7 @@ export default [
   item('wall safe', {
     graphic: 0x8b8f,
     alsoGraphics: [0x8b90],
+    reach: 3,
     since: 'tol',
     onCreate: (safe) => safe.set('cliloc', 1119751), // Wall Safe
     onUse: (safe, by) => safes(by)?.useSafe(safe, by),

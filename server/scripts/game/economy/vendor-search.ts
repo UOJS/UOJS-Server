@@ -58,7 +58,7 @@ import {
  * - What is searched is every player vendor's goods: each thing for sale, at
  *   its price, and what is inside a container sold whole, at the
  *   container's price (said so in the results). Nothing free nor not for
- *   sale.
+ *   sale, nor of a vendor whose owner has opted it out of the search.
  * - The results (Vendor Search Results, 1154509), five to a page: a picture
  *   of each, which shows its properties as the pointer rests on it, its
  *   price, the facet, and Create Map: a vendor map, put in the pack
@@ -99,7 +99,8 @@ import {
  * ~2_Shop~"), for as long as the thing is up at the safe. The auction
  * vaults of Britain Commons, which no player set up, are not searched.
  *
- * From Endless Journey's Publish 110 (16 March 2021) an Endless Journey
+ * From Endless Journey's Publish 110 (16 March 2021) "All item name searches
+ * are now limited up to three words" (the rest are left off), and an Endless Journey
  * account (game/social/endless-accounts.ts) "can no longer use the item name search"
  * (a name typed is not kept) and has "a 60-second cooldown between
  * searches" (1155888, the client's words for a wait, as no others are known).
@@ -187,7 +188,7 @@ interface Goods {
 }
 interface PlayerVendors {
   allGoods(): Goods[];
-  wares(thing: Thing): { vendor: Being; price?: number } | undefined;
+  wares(thing: Thing): { vendor: Being; price?: number; unsearched?: true } | undefined;
   openTo(by: Being, thing: Thing): boolean;
 }
 interface Houses {
@@ -688,7 +689,13 @@ const vendorSearch = system(
       if (who.dead) return;
       if (!canSearch(who)) return who.tellCliloc(1154680); // Before using vendor search, you must be in a justice region or a safe log-out location...
       const kept = keptOf(who);
-      const typed = (text['name'] ?? '').trim().slice(0, 25);
+      // From Endless Journey's Publish 110 a name is three words at the most.
+      const typed = (text['name'] ?? '')
+        .trim()
+        .slice(0, 25)
+        .split(/\s+/)
+        .slice(0, ej() ? 3 : undefined)
+        .join(' ');
       if (endless(who)) delete kept.name;
       else if (typed) kept.name = typed;
       const again = (feedback?: number, at: CategoryKey = page): void => {
@@ -913,6 +920,8 @@ const vendorSearch = system(
     /** The maps out now, by serial: they are never saved. */
     const out = new Set<number>();
     const isMap = (thing: Thing): boolean => thing.kind === 'vendor search map';
+    // Those handed out before the scripts were read again, whose half hour runs on.
+    for (const map of engine.madeAs(['vendor search map'])) out.add(map.serial);
     /** Where a map leads: its vendor, or (from Endless Journey) the auction safe its thing is up at, named for the safe's house. */
     const vendorOf = (
       map: Thing,
@@ -953,7 +962,8 @@ const vendorSearch = system(
       const thing = shard.thing(result.item.serial);
       const still = result.auction
         ? upAt(result.vendor.serial, thing)
-        : forSale(thing, result.vendor.serial);
+        : // Nor of a vendor taken out of the search since these results were shown.
+          forSale(thing, result.vendor.serial) && !vendors()?.wares(thing!)?.unsearched;
       if (!still) return who.tellCliloc(1154643); // That item is no longer for sale.
       const vendor = result.auction ? result.vendor : shard.being(result.vendor.serial);
       if (!vendor || !thing) return who.tellCliloc(1154643);

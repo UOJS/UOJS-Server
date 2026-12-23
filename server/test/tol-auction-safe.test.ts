@@ -187,6 +187,19 @@ describe('the wall safe', () => {
     assert.equal(s.clilocs(pat).at(-1), 500268, 'This object needs to be mounted on something.');
   });
 
+  test('answers from three tiles away, and from no further', async () => {
+    const { s, safe, pat, floor, thing } = await hung();
+    // On open ground, with no wall between: the safe answers that they are not in its house.
+    thing(safe).place({ map: 0, x: 60, y: 60, z: floor(60, 60) });
+    const answers = (y: number): boolean => {
+      s.world.relocate(pat, { x: 60, y, z: floor(60, y) });
+      const before = s.clilocs(pat).length;
+      s.scripts.use(pat, safe);
+      return s.clilocs(pat).slice(before).includes(1061637);
+    };
+    assert.deepEqual([answers(63), answers(64)], [true, false]);
+  });
+
   test('gold goes in and out only through the secure account, up to a hundred million, with its history', async () => {
     const { s, safe, pat, being, gold, press, type, thing } = await hung();
     gold().setSecure(being(pat), 60_000);

@@ -3,7 +3,7 @@ import { describe, test } from 'node:test';
 import type { Creature } from '../src/scripting/index.ts';
 import { HouseSystem } from '../src/world/houses.ts';
 import { answerPrompt } from '../src/world/interaction.ts';
-import { drop, lift } from '../src/world/inventory.ts';
+import { drop, equip, lift } from '../src/world/inventory.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import { MultiData } from '../src/world/multis.ts';
 import type { Mobile } from '../src/world/mobile.ts';
@@ -15,7 +15,7 @@ const GOLD = 0x0eed,
   BAG = 0x0e76,
   CONTRACT = 0x14f0;
 
-async function town(era?: 'aos' | 'tol', gold?: Map<string, number>) {
+async function town(era?: 'aos' | 'ml' | 'hs' | 'tol', gold?: Map<string, number>) {
   const s = scene();
   const { index, data } = buildMultiFiles();
   s.world.multis = MultiData.parse(index, data);
@@ -493,5 +493,178 @@ describe('player barkeepers', () => {
       1062490,
       'That action would exceed the maximum number of barkeeps for this house.',
     );
+  });
+});
+
+describe("the owner's window from Age of Shadows on", () => {
+  const HAT = 0x1715;
+  type Paperdoll = { of: number; mayLift: boolean };
+  async function shop(era: 'aos' | 'ml' | 'hs' | 'tol', gold?: Map<string, number>) {
+    const w = await town(era, gold);
+    const traits = w.s.world.traits.bind(w.s.world);
+    w.s.world.traits = (graphic: number) =>
+      graphic === HAT ? { layer: 6, container: false, stackable: false } : traits(graphic);
+    const owner = w.s.person(1, 'Owner', 40, 46);
+    const house = w.house(owner);
+    w.makePublic(house);
+    w.s.world.relocate(owner, { x: 40, y: 40, z: 0 });
+    w.s.scripts.use(
+      owner,
+      w.s.world.items.get(w.s.scripts.being(owner).give('contract of employment')!.serial)!,
+    );
+    const vendor = w.vendors()[0]!;
+    const mobile = w.s.world.mobiles.get(vendor.serial)!;
+    const status = (): void => {
+      w.s.clock.advance(1000);
+      w.s.scripts.usedBeing(owner, mobile);
+    };
+    const buttons = (): number[] => {
+      const layout = w.s.packets(owner, 0xb0).at(-1)!.toString('latin1');
+      return [...layout.matchAll(/\{ button \d+ \d+ \d+ \d+ 1 0 (\d+) \}/g)].map((m) =>
+        Number(m[1]),
+      );
+    };
+    const paperdolls = (who: Mobile): Paperdoll[] =>
+      w.s.packets(who, 0x88).map((p) => ({ of: p.readUInt32BE(1), mayLift: (p[65]! & 2) !== 0 }));
+    const dress = (who: Mobile, thing: number): boolean => {
+      assert.equal(lift(w.s.world, who, thing, 1), undefined);
+      equip(w.s.world, who, thing, 0, vendor.serial);
+      const place = w.s.world.items.get(thing)!.place;
+      return place.kind === 'equipped' && place.parent === vendor.serial;
+    };
+    return { ...w, owner, house, vendor, mobile, status, buttons, paperdolls, dress };
+  }
+
+  test('its paperdoll opens to be dressed by its owner alone, and what it was dressed in is given back when it leaves', async () => {
+    const { s, press, owner, vendor, mobile, status, paperdolls, dress } = await shop('aos');
+    status();
+    press(owner, 5); // Open Paperdoll
+    assert.deepEqual(paperdolls(owner).at(-1), { of: vendor.serial, mayLift: true });
+    const hat = s.scripts.being(owner).give(HAT)!;
+    assert.ok(dress(owner, hat.serial), 'the owner puts a hat on it');
+
+    const guest = s.person(2, 'Guest', 41, 40);
+    assert.notEqual(lift(s.world, guest, hat.serial, 1), undefined, 'not theirs to take');
+    const other = s.scripts.being(guest).give(HAT)!;
+    s.world.relocate(guest, { x: 41, y: 41, z: 0 });
+    assert.ok(!dress(guest, other.serial), 'not theirs to dress');
+
+    assert.equal(lift(s.world, owner, hat.serial, 1), undefined, 'the owner takes it off');
+    equip(s.world, owner, hat.serial, 0, vendor.serial);
+    assert.notEqual(
+      lift(s.world, owner, s.world.items.equippedOn(mobile.serial, 21)!.serial, 1),
+      undefined,
+      'its pack stays on it',
+    );
+    status();
+    press(owner, 6); // Collect Gold: all 3 of it
+    answerPrompt(owner, owner.serial, owner.promptRequest!.id, true, '3');
+    status();
+    press(owner, 8); // Dismiss Vendor
+    const left = s.world.items.get(hat.serial)!.place;
+    assert.equal(left.kind, 'container', 'the hat is in the pack it left');
+    const pack = s.world.items.get((left as { parent: number }).parent)!;
+    assert.equal(pack.place.kind, 'world');
+    assert.equal(
+      [...s.world.items.all()].filter(
+        (one) => one.place.kind === 'container' && one.place.parent === pack.serial,
+      ).length,
+      1,
+      'and not the clothes it came in',
+    );
+  });
+
+  test('one placed before owners could dress theirs keeps its own clothes, and gives back only what it is dressed in', async () => {
+    const { s, press, type, owner, vendor, mobile, status, dress } = await shop('aos');
+    const shirt = s.scripts.being(owner).give(0x1517)!;
+    s.world.items.move(s.world.items.get(shirt.serial)!, {
+      kind: 'equipped',
+      parent: mobile.serial,
+      layer: 5,
+    });
+    const kept = s.world.scriptData.get('player-vendors')!.get('vendors') as Record<
+      string,
+      { outfitted?: true }
+    >;
+    const older = structuredClone(kept);
+    for (const one of Object.values(older)) delete one.outfitted;
+    s.world.setScriptData('player-vendors', 'vendors', older);
+    const hat = s.scripts.being(owner).give(HAT)!;
+    // It came with another vendor: to this one it is what its owner put on it.
+    hat.set('vendorOutfit', 99);
+    assert.ok(dress(owner, hat.serial));
+    status();
+    press(owner, 6);
+    type(owner, '3');
+    status();
+    press(owner, 8);
+    assert.equal(s.world.mobiles.get(vendor.serial), undefined, 'it left');
+    assert.equal(s.world.items.get(hat.serial)?.place.kind, 'container', 'the hat is given back');
+    assert.equal(s.world.items.get(shirt.serial), undefined, 'its own shirt went with it');
+  });
+
+  test('Opt Out of Search from High Seas, Deposit Gold from Time of Legends', async () => {
+    const old = await shop('aos');
+    old.status();
+    assert.deepEqual(
+      old.buttons().sort((a, b) => a - b),
+      [0, 1, 2, 3, 4, 5, 6, 8],
+    );
+    const hs = await shop('hs');
+    hs.status();
+    assert.deepEqual(
+      hs.buttons().sort((a, b) => a - b),
+      [0, 1, 2, 3, 4, 5, 6, 8, 9],
+    );
+
+    const gold = new Map([['account1', 5000]]);
+    const { s, press, type, hand, owner, mobile, status, buttons, service } = await shop(
+      'tol',
+      gold,
+    );
+    status();
+    assert.deepEqual(
+      buttons().sort((a, b) => a - b),
+      [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    );
+    press(owner, 7);
+    assert.equal(s.clilocs(owner).at(-1), 1156105, 'Enter the amount of gold you wish to deposit');
+    type(owner, '6000');
+    assert.equal(s.clilocs(owner).at(-1), 1155867, 'more than the bank has');
+    status();
+    press(owner, 7);
+    type(owner, '2000');
+    assert.equal(s.clilocs(owner).at(-1), 503210, "I'll take that to fund my services.");
+    assert.equal(gold.get('account1'), 3000);
+    assert.equal(service().list()[0]!.held, 2003);
+
+    // Out of the search and back in it.
+    hand(owner, s.give(owner, DAGGER), mobile);
+    type(owner, '100');
+    const goods = (): number =>
+      (s.world.services.get('player-vendors') as unknown as { allGoods(): { goods: unknown[] }[] })
+        .allGoods()
+        .reduce((sum, one) => sum + one.goods.length, 0);
+    assert.equal(goods(), 1);
+    status();
+    press(owner, 9);
+    assert.equal(goods(), 0, 'opted out');
+    press(owner, 9);
+    assert.equal(goods(), 1, 'and back in');
+  });
+
+  test("nothing insured is put on a vendor from Mondain's Legacy (Publish 51); before it, it is", async () => {
+    for (const era of ['aos', 'ml'] as const) {
+      const { s, hand, owner, mobile } = await shop(era);
+      const dagger = s.scripts.being(owner).give(DAGGER)!;
+      dagger.set('insured', true);
+      hand(owner, s.world.items.get(dagger.serial)!, mobile);
+      const place = s.world.items.get(dagger.serial)!.place;
+      const pack = s.world.items.equippedOn(mobile.serial, 21)!;
+      const taken = place.kind === 'container' && place.parent === pack.serial;
+      assert.equal(taken, era === 'aos', era);
+      if (era === 'ml')
+        assert.ok(s.clilocs(owner).includes(1080084), 'I cannot accept an insured item.');
+    }
   });
 });

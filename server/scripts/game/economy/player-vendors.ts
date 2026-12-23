@@ -12,6 +12,7 @@ import {
 import { Sheet, escapeMarkup, previews, sample, windowKind, type Art } from '../_ui/index.ts';
 import { foundationOf } from '../housing/_foundations.ts';
 import { payIntoAccountOf } from './_bank.ts';
+import type { RaceEquipment } from '../people/race-equipment.ts';
 import type { EndlessAccounts } from '../social/endless-accounts.ts';
 
 /**
@@ -30,7 +31,8 @@ import type { EndlessAccounts } from '../social/endless-accounts.ts';
  * a container (empty, or of things that are for sale), or a book, may be
  * (1043301). Each starts at 999 until priced. Within a container that is not
  * for sale each thing is priced on its own; a container that is for sale is
- * sold whole. A container that holds containers is refused (1017381).
+ * sold whole. A container that holds containers is refused (1017381), and
+ * from Mondain's Legacy (Publish 51, 27 March 2008) anything insured (1080084).
  *
  * Customers double-click it (or say "vendor browse") to look in its pack;
  * prices show on what is there (1043304 and the others, and the seller's
@@ -42,8 +44,13 @@ import type { EndlessAccounts } from '../social/endless-accounts.ts';
  *
  * Its owner double-clicks it (or says "vendor status") for its window: what
  * it holds, what it charges and for how long it can go on; to see its goods,
- * have it dressed, and (from Age of Shadows on) rename it or its shop, collect
- * gold, or dismiss it. "Vendor collect" asks how much of what it holds to put
+ * change its hair and sex, and (from Age of Shadows on) dress it on its
+ * paperdoll, rename it or its shop, collect gold, or dismiss it. From High
+ * Seas the window also keeps it out of the vendor search (Opt Out of Search),
+ * and from Time of Legends puts gold from the bank in its account (Deposit
+ * Gold, up to a million in all; not a commission vendor's, whose account takes
+ * no gold, Publish 106). What it was dressed in goes with its goods when it
+ * leaves. "Vendor collect" asks how much of what it holds to put
  * in the bank (as much as the bank has room for); "vendor dismiss" lets
  * it go, but not while it holds goods (1038325), and only once its gold is
  * all in the bank; "vendor cycle" turns it to face them.
@@ -391,6 +398,10 @@ interface Record_ extends Look {
   };
   /** A commission vendor: no wages, a cut of each sale. */
   commission?: true;
+  /** From High Seas: its owner has taken its goods out of the vendor search. */
+  unsearched?: true;
+  /** The clothes it came in are marked as its own, by its number: one placed before owners could dress theirs is not so until it is asked about. */
+  outfitted?: true;
   // A barkeeper's
   title?: string;
   rumours?: ({ message: string; keyword: string } | null)[];
@@ -478,7 +489,17 @@ export function buySheet(view: BuyView): Sheet<'okay' | 'cancel'> {
     .cliloc(152, 130, 100, 24, 1011036); // OKAY
 }
 
-type OwnerPress = 'goods' | 'customize' | 'shop' | 'name' | 'collect' | 'dismiss' | 'cancel';
+type OwnerPress =
+  | 'goods'
+  | 'customize'
+  | 'shop'
+  | 'name'
+  | 'paperdoll'
+  | 'collect'
+  | 'deposit'
+  | 'dismiss'
+  | 'search'
+  | 'cancel';
 
 /** What the owner's window shows: before Age of Shadows, its gold and wages by game days; from it, by real days, its shop's name and any rental's end. */
 export type OwnerView =
@@ -492,6 +513,10 @@ export type OwnerView =
       shop: string;
       /** How long a rented vendor's contract has to run. */
       rental?: { days: number; hours: number };
+      /** From High Seas: whether the vendor search finds its goods. */
+      searched?: boolean;
+      /** From Time of Legends: gold may be put in its account from the bank. */
+      deposits?: boolean;
     };
 
 /** The owner's window: before Age of Shadows the vendor's days of work, from it the newer window on a dark panel. */
@@ -570,7 +595,14 @@ export function ownerSheet(view: OwnerView): Sheet<OwnerPress> {
       0x480,
     );
   }
-  // The game's window offers the paperdoll (5), depositing gold (7) and leaving the vendor search (9) too, which are not here: their places are left empty.
+  // Each from its time on: before it, its place is empty.
+  if (view.deposits)
+    sheet.button(390, 144, 'deposit', ARROW, { id: 7 }).cliloc(408, 141, 120, 20, 1156104, WHITE); // Deposit Gold
+  if (view.searched !== undefined)
+    sheet
+      .cliloc(40, 181, 260, 20, view.searched ? 1154633 : 1154634, WHITE) // Vendor Search Enabled / Disabled
+      .button(390, 182, 'search', ARROW, { id: 9 })
+      .cliloc(408, 181, 120, 20, 1154631, WHITE); // Opt Out of Search
   return sheet
     .button(390, 24, 'goods', ARROW, { id: 1 })
     .cliloc(408, 21, 120, 20, 1019068, WHITE) // See goods
@@ -580,6 +612,8 @@ export function ownerSheet(view: OwnerView): Sheet<OwnerPress> {
     .cliloc(408, 61, 120, 20, 1062434, WHITE) // Rename Shop
     .button(390, 84, 'name', ARROW, { id: 4 })
     .cliloc(408, 81, 120, 20, 3006217, WHITE) // Rename Vendor
+    .button(390, 104, 'paperdoll', ARROW, { id: 5 })
+    .cliloc(408, 101, 120, 20, 3006123, WHITE) // Open Paperdoll
     .button(390, 124, 'collect', ARROW, { id: 6 })
     .cliloc(408, 121, 120, 20, 1071988, WHITE) // Collect Gold
     .button(390, 162, 'dismiss', ARROW, { id: 8 })
@@ -1112,8 +1146,27 @@ previews(
         shop: sample.name(3),
         rental: { days: 1, hours: 5 },
       }),
+    'owner, Time of Legends': {
+      draw: () =>
+        ownerSheet({
+          older: false,
+          held: 1200,
+          perDay: 63,
+          shop: 'Fine Blades',
+          searched: true,
+          deposits: true,
+        }),
+      leads: { customize: 'customize, a man' },
+    },
     'owner, commission': () =>
-      ownerSheet({ older: false, held: 948, perDay: 0, commission: COMMISSION, shop: '' }),
+      ownerSheet({
+        older: false,
+        held: 948,
+        perDay: 0,
+        commission: COMMISSION,
+        shop: '',
+        searched: false,
+      }),
     'customize, a man': {
       draw: () => customizeSheet({ female: false }),
       leads: { sex: 'customize, a woman' },
@@ -1661,6 +1714,9 @@ const vendors = system(
       };
       if (record.commission) delete record.nextPay;
       made.data['playerVendor'] = id;
+      // The clothes it comes in are its own: only what its owner dresses it in goes back to them.
+      for (const { thing } of made.worn()) thing.set('vendorOutfit', id);
+      record.outfitted = true;
       if (kind === 'vendor') {
         const pack = made.dress(PACK, client.layers.backpack);
         // A vendor's pack has no weight limit.
@@ -1836,6 +1892,29 @@ const vendors = system(
       leave(vendor, 'dismissed');
     }
 
+    /** Marks the clothes of one placed before owners could dress theirs, before anyone does: all it wears is its own. */
+    function markOutfit(vendor: Being): void {
+      const record = recordOf(vendor);
+      if (!record || record.outfitted) return;
+      for (const { thing } of vendor.worn()) thing.set('vendorOutfit', idOf(vendor));
+      update(vendor, (copy) => void (copy.outfitted = true));
+    }
+
+    /** What its owner has dressed a vendor in, over the clothes it came with. */
+    const dressedIn = (vendor: Being): Thing[] => {
+      markOutfit(vendor);
+      return vendor
+        .worn()
+        .filter(
+          ({ thing, layer }) =>
+            layer !== HAIR_LAYER &&
+            layer !== BEARD_LAYER &&
+            layer !== client.layers.backpack &&
+            thing.data['vendorOutfit'] !== idOf(vendor),
+        )
+        .map(({ thing }) => thing);
+    };
+
     /**
      * Takes a vendor out of the world: what it held, goods and the gold it
      * held for its owner, left in a pack where it stood (as before
@@ -1849,7 +1928,7 @@ const vendors = system(
       const record = recordOf(vendor);
       if (id === undefined || !record) return;
       const pack = packOf(vendor);
-      const things = pack?.contents() ?? [];
+      const things = [...(pack?.contents() ?? []), ...dressedIn(vendor)];
       const held = record.held ?? 0;
       const house =
         record.house !== undefined && engine.house(record.house) !== undefined
@@ -1999,6 +2078,8 @@ const vendors = system(
               perDay,
               ...(record.commission ? { commission: COMMISSION } : {}),
               shop: record.shop ?? '',
+              ...(highSeas() ? { searched: !record.unsearched } : {}),
+              ...(engine.era.atLeast('tol') && !record.commission ? { deposits: true } : {}),
               ...(left !== undefined
                 ? {
                     rental: {
@@ -2021,11 +2102,36 @@ const vendors = system(
           case 'name':
             owner.tellCliloc(1062494); // Enter a new name for your vendor (20 characters max):
             return owner.promptThen((text) => renamed(vendor, owner, text, 'name'));
+          case 'paperdoll':
+            return owner.showPaperdoll(vendor);
           case 'collect':
             return collect(vendor, owner);
+          case 'deposit':
+            return depositGold(vendor, owner);
           case 'dismiss':
             return dismiss(vendor, owner);
+          case 'search':
+            update(vendor, (copy) => {
+              if (copy.unsearched) delete copy.unsearched;
+              else copy.unsearched = true;
+            });
+            return ownerWindow(vendor, owner);
         }
+      });
+    }
+
+    /** From Time of Legends: gold from its owner's bank into its account, to fund its services. */
+    function depositGold(vendor: Being, owner: Being): void {
+      owner.tellCliloc(1156105); // Enter the amount of gold you wish to deposit (ESC = CANCEL):
+      owner.promptThen((text) => {
+        const record = vendor.gone ? undefined : recordOf(vendor);
+        if (!record || record.commission || !isOwner(vendor, owner) || owner.dead) return;
+        const amount = /^\s*\d+\s*$/.test(text ?? '') ? Number(text) : 0;
+        if (amount <= 0 || amount > (bank()?.balance(owner) ?? 0)) return owner.tellCliloc(1155867); // The amount entered is invalid. Verify that there are sufficient funds to complete this transaction.
+        if ((record.held ?? 0) + amount > MOST_HELD) return owner.tellCliloc(1062671); // That would exceed your vendors account limit (1 million gold).
+        if (!bank()?.takeFromBank(owner, amount)) return owner.tellCliloc(1155867);
+        update(vendor, (copy) => void (copy.held = (copy.held ?? 0) + amount));
+        owner.tellCliloc(503210, vendor); // I'll take that to fund my services.
       });
     }
 
@@ -2311,7 +2417,8 @@ const vendors = system(
       }
       if (thing.graphic === GOLD) {
         const into = aos() ? 'held' : 'account';
-        if ((record[into] ?? 0) >= MOST_HELD) {
+        // A commission vendor draws no wages, and its account takes no gold (Publish 106).
+        if (record.commission || (record[into] ?? 0) >= MOST_HELD) {
           giver.tellCliloc(1062493); // Your vendor has sufficient funds for operation and cannot accept this gold.
           return false;
         }
@@ -2325,6 +2432,10 @@ const vendors = system(
         if (pack) giver.tellCliloc(1017381, receiver); // You cannot place a container that has other containers in it on a vendor.
         return false;
       }
+      if (isInsured(thing)) {
+        giver.tellCliloc(1080084, receiver); // I cannot accept an insured item.
+        return false;
+      }
       if (!pack.fits(thing.graphic, thing.amount) || !thing.putIn(pack)) {
         giver.tellCliloc(503211, receiver); // I can't carry any more.
         return false;
@@ -2334,6 +2445,11 @@ const vendors = system(
     });
     const containsContainers = (thing: Thing): boolean =>
       thing.isContainer && thing.contents().some((inside) => inside.isContainer);
+    /** From Mondain's Legacy (Publish 51): insured, or a container with something insured in it, which no vendor takes. */
+    const isInsured = (thing: Thing): boolean =>
+      engine.era.atLeast('ml') &&
+      (thing.data['insured'] === true ||
+        (thing.isContainer && thing.contents().some((inside) => isInsured(inside))));
 
     // ---- the Vending Penalty (Publish 56 until Publish 80) --------------------------
 
@@ -2425,6 +2541,9 @@ const vendors = system(
       if (!isOwner(vendor, by)) return 'I can only take item from the shop owner.';
       if (containsContainers(thing))
         return 'You cannot place a container that has other containers in it on a vendor.';
+      // What was there already may be moved about in it.
+      if (isInsured(thing) && !recordOf(vendor)?.prices?.[thing.serial])
+        return 'I cannot accept an insured item.';
       // Once it is in, it is priced.
       engine.later(0, () => {
         if (!thing.exists || !pricing(vendor, thing)) return;
@@ -2934,6 +3053,20 @@ const vendors = system(
       vendorRoom,
       /** Whether someone may lift from, and drop into, a vendor's pack: its owner. */
       mayHandle: (vendor: Being, who: Being) => isVendor(vendor) && isOwner(vendor, who),
+      /** Whether someone may dress a vendor or barkeeper on its paperdoll, and (`thing`) put a thing on it: its owner, from Age of Shadows on, in what a person of its sex may wear. */
+      mayDress(wearer: Being, who: Being, thing?: Thing): boolean {
+        const record = recordOf(wearer);
+        if (!record || !aos() || who.dead || !isOwner(wearer, who)) return false;
+        markOutfit(wearer);
+        if (!thing) return true;
+        if (isInsured(thing)) {
+          who.tellCliloc(1080084, wearer); // I cannot accept an insured item.
+          return false;
+        }
+        const why = use<RaceEquipment>('race-equipment')?.fits('human', record.body === 401, thing);
+        if (why !== undefined) who.tell(why);
+        return why === undefined;
+      },
       /**
        * Whether a customer may use something in a vendor's pack, which they
        * could not otherwise reach: a bulk order book, to buy its deeds, which
@@ -2950,11 +3083,16 @@ const vendors = system(
           mayShop(vendor, by)
         );
       },
-      /** The vendor whose pack a thing is in, and its price if it is one of its goods (below nothing for not for sale). */
-      wares(thing: Thing): { vendor: Being; price?: number } | undefined {
+      /** The vendor whose pack a thing is in, and its price if it is one of its goods (below nothing for not for sale), and whether its owner keeps it out of the vendor search. */
+      wares(thing: Thing): { vendor: Being; price?: number; unsearched?: true } | undefined {
         const vendor = vendorHolding(thing);
         const priced = vendor && pricing(vendor, thing);
-        return vendor ? { vendor, ...(priced ? { price: priced.price } : {}) } : undefined;
+        if (!vendor) return undefined;
+        return {
+          vendor,
+          ...(priced ? { price: priced.price } : {}),
+          ...(recordOf(vendor)?.unsearched ? { unsearched: true } : {}),
+        };
       },
       /**
        * Something a vendor has sold that is not one of its goods but in one: a
@@ -2984,7 +3122,8 @@ const vendors = system(
        * Every vendor in the world with what it has for sale, for the vendor
        * search (vendor-search.ts): each of its goods at its price, and what is
        * inside a container that is sold whole, at the container's price
-       * (`inContainer`). Nothing not for sale, nor of a vendor that is gone.
+       * (`inContainer`). Nothing not for sale, nor of a vendor that is gone
+       * or whose owner has taken it out of the search.
        */
       allGoods(): {
         vendor: Being;
@@ -2993,7 +3132,7 @@ const vendors = system(
         goods: { thing: Thing; price: number; inContainer: boolean }[];
       }[] {
         return live()
-          .filter((one) => isVendor(one) && !one.gone)
+          .filter((one) => isVendor(one) && !one.gone && !recordOf(one)?.unsearched)
           .map((one) => {
             const record = recordOf(one)!;
             const goodsOf: { thing: Thing; price: number; inContainer: boolean }[] = [];
@@ -3139,6 +3278,8 @@ const vendors = system(
                 goods: Object.keys(record.prices ?? {}).length,
                 rented: record.rental !== undefined,
                 commission: record.commission === true,
+                // From High Seas: whether the vendor search finds its goods.
+                ...(highSeas() ? { searched: !record.unsearched } : {}),
                 ...(record.rental ? { rentalEnds: record.rental.ends } : {}),
                 // From High Seas: since when it has been unable to pay its wages, an hour's grace from then.
                 ...(record.unpaidSince !== undefined ? { unpaidSince: record.unpaidSince } : {}),

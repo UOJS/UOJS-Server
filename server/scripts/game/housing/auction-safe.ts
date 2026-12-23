@@ -1688,6 +1688,7 @@ const deed = item('auction safe deed', {
 const safe = item('auction safe', {
   graphic: SAFE,
   alsoGraphics: [0x9c19],
+  reach: 3,
   since: 'tol',
   onCreate: (thing) => thing.set('cliloc', 1156371), // Auction Safe
   onUse: (thing, by) => safes(by)?.useSafe(thing, by),

@@ -1989,6 +1989,8 @@ export interface Being {
    * know the protocol.
    */
   send(packet: Uint8Array): void;
+  /** Opens someone's paperdoll before a player, as a double-click on them would. A creature its system lets them dress (a player vendor, a mannequin) is dressed on it. */
+  showPaperdoll(of: Being): void;
   /**
    * Opens the profile scroll of someone's paperdoll before a player: the
    * title at its head, the profile, and a line at its foot. With `writable`
