@@ -95,8 +95,8 @@ export interface ItemRecord {
   amount: number;
   place: ItemPlace;
   /**
-   * True for an item that is not saved: a corpse, what a creature wears, loot
-   * inside a corpse. It becomes an ordinary saved item the moment it is put
+   * True for an item that is not saved: what a creature that is not saved wears
+   * and carries, a thing made to pass. It becomes an ordinary saved item the moment it is put
    * somewhere lasting, such as a player's pack or the ground. The item index
    * keeps this up to date; nothing else should set it.
    */

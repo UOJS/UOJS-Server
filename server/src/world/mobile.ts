@@ -465,7 +465,17 @@ export class Mobile {
    * Held fast by staff, or while waiting to be taken somewhere ("stuck"), as
    * ServUO's Frozen: no spell or cure frees them. Not saved, as in ServUO.
    */
-  frozen = false;
+  get frozen(): boolean {
+    return this.holds.size > 0;
+  }
+  /** What holds them so, by name: staff's freeze apart from the scripts', so that none ends another's. */
+  private readonly holds = new Set<string>();
+  /** Starts or ends one hold; staff letting go ends every one. */
+  setFrozen(on: boolean, by: string): void {
+    if (on) this.holds.add(by);
+    else if (by === 'staff') this.holds.clear();
+    else this.holds.delete(by);
+  }
   /** Held fast, by paralysis or by being frozen: cannot step or cast. Setting it is paralysis alone; being frozen outlasts it. */
   get paralyzed(): boolean {
     return this.paralysis || this.frozen;

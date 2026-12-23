@@ -6607,7 +6607,7 @@ export function buildApi(deps: AdminDeps): {
             `${record.name} is not in the game, and being frozen is not kept for those who are not.`,
           );
         const on = body['frozen'] !== false;
-        ctx.scripts.being(mobile).setFrozen(on);
+        ctx.scripts.being(mobile).setFrozen(on, 'staff');
         const reason = cleanReason(body['reason']);
         world.events.emit(on ? 'staff.frozen' : 'staff.unfrozen', {
           serial: record.serial,

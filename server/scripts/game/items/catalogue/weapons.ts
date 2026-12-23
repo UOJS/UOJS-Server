@@ -1307,7 +1307,7 @@ export default [
   }),
   item('gargish war hammer', {
     graphic: 0x48c0,
-    alsoGraphics: [0x481],
+    alsoGraphics: [0x48c1],
     weapon: {
       skill: 'Mace Fighting',
       damage: [8, 36],

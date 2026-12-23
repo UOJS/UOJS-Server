@@ -7,6 +7,8 @@ import {
   type CombatRules,
   type Struck,
 } from './_combat-rules.ts';
+import { tireWithMace } from './_maces.ts';
+import { isStunned } from './_stun.ts';
 import { oldAccuracyBonus, oldDamageBonus } from '../items/_old-magic.ts';
 import { SLAYERS, opposes, slays } from '../items/_slayers.ts';
 
@@ -24,7 +26,8 @@ import { SLAYERS, opposes, slays } from '../items/_slayers.ts';
  * other slayers of a whole group), while a creature of a group opposed
  * to a slayer's hits whoever holds it twice as hard. A weapon of exceptional make hits a
  * fifth harder and one of low quality a fifth softer. A weapon that has lost condition hits
- * the softer for it, down to half with none left. There are no resistances. Hit points come
+ * the softer for it, down to half with none left. A mace costs whoever it strikes some
+ * stamina (_maces.ts). There are no resistances. Hit points come
  * back one every eleven seconds and stamina one every seven; mana by
  * intelligence and Meditation, slowed by metal armour.
  */
@@ -191,8 +194,9 @@ export default system(
       aimMs: () => 1000,
       // Before Age of Shadows a weapon is its own skill, and a blow is only a blow.
       attackSkill: (_attacker, weapon) => weapon.skill,
-      landed: () => undefined,
-      canSwing: () => true,
+      landed: tireWithMace,
+      // One stunned, by a wrestler or a two-handed spear, cannot strike back until it passes; nothing else keeps anyone from it.
+      canSwing: (who) => !isStunned(who),
 
       status(who) {
         const weapon = who.weapon;

@@ -20,6 +20,7 @@ import {
   gargoylePlayer,
 } from '../people/_gargoyles.ts';
 import type { Honor } from '../social/_honor.ts';
+import { tireWithMace } from './_maces.ts';
 import type { Moves } from './_moves.ts';
 import { gearOf, laidOf, propertiesOf, propertyOf } from '../items/_properties.ts';
 import { lowerManaCostOf } from './_armour-revamp.ts';
@@ -58,7 +59,8 @@ import type { Throwing } from './throwing.ts';
  * (105). A weapon may fight with its wielder's best skill, or with Magery. A
  * blow that lands may leech life, mana or stamina, cast a spell of its own on
  * the target, harm others close by, lower the target's attack or defence, and
- * mend the weapon a little. A slayer weapon (game/items/_slayers.ts) hits the creatures
+ * mend the weapon a little. A mace or a staff costs whoever it strikes some
+ * stamina, as it did before (_maces.ts). A slayer weapon (game/items/_slayers.ts) hits the creatures
  * it slays twice as hard (a lesser slayer three times), and a creature hits
  * twice as hard at someone carrying a slayer of a group opposed to its own.
  *
@@ -639,6 +641,7 @@ export default system(
       attackSkill,
 
       landed(attacker, target, weapon, dealt) {
+        tireWithMace(attacker, target, weapon);
         const fight = combat();
         if (!fight) return;
         // A readied move may make the hit properties likelier (Focus Attack): each chance is scaled, rounded down.

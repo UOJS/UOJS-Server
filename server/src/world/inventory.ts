@@ -4,7 +4,14 @@ import * as out from '../network/outgoing/items.ts';
 import { removeObject, systemMessage } from '../network/outgoing/world.ts';
 import { Layer, seesItem, type ItemPlace, type ItemRecord } from './item.ts';
 import { sound } from '../network/outgoing/effects.ts';
-import { containerDropSound, DROP_SOUND, ItemId, liftSound, ownDropSound } from './item-traits.ts';
+import {
+  containerDropSound,
+  DROP_SOUND,
+  HELD_IN_BOTH,
+  ItemId,
+  liftSound,
+  ownDropSound,
+} from './item-traits.ts';
 import type { CharacterRecord, Mobile } from './mobile.ts';
 import { showGroundItem } from './show-item.ts';
 import { sendRevisions } from './tooltips.ts';
@@ -840,6 +847,30 @@ function strengthProblem(world: World, mobile: Mobile, item: ItemRecord): number
   if (mobile.accessLevel > 0 || world.weaponOf(item)) return undefined;
   const needs = world.armourStrengthOf(item);
   return needs !== undefined && mobile.str < needs ? 500213 : undefined;
+}
+
+/**
+ * For a world as it is loaded, before anyone is in it: a weapon for both hands
+ * that was saved in one of them (they were once held so) is put in both, and a
+ * shield or light held beside it goes to its owner's pack. With no pack to take
+ * it, things stay as they are. How many weapons were moved.
+ */
+export function holdInBothHands(world: World): number {
+  let moved = 0;
+  for (const item of [...world.items.all()]) {
+    const { place } = item;
+    if (place.kind !== 'equipped' || place.layer !== Layer.oneHanded) continue;
+    if (!HELD_IN_BOTH.has(item.itemId)) continue;
+    const beside = world.items.equippedOn(place.parent, Layer.twoHanded);
+    if (beside) {
+      const pack = world.items.equippedOn(place.parent, Layer.backpack);
+      if (!pack) continue;
+      world.items.move(beside, { kind: 'container', parent: pack.serial, x: 75, y: 75 });
+    }
+    world.items.move(item, { ...place, layer: Layer.twoHanded });
+    moved++;
+  }
+  return moved;
 }
 
 function wear(

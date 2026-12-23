@@ -92,6 +92,11 @@ function extendedCommand(conn: Connection, reader: PacketReader): void {
   } else if (kind === 0x13) {
     // Not in an era before context menus, whatever a client sends.
     if (hasContextMenus(conn.ctx.world.era)) conn.ctx.trade.showMenu(mobile, reader.u32());
+  } else if (kind === 0x09 || kind === 0x0a) {
+    // The client's Disarm (0x09) and StunPunch (0x0A) macros, of the eras before Age of Shadows: the "wrestling-moves" system's to act on.
+    const wrestling = conn.ctx.world.services.get('wrestling-moves') as
+      { request?(who: unknown, move: 'stun' | 'disarm'): void } | undefined;
+    wrestling?.request?.(conn.ctx.scripts.being(mobile), kind === 0x09 ? 'disarm' : 'stun');
   } else if (kind === 0x1e && reader.remaining >= 4) {
     // A client asking for the design of a house built to one.
     designQuery(conn, reader.u32());

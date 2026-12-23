@@ -1416,7 +1416,7 @@ export default system(
               by,
               on ? 'Whom do you wish to freeze?' : 'Whom do you wish to unfreeze?',
               (who) => {
-                who.setFrozen(on);
+                who.setFrozen(on, 'staff');
                 say(by, on ? `${who.name} is frozen.` : `${who.name} may move again.`);
                 shard.emit(on ? 'frozen' : 'unfrozen', {
                   serial: who.serial,

@@ -55,6 +55,7 @@ import { teleport } from './network/handlers/movement.ts';
 import { trackGroundTime } from './world/decay.ts';
 import { SkillUseSystem } from './world/skill-use.ts';
 import { rankChanged } from './world/hiding.ts';
+import { holdInBothHands } from './world/inventory.ts';
 import type { Mobile } from './world/mobile.ts';
 import { World } from './world/world.ts';
 import { lockWorld } from './storage/world-lock.ts';
@@ -373,6 +374,11 @@ export class UoServer {
       store.close();
       throw error;
     }
+    const rehanded = holdInBothHands(world);
+    if (rehanded > 0)
+      log.info(
+        `${rehanded} ${rehanded === 1 ? 'weapon' : 'weapons'} for both hands, held in one, put in both; any shield held beside one is in its owner's pack`,
+      );
     // The change journal: what changed, a minute at a time, so the world can be started from any minute it keeps.
     const journal = config.journalHours > 0 ? Journal.open(config.dataDir) : undefined;
     if (journal) store.startJournal(journal);

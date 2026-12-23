@@ -2016,7 +2016,12 @@ export interface Being {
    * frees them. It is not saved: one who leaves the game so held comes back free.
    */
   readonly frozen: boolean;
-  setFrozen(on: boolean): void;
+  /**
+   * Holds them, or lets go. Each hold has a name (`by`; the same one if none
+   * is said) and they are frozen while any lasts, so that letting go of one
+   * does not end another's. Staff's is 'staff', and staff letting go ends all.
+   */
+  setFrozen(on: boolean, by?: string): void;
   /**
    * Opens a map item before a player: the stretch of the world it shows,
    * from one corner to the other, drawn so many pixels across and down, on a

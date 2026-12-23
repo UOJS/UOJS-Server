@@ -10,6 +10,8 @@ import type { CombatRules, Struck } from './_combat-rules.ts';
 import type { Honor } from '../social/_honor.ts';
 import type { Moves } from './_moves.ts';
 import type { Specials } from './_specials.ts';
+import type { TwoHandedBlows } from './_two-handed.ts';
+import type { WrestlingMoves } from './_wrestling.ts';
 import type { MasteryArts } from '../skills/_masteries.ts';
 import { SLAYER_GROUPS } from '../items/_slayers.ts';
 import { staminaLossReduction } from './_armour-revamp.ts';
@@ -231,6 +233,10 @@ export default system(
     const specials = (): Specials | undefined => use<Specials>('weapon-abilities');
     /** Bushido's and Ninjitsu's moves, where the era has them (from Samurai Empire on); nothing before. */
     const moves = (): Moves | undefined => use<Moves>('moves');
+    /** A wrestler's stun punch and disarm, from Renaissance until Age of Shadows. */
+    const wrestling = (): WrestlingMoves | undefined => use<WrestlingMoves>('wrestling-moves');
+    /** Two-handed weapons' special blows, in those same eras. */
+    const twoHanded = (): TwoHandedBlows | undefined => use<TwoHandedBlows>('two-handed-blows');
     /** The Honor virtue, from Samurai Empire on. */
     const honor = (): Honor | undefined =>
       engine.era.atLeast('se') ? use<Honor>('honor') : undefined;
@@ -570,6 +576,7 @@ export default system(
           arrowMissed(attacker, target, weapon.ranged!.ammo);
         const again = specials()?.missed(attacker, target) ?? false;
         moves()?.missed(attacker, target);
+        wrestling()?.swung(attacker, target, false);
         masteryArts()?.missed(attacker, target);
         honor()?.targetMissed(target, attacker);
         // Double Shot looses its second arrow, hit or miss.
@@ -726,6 +733,26 @@ export default system(
       era: CombatRules,
       how: { aside?: boolean; share?: number; bonus?: number } = {},
     ): false | 'landed' | 'again' {
+      const landed = strike(attacker, target, weapon, era, how);
+      // It tells on the weapon now and then, six times as often on an Antique one (from High Seas, Publish 86): only
+      // when all the blow does is done, so that the one a weapon breaks on is a whole one.
+      if (
+        mine.wear &&
+        weapon.thing?.exists &&
+        Math.floor(Math.random() * mine.weaponWearOneIn) < (antique(weapon.thing) ? 6 : 1)
+      )
+        wearOut(attacker, weapon.thing, 1);
+      return landed;
+    }
+
+    /** What a blow does, all but its wear on the weapon that struck it. */
+    function strike(
+      attacker: Being,
+      target: Being,
+      weapon: Weapon,
+      era: CombatRules,
+      how: { aside?: boolean; share?: number; bonus?: number },
+    ): false | 'landed' | 'again' {
       const aside = how.aside === true;
       const special = aside ? undefined : specials()?.forBlow(attacker, target);
       const move = aside ? undefined : moves()?.forBlow(attacker, target);
@@ -738,7 +765,8 @@ export default system(
         percentOf(move?.scalar) +
         percentOf(mastery?.scalar) +
         percentOf(how.share) +
-        percentOf(how.bonus);
+        percentOf(how.bonus) +
+        (aside ? 0 : (twoHanded()?.crush(attacker) ?? 0));
       const struck: Struck = {};
       // What the blow is made of, drawn once (chaos is one kind at random).
       const kinds = blowKinds(attacker, target);
@@ -754,15 +782,9 @@ export default system(
             : era.resisted(target, defended, kinds, attacker)
           : 0;
       {
-        // A blow that lands tells on the weapon now and then, and oftener on the armour that met it.
-        // From High Seas an Antique thing (the random item generator's, Publish 86) wears out faster: six times as often in the
-        // hand, and its armour four times in five where other armour is a quarter of the time.
-        if (
-          mine.wear &&
-          weapon.thing &&
-          Math.floor(Math.random() * mine.weaponWearOneIn) < (antique(weapon.thing) ? 6 : 1)
-        )
-          wearOut(attacker, weapon.thing, 1);
+        // A blow that lands tells on the armour that met it, and now and then on the weapon (`blow`, once it is all done).
+        // From High Seas Antique armour (the random item generator's, Publish 86) wears four times in five, where other
+        // armour does a quarter of the time.
         for (const [piece, turned] of [
           [struck.shield, 0],
           [struck.piece, struck.turned ?? 0],
@@ -882,6 +904,10 @@ export default system(
         const harm = Math.max(1, landed);
         const again = aside ? false : (specials()?.landed(attacker, target, weapon, harm) ?? false);
         if (!aside) moves()?.landed(attacker, target, weapon, harm);
+        if (!aside) {
+          wrestling()?.swung(attacker, target, true);
+          twoHanded()?.landed(attacker, target);
+        }
         // A mastery's readied move and what its abilities do with a blow that lands.
         masteryArts()?.landed(attacker, target, weapon, harm);
         honor()?.targetHit(target, attacker);
@@ -952,6 +978,7 @@ export default system(
     /** Taking a weapon up, or putting one away, costs the time of a blow with what is then in hand. */
     function handsChanged(who: Being): void {
       specials()?.handsChanged?.(who);
+      wrestling()?.handsChanged(who);
       resetSwing(who);
     }
 

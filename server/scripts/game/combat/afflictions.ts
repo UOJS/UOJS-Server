@@ -230,6 +230,8 @@ export default system(
 
     function free(who: Being): void {
       if (!who.paralyzed) return;
+      // Stunned, or held where they stand by staff or a script, is not paralysed: that is not ended here.
+      if (who.frozen && !running.get(who.serial)?.has('paralysis')) return;
       callOff(who, 'paralysis');
       icons()?.hide(who, 'paralyze');
       who.tellCliloc(CLILOC_FREED);

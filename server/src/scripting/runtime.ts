@@ -6238,11 +6238,11 @@ export class ScriptSystem {
         const mobile = mobileBehind(this);
         return mobile.frozen;
       },
-      setFrozen(on) {
+      setFrozen(on, by = '') {
         const mobile = mobileBehind(this);
-        if (mobile.frozen === on) return;
-        mobile.frozen = on;
-        if (!here(mobile)) return;
+        const was = mobile.frozen;
+        mobile.setFrozen(on, by);
+        if (mobile.frozen === was || !here(mobile)) return;
         // Shown afresh, frozen or free, to everyone who can see them.
         tellMoved(world, mobile, viewers(mobile));
       },

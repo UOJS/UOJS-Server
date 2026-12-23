@@ -204,6 +204,24 @@ export const STACKABLE_FROM_PUBLISH_80: ReadonlySet<number> = new Set([
   0x2f61, // runed switch
 ]);
 
+/** Weapons the client's data puts in one hand that the game has always held in both. */
+export const HELD_IN_BOTH: ReadonlySet<number> = new Set([
+  0x0f47, // battle axe
+  0x0f48,
+  0x0f4f, // crossbow
+  0x0f50,
+  0x13b1, // bow
+  0x13b2,
+  0x13fc, // heavy crossbow
+  0x13fd,
+  0x1438, // war hammer
+  0x1439,
+  0x2d23, // war cleaver
+  0x2d2f,
+  0x48c0, // gargish war hammer
+  0x48c1,
+]);
+
 /** Traits from the client's tiledata when it is loaded, otherwise from the built-in list; with the era, as they were in it. */
 export function itemTraits(
   tileData: TileData | undefined,
@@ -243,10 +261,17 @@ function tileTraits(tileData: TileData | undefined, itemId: number): ItemTraits 
     HUNT_SATCHELS.has(itemId)
   )
     return { layer: 0, container: true, stackable: false };
-  if (!tileData) return BUILT_IN.get(itemId) ?? NOTHING;
+  if (!tileData)
+    return HELD_IN_BOTH.has(itemId)
+      ? { ...NOTHING, layer: Layer.twoHanded }
+      : (BUILT_IN.get(itemId) ?? NOTHING);
   const flags = tileData.itemFlag(itemId);
   return {
-    layer: (flags & F_WEARABLE) !== 0 ? tileData.itemQuality(itemId) : 0,
+    layer: HELD_IN_BOTH.has(itemId)
+      ? Layer.twoHanded
+      : (flags & F_WEARABLE) !== 0
+        ? tileData.itemQuality(itemId)
+        : 0,
     container: (flags & F_CONTAINER) !== 0,
     stackable: (flags & F_GENERIC) !== 0,
   };

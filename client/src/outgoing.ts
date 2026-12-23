@@ -136,6 +136,11 @@ export function specialMove(serial: number, index: number): Buffer {
   return new PacketWriter(0xd7).u32(serial).u16(0x19).u8(0).u32(index).finish();
 }
 
+/** 0xBF 0x09 and 0x0A: the Disarm and StunPunch macros, of the eras before Age of Shadows. */
+export function wrestlingMove(move: 'stun' | 'disarm'): Buffer {
+  return new PacketWriter(0xbf).u16(move === 'disarm' ? 0x09 : 0x0a).finish();
+}
+
 /** 0x72 */
 export function warMode(enabled: boolean): Buffer {
   return new PacketWriter(0x72, 5)

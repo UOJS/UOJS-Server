@@ -14,7 +14,7 @@ import { client, system, type Being, type Thing } from '@uojs/server/scripting';
  * - A player's corpse is saved, with what was worn on it, because it holds a
  *   player's belongings: a restart must not destroy them or reset the clock.
  *   When it died is kept as a time of day, so the clock runs on while the
- *   server is down. (Creatures' corpses are the fight's, and are not saved.)
+ *   server is down. (A creature's corpse is saved too, and goes by the game's clock: combat.ts.)
  * - Staff keep everything when they die.
  *
  * From Age of Shadows on: what was in the pack lies in the

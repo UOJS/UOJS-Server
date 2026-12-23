@@ -612,6 +612,12 @@ export class UoClient {
     await this.ping();
   }
 
+  /** Makes ready for a wrestler's move before Age of Shadows, or leaves off, as the StunPunch and Disarm macros do. */
+  async wrestlingMove(move: 'stun' | 'disarm'): Promise<void> {
+    this.send(out.wrestlingMove(move));
+    await this.ping();
+  }
+
   /** Round trip to the server in milliseconds. */
   async ping(): Promise<number> {
     const sequence = this.nextPing;

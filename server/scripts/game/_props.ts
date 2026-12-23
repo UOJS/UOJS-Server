@@ -225,7 +225,7 @@ export const BEING_PROPS: Readonly<Record<string, BeingProp>> = {
   },
   frozen: {
     get: (who) => who.frozen,
-    set: (who, value) => yesNo(value, (on) => who.setFrozen(on)),
+    set: (who, value) => yesNo(value, (on) => who.setFrozen(on, 'staff')),
   },
   squelched: {
     get: (who) => who.saved['squelched'] === true,
