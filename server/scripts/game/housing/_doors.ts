@@ -12,6 +12,23 @@ const FAMILIES = [
 const familyOf = (graphic: number): number | undefined =>
   FAMILIES.find((one) => graphic >= one && graphic < one + 16);
 
+/** Which door faces which across a double door, and where: by facing, the facing of its other half and how far off it is. */
+export const DOOR_LINKS: readonly [facing: number, dx: number, dy: number][] = [
+  [1, 1, 0],
+  [0, -1, 0],
+  [3, 1, 0],
+  [2, -1, 0],
+  [5, 0, -1],
+  [4, 0, 1],
+  [7, 0, -1],
+  [6, 0, 1],
+  // Samurai Empire's sliding doors: south-west and south-east, west-south and west-north.
+  [9, 1, 0],
+  [8, -1, 0],
+  [11, 0, -1],
+  [10, 0, 1],
+];
+
 /** Which way a door faces, by its graphic; undefined if it is no door. */
 export const doorFacing = (graphic: number): number | undefined => {
   const base = familyOf(graphic);

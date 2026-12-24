@@ -559,9 +559,9 @@ export default system(
         store.get<number>('devourerRun'),
       );
       if (called?.is(victim)) {
-        const fought = new Set<number>();
-        for (const serial of victim.quarrels.aggressors.keys())
-          fought.add(shard.being(serial)?.masterSerial ?? serial);
+        const fought = new Set<number>(
+          use<{ harmedBy(victim: Being): number[] }>('corpses')?.harmedBy(victim) ?? [],
+        );
         const last = killer?.master ?? killer;
         if (last) fought.add(last.serial);
         fallen.set(victim.serial, { corpse: corpse?.serial, fought });
@@ -571,11 +571,11 @@ export default system(
       }
       // A boss of the Gauntlet: those who fought it may earn an artifact.
       if (BOSSES.has(bare(victim.kind)) && inside(GAUNTLET, victim)) {
-        // Whoever fought it (and whoever struck the last blow) rolls, each for themselves.
-        // A pet's part in it is its master's.
-        const rollers = new Set<number>();
-        for (const serial of victim.quarrels.aggressors.keys())
-          rollers.add(shard.being(serial)?.masterSerial ?? serial);
+        // Whoever earned a right to it by the harm they did (and whoever struck the last blow) rolls,
+        // each for themselves. A pet's part in it is its master's.
+        const rollers = new Set<number>(
+          use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(victim) ?? [],
+        );
         const last = killer?.master ?? killer;
         if (last) rollers.add(last.serial);
         for (const serial of rollers) {

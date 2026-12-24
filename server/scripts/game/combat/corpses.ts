@@ -309,6 +309,8 @@ export default system(
 
     /** Who had earned a share of the creatures that have just died, by serial. */
     const rightsAtDeath = new Map<number, number[]>();
+    /** And every player who had done them any harm. */
+    const harmersAtDeath = new Map<number, number[]>();
     /** Who has earned a share of a creature's loot by the harm they did it: for one that has just died, who had. Nobody in the Second Age, which counted no shares. */
     function lootingRights(victim: Being): number[] {
       if (!engine.era.atLeast('uor')) return [];
@@ -331,6 +333,11 @@ export default system(
           : top * 0.3;
       return rights.filter((one) => one.harm >= least).map((one) => one.serial);
     }
+
+    /** Every player who did a creature harm (a pet's is its master's), however little. */
+    const harmedBy = (victim: Being): number[] => [
+      ...(harmDone.get(victim.serial)?.by.keys() ?? harmersAtDeath.get(victim.serial) ?? []),
+    ];
 
     /** Who sees a share: its owner and those in the owner's party now. */
     const shareOf = (owner: number): number[] => {
@@ -390,10 +397,14 @@ export default system(
         ? rights
         : (harmDone.get(victim.serial)?.by.keys() ?? []))
         owners.add(serial);
-      harmDone.delete(victim.serial);
       // Kept a moment, for what else asks who had a right to it once it is dead (a quest's kills).
+      harmersAtDeath.set(victim.serial, harmedBy(victim));
+      harmDone.delete(victim.serial);
       rightsAtDeath.set(victim.serial, rights);
-      after(2, () => rightsAtDeath.delete(victim.serial));
+      after(2, () => {
+        rightsAtDeath.delete(victim.serial);
+        harmersAtDeath.delete(victim.serial);
+      });
       if (owners.size === 0 || !corpse) return;
       if (!shared) {
         corpse.set(EARNED_BY, { by: [...owners], until: Date.now() + EARNED_MS });
@@ -565,6 +576,7 @@ export default system(
       carved,
       rummage: rummageNow,
       lootingRights,
+      harmedBy,
       carcassSeen,
     });
   },

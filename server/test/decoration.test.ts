@@ -133,6 +133,41 @@ describe("the world's decoration", () => {
     assert.equal(at(5, 5).length, 0);
   });
 
+  test("the files' double doors swing together, and a door beside one that is not its other half swings alone", async () => {
+    const { s, deco, at } = await decorated([
+      list('MetalDoor', 0x0675, [
+        [5, 5, 0],
+        [20, 5, 0],
+      ]),
+      list('MetalDoor', 0x0677, [[6, 5, 0]]),
+      list('MetalDoor', 0x067f, [[10, 5, 0]]),
+      list('MetalDoor', 0x067d, [[10, 6, 0]]),
+      list('MetalDoor', 0x0675, [
+        [21, 5, 0],
+        [30, 5, 0],
+      ]),
+      list('MetalDoor', 0x0677, [[31, 5, 20]]),
+      list('MetalDoor', 0x0683, [[40, 5, 0]]),
+      list('MetalDoor', 0x0685, [[41, 5, 0]]),
+    ]);
+    deco.generate();
+    const door = (x: number, y: number) => at(x, y)[0]!;
+    const link = (x: number, y: number) => s.scripts.thing(door(x, y)).data['link'];
+    assert.equal(link(5, 5), door(6, 5).serial, 'west and east');
+    assert.equal(link(6, 5), door(5, 5).serial);
+    assert.equal(link(10, 5), door(10, 6).serial, 'north and south');
+    assert.equal(link(10, 6), door(10, 5).serial);
+    for (const [x, y] of [
+      [20, 5],
+      [21, 5],
+      [30, 5],
+      [31, 5],
+      [40, 5],
+      [41, 5],
+    ] as const)
+      assert.equal(link(x, y), undefined, `${x},${y} is a door of its own`);
+  });
+
   test('the stone fountains of Moonglow and the hedge maze stand whole, every piece where the game has it', async () => {
     const real = loadContent(
       join(import.meta.dirname, '..', 'content'),

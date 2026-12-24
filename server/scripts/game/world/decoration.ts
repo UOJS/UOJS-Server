@@ -13,6 +13,7 @@ import type { FillableContainers } from './fillable-containers.ts';
 import type { Locks } from '../items/locks.ts';
 import type { PuzzleChests } from '../items/puzzle-chests.ts';
 import type { SacredQuest } from '../quests/sacred-quest.ts';
+import { DOOR_LINKS, doorFacing } from '../housing/_doors.ts';
 import { DOOR_AREAS, darkWoodDoor, findDoorways, type Doorway } from './_door-frames.ts';
 
 /**
@@ -83,7 +84,8 @@ import { DOOR_AREAS, darkWoodDoor, findDoorways, type Doorway } from './_door-fr
  * not their doors, which are hung here in each doorway the map's frames make
  * (game/world/_door-frames.ts), a dark wood door, or a double door, whose
  * halves swing together. Where a door of the files stands in a doorway
- * already, it is left as it is.
+ * already, it is left as it is. Two doors of the files hung side by side as a
+ * double door's halves swing together too.
  *
  * Staff do it with [decorate (or "remove" to take it all away again), or
  * from the World page of the panel.
@@ -803,6 +805,49 @@ export default system(
       return hung;
     }
 
+    /**
+     * Has the files' double doors swing together: a west half with its east half beside it, a north
+     * half with its south half below it, of one door and one height, that have no other half yet.
+     */
+    function pairDoors(): void {
+      const single = new Map<string, Thing>();
+      const spotOf = (thing: Thing, dx = 0, dy = 0): string => {
+        const at = thing.spot!;
+        return `${thing.map},${at.x + dx},${at.y + dy},${at.z ?? 0}`;
+      };
+      const paired = (door: Thing): boolean => {
+        const link = door.data['link'];
+        return typeof link === 'number' && shard.thing(link)?.exists === true;
+      };
+      for (const [file, serials] of Object.entries(placed())) {
+        if (file === TOWN_DOORS) continue;
+        for (const serial of serials) {
+          const thing = shard.thing(serial);
+          if (!thing?.exists || !thing.spot || !client.doors.includes(thing.graphic)) continue;
+          // One standing open is aside from where it hangs: it is paired another time.
+          if (!engine.doorIsOpen(thing) && !paired(thing)) single.set(spotOf(thing), thing);
+        }
+      }
+      for (const door of single.values()) {
+        if (paired(door)) continue;
+        const facing = doorFacing(door.graphic);
+        const half = facing === undefined ? undefined : DOOR_LINKS[facing];
+        if (facing === undefined || !half) continue;
+        const [linkFacing, dx, dy] = half;
+        const other = single.get(spotOf(door, dx, dy));
+        // Its other half is the same door, two graphics on for each facing.
+        if (!other || other.graphic - door.graphic !== 2 * (linkFacing - facing) || paired(other))
+          continue;
+        if (doorFacing(other.graphic) !== linkFacing) continue;
+        door.set('link', other.serial);
+        other.set('link', door.serial);
+      }
+    }
+    // A world decorated before its files' double doors were paired has them paired as it starts.
+    // Those found open then have shut themselves by the second time (game/items/door.ts).
+    after(1, pairDoors);
+    after(30, pairDoors);
+
     function generate(): {
       placed: number;
       doors: number;
@@ -834,6 +879,7 @@ export default system(
       done[TOWN_DOORS] = hung;
       count += doors;
       store.set('placed', done);
+      pairDoors();
       const leftOut = [...missing]
         .sort((a, b) => b[1] - a[1])
         .map(([type, n]) => ({ type, count: n }));

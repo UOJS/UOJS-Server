@@ -697,11 +697,11 @@ export default system(
     /** A time kept by a clock that began again at each restart (far below any of the wall clock's): no time at all. */
     const kept = (time: number | undefined): number | undefined =>
       time !== undefined && time > 1_000_000_000 ? time : undefined;
-    /** Those who fought something: whoever attacked it, a pet's master in its place. */
+    /** Those who fought something: whoever earned a right to it by the harm they did, whichever of the two struck first. */
     const foughtBy = (victim: Being, killer: Being | undefined): Set<number> => {
-      const fought = new Set<number>();
-      for (const serial of victim.quarrels.aggressors.keys())
-        fought.add(shard.being(serial)?.masterSerial ?? serial);
+      const fought = new Set<number>(
+        use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(victim) ?? [],
+      );
       const last = killer?.master ?? killer;
       if (last?.isPlayer) fought.add(last.serial);
       return fought;
@@ -1487,7 +1487,8 @@ export default system(
       );
       const state = site ? stateOf(site.id) : undefined;
       if (!site || !state) return void by.tellCliloc(1054035); // You must target a Champion Idol to challenge the Champion's spawn!
-      if (state.advanced) return void by.tellCliloc(1054038); // The Champion of this region has already been challenged!
+      // A spawn at rest holds no challenge: a Knight may start it though its last run was challenged.
+      if (state.active && state.advanced) return void by.tellCliloc(1054038); // The Champion of this region has already been challenged!
       if (state.active) {
         if (state.champion !== undefined) return undefined;
         const [needed, consumed] = (

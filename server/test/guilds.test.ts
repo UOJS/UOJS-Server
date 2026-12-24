@@ -54,6 +54,30 @@ async function hall() {
 }
 
 describe('guilds', () => {
+  test('in Age of Shadows the tooltip has the abbreviation after the name, shown or not (Publish 19)', async () => {
+    const { s, founder } = await hall();
+    s.world.setEra('aos', { by: 'a test', backup: null });
+    const leader = s.scripts.being(await founder(1, 'Leader', 40, 'Stormhold'));
+    const parts = () => s.scripts.engine.nameParts(leader);
+    assert.equal(parts().after, '[none]');
+    assert.equal(parts().above, 'Guildmaster, Stormhold Guild');
+    leader.save('guildTitle', undefined);
+    assert.equal(parts().above, 'Stormhold');
+    const kept = s.world.scriptData.get('guilds')!;
+    const [key, g] = [...kept].find(
+      ([, one]) => (one as { name?: string } | undefined)?.name === 'Stormhold',
+    )!;
+    kept.set(key, { ...(g as object), type: 'order' });
+    assert.equal(parts().above, 'Stormhold (Order)', 'its sort beneath one with no title too');
+    kept.set(key, g);
+    leader.save('guildTitle', 'Guildmaster');
+    leader.save('displayGuildTitle', false);
+    assert.equal(parts().after, '[none]');
+    assert.equal(parts().above, '');
+    s.world.setEra('lbr', { by: 'a test', backup: null });
+    assert.equal(parts().after, '', 'none before it');
+  });
+
   test('a guild deed used in one’s own house founds a guild; the stone recruits, and guildmates are green to each other', async () => {
     const { s, press, settle, guilds, founder } = await hall();
     const leader = await founder(1, 'Leader', 40, 'Stormhold');
@@ -78,6 +102,42 @@ describe('guilds', () => {
       after: '',
       above: '[Guildmaster, none]',
     });
+  });
+
+  test('one chosen from a stale list who has joined another guild since is neither dismissed nor given a title', async () => {
+    const { s, press, settle, guilds, founder } = await hall();
+    const a = await founder(1, 'Alys', 40, 'Order of the Rose');
+    const b = await founder(2, 'Benet', 60, 'Black Hand');
+    const stoneOf = (name: string) =>
+      [...s.world.items.all()].find(
+        (item) => item.data?.kind === 'guildstone' && item.data?.name === name,
+      )!;
+    const recruit = s.person(3, 'Recruit', 41, 40);
+    const being = s.scripts.being(recruit);
+    const join = async (leader: Mobile, name: string): Promise<void> => {
+      s.world.relocate(recruit, { x: leader.x + 1, y: leader.y, z: 0 });
+      s.scripts.use(leader, stoneOf(name));
+      press(leader, 4); // Recruit someone into the guild.
+      s.pick(leader, recruit);
+      await settle();
+      s.scripts.use(recruit, stoneOf(name));
+      assert.equal(guilds.guildOf(being)?.name, name);
+    };
+    const chooseSecond = (who: Mobile): void => {
+      const [serial, open] = [...who.gumps.entries()].at(-1)!;
+      answerGump(who, serial, open.typeId, { button: 1, switches: [1], text: new Map() });
+    };
+    await join(a, 'Order of the Rose');
+    s.scripts.use(a, stoneOf('Order of the Rose'));
+    press(a, 9); // Access guildmaster functions.
+    press(a, 6); // Dismiss a member.
+    // Gone to the other guild while the list is open.
+    s.scripts.use(recruit, stoneOf('Order of the Rose'));
+    press(recruit, 7); // Resign from the guild.
+    assert.equal(guilds.guildOf(being), undefined);
+    await join(b, 'Black Hand');
+    chooseSecond(a);
+    assert.equal(guilds.guildOf(being)?.name, 'Black Hand');
   });
 
   test('a guild deed outside a house is refused; at war, two guilds are orange to each other', async () => {
@@ -108,12 +168,22 @@ describe('guilds', () => {
     answerGump(a, serial, open.typeId, { button: 1, switches: [], text: new Map([[1, 'black']]) });
     await settle();
     choose(a, 0); // Black Hand: Send the challenge!
+    // Each guild told which other, the name after the client's words.
+    const told = (who: Mobile): string[] =>
+      s
+        .packets(who, 0xcc)
+        .map((p) => `${p.readUInt32BE(14)} ${p.toString('latin1', 49, p.indexOf(0, 49)).trim()}`);
+    assert.equal(told(a).at(-1), '1018019 Black Hand (none)');
+    assert.equal(told(b).at(-1), '1018021 Order of the Rose (none)');
+    press(a, 6); // The WAR menu again; back to the guildmaster's.
     s.scripts.use(b, stoneOf('Black Hand'));
     press(b, 9);
     press(b, 7);
     press(b, 3); // Accept war invitations.
     choose(b, 0); // Order of the Rose: Accept war invitations.
     assert.equal(guilds.relation(s.scripts.being(a), s.scripts.being(b)), 'enemy');
+    assert.equal(told(b).at(-1), '1018020 Order of the Rose (none)');
+    press(b, 7); // No invitation left: the guildmaster's menu once more, and its WAR menu.
     const law = s.world.services.get('law') as unknown as {
       notoriety(viewer: Being, target: Being): number;
     };

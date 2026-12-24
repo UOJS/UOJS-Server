@@ -45,7 +45,14 @@ import {
  * even under Trammel's rules, where those at war may not be helped by
  * outsiders. A member's abbreviation and title are shown over their name
  * ("[Guildmaster, ABC]"), where they choose to show it, and always in an
- * Order or Chaos guild.
+ * Order or Chaos guild. In Age of Shadows their tooltip has the abbreviation
+ * after the name whatever they choose, and beneath it, where they show it,
+ * their title and the guild's name.
+ *
+ * A choice made in a list or typed leads back to the menu it was made from,
+ * or to the same list while more wait in it: candidates, and the guilds
+ * peace may be made with, whose wars may be accepted or refused, or whose
+ * challenges may be taken back.
  *
  * Guilds are kept in the system's store, with each member's fealty, so
  * that it counts whether they are in the game or not; each member's guild,
@@ -647,11 +654,15 @@ export default system(
       const id = who.saved['guild'];
       return typeof id === 'string' && guild(id)?.members.includes(who.serial) ? id : undefined;
     };
-    const tellMembers = (g: Guild, cliloc: number, args?: string): void => {
+    /** Tells every member the client's words, and after them a name: these words have no place in them for one. */
+    const tellMembers = (g: Guild, cliloc: number, text: string): void => {
       for (const serial of g.members)
-        shard
-          .being(serial)
-          ?.tellCliloc(cliloc, undefined, args !== undefined ? { args } : undefined);
+        shard.being(serial)?.tellCliloc(cliloc, undefined, { affix: { text } });
+    };
+    /** A guild as the messages of war and peace name it: "Black Hand (BH)". */
+    const named = (id: string): string => {
+      const g = guild(id);
+      return g ? `${g.name} (${g.abbreviation})` : '';
     };
     const nameOf = (serial: number): string => shard.nameOf(serial) ?? 'someone';
     /** To whom a member is loyal: as the guild keeps it, else as they carry it (a guild from before), else its guildmaster. */
@@ -742,7 +753,8 @@ export default system(
 
     function leave(serial: number, id: string, cliloc = 1018028): void {
       const g = guild(id);
-      if (!g) return;
+      // One who has left since a list was opened may be in another guild by now, which is not this one's to end.
+      if (!g || !g.members.includes(serial)) return;
       g.members = g.members.filter((one) => one !== serial);
       if (g.fealty) {
         g.fealty = { ...g.fealty };
@@ -870,10 +882,7 @@ export default system(
         const back = (): void => mainMenu(stone, by, id);
         switch (answer.pressed) {
           case 'fealty':
-            return pickMember(by, now, 'fealty', (serial) => {
-              declareFealty(id, by, serial);
-              back();
-            });
+            return pickMember(by, now, 'fealty', (serial) => declareFealty(id, by, serial), back);
           case 'display':
             by.save('displayGuildTitle', shown ? false : undefined);
             by.showAfresh();
@@ -914,12 +923,16 @@ export default system(
       });
     }
 
-    /** One of a list chosen by its round button: nothing is done if they cancel, close it, or choose none. */
+    /**
+     * One of a list chosen by its round button: nothing is done if they cancel, close it, or choose none.
+     * Unless they closed it, `after` shows what comes next, told whether one was chosen.
+     */
     function pickOne<V>(
       by: Being,
       kind: PickKind,
       of: readonly { value: V; label: string }[],
-      then: (value: V, pressed: PickPress) => void,
+      then: (value: V, pressed: PickPress) => void | Promise<void>,
+      after: (chosen: boolean) => void,
     ): void {
       guildPick(
         kind,
@@ -927,10 +940,13 @@ export default system(
       ).showThen(by, (answer) => {
         if (!answer) return;
         // The candidates' other button refuses the one chosen; every other list's cancels.
-        if (answer.pressed === 'cancel' && kind !== 'candidates') return;
+        if (answer.pressed === 'cancel' && kind !== 'candidates') return after(false);
         const at = pickedOf(answer);
         const one = at === undefined ? undefined : of[at];
-        if (one) then(one.value, answer.pressed);
+        if (!one) return after(false);
+        const done = then(one.value, answer.pressed);
+        if (done) void done.then(() => after(true));
+        else after(true);
       });
     }
 
@@ -938,14 +954,16 @@ export default system(
       by: Being,
       g: Guild,
       kind: PickKind,
-      then: (serial: number, pressed: PickPress) => void,
+      then: (serial: number, pressed: PickPress) => void | Promise<void>,
+      after: (chosen: boolean) => void,
       among: readonly number[] = g.members,
     ): void {
       pickOne(
         by,
         kind,
         among.map((serial) => ({ value: serial, label: nameOf(serial) })),
-        (serial, pressed) => among.includes(serial) && then(serial, pressed),
+        (serial, pressed) => (among.includes(serial) ? then(serial, pressed) : undefined),
+        after,
       );
     }
 
@@ -959,18 +977,8 @@ export default system(
       by.pickThen(
         (picked) => {
           const g = guild(id);
-          const target = picked?.being;
           if (!g || !near(stone, by)) return;
-          if (!target || !target.isPlayer) return by.tellCliloc(501161); // You may only recruit players into the guild.
-          if (target.dead) return by.tellCliloc(501162); // Only the living may be recruited.
-          if (by.distanceTo(target) > 10) return by.tellCliloc(500446);
-          if (g.members.includes(target.serial)) return by.tellCliloc(501163); // They are already a guildmember!
-          if (g.candidates.includes(target.serial)) return by.tellCliloc(501164); // They are already a candidate.
-          if (g.accepted.includes(target.serial)) return by.tellCliloc(501165); // They have already been accepted...
-          if (idOf(target)) return by.tellCliloc(501166); // You can only recruit candidates who are not already in a guild.
-          if (g.leader === by.serial || by.isStaff) g.accepted.push(target.serial);
-          else g.candidates.push(target.serial);
-          save(id, g);
+          if (picked) invite(g, id, by, picked.being);
           mainMenu(stone, by, id);
         },
         undefined,
@@ -978,94 +986,121 @@ export default system(
       );
     }
 
+    /** Someone picked to join: the guildmaster's are accepted, another member's wait as candidates. */
+    function invite(g: Guild, id: string, by: Being, target: Being | undefined): void {
+      if (!target || !target.isPlayer) return by.tellCliloc(501161); // You may only recruit players into the guild.
+      if (target.dead) return by.tellCliloc(501162); // Only the living may be recruited.
+      if (by.distanceTo(target) > 10) return by.tellCliloc(500446);
+      if (g.members.includes(target.serial)) return by.tellCliloc(501163); // They are already a guildmember!
+      if (g.candidates.includes(target.serial)) return by.tellCliloc(501164); // They are already a candidate.
+      if (g.accepted.includes(target.serial)) return by.tellCliloc(501165); // They have already been accepted...
+      if (idOf(target)) return by.tellCliloc(501166); // You can only recruit candidates who are not already in a guild.
+      if (g.leader === by.serial || by.isStaff) g.accepted.push(target.serial);
+      else g.candidates.push(target.serial);
+      save(id, g);
+    }
+
     function masterMenu(stone: Thing, by: Being, id: string): void {
       const g = guild(id);
       if (!g) return;
+      const again = (): void => masterAgain(stone, by, id);
       guildmasterMenu(g.type, g.candidates.length > 0).showThen(by, async (answer) => {
         const now = guild(id);
-        if (!answer || !now || !near(stone, by) || (now.leader !== by.serial && !by.isStaff))
-          return;
+        if (!answer || !now || !leadsNow(stone, by, id)) return;
         switch (answer.pressed) {
           case 'name': {
             const name = await ask(by, 'name');
-            if (!name) return;
-            if (ids().some((other) => other !== id && guild(other)?.name === name))
-              return by.tell(`${name} conflicts with the name of an existing guild.`);
-            save(id, { ...guild(id)!, name });
-            stone.rename(name);
-            tellMembers(guild(id)!, 1018024, name); // The name of your guild has changed:
-            return masterMenu(stone, by, id);
+            if (!leadsNow(stone, by, id)) return;
+            if (name && ids().some((other) => other !== id && guild(other)?.name === name))
+              by.tell(`${name} conflicts with the name of an existing guild.`);
+            else if (name) {
+              save(id, { ...guild(id)!, name });
+              stone.rename(name);
+              tellMembers(guild(id)!, 1018024, name); // The name of your guild has changed:
+            }
+            return again();
           }
           case 'abbreviation': {
             const abbreviation = await ask(by, 'abbreviation');
-            if (!abbreviation) return;
-            if (ids().some((other) => other !== id && guild(other)?.abbreviation === abbreviation))
-              return by.tell(
-                `${abbreviation} conflicts with the abbreviation of an existing guild.`,
-              );
-            save(id, { ...guild(id)!, abbreviation });
-            tellMembers(guild(id)!, 1018025, abbreviation); // Your guild abbreviation has changed:
-            for (const serial of guild(id)!.members) shard.being(serial)?.showAfresh();
-            return masterMenu(stone, by, id);
+            if (!leadsNow(stone, by, id)) return;
+            if (
+              abbreviation &&
+              ids().some((other) => other !== id && guild(other)?.abbreviation === abbreviation)
+            )
+              by.tell(`${abbreviation} conflicts with the abbreviation of an existing guild.`);
+            else if (abbreviation) {
+              save(id, { ...guild(id)!, abbreviation });
+              tellMembers(guild(id)!, 1018025, abbreviation); // Your guild abbreviation has changed:
+              for (const serial of guild(id)!.members) shard.being(serial)?.showAfresh();
+            }
+            return again();
           }
           case 'type':
             return void guildTypeWindow().showThen(by, (picked) => {
               const g2 = guild(id);
               const type = picked?.pressed;
-              if (!g2 || !type || type === 'cancel' || type === g2.type) return;
+              if (!g2 || !type || !leadsNow(stone, by, id)) return;
+              if (type === 'cancel' || type === g2.type) return again();
               if (g2.typeChanged !== undefined && Date.now() - g2.typeChanged < WEEK)
-                return by.tellCliloc(1005292); // Your guild type will be changed in one week.
-              save(id, { ...g2, type, typeChanged: Date.now() });
-              tellMembers(guild(id)!, 1018022, TYPE_NAMES[type]); // Guild Message: Your guild type has changed:
-              for (const serial of g2.members) shard.being(serial)?.showAfresh();
+                by.tellCliloc(1011142); // You have already changed your guild type recently.
+              else {
+                save(id, { ...g2, type, typeChanged: Date.now() });
+                tellMembers(guild(id)!, 1018022, TYPE_NAMES[type]); // Guild Message: Your guild type has changed:
+                for (const serial of g2.members) shard.being(serial)?.showAfresh();
+              }
+              again();
             });
           case 'charter': {
             const charter = await ask(by, 'charter');
+            if (!leadsNow(stone, by, id)) return;
             if (charter !== undefined) save(id, { ...guild(id)!, charter });
             const website = await ask(by, 'website');
+            if (!leadsNow(stone, by, id)) return;
             if (website !== undefined) save(id, { ...guild(id)!, website });
-            return masterMenu(stone, by, id);
+            return again();
           }
           case 'dismiss':
-            return pickMember(by, now, 'dismiss', (serial) => leave(serial, id));
-          case 'war':
-            return warMenu(stone, by, id);
-          case 'candidates':
             return pickMember(
               by,
               now,
-              'candidates',
-              (serial, pressed) => {
-                const g2 = guild(id);
-                if (!g2 || !g2.candidates.includes(serial)) return;
-                g2.candidates = g2.candidates.filter((one) => one !== serial);
-                if (pressed === 'ok') g2.accepted.push(serial);
-                save(id, g2);
-              },
-              now.candidates,
+              'dismiss',
+              (serial) => (leadsNow(stone, by, id) ? leave(serial, id) : undefined),
+              again,
             );
+          case 'war':
+            return warMenu(stone, by, id);
+          case 'candidates':
+            return candidatesList(stone, by, id);
           case 'title': {
             const title = await ask(by, 'master title');
+            if (!leadsNow(stone, by, id)) return;
             if (title !== undefined) by.save('guildTitle', title || undefined);
             by.showAfresh();
-            return masterMenu(stone, by, id);
+            return again();
           }
           case 'grant':
-            return pickMember(by, now, 'grant', async (serial) => {
-              const title = await ask(by, 'title');
-              const member = shard.being(serial);
-              if (title === undefined || !member) return;
-              member.save('guildTitle', title || undefined);
-              member.tellCliloc(1018026, undefined, { args: title }); // Your guild title has changed :
-              member.showAfresh();
-            });
+            return pickMember(
+              by,
+              now,
+              'grant',
+              async (serial) => {
+                const title = await ask(by, 'title');
+                const member = shard.being(serial);
+                if (title === undefined || !member || !leadsNow(stone, by, id)) return;
+                if (!guild(id)?.members.includes(serial)) return;
+                member.save('guildTitle', title || undefined);
+                member.tellCliloc(1018026, undefined, { affix: { text: title } }); // Your guild title has changed :
+                member.showAfresh();
+              },
+              again,
+            );
           case 'move': {
             for (const thing of by.pack?.contents() ?? [])
               if (thing.kind === 'guild teleporter') thing.remove();
             const teleporter = by.give('guild teleporter', 1);
             teleporter?.set('guild', id);
             by.tellCliloc(501133); // Use the teleporting object placed in your backpack to move this guildstone.
-            return;
+            return again();
           }
           case 'back':
             return mainMenu(stone, by, id);
@@ -1073,10 +1108,53 @@ export default system(
       });
     }
 
+    /** The candidates, accepted or refused one after another until none is left. */
+    function candidatesList(stone: Thing, by: Being, id: string): void {
+      const g = guild(id);
+      if (!g) return;
+      pickMember(
+        by,
+        g,
+        'candidates',
+        (serial, pressed) => {
+          const now = guild(id);
+          if (!now || !leadsNow(stone, by, id) || !now.candidates.includes(serial)) return;
+          now.candidates = now.candidates.filter((one) => one !== serial);
+          if (pressed === 'ok') now.accepted.push(serial);
+          save(id, now);
+        },
+        (chosen) => {
+          const now = guild(id);
+          if (chosen && now && leadsNow(stone, by, id) && now.candidates.length > 0)
+            candidatesList(stone, by, id);
+          else masterAgain(stone, by, id);
+        },
+        g.candidates,
+      );
+    }
+
+    /** Whether someone leads the guild now, or is staff, and is by its stone: asked again after every window and question, since the guild may have a new guildmaster by the answer. */
+    function leadsNow(stone: Thing, by: Being, id: string): boolean {
+      const g = guild(id);
+      return g !== undefined && near(stone, by) && (g.leader === by.serial || by.isStaff);
+    }
+
+    /** The guildmaster's menu once more after something was done from it, for one who still leads the guild. */
+    function masterAgain(stone: Thing, by: Being, id: string): void {
+      if (leadsNow(stone, by, id)) masterMenu(stone, by, id);
+    }
+
     function warMenu(stone: Thing, by: Being, id: string): void {
       const g = guild(id);
       if (!g) return;
-      const choose = (kind: PickKind, of: string[], then: (other: string) => void): void =>
+      type Kept = 'enemies' | 'declarations' | 'invitations';
+      /** One of a list of guilds; then the WAR menu for a war declared, else the same list while any are left in it. */
+      const choose = (
+        kind: PickKind,
+        list: Kept | string[],
+        then: (other: string) => void,
+      ): void => {
+        const of = typeof list === 'string' ? (guild(id)?.[list] ?? []) : list;
         pickOne(
           by,
           kind,
@@ -1084,8 +1162,17 @@ export default system(
             const o = guild(other);
             return o ? [{ value: other, label: o.name }] : [];
           }),
-          (other) => of.includes(other) && then(other),
+          (other) => (of.includes(other) && leadsNow(stone, by, id) ? then(other) : undefined),
+          (chosen) => {
+            const now = guild(id);
+            if (!now || !leadsNow(stone, by, id)) return;
+            if (chosen && typeof list !== 'string') warMenu(stone, by, id);
+            else if (chosen && typeof list === 'string' && now[list].length > 0)
+              choose(kind, list, then);
+            else masterMenu(stone, by, id);
+          },
         );
+      };
       const update = (one: string, change: (g: Guild) => Guild): void => {
         const found = guild(one);
         if (found) save(one, change(found));
@@ -1096,17 +1183,22 @@ export default system(
         declared: g.declarations.length > 0,
       };
       warMenuWindow(view).showThen(by, async (answer) => {
-        if (!answer || !near(stone, by)) return;
+        if (!answer || !leadsNow(stone, by, id)) return;
         switch (answer.pressed) {
           case 'declare': {
-            const text = (await ask(by, 'war')) ?? '';
+            const text = await ask(by, 'war');
+            if (!leadsNow(stone, by, id)) return;
+            if (text === undefined) return warMenu(stone, by, id);
             if (text.length < 3)
               return by.tell('Search string must be at least three letters in length.');
             const words = text.toLowerCase().split(/\s+/);
             const found = ids().filter((other) =>
               words.every((word) => guild(other)?.name.toLowerCase().includes(word)),
             );
-            if (found.length === 0) return by.tellCliloc(1018003); // No guilds found matching - try another name in the search
+            if (found.length === 0) {
+              warMenu(stone, by, id);
+              return by.tellCliloc(1018003); // No guilds found matching - try another name in the search
+            }
             return choose('declare', found, (other) => {
               const ours = guild(id);
               if (!ours) return;
@@ -1115,27 +1207,19 @@ export default system(
                 return by.tellCliloc(501183); // You are already at war with that guild.
               update(id, (o) => ({ ...o, declarations: [...o.declarations, other] }));
               update(other, (o) => ({ ...o, invitations: [...o.invitations, id] }));
-              tellMembers(
-                guild(id)!,
-                1018019,
-                `${guild(other)!.name} (${guild(other)!.abbreviation})`,
-              ); // Guild Message: Your guild has sent an invitation for war:
-              tellMembers(
-                guild(other)!,
-                1018021,
-                `${guild(id)!.name} (${guild(id)!.abbreviation})`,
-              ); // Guild Message: Your guild has received an invitation to war:
+              tellMembers(guild(id)!, 1018019, named(other)); // Guild Message: Your guild has sent an invitation for war:
+              tellMembers(guild(other)!, 1018021, named(id)); // Guild Message: Your guild has received an invitation to war:
             });
           }
           case 'peace':
-            return choose('peace', g.enemies, (other) => {
+            return choose('peace', 'enemies', (other) => {
               update(id, (o) => ({ ...o, enemies: o.enemies.filter((one) => one !== other) }));
               update(other, (o) => ({ ...o, enemies: o.enemies.filter((one) => one !== id) }));
-              tellMembers(guild(id)!, 1018018, guild(other)?.name ?? ''); // Guild Message: You are now at peace with this guild:
+              tellMembers(guild(id)!, 1018018, named(other)); // Guild Message: You are now at peace with this guild:
               refreshAll(id, other);
             });
           case 'accept':
-            return choose('accept', g.invitations, (other) => {
+            return choose('accept', 'invitations', (other) => {
               update(id, (o) => ({
                 ...o,
                 invitations: o.invitations.filter((one) => one !== other),
@@ -1146,11 +1230,11 @@ export default system(
                 declarations: o.declarations.filter((one) => one !== id),
                 enemies: [...new Set([...o.enemies, id])],
               }));
-              tellMembers(guild(id)!, 1018020, guild(other)?.name ?? ''); // Guild Message: Your guild is now at war:
+              tellMembers(guild(id)!, 1018020, ` ${named(other)}`); // Guild Message: Your guild is now at war.
               refreshAll(id, other);
             });
           case 'reject':
-            return choose('reject', g.invitations, (other) => {
+            return choose('reject', 'invitations', (other) => {
               update(id, (o) => ({
                 ...o,
                 invitations: o.invitations.filter((one) => one !== other),
@@ -1161,7 +1245,7 @@ export default system(
               }));
             });
           case 'rescind':
-            return choose('rescind', g.declarations, (other) => {
+            return choose('rescind', 'declarations', (other) => {
               update(id, (o) => ({
                 ...o,
                 declarations: o.declarations.filter((one) => one !== other),
@@ -1228,9 +1312,21 @@ export default system(
       return g !== undefined && (g.enemies.length > 0 || g.type !== 'standard');
     };
 
-    nameAs((who) => {
+    nameAs((who, viewer) => {
       const id = idOf(who);
       const g = guild(id);
+      // Their tooltip in Age of Shadows: the abbreviation always after the name (Publish 19, 30 July 2003), and
+      // beneath it, where they show it or their guild has a type, their title and the guild's name.
+      if (g && !viewer && engine.era.atLeast('aos')) {
+        const typed = g.type !== 'standard';
+        const sort = typed ? ` (${TYPE_NAMES[g.type]})` : '';
+        const title = String(who.saved['guildTitle'] ?? '').trim();
+        const beneath = title ? `${title}, ${g.name} Guild${sort}` : `${g.name}${sort}`;
+        return {
+          after: `[${g.abbreviation}]`,
+          ...(typed || who.saved['displayGuildTitle'] !== false ? { above: beneath } : {}),
+        };
+      }
       if (!g || (who.saved['displayGuildTitle'] === false && g.type === 'standard'))
         return undefined;
       const title = typeof who.saved['guildTitle'] === 'string' ? who.saved['guildTitle'] : '';

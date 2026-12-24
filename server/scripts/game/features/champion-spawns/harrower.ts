@@ -301,10 +301,10 @@ export default system(
     function died(victim: Being, killer: Being | undefined): void {
       const s = state();
       if (!s || victim.serial !== s.harrower || victim.data['harrowerForm'] !== 'true') return;
-      // Whoever attacked it, a pet's master in its place.
-      const fought = new Set<number>();
-      for (const serial of victim.quarrels.aggressors.keys())
-        fought.add(shard.being(serial)?.masterSerial ?? serial);
+      // Whoever earned a right to it by the harm they did (a pet's is its master's), whichever of the two struck first.
+      const fought = new Set<number>(
+        use<{ lootingRights(victim: Being): number[] }>('corpses')?.lootingRights(victim) ?? [],
+      );
       const last = killer?.master ?? killer;
       if (last?.isPlayer) fought.add(last.serial);
       // The scrolls and the title go to all who fought, the fallen too, into their packs.

@@ -242,7 +242,8 @@ describe('a creature with no player near', () => {
     const cow = npcs.spawn('cow', { map: 0, x: 10, y: 10, z: 0 }, 4);
     assert.ok(cow);
     const waiting = (): number => (loop as unknown as { heap: unknown[] }).heap.length;
-    clock.advance(5_000);
+    // Past what the scripts do once soon after they start, which has timers of its own.
+    clock.advance(60_000);
     const asleep = waiting();
     const where = { x: cow.x, y: cow.y, direction: cow.direction };
     clock.advance(120_000);
@@ -281,7 +282,8 @@ describe('a creature with no player near', () => {
     const cow = npcs.spawn('cow', { map: 0, x: 10, y: 10, z: 0 }, 4);
     assert.ok(cow);
     const waiting = (): number => (loop as unknown as { heap: unknown[] }).heap.length;
-    clock.advance(5_000);
+    // Past what the scripts do once soon after they start, which has timers of its own.
+    clock.advance(60_000);
     const asleep = waiting();
     // The creature is carried to where the player stands: no player has come anywhere.
     world.relocate(cow, { x: 58, y: 60, z: 0 });

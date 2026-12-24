@@ -10,14 +10,15 @@ import { SKILL_TITLES } from './fame.ts';
  * slain earns its killer (or a pet's master) its rank in points toward that
  * spawn's title (one for the first rank, four for the fourth), and it loses
  * ninety a day, counted from its last loss (or its first points), killing
- * or not. Above 300 the
+ * or not. Before Age of Shadows none is lost, and the highest title always shows: the fading and the
+ * toggle came with Publish 19 (30 July 2003). Above 300 the
  * first title ("Foe of the Abyss"), above 600 the second, above 800 the
  * third. Those who fought the Harrower to his true death are given a title
  * of Evil, one for each spawn above 900 points and one besides ("Spite of
  * Evil" to "Nullifier of Evil"), which never fades and only rises. Before
  * Stygian Abyss a player shows their highest after their name on the
- * paperdoll (a Harrower's title before any other), if they have chosen to
- * from their own menu (6210: 1062418, 1062419).
+ * paperdoll (a Harrower's title before any other), from Age of Shadows if
+ * they have chosen to from their own menu (6210: 1062418, 1062419).
  *
  * The titles menu, from Stygian Abyss's Publish 65 (5 April 2010):
  * "Right-click on your paperdoll and choose 'Open Titles Menu'" (1115022).
@@ -446,9 +447,12 @@ export interface Titles {
   ): Record<string, unknown>;
 }
 
+/** The eras in which champion titles always showed and never faded. */
+const BEFORE_AOS: ReadonlySet<string> = new Set(['t2a', 'uor', 'td', 'lbr']);
+
 export default system(
   'titles',
-  ({ engine, shard, provide, use, nameAs, onLogin, every }) => {
+  ({ engine, shard, store, provide, use, nameAs, on, onLogin, every }) => {
     const sa = (): boolean => engine.era.atLeast('sa');
     const fame = (): Fame | undefined => use<Fame>('fame');
     const savedOf = (
@@ -542,16 +546,29 @@ export default system(
       });
     }
 
+    /** When this world came to Age of Shadows, if it began before it: nothing is lost for the days until then, by those away at the time either. */
+    const FADES_FROM = 'fadesFrom';
+    on('era.changed', ({ from }) => {
+      if (BEFORE_AOS.has(String(from)) && engine.era.atLeast('aos'))
+        store.set(FADES_FROM, Date.now());
+    });
+    /** Whether their champion's title shows before Stygian Abyss: always before Age of Shadows, and from it for one who chose to show it. */
+    const showsTitle = (k: ReturnType<typeof kept>): boolean =>
+      k.shown === true || !engine.era.atLeast('aos');
+
     /** A day after a spawn's points were last lost (or first earned), ninety are lost, and a day on again. */
     function fade(who: Being): void {
+      // Before Age of Shadows nothing fades.
+      if (!engine.era.atLeast('aos')) return;
       const k = kept(who);
       if (!k.points) return;
       const points = { ...k.points };
       const changed = { ...k.changed };
+      const from = store.get<number>(FADES_FROM) ?? 0;
       let any = false;
       for (const [type, value] of Object.entries(points)) {
         if (value <= 0) continue;
-        const at = changed[type] ?? 0;
+        const at = Math.max(changed[type] ?? 0, from);
         const days = Math.floor((Date.now() - at) / DAY);
         if (days < 1) continue;
         points[type] = Math.max(0, value - LOSS * days);
@@ -562,6 +579,8 @@ export default system(
     }
     onLogin(fade);
     every(3600, () => {
+      // Noted each hour until then as well, so that it is known however the server stops as the era changes.
+      if (!engine.era.atLeast('aos')) store.set(FADES_FROM, Date.now());
       for (const who of shard.players()) fade(who);
     });
 
@@ -583,8 +602,8 @@ export default system(
       if (!who.isPlayer) return undefined;
       const champions = championTitles(who);
       if (!sa()) {
-        // Before Stygian Abyss: the highest champion's title, for one who shows it.
-        const best = kept(who).shown ? champions[0]?.title : undefined;
+        // Before Stygian Abyss: the highest champion's title, from Age of Shadows for one who shows it.
+        const best = showsTitle(kept(who)) ? champions[0]?.title : undefined;
         if (!best) return undefined;
         return `${parts.fame}${best}${parts.skill ? `, ${parts.skill}` : ''}`;
       }
@@ -925,15 +944,15 @@ export default system(
       });
     }
 
-    // One's own menu: the titles menu from Stygian Abyss; before it, from Lord Blackthorn's Revenge, whose champion
-    // spawns earn the titles, the champion titles' toggle.
+    // One's own menu: the titles menu from Stygian Abyss; before it, from Age of Shadows (Publish 19), the champion
+    // titles' toggle.
     function menu(
       viewer: Being,
       target: Being,
     ): { cliloc: number; range: number; run: () => void }[] {
       if (!viewer.is(target) || !viewer.isPlayer) return [];
       if (sa()) return [{ cliloc: MENU_ENTRY, range: 0, run: () => open(viewer) }];
-      if (viewer.dead || !engine.era.atLeast('lbr')) return [];
+      if (viewer.dead || !engine.era.atLeast('aos')) return [];
       return [
         {
           cliloc: TOGGLE_ENTRY,
@@ -988,7 +1007,7 @@ export default system(
           champion: {
             points: { ...(k.points ?? {}) },
             harrower: k.harrower ?? 0,
-            shown: k.shown === true,
+            shown: showsTitle(k),
             titles: championTitles(saved),
           },
           menu: sa(),

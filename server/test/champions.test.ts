@@ -437,13 +437,9 @@ describe('champion spawns', () => {
     // Another fought him and fell.
     const fallen = s.person(2, 'Fallen', risen.x + 1, risen.y);
     s.world.relocate(fallen, { x: risen.x + 1, y: risen.y, z: risen.z, map: 0 });
-    s.scripts.being(risen).quarrels.aggressors.set(fallen.serial, {
-      at: 0,
-      criminal: false,
-      canReport: false,
-      name: 'Fallen',
-      player: true,
-    });
+    // He struck first: what counts is the harm done him, not whose quarrel it is.
+    s.scripts.being(fallen).damage(1, s.scripts.being(risen));
+    s.scripts.being(risen).damage(Math.trunc(risen.hits * 0.6), s.scripts.being(fallen));
     s.combat.kill(fallen);
     s.combat.kill(risen, hero);
     const scrollsOf = (m: typeof hero): number =>
@@ -502,7 +498,7 @@ describe('champion spawns', () => {
   });
 
   test("Valor used on a running spawn's idol moves it on a level, once; killing its creatures earns Valor", async () => {
-    const { s, spawns, stateOf } = await felucca();
+    const { s, spawns, stateOf, set } = await felucca();
     spawns.generate();
     const id = spawns.status().find((one) => one.active)!.id;
     const virtues = s.world.services.get('virtues') as unknown as {
@@ -526,6 +522,18 @@ describe('champion spawns', () => {
     s.world.virtueRequest?.(hero, hero.serial, 112, []);
     s.pick(hero, idol);
     assert.equal(s.clilocs(hero).at(-1), 1054038, 'already challenged');
+    // At rest, the last run's challenge is behind it: a Knight may start it.
+    set(id, { active: false });
+    s.world.virtueRequest?.(hero, hero.serial, 112, []);
+    s.pick(hero, idol);
+    assert.equal(s.clilocs(hero).at(-1), 1054036, 'only a Knight');
+    assert.equal(stateOf(id).active, false);
+    virtues.award(being, 'valor', 25_000);
+    const had = virtues.points(being, 'valor');
+    s.world.virtueRequest?.(hero, hero.serial, 112, []);
+    s.pick(hero, idol);
+    assert.equal(stateOf(id).active, true, 'started again');
+    assert.equal(had - virtues.points(being, 'valor'), 11_000);
   });
 });
 
@@ -591,13 +599,9 @@ describe('champion spawns over a restart, and with nobody left standing', () => 
     const champion = s.world.mobiles.get(stateOf(id).champion ?? 0)!;
     const hero = s.person(1, 'Hero', champion.x + 1, champion.y);
     s.world.relocate(hero, { x: champion.x + 1, y: champion.y, z: champion.z, map: 0 });
-    s.scripts.being(champion).quarrels.aggressors.set(hero.serial, {
-      at: 0,
-      criminal: false,
-      canReport: false,
-      name: 'Hero',
-      player: true,
-    });
+    // It struck first, and they fought back.
+    s.scripts.being(hero).damage(1, s.scripts.being(champion));
+    s.scripts.being(champion).damage(5, s.scripts.being(hero));
     s.combat.kill(hero);
     s.combat.kill(champion);
     assert.equal(stateOf(id).active, false, 'it rests');

@@ -345,6 +345,12 @@ async function hall() {
   return { s, being, press, type, founder };
 }
 
+/** The client's words someone was told with a name after them (0xCC): their number and the name. */
+const namedIn = (s: ReturnType<typeof scene>, who: Mobile): string[] =>
+  s
+    .packets(who, 0xcc)
+    .map((p) => `${p.readUInt32BE(14)} ${p.toString('latin1', 49, p.indexOf(0, 49)).trim()}`);
+
 describe('the guildstone before Samurai Empire', () => {
   test('its menus, the game’s own: the roster over pages, whom to be loyal to, the type chosen, a candidate accepted, a title granted', async () => {
     const { s, being, press, type, founder } = await hall();
@@ -387,7 +393,16 @@ describe('the guildstone before Samurai Empire', () => {
     press(leader, 9); // Access guildmaster functions.
     press(leader, 4); // Change guild type
     press(leader, 3); // Chaos guild
-    assert.ok(s.clilocs(leader).includes(1018022), 'Your guild type has changed');
+    assert.ok(namedIn(s, leader).includes('1018022 Chaos'), 'Your guild type has changed');
+    // A second change within the week is refused, and each choice leads back to the guildmaster's menu.
+    press(leader, 4);
+    press(leader, 2); // Order guild
+    assert.equal(
+      s.clilocs(leader).at(-1),
+      1011142,
+      'You have already changed your guild type recently.',
+    );
+    press(leader, 1); // Return to the main menu.
     // A member's recruit is a candidate, accepted by the guildmaster.
     const candidate = s.person(40, 'Candidate', 41, 41);
     s.scripts.use(recruits[0]!, stone);
@@ -398,6 +413,8 @@ describe('the guildstone before Samurai Empire', () => {
     press(leader, 9); // Access guildmaster functions
     press(leader, 8); // Administer the list of candidates (a choice now there are some)
     choose(leader, 0); // Candidate: Accept
+    press(leader, 1); // None left: the guildmaster's menu, and back to the main menu.
+    press(leader, 0); // EXIT
     s.scripts.use(candidate, stone);
     assert.equal(guilds.guildOf(being(candidate))?.id, id, 'accepted, and joined at the stone');
     press(candidate, 0); // EXIT
@@ -407,6 +424,13 @@ describe('the guildstone before Samurai Empire', () => {
     press(leader, 10); // Grant a title to another member.
     choose(leader, 1); // the second member: I dub thee...
     await type(leader, 'Squire');
-    assert.ok(s.clilocs(recruits[0]!).includes(1018026), 'Your guild title has changed');
+    assert.ok(namedIn(s, recruits[0]!).includes('1018026 Squire'), 'Your guild title has changed');
+    // Back at the guildmaster's menu: a member dismissed, and back there once more.
+    press(leader, 6); // Dismiss a member.
+    choose(leader, 2);
+    assert.equal(guilds.details(id)?.members.length, 15, 'sixteen with the candidate, less one');
+    press(leader, 6);
+    choose(leader, 0, 2); // Cancel
+    press(leader, 10);
   });
 });

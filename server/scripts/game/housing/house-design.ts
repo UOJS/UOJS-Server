@@ -18,7 +18,7 @@ import {
   type NoticeOptions,
 } from '../_ui/index.ts';
 import { foundationOf, isBuildingPiece, isStairMulti } from './_foundations.ts';
-import { doorFacing } from './_doors.ts';
+import { DOOR_LINKS, doorFacing } from './_doors.ts';
 import { bankBalance, payFromBank, payIntoBank } from '../economy/_bank.ts';
 
 /**
@@ -237,22 +237,6 @@ const FIXTURE_RANGES: readonly [number, number][] = [
 const isFixture = (graphic: number): boolean =>
   FIXTURE_RANGES.some(([low, high]) => graphic >= low && graphic < high);
 const isTeleporter = (graphic: number): boolean => graphic >= 0x181d && graphic < 0x1829;
-/** Which door faces which across a double door, and where: by facing, the facing of its other half and how far off it is. */
-const DOOR_LINKS: readonly [facing: number, dx: number, dy: number][] = [
-  [1, 1, 0],
-  [0, -1, 0],
-  [3, 1, 0],
-  [2, -1, 0],
-  [5, 0, -1],
-  [4, 0, 1],
-  [7, 0, -1],
-  [6, 0, 1],
-  // Samurai Empire's sliding doors: south-west and south-east, west-south and west-north.
-  [9, 1, 0],
-  [8, -1, 0],
-  [11, 0, -1],
-  [10, 0, 1],
-];
 
 type SecureLevel = 'owner' | 'co-owner' | 'friend' | 'anyone';
 /** A teleporter's levels, in the client's words. */

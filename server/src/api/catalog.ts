@@ -1094,7 +1094,7 @@ export const CATALOG: Readonly<Record<string, Endpoint>> = {
   '/api/characters/champion-title': {
     area: 'characters',
     summary:
-      "Set a character's points toward a champion spawn's title (above 300, 600 and 800 its three titles; they fade by 90 a day) or their Harrower title of Evil (1 to 10, 0 for none); event titles.champion. In the game only.",
+      "Set a character's points toward a champion spawn's title (above 300, 600 and 800 its three titles; from Age of Shadows they fade by 90 a day) or their Harrower title of Evil (1 to 10, 0 for none); event titles.champion. In the game only.",
     params: {
       serial: 'the character serial',
       type: 'the spawn, as GET /api/character lists titles.spawns, or harrower',

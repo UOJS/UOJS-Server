@@ -326,14 +326,14 @@ describe('vendors and the bank', () => {
     const rabbit = server.ctx.npcs.spawn('rabbit', { map: 0, x: 12, y: 10, z: 0 }, 0)?.serial ?? 0;
     for (const serial of [rabbit, 0x7ffffff]) assert.deepEqual(await pat.contextMenu(serial), []);
     // Oneself: the champion titles' toggle (6210), and from Stygian Abyss the titles menu in its place
-    // (game/social/titles.ts), in the newer layout for its number; the toggle from Lord Blackthorn's Revenge,
-    // whose champion spawns earn the titles. Before Third Dawn's years, no menu at all.
+    // (game/social/titles.ts), in the newer layout for its number; the toggle from Age of Shadows
+    // (Publish 19). Before Third Dawn's years, no menu at all.
     const era = server.ctx.world.era;
     assert.deepEqual(
       await pat.contextMenu(pat.player?.serial ?? 0),
       atLeast(era, 'sa')
         ? [{ index: 0, cliloc: 1115022, enabled: true }]
-        : atLeast(era, 'lbr')
+        : atLeast(era, 'aos')
           ? [{ index: 0, cliloc: 3006210, enabled: true }]
           : [],
     );
@@ -377,11 +377,13 @@ describe('vendors and the bank', () => {
         await pat.ping();
         assert.equal(pat.shop, undefined, early);
       }
-      // Third Dawn has menus, but no champion spawns yet, so no champion titles' toggle.
+      // Third Dawn and Lord Blackthorn's Revenge have menus, but not yet the champion titles' toggle.
       server.ctx.world.setEra('td', { by: 'a test', backup: null });
       assert.equal((await pat.contextMenu(serialOf('banker'))).length, 3, 'td');
       assert.deepEqual(await pat.contextMenu(pat.player?.serial ?? 0), [], 'td');
       server.ctx.world.setEra('lbr', { by: 'a test', backup: null });
+      assert.deepEqual(await pat.contextMenu(pat.player?.serial ?? 0), [], 'lbr');
+      server.ctx.world.setEra('aos', { by: 'a test', backup: null });
       assert.deepEqual(await pat.contextMenu(pat.player?.serial ?? 0), [
         { index: 0, cliloc: 3006210, enabled: true },
       ]);

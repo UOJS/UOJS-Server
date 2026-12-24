@@ -126,6 +126,50 @@ describe('champion titles', () => {
     );
     assert.equal(fame().title(being(m)), 'Hunter: Blight of the Cold Blood, Grandmaster Swordsman');
   });
+
+  test('before Age of Shadows the title always shows, without a toggle, and nothing fades (Publish 19)', async () => {
+    const { s, being, titles, fame, menu } = await world('lbr');
+    const m = s.person(1, 'Hunter', 30, 30, { [skill('Swordsmanship')]: 100 });
+    titles().setChampion(being(m), 'coldblood', 400);
+    being(m).save('championTitles', {
+      ...(being(m).saved['championTitles'] as object),
+      changed: { coldblood: Date.now() - 3 * DAY - 1000 },
+    });
+    s.clock.advance(3_601_000);
+    const points = (): number | undefined =>
+      (being(m).saved['championTitles'] as { points: Record<string, number> }).points['coldblood'];
+    assert.equal(points(), 400);
+    assert.equal(fame().title(being(m)), 'Hunter: Blight of the Cold Blood, Grandmaster Swordsman');
+    assert.deepEqual(menu(m), []);
+    // The world come to it, though the server stopped before saying so: the days past are not owed.
+    s.world.setEra('aos', { by: 'a test', backup: null });
+    s.clock.advance(3_601_000);
+    assert.equal(points(), 400);
+  });
+
+  test('one away while the world comes to Age of Shadows owes nothing for the days before it', async () => {
+    const { s, being, titles } = await world('lbr');
+    const m = s.person(1, 'Away', 30, 30);
+    const read = () =>
+      (
+        s.world.services.get('titles') as unknown as {
+          describe(who: Being, saved: object): { champion: { shown: boolean } };
+        }
+      ).describe(being(m), being(m).saved).champion.shown;
+    assert.equal(read(), true, 'the API says it shows, as the paperdoll does');
+    titles().setChampion(being(m), 'coldblood', 400);
+    being(m).save('championTitles', {
+      ...(being(m).saved['championTitles'] as object),
+      changed: { coldblood: Date.now() - 30 * DAY },
+    });
+    s.world.setEra('aos', { by: 'a test', backup: null });
+    s.world.events.emit('era.changed', { from: 'lbr', to: 'aos', by: 'a test', backup: '' });
+    s.clock.advance(3_601_000);
+    const points = (): number | undefined =>
+      (being(m).saved['championTitles'] as { points: Record<string, number> }).points['coldblood'];
+    assert.equal(points(), 400);
+    assert.equal(read(), false, 'and from then on it is theirs to show');
+  });
 });
 
 describe("Stygian Abyss's titles menu", () => {
