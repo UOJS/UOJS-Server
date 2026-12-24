@@ -50,7 +50,8 @@ describe('instances', () => {
       away: 30,
       build(instance) {
         instance.data['built'] = true;
-        instance.spawn('nightmare', instance.spot(11, 11));
+        // Kept on its spot, or it might wander out of so small a room.
+        instance.spawn('nightmare', instance.spot(11, 11))[0]?.setHome(undefined, 0);
         instance.exit(instance.spot(7, 9));
       },
       onEnter: (instance, who) => void seen.push(`in ${who.name} ${instance.id}`),

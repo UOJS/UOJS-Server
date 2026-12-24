@@ -20,8 +20,7 @@ import { artifactChance, dressArtifact, earnedBy } from '../items/_artifacts.ts'
  * than its kind's, for Felucca or Trammel alike (from Endless Journey of
  * Publish 105's levels, and for any facet: "Maps from monster chests (such
  * as Ilshenar paragons) are random facet"). And each player with a right to its loot
- * (from Samurai Empire on, when the game first keeps who has one; before it
- * its killer) may be given one of the twenty-three paragon artifacts, each
+ * (game/combat/corpses.ts) may be given one of the twenty-three paragon artifacts, each
  * rolling for their own: the more famed the paragon and the luckier the
  * player, the likelier (game/items/_artifacts.ts). From Mondain's Legacy on
  * one time in five it carries one of the chocolatiers' ingredients: cocoa

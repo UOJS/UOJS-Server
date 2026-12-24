@@ -52,7 +52,7 @@ export function artifactChance(fame: number, luck: number): number {
 
 /**
  * Who has earned the chance of an artifact from a creature that has just
- * died: each player with a right to its loot (game/combat/corpses.ts, from Samurai Empire
+ * died: each player with a right to its loot (game/combat/corpses.ts, from Renaissance
  * on), or where nobody has one (an earlier era) its killer, or its killer's
  * master for a pet's kill. Only players, and with `alive`, only the living.
  */

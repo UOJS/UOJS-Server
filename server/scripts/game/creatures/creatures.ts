@@ -16,9 +16,9 @@ import { JUKA_EMPOWERED } from './_tokuno-creatures.ts';
  *   share of them each second and writes those that have changed.
  * - A creature only thinks while a player is close enough to see it. With no
  *   one near it checks back occasionally and otherwise costs nothing.
- * - Creatures follow the same movement rules as players, including not
- *   cutting diagonally past a blocked corner. One rule for everything is
- *   simpler and never looks wrong.
+ * - Creatures follow the same movement rules as players but at a corner: a
+ *   creature steps diagonally past one blocked side, where a player needs
+ *   both sides clear.
  *
  * The server makes a creature and takes one out of the world, moves it a
  * step by the rules everything walks by, and finds a way round a wall. When

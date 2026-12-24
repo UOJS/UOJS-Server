@@ -605,6 +605,11 @@ export function buildApi(deps: AdminDeps): {
   // The client's file writes some names with underscores for spaces, and in capitals; here they are plain words.
   const nameOf = (itemId: number): string =>
     (world.tileData?.itemName(itemId) ?? '').replaceAll('_', ' ').trim().toLowerCase();
+  /** The same for so many of a thing: the client's names carry their plural ("clean bandage%s%", "loa%ves/f% of bread"). */
+  const countedName = (itemId: number, amount: number): string =>
+    nameOf(itemId).replace(/%([^%/]*)(?:\/([^%]*))?%/g, (_all, many: string, one?: string) =>
+      amount > 1 ? many : (one ?? ''),
+    );
   const weaponView = (itemId: number, w: WeaponDefinition) => ({
     itemId,
     name: nameOf(itemId),
@@ -908,7 +913,7 @@ export function buildApi(deps: AdminDeps): {
   const describe = (item: ItemRecord) => ({
     serial: item.serial,
     itemId: item.itemId,
-    name: nameOf(item.itemId),
+    name: countedName(item.itemId, item.amount),
     hue: item.hue,
     amount: item.amount,
     container: world.traits(item.itemId).container,
@@ -1030,14 +1035,7 @@ export function buildApi(deps: AdminDeps): {
       }
       return {
         ...item,
-        // The client's names carry their plural ("clean bandage%s%"): as many as there are.
-        name:
-          typeof named === 'string' && named
-            ? named
-            : nameOf(item.itemId).replace(
-                /%([^%/]*)(?:\/([^%]*))?%/g,
-                (_all, many: string, one?: string) => (item.amount > 1 ? many : (one ?? '')),
-              ),
+        name: typeof named === 'string' && named ? named : countedName(item.itemId, item.amount),
         now: nowOf(item.serial),
         contents: item.contents.map(view),
       };
@@ -3646,11 +3644,7 @@ export function buildApi(deps: AdminDeps): {
           craft.recipes.map((recipe) => ({
             // The client writes a name with its plural in it ("fish steak%s%", "loa%ves/f% of bread"): one of a thing is what is made.
             itemId: recipe.graphic,
-            name:
-              nameOf(recipe.graphic).replace(
-                /%([^%/]*)(?:\/([^%]*))?%/g,
-                (_all, _many: string, one?: string) => one ?? '',
-              ) || recipe.label,
+            name: countedName(recipe.graphic, 1) || recipe.label,
             trade,
             skill: SKILL_NAMES[craft.skill] ?? '',
             group: recipe.group,

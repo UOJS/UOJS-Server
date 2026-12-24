@@ -24,6 +24,16 @@ import { client, system, type Being, type Thing } from '@uojs/server/scripting';
  * all fits the corpse is left as bones; if not, the rest stays in it. A robe
  * worn since rising goes into the pack to make way for what was worn before.
  *
+ * Before Samurai Empire a creature's corpse is for two minutes that of those
+ * who earned it. From Renaissance (Publish 5, 27 April 2000) they are the
+ * player who did the most of its harm and whoever did three tenths as much (a
+ * pet's is its master's, the first to strike counts a quarter more); in the
+ * Second Age, all who harmed it. Their parties and guilds have it with them.
+ * To anyone else, under Trammel's rules it neither opens nor gives anything up
+ * (Publish 6); elsewhere its name is blue, they are warned as they open it, and
+ * taking from it is a crime. After that it is anyone's, as is one no player
+ * harmed.
+ *
  * From Samurai Empire on a creature's corpse is
  * "instanced" for three minutes: what it carried is shared out among those
  * with the right to loot it (its master, if it had one, and the players who
@@ -43,6 +53,8 @@ const DEATH_SHROUD = 0x204e;
 const ROBE = 0x1f03;
 const DEATH_ROBE_HUE = 2301;
 const { layers } = client;
+/** The client's number for an enemy, whose name is orange. */
+const ORANGE = 5;
 /** Where the box of a secure trade hangs on its owner (src/world/secure-trade.ts). */
 const TRADE_BOX_LAYER = 0x40;
 const SOUND_GATHER = 0x3e3;
@@ -52,7 +64,7 @@ const GATHERED_SOME = 1062472;
 
 export default system(
   'corpses',
-  ({ engine, shard, settings, provide, after, every, use, onHurt, onDeath, forbid }) => {
+  ({ engine, shard, settings, provide, after, every, use, onHurt, onDeath, onHandle, forbid }) => {
     const mine = settings({
       corpseMinutes: {
         label: "How long a player's corpse lies before it is bones",
@@ -274,7 +286,7 @@ export default system(
     const responsible = (by: Being | undefined): Being | undefined =>
       by?.isPlayer ? by : by?.master?.isPlayer ? by.master : undefined;
     function noteHarm(who: Being, by: Being | undefined, amount: number): void {
-      if (who.isPlayer || !engine.era.atLeast('se')) return;
+      if (who.isPlayer) return;
       const entry = harmDone.get(who.serial) ?? {
         by: new Map<number, number>(),
         lastHits: who.hitsMax,
@@ -297,8 +309,9 @@ export default system(
 
     /** Who had earned a share of the creatures that have just died, by serial. */
     const rightsAtDeath = new Map<number, number[]>();
-    /** Who has earned a share of a creature's loot by the harm they did it: for one that has just died, who had. */
+    /** Who has earned a share of a creature's loot by the harm they did it: for one that has just died, who had. Nobody in the Second Age, which counted no shares. */
     function lootingRights(victim: Being): number[] {
+      if (!engine.era.atLeast('uor')) return [];
       const atDeath = rightsAtDeath.get(victim.serial);
       if (atDeath) return [...atDeath];
       const entry = harmDone.get(victim.serial);
@@ -309,11 +322,13 @@ export default system(
       }));
       const top = Math.max(...rights.map((one) => one.harm));
       const hits = victim.hitsMax;
-      // From Stygian Abyss a share is earned by 6% of the most harm anyone did; before it, by a
-      // part of the most that is the smaller the stronger the creature.
+      // From Stygian Abyss a share is earned by 6% of the most harm anyone did; from Samurai Empire, by a
+      // part of the most that is the smaller the stronger the creature; before it, by three tenths of the most (Publish 5).
       const least = engine.era.atLeast('sa')
         ? Math.trunc(top * 0.06)
-        : Math.trunc(top / (hits >= 3000 ? 16 : hits >= 1000 ? 8 : hits >= 200 ? 4 : 2));
+        : engine.era.atLeast('se')
+          ? Math.trunc(top / (hits >= 3000 ? 16 : hits >= 1000 ? 8 : hits >= 200 ? 4 : 2))
+          : top * 0.3;
       return rights.filter((one) => one.harm >= least).map((one) => one.serial);
     }
 
@@ -355,32 +370,38 @@ export default system(
       corpse.set('instancedUntil', until);
     }
 
-    onDeath((victim, killer) => {
+    onDeath((victim, killer, corpse) => {
       // A death that gives no awards (a change of form laid out as one) gives nobody a right to anything.
-      if (victim.isPlayer || victim.summoned || victim.noKillAwards || !engine.era.atLeast('se')) {
+      if (victim.isPlayer || victim.summoned || victim.noKillAwards) {
         harmDone.delete(victim.serial);
         return;
       }
-      // The blow that killed it is harm done too: what it had left when last hurt.
-      noteHarm(victim, killer, harmDone.get(victim.serial)?.lastHits ?? victim.hitsMax);
+      // The blow that killed it is harm done too: what it took or, of one struck down outright, what it had left when last hurt.
+      const last = use<{ killingBlow(victim: Being): number | undefined }>('combat')?.killingBlow(
+        victim,
+      );
+      noteHarm(victim, killer, last ?? harmDone.get(victim.serial)?.lastHits ?? victim.hitsMax);
       const owners = new Set<number>();
       const master = victim.master;
       if (master?.isPlayer) owners.add(master.serial);
       const rights = lootingRights(victim);
-      for (const serial of rights) owners.add(serial);
+      const shared = engine.era.atLeast('se');
+      for (const serial of engine.era.atLeast('uor')
+        ? rights
+        : (harmDone.get(victim.serial)?.by.keys() ?? []))
+        owners.add(serial);
       harmDone.delete(victim.serial);
       // Kept a moment, for what else asks who had a right to it once it is dead (a quest's kills).
       rightsAtDeath.set(victim.serial, rights);
       after(2, () => rightsAtDeath.delete(victim.serial));
-      if (owners.size === 0) return;
-      const where = { map: victim.map, x: victim.x, y: victim.y, z: victim.z };
+      if (owners.size === 0 || !corpse) return;
+      if (!shared) {
+        corpse.set(EARNED_BY, { by: [...owners], until: Date.now() + EARNED_MS });
+        return;
+      }
       // What else goes into it as it dies (its magic loot) goes in first.
       after(0, () => {
-        const corpse = shard
-          .thingsAt(where)
-          .filter((thing) => thing.graphic === 0x2006 && engine.corpseOf(thing) === undefined)
-          .at(-1);
-        if (corpse && corpse.contents().length > 0) shareOut(corpse, [...owners]);
+        if (corpse.contents().length > 0) shareOut(corpse, [...owners]);
       });
     });
 
@@ -395,6 +416,63 @@ export default system(
     forbid('use', (by, thing) =>
       notTheirs(by, thing) ? 'You did not earn the right to loot this creature!' : undefined,
     );
+
+    // ---- a creature's corpse before Samurai Empire: for two minutes, theirs who earned it ----
+
+    /** Where such a corpse keeps who earned it, and until when (milliseconds since 1970). */
+    const EARNED_BY = 'earned by';
+    const EARNED_MS = 2 * 60_000;
+    /** The creature's corpse a thing is, or lies in however deep. */
+    function carcassOf(thing: Thing | undefined): Thing | undefined {
+      let at = thing;
+      for (let depth = 0; at && depth < 16; depth++) {
+        if (at.graphic === client.corpse) return at;
+        at = at.container;
+      }
+      return undefined;
+    }
+    /** Whether a creature's corpse is still kept for those who earned it, and whether someone is one of them (or of their party or guild). */
+    function claimOn(corpse: Thing | undefined, who: Being): 'theirs' | "another's" | undefined {
+      const kept = corpse?.data[EARNED_BY] as { by: number[]; until: number } | undefined;
+      if (!kept || kept.until <= Date.now()) return undefined;
+      const guilds = use<{ relation(viewer: Being, target: Being): string | undefined }>('guilds');
+      const earned = kept.by.some((serial) => {
+        if (serial === who.serial || shareOf(serial).includes(who.serial)) return true;
+        const one = shard.being(serial);
+        return one !== undefined && guilds?.relation(who, one) === 'ally';
+      });
+      return earned ? 'theirs' : "another's";
+    }
+    const notEarned = (by: Being, thing: Thing | undefined): boolean =>
+      by.isPlayer && !by.isStaff && claimOn(carcassOf(thing), by) === "another's";
+    const underTrammel = (who: Being): boolean =>
+      engine.maps().find((one) => one.id === who.map)?.trammelRules === true;
+    /** You did not earn the right to loot this creature! */
+    const NOT_EARNED = { cliloc: 1005035 };
+    forbid('lift', (by, thing) =>
+      thing.graphic !== client.corpse && notEarned(by, thing) && underTrammel(by)
+        ? NOT_EARNED
+        : undefined,
+    );
+    forbid('use', (by, thing) =>
+      notEarned(by, thing) && underTrammel(by) ? NOT_EARNED : undefined,
+    );
+    onHandle((by, thing, how, from) => {
+      if (how === 'use') {
+        // Looting this monster corpse will be a criminal act!
+        if (thing.graphic === client.corpse && notEarned(by, thing)) by.tellCliloc(1005036);
+      } else if (from && notEarned(by, from))
+        use<{ criminalAction(who: Being, announce: boolean): void }>('law')?.criminalAction(
+          by,
+          true,
+        );
+    });
+    /** How a creature's corpse's name appears to someone: blue while it is another's; orange, from Lord Blackthorn's Revenge (Publish 14), while they have earned it. */
+    function carcassSeen(corpse: Thing, viewer: Being): number | undefined {
+      const claim = claimOn(corpse, viewer);
+      if (claim === "another's") return client.noto.innocent;
+      return claim === 'theirs' && engine.era.atLeast('lbr') ? ORANGE : undefined;
+    }
 
     /** What is carved from a creature's corpse while it is instanced is the carver's. */
     function carved(corpse: Thing, thing: Thing, carver: Being): void {
@@ -487,6 +565,7 @@ export default system(
       carved,
       rummage: rummageNow,
       lootingRights,
+      carcassSeen,
     });
   },
   "What becomes of a player who dies: the corpse with their belongings, the bones it turns to, and the ghost's shroud.",

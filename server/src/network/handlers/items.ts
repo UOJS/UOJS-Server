@@ -12,7 +12,7 @@ import { Affix, clilocAffix } from '../outgoing/text.ts';
 import { acted, readyToAct } from '../../world/action-delay.ts';
 import { paperdollOpens } from '../../world/body-types.ts';
 import { paperdollFor } from '../../world/show-paperdoll.ts';
-import { containerGumpFor, pileOf } from '../../world/item-traits.ts';
+import { ItemId, containerGumpFor, pileOf } from '../../world/item-traits.ts';
 import { sendStatus } from '../../world/status.ts';
 import type { Mobile } from '../../world/mobile.ts';
 import type { World } from '../../world/world.ts';
@@ -112,8 +112,9 @@ function doubleClick(conn: Connection, reader: PacketReader): void {
   }
 
   const item = world.items.get(serial);
+  // A ghost uses nothing, but may look into a body: what keeps one shut to the living keeps it shut to them.
   const forbidden =
-    item && !mobile.dead && canReach(world, mobile, item)
+    item && (!mobile.dead || item.itemId === ItemId.corpse) && canReach(world, mobile, item)
       ? world.forbidden?.('use', mobile, item)
       : undefined;
   if (forbidden !== undefined) return out.tellRefusal(conn, forbidden);
@@ -262,12 +263,20 @@ function singleClick(conn: Connection, reader: PacketReader): void {
     // A pile says how many it is after its name, as the game labels one.
     const pile = pileOf(item);
     const text = pile > 1 ? `${item.data.name} : ${pile}` : item.data.name;
+    // A creature's corpse is seen as whoever looks may loot it (corpses.ts).
+    const seen =
+      item.itemId === ItemId.corpse
+        ? (
+            world.services.get('corpses') as
+              { carcassSeen?(corpse: unknown, viewer: unknown): number | undefined } | undefined
+          )?.carcassSeen?.(conn.ctx.scripts.thing(item), conn.ctx.scripts.being(mobile))
+        : undefined;
     conn.send(
       out.unicodeMessage({
         serial,
         graphic: item.itemId,
         type: out.MessageType.label,
-        hue: 0x3b2,
+        hue: seen === undefined ? 0x3b2 : notorietyHue(seen),
         font: 3,
         language: 'ENU',
         name: '',

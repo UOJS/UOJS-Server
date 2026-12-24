@@ -13,7 +13,7 @@ import { harm } from '../../_tokuno-creatures.ts';
  *   health as it stands, at least 10 and at most 40, all of it physical. In every era: the game's
  *   older and later references alike throw it, with nothing to say when it began.
  * - The leviathan's artifacts (`leviathanArtifacts`), from Age of Shadows on: as it dies, each who
- *   has earned a share of it (its killer, or from Samurai Empire on each with a right to its loot)
+ *   has earned a share of it (each with a right to its loot)
  *   has the paragons' chance of one of its twenty-two; and the fisher who raised it with a fabled
  *   net (`fisher` in its data, the fisher's serial), one in four besides, if they are still about.
  *   "As a reward for slaying the mighty leviathan, an artifact has been placed in your backpack."

@@ -8,7 +8,7 @@ import { system, type Being } from '@uojs/server/scripting';
  * of its fame, and costs a hundredth of its karma (so killing the evil is
  * good), three tenths more on Felucca; a pet's kill is its master's, and
  * everyone who earned a right to its loot by the harm they did it (as
- * game/combat/corpses.ts counts it, from Samurai Empire on) is awarded as
+ * game/combat/corpses.ts counts it, from Renaissance on) is awarded as
  * its killer is, each sharing with their party. Every
  * award is less the more one already has: a hundredth of what one has is
  * taken off a gain, and added to a loss. Killing a player earns a two
