@@ -265,7 +265,11 @@ export class NpcSystem {
     if (!options.passing) this.world.changes.creature(serial);
     const creature = this.being(mobile);
     if (creature) this.script?.wake(creature);
+    // Those near have been shown it as its kind has it. What its own script then makes of it (a colour, another
+    // body: a bird's plumage, a llama vortex) they are shown too, or it would look plain until they left and came back.
+    const { body: plainBody, hue: plainHue } = mobile;
     this.scripts?.spawned(mobile);
+    if (creature && (mobile.body !== plainBody || mobile.hue !== plainHue)) creature.redraw();
     return mobile;
   }
 

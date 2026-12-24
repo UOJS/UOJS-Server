@@ -211,6 +211,8 @@ const THING_MENU_SYSTEMS = [
   'salvage-bag',
   // New Magincia's bazaar: a stall sign's Shop Recall Rune (game/features/new-magincia/bazaar.ts).
   'magincia-bazaar',
+  // Time of Legends' Book of Masteries: Switch Mastery (game/skills/masteries.ts).
+  'masteries',
 ];
 
 /** What a thing's menu offers; `ghosts` for an entry the dead may choose too (an ankh's Resurrect), which is all a ghost is shown. */

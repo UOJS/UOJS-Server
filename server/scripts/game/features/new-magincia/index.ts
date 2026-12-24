@@ -1166,6 +1166,7 @@ export default [
     name: 'a lottery stone',
     graphic: STONE,
     since: 'hs',
+    reach: 4,
     onUse: (stone, by) => own(stone)?.stoneWindow(by, stone),
     tooltip: (stone) => [{ cliloc: 1150494, args: String(stone.data['plot'] ?? 'Unknown') }], // lot ~1_PLOTID~
   }),

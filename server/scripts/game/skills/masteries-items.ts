@@ -10,6 +10,7 @@ import {
 /** The abilities a Book of Masteries holds in its world's era, and the Spellweaving mastery's lent focus. */
 type Kept = {
   bookSpells(): number[];
+  markBooks(who: import('@uojs/server/scripting').Being): void;
   focusBonus(who: import('@uojs/server/scripting').Being): number;
 };
 const kept = (thing: Thing): Kept | undefined => thing.engine.service<Kept>('masteries');
@@ -44,6 +45,8 @@ const bookOfMasteries = item('book of masteries', {
   },
   onUse: (book, by) => {
     fill(book);
+    // Come from someone on another mastery, it is to say its new holder's.
+    kept(book)?.markBooks(by);
     by.engine.openSpellbook(by, book);
   },
   tooltip: (book) => {

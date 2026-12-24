@@ -613,15 +613,32 @@ export default system(
       };
       switchSheet(view).showThen(who, (answer) => {
         const picked = learnt.find((one) => one.skill === answer?.pressed);
-        if (!picked || !inPack(who)) return;
+        if (!picked || booksOf(who).length === 0) return;
         const why = choose(who, picked.skill);
         if (why?.trim()) who.tell(why);
       });
     }
-    /** Whether someone has a Book of Masteries in their pack. */
-    const inPack = (who: Being): boolean =>
-      (who.pack?.contents() ?? []).some((thing) => thing.graphic === BOOK_OF_MASTERIES) ||
-      who.worn().some((piece) => piece.thing.graphic === BOOK_OF_MASTERIES);
+    /**
+     * A Book of Masteries' tooltip says its holder's mastery and the focus it lends, so the book
+     * notes whose it last said: as that changes, those who see it are told its tooltip is new.
+     */
+    function markBooks(who: Being): void {
+      const on = current(who);
+      const says = on ? `${on} ${level(who, on)}` : undefined;
+      for (const book of booksOf(who)) if (book.data['says'] !== says) book.set('says', says);
+    }
+    /** The Books of Masteries someone has on them: worn, in their pack, or in a bag in it. */
+    function booksOf(who: Being): Thing[] {
+      const books = who
+        .worn()
+        .flatMap(({ thing }) => (thing.graphic === BOOK_OF_MASTERIES ? thing : []));
+      const bags = who.pack ? [who.pack] : [];
+      for (const bag of bags)
+        for (const thing of bag.contents())
+          if (thing.graphic === BOOK_OF_MASTERIES) books.push(thing);
+          else if (thing.isContainer) bags.push(thing);
+      return books;
+    }
 
     // ---- primers, from Time of Legends ---------------------------------------------
 
@@ -721,6 +738,7 @@ export default system(
     /** What the passives of someone's mastery lay on them, and their icons: put on again as it changes, and as they come in. */
     function passivesChanged(who: Being): void {
       if (!who.isPlayer || who.gone) return;
+      markBooks(who);
       const had = who.data['laid mastery passives'];
       const laid: Record<string, number> = {};
       const gifts = passive(who, WARRIORS_GIFTS);
@@ -1297,6 +1315,7 @@ export default system(
       begin,
       choose,
       switchWait,
+      markBooks,
       readPrimer,
       givePrimer,
       primerInto,

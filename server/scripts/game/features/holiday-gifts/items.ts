@@ -323,6 +323,7 @@ export default [
     everyOne: true,
     since: 'hs',
     onLook: () => ({ cliloc: 1021117 }),
+    reach: 3,
     onUse: (piece, by) => lightFireplace(piece, by),
   }),
   item('power scroll book', {

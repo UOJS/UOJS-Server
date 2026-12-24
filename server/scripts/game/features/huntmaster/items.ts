@@ -134,6 +134,7 @@ export default [
       if (thing.data['grownAt'] === undefined) thing.set('grownAt', Date.now());
     },
     onLook: () => ({ cliloc: 1123480 }),
+    reach: 4,
     onUse: (thing, by) => hunt(by)?.usePlant(thing, by),
   }),
   item('coffee pod', {
@@ -155,6 +156,7 @@ export default [
     alsoGraphics: [0x9989],
     since: 'hs',
     onLook: () => ({ cliloc: 1123329 }),
+    reach: 3,
     onUse: (thing, by) => hunt(by)?.usePig(thing, by),
   }),
   item('roasting pig logs', {

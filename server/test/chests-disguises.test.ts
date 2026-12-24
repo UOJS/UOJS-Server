@@ -6,6 +6,7 @@ import { lift } from '../src/world/inventory.ts';
 import type { ItemRecord } from '../src/world/item.ts';
 import type { Mobile } from '../src/world/mobile.ts';
 import { SKILL_NAMES } from '../src/world/skills.ts';
+import { scrollOf } from '../src/world/spellbook.ts';
 import { scene, withLuck } from './support/scene.ts';
 
 const MAGERY = SKILL_NAMES.indexOf('Magery');
@@ -167,10 +168,7 @@ describe('disguises', () => {
     const mana = (mage.mana = mage.manaMax);
     s.clock.advance(800);
     s.magic.cast(mage, SPELL.polymorph);
-    assert.deepEqual(
-      [s.told(mage).at(-1), mage.mana, mage.castTimer],
-      ['Choose what you would become.', mana, undefined],
-    );
+    assert.deepEqual([mage.gumps.size, mage.mana, mage.castTimer], [1, mana, undefined]);
     // Closing the window is the end of it, and nothing is spent.
     choose(0);
     s.clock.advance(4000);
@@ -203,5 +201,48 @@ describe('disguises', () => {
     assert.equal(mage.body, 400);
     s.clock.advance(125_000);
     assert.equal(mage.body, 400);
+  });
+
+  test('a shape chosen for a Polymorph that fizzled is not kept for the next', () => {
+    const s = scene();
+    const mage = s.person(1, 'Mage', 30, 30, { [MAGERY]: 0 });
+    const choose = (button: number): void => {
+      const [serial, open] = [...mage.gumps.entries()].at(-1) ?? [];
+      assert.ok(serial !== undefined && open, 'no window was shown');
+      answerGump(mage, serial, open.typeId, { button, switches: [], text: new Map() });
+    };
+    s.clock.advance(800);
+    s.magic.cast(mage, SPELL.polymorph);
+    choose(2);
+    s.clock.advance(4000);
+    assert.equal(mage.body, 400, 'it took no skill');
+
+    mage.skills[MAGERY] = 1200;
+    mage.mana = mage.manaMax;
+    s.magic.cast(mage, SPELL.polymorph);
+    assert.equal(mage.castTimer, undefined, 'begun without asking');
+    choose(1);
+    s.clock.advance(4000);
+    assert.equal(mage.body, 0xd0);
+  });
+
+  test('Polymorph read from a scroll uses the scroll, and closing its window keeps it', () => {
+    const s = scene();
+    const mage = s.person(1, 'Mage', 30, 30, { [MAGERY]: 120 });
+    const scroll = s.give(mage, scrollOf(SPELL.polymorph), 2);
+    const choose = (button: number): void => {
+      const [serial, open] = [...mage.gumps.entries()].at(-1) ?? [];
+      assert.ok(serial !== undefined && open, 'no window was shown');
+      answerGump(mage, serial, open.typeId, { button, switches: [], text: new Map() });
+    };
+    s.clock.advance(800);
+    s.scripts.use(mage, scroll);
+    choose(0);
+    s.clock.advance(4000);
+    assert.deepEqual([mage.body, scroll.amount], [400, 2]);
+    s.scripts.use(mage, scroll);
+    choose(2);
+    s.clock.advance(4000);
+    assert.deepEqual([mage.body, scroll.amount], [0xd9, 1]);
   });
 });

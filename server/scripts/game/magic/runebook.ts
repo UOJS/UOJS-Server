@@ -409,6 +409,8 @@ export default item('runebook', {
   graphic: RUNEBOOK,
   hue: 0x461,
   everyOne: true,
+  // Three tiles from Mondain's Legacy on; `within` holds it to one before.
+  reach: 3,
   onCreate(book) {
     if (!book.engine.era.atLeast('aos')) book.engine.setGraphic(book, OLD_RUNEBOOK);
     // Every runebook is blessed, kept by its owner through death; it weighs three stones, and one from Samurai Empire on.

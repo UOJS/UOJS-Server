@@ -2391,6 +2391,7 @@ export default [
     name: 'a stall sign',
     graphic: SIGN,
     since: 'hs',
+    reach: 3,
     onUse: (sign, by) => own(sign)?.signWindow(by, sign),
     tooltip: (sign) => own(sign)?.signTooltip(sign) ?? [],
   }),

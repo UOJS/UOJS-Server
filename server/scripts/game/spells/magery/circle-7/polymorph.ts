@@ -126,15 +126,13 @@ export default spell('Polymorph', {
       return 'You return to your own shape.';
     }
     if (now === 'incognito' || now === 'kit') return 'You cannot polymorph while disguised.'; // 502167
-    const no = polymorphProblem(caster);
-    if (no) return no;
-    if (typeof caster.data['polymorphInto'] === 'number') return undefined;
-    // Not chosen yet: ask, and begin the spell when they have.
+    return polymorphProblem(caster);
+  },
+  // Asked anew at every casting: a shape chosen for one that fizzled is not kept for the next.
+  choose(caster, then) {
     const chosen = (index: number | undefined): void => {
       const shape = index === undefined ? undefined : SHAPES[index];
-      if (!shape || caster.gone || caster.dead) return;
-      caster.data['polymorphInto'] = shape[1];
-      if (!caster.cast('Polymorph')) delete caster.data['polymorphInto'];
+      then(shape && String(shape[1]));
     };
     if (caster.engine.era.atLeast('se'))
       newPolymorphSheet().showThen(caster, (answer) =>
@@ -144,12 +142,10 @@ export default spell('Polymorph', {
       pickFromThen(caster, shapeList, (shape) =>
         chosen(shape === undefined ? undefined : SHAPES.indexOf(shape)),
       );
-    return 'Choose what you would become.';
   },
   cast(caster, _target, magic) {
-    const body = caster.data['polymorphInto'];
-    delete caster.data['polymorphInto'];
-    if (typeof body !== 'number') return;
+    const body = Number(magic.chosen);
+    if (!body) return;
     // From Mondain's Legacy on, for as long as the caster likes.
     disguises(caster)?.polymorph(
       caster,

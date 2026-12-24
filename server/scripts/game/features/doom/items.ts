@@ -38,6 +38,7 @@ const lever = item('doom lever', {
 const lampBox = item('doom lamp box', {
   name: 'a box',
   graphic: 0x0e80,
+  reach: 3,
   onUse: (thing, by) => doom(by)?.useLampBox(thing, by),
 });
 

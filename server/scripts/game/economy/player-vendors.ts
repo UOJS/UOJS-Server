@@ -1297,6 +1297,7 @@ const rentalContract = item('vendor rental contract', {
   graphic: CONTRACT,
   hue: 0x672,
   since: 'aos',
+  reach: 5,
   onUse: (deed, by) =>
     by.engine
       .service<{ useContract(contract: Thing, by: Being): void }>('player-vendors')

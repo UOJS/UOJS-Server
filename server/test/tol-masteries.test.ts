@@ -190,6 +190,14 @@ describe("Time of Legends' masteries", () => {
     const menu = service<{
       thingMenu(v: Being, t: Thing): { cliloc: number; enabled: boolean; run(): void }[];
     }>('masteries').thingMenu(being(m), book);
+    // The client's own way to it: the book's menu asked for, and its entry chosen.
+    const asked = m.gumps.size;
+    service<{ chooseMenu(v: Being, serial: number, index: number): void }>('trade').chooseMenu(
+      being(m),
+      book.serial,
+      0,
+    );
+    assert.equal(m.gumps.size, asked + 1, "the window came by the book's menu");
     assert.equal(menu[0]?.cliloc, SWITCH_WINDOW_TEXT);
     assert.equal(menu[0]?.enabled, true);
     assert.equal(art().choose(being(m), 'Magery'), ' ', 'eighty-nine is not enough');
@@ -207,6 +215,12 @@ describe("Time of Legends' masteries", () => {
     assert.equal(art().choose(being(m), 'Fencing'), undefined);
     // The window answers by the skill.
     s.clock.advance(601_000);
+    // In a bag in the pack the book serves as well.
+    const bag = being(m).give('bag')!;
+    const traits = s.world.traits.bind(s.world);
+    s.world.traits = (graphic) =>
+      graphic === bag.graphic ? { ...traits(graphic), container: true } : traits(graphic);
+    assert.equal(book.putIn(bag), true);
     menu[0]!.run();
     const open = [...m.gumps].at(-1)!;
     // Magery, then Archery, then Fencing, in the masteries' order.

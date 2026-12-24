@@ -291,8 +291,9 @@ describe("runebooks and wands from Mondain's Legacy on", () => {
     for (const era of BOTH) {
       const { s } = await world(era);
       const m = s.person(1, 'Who', 30, 30);
-      const book = s.scripts.createItem('runebook', { kind: 'world', map: 0, x: 32, y: 30, z: 0 })!;
+      const book = s.scripts.createItem('runebook', { kind: 'world', map: 0, x: 33, y: 30, z: 0 })!;
       s.scripts.use(m, book);
+      assert.equal(m.gumps.size, era === 'se' ? 0 : 1, `${era}: its window`);
       assert.equal(s.clilocs(m).includes(500446), era === 'se', `${era}: That is too far away.`);
     }
   });

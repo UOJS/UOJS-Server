@@ -411,6 +411,7 @@ const moonstoneCrystal = named('moonstone crystal', 0x9cbb, 1124143, {
 
 const wallMap = named('eodonian wall map', 40253, 1156690, {
   alsoGraphics: [40252],
+  reach: 5,
   onUse(map, by) {
     const at = map.spot ?? map.holder;
     if (!at || (map.spot && (by.map !== map.map || by.distanceTo(map.spot) > 5))) return;
@@ -437,6 +438,7 @@ const SEMIDAR_CARDS: readonly (readonly [picture: number, line: number])[] = [
 ];
 const cardOfSemidar = named('card of semidar', 0x9c14, 1156395, {
   alsoGraphics: [0x9c15],
+  reach: 3,
   onCreate: (card) => card.set('card', Math.floor(Math.random() * (SEMIDAR_CARDS.length - 1))),
   tooltip: (card) => [{ cliloc: SEMIDAR_CARDS[Number(card.data['card'] ?? 0)]?.[1] ?? 1156396 }],
   onUse(card, by) {
