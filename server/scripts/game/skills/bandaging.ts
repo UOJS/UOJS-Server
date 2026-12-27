@@ -93,6 +93,7 @@ const Says = {
   raised: 500965, // You are able to resurrect your patient.
   notRaised: 500966, // You are unable to resurrect your patient.
   petNotRaised: 503256, // You fail to resurrect the creature.
+  unskilled: 1049656, // You lack the skill to resurrect the dead.
   askOwner: 1049658, // The owner has been asked to sanctify the resurrection.
   noOwner: 1049659, // Neither the owner or friends of the pet are nearby to sanctify the resurrection.
   little: 500967, // You heal what little damage your patient had.
@@ -379,7 +380,9 @@ export default system(
             { message: 'generic' },
           );
           heard = false;
-        } else healer.tellCliloc(pet ? Says.petNotRaised : Says.notRaised);
+        } else if (!learns && engine.era.atLeast('aos'))
+          healer.tellCliloc(Says.unskilled); // From Age of Shadows on, one who never could is told so.
+        else healer.tellCliloc(pet ? Says.petNotRaised : Says.notRaised);
       } else if (patient.poisonLevel !== undefined) {
         // Poison comes first: a bandage spent on the poisoned does nothing for their wounds.
         healer.tellCliloc(Says.finished);

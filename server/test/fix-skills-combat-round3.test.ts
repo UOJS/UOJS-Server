@@ -202,6 +202,35 @@ describe('bandaging', () => {
     assert.ok(s.world.items.get(bandages.serial), 'not used');
   });
 
+  for (const [era, told] of [
+    ['lbr', 500966], // You are unable to resurrect your patient.
+    ['aos', 1049656], // You lack the skill to resurrect the dead.
+  ] as const)
+    test(`one too unskilled to raise the dead is told so (${era})`, async () => {
+      const s = await world(era);
+      const healer = s.person(1, 'Healer', 30, 30, {
+        [skill('Healing')]: 79,
+        [skill('Anatomy')]: 100,
+      });
+      const ghost = s.person(2, 'Ghost', 31, 30);
+      s.combat.kill(ghost);
+      ghost.warMode = true;
+      withLuck(0, () => {
+        s.scripts.use(healer, s.give(healer, BANDAGE, 1));
+        s.pick(healer, ghost);
+        s.clock.advance(11_000);
+      });
+      assert.equal(s.clilocs(healer).at(-1), told);
+      // Skilled, but unlucky: as in every era.
+      healer.skills[skill('Healing')] = 1000;
+      withLuck(0.99, () => {
+        s.scripts.use(healer, s.give(healer, BANDAGE, 1));
+        s.pick(healer, ghost);
+        s.clock.advance(11_000);
+      });
+      assert.equal(s.clilocs(healer).at(-1), 500966);
+    });
+
   test('a faction guard, hurt, binds its own wounds through the bandaging service, and is healed', async () => {
     const s = await world('aos');
     const traits = s.world.traits.bind(s.world);

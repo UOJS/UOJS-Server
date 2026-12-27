@@ -8,7 +8,7 @@ import { propertiesOf } from '../items/_properties.ts';
  * It takes 80 Hiding (learnt, not added by what they wear) to try at all (50 from Samurai Empire on, 30 from Mondain's Legacy), and cannot be done in heavy armour,
  * nor by a gargoyle on the wing.
  * Armour makes it harder in proportion: every point of rating is two of
- * skill. A success is a step unseen for every ten points of Stealth; the
+ * skill. A success is a step unseen for every ten points of Stealth (five from Age of Shadows on); the
  * step after the last gives them away.
  *
  * From Samurai Empire on (the server counts the steps,
