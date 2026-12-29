@@ -414,6 +414,13 @@ describe('loot in a High Seas world', () => {
       w.s.world.forbidden?.('equip', m, w.s.world.items.get(blade.serial)!) ?? '',
       /not strong enough/,
     );
+    // So does armour, whatever its own piece asks.
+    const helm = p.give(0x1412)!;
+    const asked = (): string | undefined =>
+      w.tooltip(helm).find((line) => line.cliloc === 1061170)?.args;
+    assert.equal(asked(), '80');
+    loot.setDrawback(helm, 'massive');
+    assert.equal(asked(), '125');
     // Unwieldy: fifty stones; Cursed: said, and not insurable.
     loot.setDrawback(blade, 'unwieldy');
     assert.equal(blade.data['weight'], 50);

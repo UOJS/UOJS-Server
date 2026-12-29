@@ -407,6 +407,102 @@ describe("a house's books and secures, from Age of Shadows", () => {
     assert.equal(houses().lockedAccess(s.scripts.being(friend), thing), true);
   });
 
+  test('a visitor may write in a locked-down book, by pen or by Inscription, only where the era lets them', async () => {
+    const BLUE = 0x0ff2;
+    interface Library {
+      read(book: Thing): { author?: string | undefined; pages: string[][] } | undefined;
+      open(book: Thing, by: Being): void;
+      write(book: Thing, contents: { title: string; author: string; pages: string[][] }): void;
+      request(
+        by: Being,
+        book: Thing,
+        asked: { kind: 'pages'; pages: { page: number; lines: string[] }[] },
+      ): void;
+    }
+    // Which of a red and a purple book take the visitor's pen, then their Inscription; and a friend's of the purple.
+    const rules = {
+      t2a: { pen: [true, true], skill: [true, true], friend: [true, true] },
+      uor: { pen: [true, false], skill: [true, false], friend: [true, true] },
+      lbr: { pen: [true, false], skill: [true, false], friend: [true, true] },
+      aos: { pen: [false, false], skill: [false, false], friend: [false, false] },
+      ml: { pen: [false, false], skill: [false, false], friend: [false, false] },
+    } as const;
+    for (const [era, rule] of Object.entries(rules) as [
+      keyof typeof rules,
+      (typeof rules)[keyof typeof rules],
+    ][]) {
+      const { s, owner, house } = await town(era);
+      s.world.relocate(owner, { map: 0, x: 40, y: 40, z: 0 });
+      const library = s.world.services.get('books') as unknown as Library;
+      const lay = (graphic: number, x: number): ItemRecord => {
+        const book = s.world.items.create(graphic, { kind: 'world', map: 0, x, y: 41, z: 0 });
+        s.say(owner, 'I wish to lock this down');
+        s.pick(owner, book);
+        assert.notEqual(s.scripts.thing(book).data['lockedDown'], undefined, era);
+        return book;
+      };
+      const books = [lay(BOOK, 41), lay(BLUE, 39)];
+      const first = (book: ItemRecord): string =>
+        library.read(s.scripts.thing(book))?.pages[0]?.[0] ?? '';
+      const pen = (who: Mobile, book: ItemRecord): boolean => {
+        library.request(s.scripts.being(who), s.scripts.thing(book), {
+          kind: 'pages',
+          pages: [{ page: 1, lines: [`by ${who.name}`] }],
+        });
+        return first(book) === `by ${who.name}`;
+      };
+      const copies = (who: Mobile, book: ItemRecord): boolean => {
+        const own = s.give(who, BOOK);
+        library.write(s.scripts.thing(own), { title: 'Mine', author: 'Me', pages: [['copied']] });
+        s.clock.advance(11_000);
+        withLuck(0, () => s.skills.use(who, INSCRIPTION));
+        s.clock.advance(100);
+        s.pick(who, own);
+        withLuck(0, () => s.pick(who, book));
+        s.clock.advance(100);
+        const copied = first(book) === 'copied';
+        assert.equal(s.clilocs(who).at(-1), copied ? 501618 : 501614, era);
+        return copied;
+      };
+      const visitor = s.person(2, 'Visitor', 40, 41, { [INSCRIPTION]: 1000 });
+      const friend = s.person(3, 'Friend', 40, 41);
+      owner.skills[INSCRIPTION] = 1000;
+      const data = s.world.scriptData.get('houses')?.get(`house:${house.serial}`) as object;
+      s.world.setScriptData('houses', `house:${house.serial}`, {
+        ...data,
+        friends: [friend.serial],
+      });
+      // Opening a blank one makes its opener its author only where they may write in it.
+      assert.deepEqual(
+        books.map((book) => {
+          library.open(s.scripts.thing(book), s.scripts.being(visitor));
+          return library.read(s.scripts.thing(book))?.author === 'Visitor';
+        }),
+        rule.pen,
+        `${era}: a blank book's author`,
+      );
+      assert.deepEqual(
+        books.map((book) => pen(visitor, book)),
+        rule.pen,
+        `${era}: a visitor's pen`,
+      );
+      assert.deepEqual(
+        books.map((book) => copies(visitor, book)),
+        rule.skill,
+        `${era}: a visitor's Inscription`,
+      );
+      assert.deepEqual(
+        books.map((book) => pen(friend, book)),
+        rule.friend,
+        `${era}: a friend's pen`,
+      );
+      // Its owner writes in it whatever the era, and copies onto it until Publish 58.
+      assert.equal(pen(owner, books[1]!), true, `${era}: its owner's pen`);
+      s.world.relocate(owner, { map: 0, x: 40, y: 41, z: 0 });
+      assert.equal(copies(owner, books[1]!), era !== 'ml', `${era}: its owner's Inscription`);
+    }
+  });
+
   test('who secured a container', async () => {
     const { s, owner, houses } = await town('aos');
     s.world.relocate(owner, { map: 0, x: 40, y: 40, z: 0 });

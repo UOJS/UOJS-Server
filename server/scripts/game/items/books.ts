@@ -8,10 +8,12 @@ import { withinReach } from './_reach.ts';
  *
  * Opened (double-clicked), a book shows its cover and pages in the client's
  * own book window. A blank one that has never been opened is called "a book"
- * and its author is whoever first opens it. One that may be
+ * and its author is whoever first opens it (of a book locked down in a house,
+ * the first the house lets write in it). One that may be
  * written in may be written in by whoever has it within a pace of them (and,
  * locked down in a house, has the access its Set Access gives: its owner's
- * until set otherwise): the
+ * until set otherwise; and before Age of Shadows, from Publishes 6 and 7 of
+ * 2000 on, a purple one its owner, co-owners and friends alone): the
  * cover's title (up to 60 bytes) and author (30), and its pages, eight lines
  * each, under 80 characters a line (packets 0x93 and 0xD4 for the cover, 0x66
  * for the pages, which also asks for a page to be shown: only of a book
@@ -56,6 +58,8 @@ export interface Books {
   write(book: Thing, contents: Partial<Book> & { pages?: readonly (readonly string[])[] }): void;
   /** Whether a thing is a book. */
   isBook(thing: Thing): boolean;
+  /** Whether someone may write in a book as far as the house it is locked down in goes: true of one locked down in none. */
+  letsWrite(by: Being, book: Thing): boolean;
   open(book: Thing, by: Being): void;
   request(
     by: Being,
@@ -108,26 +112,48 @@ function write(
 /** How far off a book's pages may be asked for: as far as it can be seen to be opened. */
 const READING_REACH = 18;
 
+/** The book the client draws purple, and calls a blue book. */
+const PURPLE = 0x0ff2;
+
+/**
+ * Whether a book locked down in a house lets someone write in it. From Age of Shadows on, by the
+ * access its Set Access gives (its owner's alone, until set otherwise). Before it any does, but
+ * that from Publish 6 (August 2000: "Purple Books will only be able to be read from when locked
+ * down. All others will be able to be edited by visitors") and Publish 7 a purple one does not
+ * let the house's visitors.
+ */
+function letsWrite(by: Being, book: Thing): boolean {
+  const { engine } = by;
+  const houses = engine.service<{
+    lockedAccess(by: Being, thing: Thing, atFirst?: 'owner'): boolean;
+    befriends(by: Being, house: number): boolean;
+  }>('houses');
+  if (!houses || book.data['lockedDown'] === undefined) return true;
+  if (engine.era.atLeast('aos')) return houses.lockedAccess(by, book, 'owner');
+  if (book.graphic !== PURPLE || !engine.era.atLeast('uor')) return true;
+  // It may lie in a locked-down container: the house is where the outermost stands.
+  let outer = book;
+  while (outer.container) outer = outer.container;
+  const house = outer.spot && engine.houseAt({ map: outer.map, ...outer.spot });
+  return house === undefined || houses.befriends(by, house.serial);
+}
+
 /**
  * Whether someone may write in a book: within a pace of it (carrying it, or beside where it lies, a
- * chest beside them as well as the ground), and, where it is locked down in a house, of the access
- * its Set Access gives (its owner's alone, until set otherwise).
+ * chest beside them as well as the ground), and let to by the house it is locked down in.
  */
-const within = (by: Being, book: Thing): boolean =>
-  withinReach(by, book, 1) &&
-  (by.engine
-    .service<{ lockedAccess(by: Being, thing: Thing, atFirst?: 'owner'): boolean }>('houses')
-    ?.lockedAccess(by, book, 'owner') ??
-    true);
+const within = (by: Being, book: Thing): boolean => withinReach(by, book, 1) && letsWrite(by, book);
 
 function open(book: Thing, by: Being): void {
   const contents = read(book);
   if (!contents) return;
-  // A blank book's first reader is its author.
+  // A blank book's first reader is its author, if the house it is locked down in lets them write in it.
   if (contents.title === undefined && contents.author === undefined && contents.writable) {
-    write(book, { title: 'a book', author: by.name });
     contents.title = 'a book';
-    contents.author = by.name;
+    if (letsWrite(by, book)) {
+      contents.author = by.name;
+      write(book, { title: contents.title, author: contents.author });
+    }
   }
   by.showBook(book, {
     title: contents.title ?? '',
@@ -162,7 +188,7 @@ function request(by: Being, book: Thing, asked: Parameters<Books['request']>[2])
 const books = system(
   'books',
   ({ provide, command }) => {
-    provide('books', { read, write, isBook, open, request } satisfies Books);
+    provide('books', { read, write, isBook, letsWrite, open, request } satisfies Books);
 
     command('book', {
       help: 'seals a book against writing, or opens it to writing again',

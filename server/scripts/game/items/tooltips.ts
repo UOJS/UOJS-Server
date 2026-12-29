@@ -316,6 +316,8 @@ export default system(
           if (value !== 0) lines.push({ cliloc, args: String(value) });
         }
       }
+      // From High Seas a Massive thing needs 125 strength (loot-revamp.ts).
+      const massive = own['massive'] && engine.era.atLeast('hs') ? 125 : undefined;
       if (arms?.weapon) {
         const weapon = arms.weapon;
         // From Age of Shadows on a weapon's numbers are its own for the era, where they are known.
@@ -334,8 +336,6 @@ export default system(
           args: latest ? `${latest.seconds}s` : String(later?.speed ?? weapon.speed),
         });
         if (weapon.range > 1) lines.push({ cliloc: Says.range, args: String(weapon.range) });
-        // From High Seas a Massive weapon needs 125 (loot-revamp.ts).
-        const massive = own['massive'] && engine.era.atLeast('hs') ? 125 : undefined;
         if (massive ?? strength)
           lines.push({ cliloc: Says.strength, args: String(massive ?? strength) });
         lines.push({ cliloc: weapon.twoHanded ? Says.twoHanded : Says.oneHanded });
@@ -363,7 +363,8 @@ export default system(
       // The strength a piece of armour or a shield asks (armour-strength.ts).
       const asks = arms?.weapon
         ? undefined
-        : engine.service<{ of(thing: Thing): number | undefined }>('armour-strength')?.of(thing);
+        : (massive ??
+          engine.service<{ of(thing: Thing): number | undefined }>('armour-strength')?.of(thing));
       if (asks) lines.push({ cliloc: Says.strength, args: String(asks) });
       // Every weapon and piece of armour has a condition from when it is made: one none has asked for yet is rolled now.
       const condition = arms

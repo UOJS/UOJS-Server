@@ -9,7 +9,10 @@ import type { Books } from '../items/books.ts';
  * points: its title, author and pages are copied onto the other ("You make
  * a copy of the book.", 501618), or not (501617). An empty book cannot be
  * copied (501611), nor a book onto itself (501616), nor onto one that may
- * not be written in (501614); what is no book is not one (1046296). Writing
+ * not be written in (501614): a sealed one, one locked down in a house that
+ * does not let them write in it (game/items/books.ts), and from Mondain's
+ * Legacy any locked down (Publish 58, March 2009: "Players will no longer be
+ * able to inscribe locked down books"); what is no book is not one (1046296). Writing
  * itself, with a scribe's pen, is a trade (game/crafting/crafting.ts).
  *
  * From Endless Journey, Going Gumshoe's mysterious books are copied onto a
@@ -21,6 +24,9 @@ const RANGE = 3;
 const books = (by: Being): Books | undefined => by.engine.service<Books>('books');
 const empty = (lines: readonly (readonly string[])[]): boolean =>
   lines.every((page) => page.every((line) => line.trim() === ''));
+const lets = (library: Books, by: Being, into: Thing): boolean =>
+  library.letsWrite(by, into) &&
+  (by.isStaff || into.data['lockedDown'] === undefined || !by.engine.era.atLeast('ml'));
 const near = (by: Being, thing: Thing): boolean => {
   if (thing.holder?.is(by) || (by.pack !== undefined && thing.isWithin(by.pack))) return true;
   const at = thing.spot;
@@ -55,7 +61,7 @@ export default skill('Inscription', {
             const now = library.read(source);
             if (!now || empty(now.pages)) return by.tellCliloc(501611);
             if (into.serial === source.serial) return by.tellCliloc(501616); // Cannot copy a book onto itself.
-            if (!to.writable) return by.tellCliloc(501614); // Cannot write into that book.
+            if (!to.writable || !lets(library, by, into)) return by.tellCliloc(501614); // Cannot write into that book.
             if (!by.checkSkill('Inscription', by.skill('Inscription') / 50, source))
               return by.tellCliloc(501617); // You fail to make a copy of the book.
             library.write(into, {
