@@ -485,7 +485,7 @@ describe('hirelings', () => {
     assert.equal(pets.handsFull(being(s, player)), 2, "two of its master's hands");
     // It obeys.
     s.say(player, 'all stay');
-    // Paid twice, a half hour from its hiring and a half hour after, then gone. Its days are kept by the time of day, which the test moves with the game's clock.
+    // Paid for two days of half an hour: at work through both, and gone as the second ends. Its days are kept by the time of day, which the test moves with the game's clock.
     const real = Date.now;
     let ahead = 0;
     Date.now = () => real() + ahead;
@@ -498,9 +498,9 @@ describe('hirelings', () => {
       assert.equal(hirelings.held(fighter), pay * 2, 'not yet a day');
       passes(2 * 60_000);
       assert.equal(hirelings.held(fighter), pay);
-      passes(31 * 60_000);
-      assert.equal(hirelings.held(fighter), 0);
-      passes(31 * 60_000);
+      passes(27 * 60_000);
+      assert.equal(fighter.gone, false, 'its second day');
+      passes(4 * 60_000);
       assert.equal(fighter.gone, true);
     } finally {
       Date.now = real;

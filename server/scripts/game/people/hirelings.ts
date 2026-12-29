@@ -17,10 +17,11 @@ import { sayCliloc } from './_people.ts';
  * - Hired, it does as a pet does when told (game/creatures/pets.ts: "all
  *   follow me", "all kill" and the rest, and its menu), but is never hungry
  *   and never bonds; it fights only whoever attacks it or its master.
- * - Every half hour from its hiring, a hireling's day, its pay comes out of
- *   what it was given; when there is not a day's pay left it says "I regret
- *   nothing!" and goes. The time the shard was not running is no day of its.
- *   What it still holds lies on its body if it dies.
+ * - Every half hour from its hiring, a hireling's day, its pay for the day
+ *   comes out of what it was given; when what is left will not pay for another
+ *   it says "I regret nothing!" and goes: paid for two days, it works two.
+ *   The time the shard was not running is no day of its. What it still holds
+ *   lies on its body if it dies.
  * - Hirelings are kept, with their pay, as pets are: across a restart.
  *
  * The pay is always what its skill asks, worked out before it is ever asked,
@@ -184,9 +185,9 @@ export default system(
         if (now < endsAt) continue;
         ends[id] = now + PAY_SECONDS;
         const daily = pay(hireling);
-        const left = all[id] ?? 0;
+        const left = (all[id] ?? 0) - daily;
         if (left < daily) {
-          sayCliloc(hireling, 503235); // I regret nothing!postal
+          sayCliloc(hireling, 503235); // I regret nothing!
           delete all[id];
           delete ends[id];
           engine.announce('hireling.left', {
@@ -199,7 +200,7 @@ export default system(
           hireling.remove();
           continue;
         }
-        all[id] = left - daily;
+        all[id] = left;
       }
       store.set('held', all);
       store.set('dayEnds', ends);
