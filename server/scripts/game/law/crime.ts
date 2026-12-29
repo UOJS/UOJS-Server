@@ -536,6 +536,8 @@ export default system(
         if (foe.master?.isPlayer) continue;
         if (foe.map !== healer.map || foe.distanceTo(healer) > 18) continue;
         harmful(healer, foe);
+        // One with nobody to fight at that moment goes for the healer, as for anyone who attacks it.
+        if (!foe.fighting) foe.attack(healer);
       }
     }
 
@@ -678,7 +680,6 @@ export default system(
         const books = engine.character(who.serial);
         if (!books) continue;
         const played = who.playedMs;
-        const wasMurderer = isMurderer(who.murders.long);
         let { short, long } = who.murders;
         if (played > (books.shortDecayAt ?? SHORT_DECAY_MS)) {
           books.shortDecayAt = (books.shortDecayAt ?? SHORT_DECAY_MS) + SHORT_DECAY_MS;
@@ -689,7 +690,6 @@ export default system(
           if (long > 0) long--;
         }
         if (short !== who.murders.short || long !== who.murders.long) who.setMurders(short, long);
-        if (wasMurderer && !isMurderer(long)) who.showAfresh();
       }
     });
 
@@ -756,10 +756,7 @@ export default system(
       if (!live) return;
       live.setMurders(short, kills);
       live.tellCliloc(1049067); // You have been reported for a murder!
-      if (kills === MURDERER_KILLS) {
-        live.tellCliloc(502134); // You are now known as a murderer!
-        live.showAfresh();
-      }
+      if (kills === MURDERER_KILLS) live.tellCliloc(502134); // You are now known as a murderer!
     }
 
     /** Forgives a character everything: counts, flag and quarrels. For staff. */

@@ -45,7 +45,7 @@ export interface Jail {
 
 export default system(
   'jail',
-  ({ engine, shard, store, provide, command, forbid, adjust, onArrive, onLogin, region }) => {
+  ({ engine, shard, store, provide, command, forbid, adjust, onPlaced, onLogin, region }) => {
     type Jailing = { name: string; by: string; at: number; from: Required<Spot> };
     const jailed = (): Record<string, Jailing> =>
       store.get<Record<string, Jailing>>('jailed') ?? {};
@@ -128,11 +128,15 @@ export default system(
     }
 
     /** Someone jailed is put back if found outside it; one released while away is let out as they come back. */
+    const strayed = (who: Being): boolean =>
+      who.isPlayer && !who.isStaff && !inJail(who) && jailed()[who.serial] !== undefined;
     const keep = (who: Being): void => {
-      if (!who.isPlayer || who.isStaff || !jailed()[who.serial] || inJail(who)) return;
-      engine.teleport(who, cell(who));
+      if (strayed(who)) engine.teleport(who, cell(who));
     };
-    onArrive(keep);
+    // By a step, by magic or by staff: once whatever moved them has finished, they are taken back.
+    onPlaced((who) => {
+      if (strayed(who)) engine.later(0, () => !who.gone && keep(who));
+    });
     onLogin((who) => {
       const release = owed()[who.serial];
       if (release) {

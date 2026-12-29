@@ -2453,7 +2453,6 @@ export default system(
         return by.tellCliloc(1116588); // You cannot use a forged pardon while in combat.
       by.setMurders(0, 0);
       by.tell('You have been pardoned from all murder counts.');
-      by.showAfresh();
       pardon.remove();
     }
     function useHairDye(dye: Thing, by: Being): void {

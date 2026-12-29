@@ -312,12 +312,25 @@ describe("High Seas: its publishes' rules", () => {
       const orc = s.npcs.spawn('orc', { map: 0, x: 32, y: 30, z: 0 }, 0)!;
       s.scripts.engine.harmed(being(orc), being(fighter));
       s.scripts.engine.harmed(being(rival), being(fighter));
+      // It picks no fight of its own.
+      const cow = s.npcs.spawn('cow', { map: 0, x: 31, y: 31, z: 0 }, 0)!;
+      s.scripts.engine.harmed(being(cow), being(fighter));
       fighter.hits = 10;
       withLuck(0, () => s.cast(healer, HEAL, fighter));
       assert.ok(fighter.hits > 10, `${era}: healed`);
       const quarrels = being(healer).quarrels.aggressed;
       assert.equal(quarrels.has(orc.serial), era === 'hs', `${era}: the orc`);
       assert.equal(quarrels.has(rival.serial), false, `${era}: never a player`);
+      // At rest, the cow goes for the healer; in a fight already, it stays with whom it fights.
+      assert.equal(
+        being(cow).fighting?.serial,
+        era === 'hs' ? healer.serial : undefined,
+        `${era}: whom the cow fights`,
+      );
+      being(cow).attack(being(fighter));
+      fighter.hits = 10;
+      withLuck(0, () => s.cast(healer, HEAL, fighter));
+      assert.equal(being(cow).fighting?.serial, fighter.serial, `${era}: already in a fight`);
     }
   });
 

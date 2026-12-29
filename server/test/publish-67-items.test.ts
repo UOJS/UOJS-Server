@@ -287,6 +287,27 @@ describe('the forged pardon', () => {
   });
 });
 
+describe('murder counts changed by anything', () => {
+  test('those near see the name turn red at five, and blue again as a pardon takes the fifth', async () => {
+    const { s, being, use } = await world('sa');
+    const m = s.person(1, 'P', 30, 30);
+    const p = being(m);
+    const onlooker = s.person(2, 'Q', 31, 30);
+    /** How the onlooker's client was last shown them (0x77: the last byte is the notoriety). */
+    const shown = (): number | undefined =>
+      s
+        .packets(onlooker, 0x77)
+        .filter((one) => one.readUInt32BE(1) === m.serial)
+        .at(-1)
+        ?.at(-1);
+    p.setMurders(0, 5);
+    assert.equal(shown(), 6, 'red');
+    use(m, p.give('forged pardon')!);
+    assert.deepEqual(p.murders, { short: 0, long: 4 });
+    assert.equal(shown(), 1, 'blue again');
+  });
+});
+
 describe('the scroll of alacrity', () => {
   test('fifteen minutes of two to five tenths a gain in its skill', async () => {
     const { s, being, service, use, told, tooltip } = await world('sa');

@@ -117,7 +117,7 @@ describe('the jail', () => {
     assert.equal(light(s, who)[0], 9, 'the jail is dim');
     // However they get out, they are put back.
     s.world.relocate(who, { x: 1000, y: 1000, z: 0, map: 0 });
-    s.scripts.stepped(who);
+    s.clock.advance(100);
     assert.deepEqual([who.x, who.y], [5275, 1163]);
     assert.equal(jail.release(who.serial, 'a test'), undefined);
     assert.deepEqual([who.x, who.y], [30, 30], 'back where they were taken from');

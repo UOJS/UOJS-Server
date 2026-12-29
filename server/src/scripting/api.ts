@@ -1729,7 +1729,10 @@ export interface Being {
   readonly quarrels: { aggressors: Map<number, Quarrel>; aggressed: Map<number, Quarrel> };
   /** Marks them a criminal, or no longer one. It is saved with them. */
   setCriminal(on: boolean): void;
-  /** Sets how many murders they are counted with. It is saved with them. */
+  /**
+   * Sets how many murders they are counted with. It is saved with them, and one who becomes a
+   * murderer by it, or is one no longer, is shown afresh to those near.
+   */
   setMurders(short: number, long: number): void;
   /** Time they have spent in the game, in milliseconds, up to this moment. */
   readonly playedMs: number;

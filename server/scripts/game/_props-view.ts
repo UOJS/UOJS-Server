@@ -418,6 +418,8 @@ function words(value: unknown, depth = 0): string {
   if (link) return `${link.name} (${hex(link.serial)})`;
   if (depth > 2) return '…';
   if (Array.isArray(value)) return value.map((one) => words(one, depth + 1)).join(', ');
+  // What is kept by a key each (quarrels, by serial) is said as a record is.
+  if (value instanceof Map) return words(Object.fromEntries(value), depth);
   if (typeof value === 'object')
     return Object.entries(value as Record<string, unknown>)
       .filter(([, one]) => typeof one !== 'function' && one !== undefined)

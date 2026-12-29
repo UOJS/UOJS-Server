@@ -64,6 +64,22 @@ describe('the jail: a release owed to one logged out', () => {
     assert.ok(!again.told(later).includes('You have been released from jail.'));
   });
 
+  test('one jailed who is moved out of it, not by a step of their own, is taken back at once', async () => {
+    const s = scene(BRITANNIA);
+    await s.scripts.load(null);
+    const who = s.person(1, 'Rogue', 30, 30);
+    const being = s.scripts.being(who);
+    jailOf(s).jail(being, 'a test');
+    s.scripts.engine.teleport(being, { map: 0, x: 60, y: 60, z: 0 });
+    s.clock.advance(100);
+    assert.deepEqual([who.x, who.y], [5275, 1163], 'back in the jail');
+    // Let go, they stay where they are put.
+    jailOf(s).release(who.serial, 'Warden');
+    s.scripts.engine.teleport(being, { map: 0, x: 60, y: 60, z: 0 });
+    s.clock.advance(100);
+    assert.deepEqual([who.x, who.y], [60, 60]);
+  });
+
   test('staff are told the release waits for the login, and "[jail list" shows it', async () => {
     const s = scene(BRITANNIA);
     await s.scripts.load(null);

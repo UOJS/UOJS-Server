@@ -5052,11 +5052,14 @@ export class ScriptSystem {
       },
       setMurders(short, long) {
         const mobile = mobileBehind(this);
+        const was = world.law.isMurderer(mobile);
         mobile.shortMurders = Math.max(0, Math.floor(short));
         mobile.kills = Math.max(0, Math.floor(long));
         if (!mobile.npc)
           Object.assign(mobile.record, { shortMurders: mobile.shortMurders, kills: mobile.kills });
         world.changes.character(mobile.serial);
+        // A murderer's name is red to all who see them: those near are told as it turns, whatever changed the counts.
+        if (!mobile.npc && world.law.isMurderer(mobile) !== was) this.showAfresh();
       },
       get playedMs() {
         const mobile = mobileBehind(this);

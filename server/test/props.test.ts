@@ -120,6 +120,13 @@ describe('[props: everything someone or something is', () => {
     assert.equal(props.describe(0x7fff_fff0), undefined);
   });
 
+  test('whom someone is at odds with is said by name', async () => {
+    const { s, pat, props } = await setUp();
+    const orc = s.npcs.spawn('orc', { map: 0, x: 33, y: 30, z: 0 }, 0)!;
+    s.scripts.engine.harmed(s.scripts.being(pat), s.scripts.being(orc));
+    assert.match(lineOf(props.describe(orc.serial), 'quarrels')?.value ?? '', /Patricia/);
+  });
+
   test("a creature: its kind's script in Kind; a thing: its holder linked, its own groups", async () => {
     const { s, pat, props } = await setUp();
     const orc = s.npcs.spawn('orc', { map: 0, x: 33, y: 30, z: 0 }, 0)!;
